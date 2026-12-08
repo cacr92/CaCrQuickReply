@@ -10,8 +10,8 @@ enum ManagerFilter: Hashable {
 }
 
 final class ManagerViewModel: ObservableObject {
-    @Published var searchText = ""
-    @Published var filter: ManagerFilter = .all
+    @Published var searchText = "" { didSet { visibleCache = nil } }
+    @Published var filter: ManagerFilter = .all { didSet { visibleCache = nil } }
     @Published var selectedId: UUID?
     @Published var editing: Phrase? {
         // Edits persist immediately, so closing the window can never lose a draft.
@@ -22,6 +22,9 @@ final class ManagerViewModel: ObservableObject {
     let store: PhraseStore
     private let settings: SettingsStore
     private var cancellables = Set<AnyCancellable>()
+    // The view reads `visiblePhrases` several times per render (list, empty
+    // state, count); cache the filtered/sorted result until something changes.
+    private var visibleCache: [Phrase]?
 
     init(store: PhraseStore, settings: SettingsStore) {
         self.store = store
@@ -29,6 +32,7 @@ final class ManagerViewModel: ObservableObject {
         // Keep the list in sync with store mutations (drag reorder, delete, …).
         store.objectWillChange
             .sink { [weak self] _ in
+                self?.visibleCache = nil
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
@@ -37,6 +41,13 @@ final class ManagerViewModel: ObservableObject {
     var groups: [String] { store.groups }
 
     var visiblePhrases: [Phrase] {
+        if let visibleCache { return visibleCache }
+        let phrases = makeVisiblePhrases()
+        visibleCache = phrases
+        return phrases
+    }
+
+    private func makeVisiblePhrases() -> [Phrase] {
         var result: [Phrase]
         switch filter {
         case .all:
@@ -233,9 +244,5 @@ final class ManagerViewModel: ObservableObject {
 
     var pressEnterBinding: Binding<Bool> {
         Binding(get: { self.editing?.pressEnterAfter ?? false }, set: { self.editing?.pressEnterAfter = $0 })
-    }
-
-    var favoriteBinding: Binding<Bool> {
-        Binding(get: { self.editing?.isFavorite ?? false }, set: { self.editing?.isFavorite = $0 })
     }
 }

@@ -82,7 +82,8 @@ swift format --in-place --recursive Sources Tests
 
 - 框架固定为 **Swift Testing**，不新增 XCTest。
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
-- 测试必须隔离：临时目录、独立 UserDefaults suite、私有 NSPasteboard，不碰真实用户数据。
+- **测试必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/QuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
+- 需要 UI 目视验证时，在测试进程内用注入的临时数据离屏渲染（`NSHostingView`）完成；不得为验证而启动、退出或替换用户正在使用的生产实例，也不得让验证进程读写真实数据目录；临时数据用完即删。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
 - 提交门槛：`swift format lint` 零告警 + `swift test` 全绿。
 

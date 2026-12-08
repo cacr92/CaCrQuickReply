@@ -2,12 +2,24 @@ import CoreFoundation
 import Foundation
 
 public enum FuzzySearch {
-    private struct PinyinIndex {
+    private final class PinyinIndex {
         let full: String
         let initials: String
+
+        init(full: String, initials: String) {
+            self.full = full
+            self.initials = initials
+        }
     }
 
-    private static var pinyinCache: [String: PinyinIndex] = [:]
+    // NSCache is thread-safe and self-evicts under memory pressure; a plain
+    // dictionary can retain pinyin for every edited phrase version forever.
+    private static let pinyinCache: NSCache<NSString, PinyinIndex> = {
+        let cache = NSCache<NSString, PinyinIndex>()
+        cache.countLimit = 512
+        cache.totalCostLimit = 2_000_000
+        return cache
+    }()
 
     /// Returns nil when the phrase does not match, otherwise a score (higher = better).
     public static func score(query rawQuery: String, phrase: Phrase) -> Int? {
@@ -36,13 +48,18 @@ public enum FuzzySearch {
     }
 
     static func pinyinIndex(for text: String) -> (full: String, initials: String) {
-        if let cached = pinyinCache[text] { return (cached.full, cached.initials) }
+        let key = text as NSString
+        if let cached = pinyinCache.object(forKey: key) { return (cached.full, cached.initials) }
         let latin = toLatin(text)
         let syllables = latin.split(separator: " ").map(String.init)
         let full = syllables.joined().lowercased()
         let initials = syllables.compactMap { $0.first }.map(String.init).joined().lowercased()
-        if pinyinCache.count > 2000 { pinyinCache.removeAll() }
-        pinyinCache[text] = PinyinIndex(full: full, initials: initials)
+        let index = PinyinIndex(full: full, initials: initials)
+        pinyinCache.setObject(
+            index,
+            forKey: key,
+            cost: text.utf8.count + full.utf8.count + initials.utf8.count
+        )
         return (full, initials)
     }
 

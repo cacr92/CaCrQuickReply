@@ -10,7 +10,7 @@ struct KeyCap: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .medium, design: .rounded))
+            .font(.caption2.weight(.medium))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)

@@ -133,16 +133,16 @@ struct SettingsView: View {
                     .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("QuickReply")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.title2.weight(.semibold))
                     Text("常用短语，一点即填")
-                        .font(.system(size: 11))
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text("v\(appVersion)")
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
         }

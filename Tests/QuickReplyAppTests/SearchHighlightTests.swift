@@ -1,0 +1,37 @@
+import Foundation
+import Testing
+
+@testable import QuickReply
+
+@Suite("SearchHighlight")
+struct SearchHighlightTests {
+    @Test func emptyQueryMatchesNothing() {
+        #expect(SearchHighlight.ranges(of: "", in: "您好").isEmpty)
+        #expect(SearchHighlight.ranges(of: "   ", in: "您好").isEmpty)
+    }
+
+    @Test func matchesCaseInsensitively() {
+        let text = "Hello World"
+        let ranges = SearchHighlight.ranges(of: "hello", in: text)
+        #expect(ranges.count == 1)
+        #expect(ranges.first.map { String(text[$0]) } == "Hello")
+    }
+
+    @Test func matchesEveryOccurrence() {
+        let text = "abcABCabc"
+        let ranges = SearchHighlight.ranges(of: "abc", in: text)
+        #expect(ranges.map { String(text[$0]) } == ["abc", "ABC", "abc"])
+    }
+
+    @Test func handlesCJKText() {
+        let text = "感谢您的咨询，感谢您的耐心"
+        let ranges = SearchHighlight.ranges(of: "感谢", in: text)
+        #expect(ranges.count == 2)
+        #expect(ranges.allSatisfy { String(text[$0]) == "感谢" })
+    }
+
+    @Test func queryLongerThanTextMatchesNothing() {
+        #expect(SearchHighlight.ranges(of: "hello world", in: "hi").isEmpty)
+        #expect(SearchHighlight.ranges(of: "x", in: "").isEmpty)
+    }
+}

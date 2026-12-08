@@ -3,7 +3,7 @@ import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
 
-final class Coordinator {
+final class Coordinator: NSObject {
     let store = PhraseStore()
     let settings = SettingsStore()
     let history = ClipboardHistory()
@@ -16,7 +16,7 @@ final class Coordinator {
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
 
-    init() {
+    override init() {
         let peekViewModel = PeekViewModel(store: store, history: history)
         peekVM = peekViewModel
         managerVM = ManagerViewModel(store: store, settings: settings)
@@ -24,9 +24,16 @@ final class Coordinator {
             contentSize: NSSize(width: 400, height: 440),
             rootView: PeekView(viewModel: peekViewModel)
         )
+        super.init()
     }
 
     func start() {
+        MainMenu.install(
+            target: self,
+            openManager: #selector(openManagerFromMenu),
+            openSettings: #selector(openSettingsFromMenu),
+            showAbout: #selector(showAboutFromMenu)
+        )
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
         statusBar.onManage = { [weak self] in self?.openManager() }
         statusBar.onSettings = { [weak self] in self?.openSettings() }
@@ -175,6 +182,10 @@ final class Coordinator {
 
     // MARK: - Windows
 
+    @objc private func openManagerFromMenu() { openManager() }
+    @objc private func openSettingsFromMenu() { openSettings() }
+    @objc private func showAboutFromMenu() { showAbout() }
+
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }
         if managerWindow == nil {
@@ -190,6 +201,7 @@ final class Coordinator {
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("ManagerWindow")
             window.minSize = NSSize(width: 900, height: 580)
+            window.delegate = self
             managerWindow = window
         }
         NSApp.activate()
@@ -209,11 +221,12 @@ final class Coordinator {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "QuickReply · 设置"
+            window.title = "QuickReply 设置"
             window.contentView = NSHostingView(rootView: view)
             window.center()
             window.isReleasedWhenClosed = false
             window.isRestorable = false
+            window.delegate = self
             settingsWindow = window
         }
         NSApp.activate()
@@ -255,5 +268,21 @@ final class Coordinator {
             NSWorkspace.shared.open(url)
         }
         previousApp?.activate()
+    }
+}
+
+extension Coordinator: NSWindowDelegate {
+    /// Windows are rebuilt on demand; dropping the hosting view on close
+    /// returns SwiftUI's memory while the app keeps sitting in the menu bar.
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === managerWindow {
+            managerVM.commitDraft()
+            window.contentView = nil
+            managerWindow = nil
+        } else if window === settingsWindow {
+            window.contentView = nil
+            settingsWindow = nil
+        }
     }
 }

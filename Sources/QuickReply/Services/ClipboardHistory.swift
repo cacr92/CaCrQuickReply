@@ -26,6 +26,8 @@ final class ClipboardHistory: ObservableObject {
         let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
             self?.refresh()
         }
+        // Tolerance lets the system coalesce wakeups instead of polling exactly.
+        timer.tolerance = 0.2
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }

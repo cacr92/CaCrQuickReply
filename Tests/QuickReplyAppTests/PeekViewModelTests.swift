@@ -199,4 +199,38 @@ struct PeekViewModelTests {
         #expect(viewModel.filter == .all)
         #expect(viewModel.selectionIndex == 0)
     }
+
+    @Test func cachedEntriesRefreshWhenStoreChanges() throws {
+        let store = try TestSupport.makeStore()
+        let first = store.addNew(title: "A", content: "a")
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        #expect(viewModel.entries.count == 1)  // fills the cache
+
+        store.addNew(title: "B", content: "b")
+        #expect(viewModel.entries.count == 2)
+
+        store.delete(id: first.id)
+        #expect(viewModel.entries.count == 1)
+
+        let remaining = try #require(viewModel.entries.first?.phraseValue)
+        store.toggleFavorite(id: remaining.id)
+        #expect(viewModel.entries.first?.phraseValue?.isFavorite == true)
+    }
+
+    @Test func cachedEntriesRefreshWhenSearchOrFilterChanges() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "问候", content: "您好")
+        let favorite = store.addNew(title: "邮箱", content: "hello@example.com")
+        store.toggleFavorite(id: favorite.id)
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        #expect(viewModel.entries.count == 2)  // fills the cache
+
+        viewModel.searchText = "hello"
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.searchText = ""
+        viewModel.filter = .favorites
+        #expect(viewModel.entries.count == 1)
+    }
 }

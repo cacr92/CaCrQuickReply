@@ -1,0 +1,103 @@
+import AppKit
+
+/// Builds the standard menu bar an agent app needs once it opens windows:
+/// text-editing and window commands are menu-driven on macOS.
+enum MainMenu {
+    static func install(
+        target: AnyObject,
+        openManager: Selector,
+        openSettings: Selector,
+        showAbout: Selector
+    ) {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        appMenuItem.submenu = makeAppMenu(
+            target: target,
+            openManager: openManager,
+            openSettings: openSettings,
+            showAbout: showAbout
+        )
+
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        editMenuItem.submenu = makeEditMenu()
+
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = makeWindowMenu()
+        windowMenuItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    private static func makeAppMenu(
+        target: AnyObject,
+        openManager: Selector,
+        openSettings: Selector,
+        showAbout: Selector
+    ) -> NSMenu {
+        let menu = NSMenu()
+
+        let about = NSMenuItem(title: "关于 QuickReply", action: showAbout, keyEquivalent: "")
+        about.target = target
+        menu.addItem(about)
+
+        let servicesItem = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
+        let servicesMenu = NSMenu()
+        servicesItem.submenu = servicesMenu
+        NSApp.servicesMenu = servicesMenu
+        menu.addItem(servicesItem)
+
+        menu.addItem(.separator())
+
+        let manager = NSMenuItem(title: "管理短语…", action: openManager, keyEquivalent: "")
+        manager.target = target
+        menu.addItem(manager)
+
+        let settings = NSMenuItem(title: "设置…", action: openSettings, keyEquivalent: ",")
+        settings.target = target
+        menu.addItem(settings)
+
+        menu.addItem(.separator())
+        menu.addItem(
+            withTitle: "隐藏 QuickReply", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(
+            title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(hideOthers)
+        menu.addItem(
+            withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+
+        menu.addItem(.separator())
+        menu.addItem(
+            withTitle: "退出 QuickReply", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        return menu
+    }
+
+    private static func makeEditMenu() -> NSMenu {
+        let menu = NSMenu(title: "编辑")
+        menu.addItem(withTitle: "撤销", action: #selector(UndoManager.undo), keyEquivalent: "z")
+        let redo = NSMenuItem(title: "重做", action: #selector(UndoManager.redo), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(redo)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        return menu
+    }
+
+    private static func makeWindowMenu() -> NSMenu {
+        let menu = NSMenu(title: "窗口")
+        menu.addItem(
+            withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        menu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        return menu
+    }
+}

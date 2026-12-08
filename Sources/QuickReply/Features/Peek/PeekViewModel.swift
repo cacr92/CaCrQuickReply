@@ -44,6 +44,9 @@ final class PeekViewModel: ObservableObject {
     var onEditPhrase: ((UUID) -> Void)?
 
     private var cancellables = Set<AnyCancellable>()
+    // The view reads `entries` several times per render; recomputing the
+    // filtered, sorted list for each access is the hot path while typing.
+    private var entriesCache: (searchText: String, filter: PeekFilter, entries: [PeekEntry])?
 
     init(store: PhraseStore, history: ClipboardHistory) {
         self.store = store
@@ -51,11 +54,13 @@ final class PeekViewModel: ObservableObject {
         // Keep the open panel in sync with store mutations.
         store.objectWillChange
             .sink { [weak self] _ in
+                self?.entriesCache = nil
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
         history.objectWillChange
             .sink { [weak self] _ in
+                self?.entriesCache = nil
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
@@ -64,6 +69,15 @@ final class PeekViewModel: ObservableObject {
     var groups: [String] { store.groups }
 
     var entries: [PeekEntry] {
+        if let cache = entriesCache, cache.searchText == searchText, cache.filter == filter {
+            return cache.entries
+        }
+        let entries = makeEntries()
+        entriesCache = (searchText, filter, entries)
+        return entries
+    }
+
+    private func makeEntries() -> [PeekEntry] {
         if filter == .clipboard {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return history.items
@@ -74,13 +88,13 @@ final class PeekViewModel: ObservableObject {
         var candidates: [Phrase]
         switch filter {
         case .favorites:
-            candidates = store.sortedPhrases().filter(\.isFavorite)
+            candidates = store.phrases.filter(\.isFavorite)
         case .recent:
-            candidates = store.sortedPhrases().filter { $0.lastUsedAt != nil }
+            candidates = store.phrases.filter { $0.lastUsedAt != nil }
         case .group(let group):
-            candidates = store.sortedPhrases().filter { ($0.group ?? "") == group }
-        default:
-            candidates = store.sortedPhrases()
+            candidates = store.phrases.filter { ($0.group ?? "") == group }
+        case .all, .clipboard:
+            candidates = store.phrases
         }
 
         // Default ordering: favorites first, then recently used.
@@ -113,12 +127,6 @@ final class PeekViewModel: ObservableObject {
             candidates.sort { ($0.lastUsedAt ?? .distantPast) > ($1.lastUsedAt ?? .distantPast) }
         }
         return candidates.map { .phrase($0) }
-    }
-
-    var selectedEntry: PeekEntry? {
-        let entries = entries
-        guard entries.indices.contains(selectionIndex) else { return nil }
-        return entries[selectionIndex]
     }
 
     func moveSelection(_ delta: Int) {

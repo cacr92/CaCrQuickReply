@@ -182,6 +182,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == work.id)
     }
 
+    @Test func cachedVisiblePhrasesRefreshWhenStoreChanges() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "A")
+        #expect(viewModel.visiblePhrases.count == 1)  // fills the cache
+
+        store.addNew(title: "B")
+        #expect(viewModel.visiblePhrases.count == 2)
+
+        store.delete(id: first.id)
+        #expect(viewModel.visiblePhrases.map(\.title) == ["B"])
+
+        viewModel.searchText = "zzz"
+        #expect(viewModel.visiblePhrases.isEmpty)
+        viewModel.searchText = ""
+        #expect(viewModel.visiblePhrases.count == 1)
+    }
+
     @Test func importsExcelAndSkipsDuplicates() throws {
         let (viewModel, store) = try makeViewModel()
         let fixture = URL(fileURLWithPath: #filePath)

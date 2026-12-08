@@ -1,3 +1,4 @@
+import AppKit
 import QuickReplyCore
 import SwiftUI
 
@@ -5,6 +6,8 @@ struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel
     @FocusState private var searchFocused: Bool
     @State private var hoveredEntryID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private let panelSize = CGSize(width: 400, height: 440)
 
@@ -20,12 +23,23 @@ struct PeekView: View {
         .frame(width: panelSize.width, height: panelSize.height)
         .background {
             ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                LinearGradient(
-                    colors: [Color.white.opacity(0.04), Color.clear],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if reduceTransparency {
+                    Color(nsColor: .windowBackgroundColor)
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                    // Faint accent wash echoes the app icon without tinting the text.
+                    RadialGradient(
+                        colors: [Color.accentColor.opacity(0.10), .clear],
+                        center: .topLeading,
+                        startRadius: 0,
+                        endRadius: 260
+                    )
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.05), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -52,20 +66,23 @@ struct PeekView: View {
     private var searchBar: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
+                .font(.body.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField("搜索短语、拼音或首字母", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 15))
+                .font(.title3)
                 .focused($searchFocused)
+                .accessibilityLabel("搜索短语")
             if !viewModel.searchText.isEmpty {
                 Button {
                     viewModel.searchText = ""
                     focusSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.body)
                         .foregroundStyle(.tertiary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("清空搜索")
@@ -76,8 +93,10 @@ struct PeekView: View {
                     focusSearch()
                 } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: 11))
+                        .font(.callout)
                         .foregroundStyle(.tertiary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("清空剪贴板历史")
@@ -111,9 +130,9 @@ struct PeekView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
                 Text(title)
-                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
             }
             .padding(.horizontal, 9)
@@ -132,7 +151,7 @@ struct PeekView: View {
             .foregroundStyle(selected ? Color.accentColor : Color.secondary)
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.12), value: selected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
     }
 
     // MARK: - Results
@@ -146,7 +165,7 @@ struct PeekView: View {
                         emptyState
                     } else {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            row(entry, selected: index == viewModel.selectionIndex)
+                            row(entry, selected: index == viewModel.selectionIndex, index: index)
                                 .id(entry.id)
                                 .onTapGesture { viewModel.activate(index) }
                                 .onHover { hovering in
@@ -166,7 +185,7 @@ struct PeekView: View {
             .onChange(of: viewModel.selectionIndex) { _, newValue in
                 let current = viewModel.entries
                 if current.indices.contains(newValue) {
-                    withAnimation(.easeOut(duration: 0.12)) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
                         proxy.scrollTo(current[newValue].id, anchor: .center)
                     }
                 }
@@ -187,12 +206,26 @@ struct PeekView: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: emptyIcon)
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 24, weight: .regular))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 56, height: 56)
+                .background(
+                    LinearGradient(
+                        colors: [Color.accentColor.opacity(0.18), Color.accentColor.opacity(0.05)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.15), lineWidth: 0.5)
+                )
+                .padding(.bottom, 2)
             Text(emptyTitle)
-                .font(.system(size: 13, weight: .medium))
+                .font(.body.weight(.medium))
             Text(emptyHint)
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -250,7 +283,7 @@ struct PeekView: View {
 
     // MARK: - Rows
 
-    private func row(_ entry: PeekEntry, selected: Bool) -> some View {
+    private func row(_ entry: PeekEntry, selected: Bool, index: Int) -> some View {
         let hovered = hoveredEntryID == entry.id
         return HStack(alignment: .center, spacing: 9) {
             switch entry {
@@ -259,6 +292,11 @@ struct PeekView: View {
             case .clipboard(let text):
                 clipboardContent(text, selected: selected)
             }
+            // Reserved space keeps rows from shifting when the badge fades in.
+            KeyCap("⌘\(index + 1)")
+                .frame(width: 26, alignment: .trailing)
+                .opacity(index < 9 && (selected || hovered) ? 1 : 0)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -275,19 +313,31 @@ struct PeekView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(selected ? Color.accentColor.opacity(0.30) : Color.clear, lineWidth: 0.5)
         )
+        .overlay(alignment: .leading) {
+            Capsule()
+                .fill(Color.accentColor)
+                .frame(width: 2.5)
+                .padding(.vertical, 9)
+                .opacity(selected ? 1 : 0)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { viewModel.activate(index) }
         .help(helpText(for: entry))
     }
 
     private func phraseContent(_ phrase: Phrase, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text(phrase.displayTitle)
-                    .font(.system(size: 13, weight: .medium))
+                Text.highlighted(phrase.displayTitle, query: viewModel.searchText)
+                    .font(.body.weight(.medium))
                     .lineLimit(1)
                 if let group = phrase.group, !group.isEmpty {
                     Text(group)
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.caption2.weight(.medium))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -297,21 +347,26 @@ struct PeekView: View {
                 Spacer(minLength: 4)
                 if phrase.pressEnterAfter {
                     Image(systemName: "return")
-                        .font(.system(size: 9))
+                        .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .help("填入后自动回车；按 ⌘↵ 可跳过")
+                        .accessibilityLabel("填入后自动回车")
                 }
                 if phrase.isFavorite {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 9))
+                        .font(.caption2)
                         .foregroundStyle(.yellow)
+                        .accessibilityLabel("已收藏")
                 }
             }
             if showsContentLine(phrase) {
-                Text(phrase.content.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(selected ? 2 : 1)
+                Text.highlighted(
+                    phrase.content.replacingOccurrences(of: "\n", with: " "),
+                    query: viewModel.searchText
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(selected ? 2 : 1)
             }
         }
     }
@@ -319,12 +374,16 @@ struct PeekView: View {
     private func clipboardContent(_ text: String, selected: Bool) -> some View {
         HStack(spacing: 9) {
             Image(systemName: "doc.on.clipboard")
-                .font(.system(size: 11))
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(width: 14)
-            Text(text.replacingOccurrences(of: "\n", with: " "))
-                .font(.system(size: 12))
-                .lineLimit(selected ? 2 : 1)
+                .accessibilityHidden(true)
+            Text.highlighted(
+                text.replacingOccurrences(of: "\n", with: " "),
+                query: viewModel.searchText
+            )
+            .font(.callout)
+            .lineLimit(selected ? 2 : 1)
             Spacer(minLength: 0)
         }
     }
@@ -378,13 +437,14 @@ struct PeekView: View {
         HStack(spacing: 8) {
             hint("↑↓", "选择")
             hint("↵", "填入")
+            hint("⌘↵", "不回车")
             hint("⌘1-9", "快捷")
             hint("esc", "关闭")
             Spacer()
             Text("\(viewModel.entries.count) 条")
-                .font(.system(size: 10, weight: .medium))
+                .font(.caption2.weight(.medium))
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -394,8 +454,8 @@ struct PeekView: View {
         HStack(spacing: 3) {
             KeyCap(key)
             Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 }

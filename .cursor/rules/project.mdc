@@ -3,7 +3,7 @@ description: QuickReply 项目规则（成熟框架优先、内存管理、架�
 alwaysApply: true
 ---
 
-完整规则见仓库根目录 `CLAUDE.md`，**第一原则**与要点：
+完整规则见仓库根目录 `CLAUDE.md`（与 `AGENTS.md` 同步维护），**第一原则**与要点：
 
 - **【不可违反】成熟方案优先，禁止重复造轮子**：先系统框架（Foundation/AppKit/SwiftUI/Combine/Swift Testing/SMAppService/CFStringTransform）→ 已有依赖 → 维护良好的开源库（SwiftPM + 提交 Package.resolved）→ 最后才手写，且手写必须带测试并注明原因。已选型不得回退：KeyboardShortcuts（热键+录制）、Swift Testing（测试）、`swift format`（格式/静态检查，配置 `.swift-format`）；禁止手写 Carbon 热键、禁止新增 XCTest、禁止自制录制器/拼音表/JSON 解析。
 - **内存管理**：闭包一律 `[weak self]`；Timer / NSEvent 本地监听 / NotificationCenter observer / NSStatusItem / NSWindow 必须在 `deinit` 释放或注销；每个持有资源或订阅的对象必须有 weak「释放即销毁」测试（`Tests/QuickReplyAppTests/MemoryTests.swift`），新增同类对象同步补测试。

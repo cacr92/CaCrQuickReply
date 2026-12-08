@@ -33,4 +33,16 @@ struct SettingsStoreTests {
         #expect(reloaded.hotKeyTrigger == .doubleTapModifier)
         #expect(reloaded.doubleTapModifier == .option)
     }
+
+    @Test func invalidStoredValuesFallBackToDefaults() {
+        let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("nonsense", forKey: "hotKeyTrigger")
+        defaults.set("nonsense", forKey: "doubleTapModifier")
+
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.hotKeyTrigger == .shortcut)
+        #expect(store.doubleTapModifier == .control)
+    }
 }

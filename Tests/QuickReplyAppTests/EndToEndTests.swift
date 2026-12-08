@@ -1,0 +1,281 @@
+import AppKit
+import CombineSchedulers
+import CoreGraphics
+import Foundation
+import QuickReplyCore
+import Testing
+
+@testable import QuickReply
+
+/// End-to-end flows through the real coordinator wiring, peek view model,
+/// paste service and store: temp files, a private pasteboard, recorded key
+/// events and virtual time only (no real ⌘V, clipboard or global hotkeys).
+@MainActor
+struct EndToEndTests {
+    private final class Harness {
+        let spy = KeyEventSpy()
+        let scheduler = DispatchQueue.test
+        let store: PhraseStore
+        let settings: SettingsStore
+        let history: ClipboardHistory
+        let pasteboard: NSPasteboard
+        let coordinator: Coordinator
+
+        init(restoreClipboard: Bool = true, restoreDelay: TimeInterval = 0.25) throws {
+            _ = NSApplication.shared
+            store = try TestSupport.makeStore()
+            settings = TestSupport.makeSettings()
+            settings.restoreClipboard = restoreClipboard
+            settings.restoreDelay = restoreDelay
+            pasteboard = NSPasteboard(
+                name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+            history = ClipboardHistory(pasteboard: pasteboard)
+            let spy = self.spy
+            let paste = PasteService(
+                pasteboard: pasteboard,
+                checkAccess: { true },
+                requestAccess: {},
+                postKey: { key, flags in spy.record(key, flags) },
+                scheduler: scheduler.eraseToAnyScheduler()
+            )
+            coordinator = Coordinator(store: store, settings: settings, history: history, paste: paste)
+            coordinator.scheduler = scheduler.eraseToAnyScheduler()
+            coordinator.wireFlows()
+        }
+
+        func setClipboard(_ text: String) {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        }
+    }
+
+    // MARK: - Peek → fill pipeline
+
+    @Test func enterFillsSelectedPhraseAndRestoresClipboard() throws {
+        let harness = try Harness()
+        let first = harness.store.addNew(title: "A", content: "内容 A")
+        let second = harness.store.addNew(title: "B", content: "内容 B")
+        harness.setClipboard("用户剪贴板")
+
+        harness.coordinator.panel.onDown?()
+        #expect(harness.coordinator.peekVM.selectionIndex == 1)
+        harness.coordinator.panel.onEnter?()
+
+        // Nothing is pasted while the panel frees focus (120 ms).
+        #expect(harness.spy.keys.isEmpty)
+        harness.scheduler.advance(by: .milliseconds(119))
+        #expect(harness.spy.keys.isEmpty)
+
+        harness.scheduler.advance(by: .milliseconds(1))
+        #expect(harness.spy.keys == [9])  // ⌘V
+        #expect(harness.spy.events.first?.flags == .maskCommand)
+        #expect(harness.store.phrase(id: second.id)?.useCount == 1)
+        #expect(harness.store.phrase(id: second.id)?.lastUsedAt != nil)
+        #expect(harness.store.phrase(id: first.id)?.useCount == 0)
+        #expect(harness.pasteboard.string(forType: .string) == "内容 B")
+
+        harness.scheduler.advance(by: .milliseconds(240))
+        #expect(harness.pasteboard.string(forType: .string) == "内容 B")
+        harness.scheduler.advance(by: .milliseconds(20))
+        #expect(harness.pasteboard.string(forType: .string) == "用户剪贴板")
+    }
+
+    @Test func phraseWithAutoReturnPostsReturnKey() throws {
+        let harness = try Harness()
+        harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.spy.keys == [9])
+
+        harness.scheduler.advance(by: .milliseconds(50))
+        #expect(harness.spy.keys == [9])
+        harness.scheduler.advance(by: .milliseconds(20))  // 0.06 after ⌘V
+        #expect(harness.spy.keys == [9, 36])
+        #expect(harness.spy.events.last?.flags == [])
+    }
+
+    @Test func commandEnterSkipsAutoReturn() throws {
+        let harness = try Harness()
+        harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)
+
+        harness.coordinator.panel.onCommandEnter?()
+        harness.scheduler.advance(by: .seconds(5))
+
+        #expect(harness.spy.keys == [9])
+    }
+
+    @Test func commandNumberFillsNthEntry() throws {
+        let harness = try Harness()
+        harness.store.addNew(title: "A", content: "内容 A")
+        harness.store.addNew(title: "B", content: "内容 B")
+        harness.store.addNew(title: "C", content: "内容 C")
+
+        harness.coordinator.panel.onQuickFill?(2)
+        harness.scheduler.advance(by: .milliseconds(120))
+
+        #expect(harness.coordinator.peekVM.selectionIndex == 2)
+        #expect(harness.pasteboard.string(forType: .string) == "内容 C")
+    }
+
+    @Test func clipboardVariableExpandsAndPasteStaysOutOfHistory() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "前缀 {clipboard} 后缀")
+        harness.setClipboard("用户复制的内容")
+        harness.history.refresh()
+        #expect(harness.history.items == ["用户复制的内容"])
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+
+        #expect(harness.pasteboard.string(forType: .string) == "前缀 用户复制的内容 后缀")
+        harness.history.refresh()  // our own paste is suppressed
+        #expect(harness.history.items == ["用户复制的内容"])
+
+        harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.pasteboard.string(forType: .string) == "用户复制的内容")
+    }
+
+    @Test func restoreDisabledLeavesPhraseOnClipboard() throws {
+        let harness = try Harness(restoreClipboard: false)
+        harness.store.addNew(content: "保留在剪贴板")
+        harness.setClipboard("原内容")
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .seconds(5))
+
+        #expect(harness.pasteboard.string(forType: .string) == "保留在剪贴板")
+    }
+
+    @Test func customVariablesPromptThenPasteExpandedText() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "您好 {name}，今天是 {day}")
+        harness.coordinator.variablePrompt = { names in
+            #expect(Set(names) == ["name", "day"])
+            return ["name": "小明", "day": "周一"]
+        }
+
+        harness.coordinator.peekVM.confirmSelection()
+
+        // The dialog gets 250 ms to close before the paste is scheduled.
+        harness.scheduler.advance(by: .milliseconds(240))
+        #expect(harness.spy.keys.isEmpty)
+        harness.scheduler.advance(by: .milliseconds(20))  // 0.25
+        #expect(harness.spy.keys.isEmpty)
+
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.spy.keys == [9])
+        #expect(harness.pasteboard.string(forType: .string) == "您好 小明，今天是 周一")
+    }
+
+    @Test func cancelledVariablePromptFillsNothing() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "您好 {name}")
+        harness.coordinator.variablePrompt = { _ in nil }
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .seconds(10))
+
+        #expect(harness.spy.events.isEmpty)
+        #expect(harness.pasteboard.string(forType: .string) == nil)
+    }
+
+    @Test func clipboardEntryPastesWithoutTouchingPhraseUsage() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(title: "短语", content: "短语内容")
+        harness.setClipboard("历史内容")
+        harness.history.refresh()
+
+        harness.coordinator.peekVM.filter = .clipboard
+        #expect(harness.coordinator.peekVM.entries.count == 1)
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .seconds(1))
+
+        #expect(harness.spy.keys == [9])
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+        #expect(harness.pasteboard.string(forType: .string) == "历史内容")
+    }
+
+    @Test func escapeClearsSearchThenFilterThenCloses() throws {
+        let harness = try Harness()
+        let viewModel = harness.coordinator.peekVM
+        viewModel.searchText = "abc"
+        viewModel.filter = .favorites
+
+        harness.coordinator.panel.onEscape?()
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.filter == .favorites)
+
+        harness.coordinator.panel.onEscape?()
+        #expect(viewModel.filter == .all)
+
+        harness.coordinator.panel.onEscape?()  // panel is already hidden; must not crash
+        #expect(harness.coordinator.panel.isVisible == false)
+    }
+
+    // MARK: - Manager journey
+
+    @Test func managerJourneyPersistsEditsOrderAndDeletion() throws {
+        let store = try TestSupport.makeStore()
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+
+        viewModel.newPhrase()
+        viewModel.titleBinding.wrappedValue = "第一条"
+        viewModel.contentBinding.wrappedValue = "内容一"
+        viewModel.groupBinding.wrappedValue = "工作"
+        viewModel.pressEnterBinding.wrappedValue = true
+        viewModel.save()
+        #expect(viewModel.statusMessage == "已保存")
+
+        viewModel.newPhrase()
+        viewModel.titleBinding.wrappedValue = "第二条"
+        viewModel.contentBinding.wrappedValue = "内容二"
+
+        viewModel.newPhrase()
+        viewModel.titleBinding.wrappedValue = "第三条"
+        viewModel.contentBinding.wrappedValue = "内容三"
+
+        // Drag the last row to the top.
+        viewModel.move(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        #expect(viewModel.visiblePhrases.map(\.title) == ["第三条", "第一条", "第二条"])
+
+        let firstId = try #require(store.phrases.first { $0.title == "第一条" }?.id)
+        viewModel.toggleFavorite(firstId)
+        let copyId = try #require(viewModel.duplicate(id: firstId))
+        viewModel.delete(id: copyId)
+        viewModel.commitDraft()
+
+        // Everything above must be on disk, in order, with metadata intact.
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.sortedPhrases().map(\.title) == ["第三条", "第一条", "第二条"])
+        #expect(reloaded.phrases.count == 3)
+        let first = try #require(reloaded.phrases.first { $0.title == "第一条" })
+        #expect(first.content == "内容一")
+        #expect(first.group == "工作")
+        #expect(first.pressEnterAfter)
+        #expect(first.isFavorite)
+    }
+
+    @Test func managerSearchFilterAndFavoriteFlow() throws {
+        let store = try TestSupport.makeStore()
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        let work = store.addNew(title: "工作汇报", content: "本周进展", group: "工作")
+        let life = store.addNew(title: "问候", content: "您好", group: "生活")
+        store.toggleFavorite(id: life.id)
+
+        viewModel.filter = .favorites
+        #expect(viewModel.visiblePhrases.map(\.id) == [life.id])
+
+        viewModel.filter = .group("工作")
+        #expect(viewModel.visiblePhrases.map(\.id) == [work.id])
+
+        viewModel.filter = .all
+        viewModel.searchText = "gongzuo"  // pinyin
+        #expect(viewModel.visiblePhrases.map(\.id) == [work.id])
+
+        viewModel.searchText = ""
+        viewModel.toggleFavorite(work.id)
+        #expect(store.phrase(id: work.id)?.isFavorite == true)
+        #expect(viewModel.count(for: .favorites) == 2)
+    }
+}

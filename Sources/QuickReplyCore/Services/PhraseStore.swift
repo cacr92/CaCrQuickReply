@@ -21,10 +21,18 @@ public final class PhraseStore: ObservableObject {
         load()
     }
 
-    public static func defaultFileURL() -> URL {
+    public static func defaultFileURL(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
         let fm = FileManager.default
-        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("com.cacr92.quickreply", isDirectory: true)
+        // XCUITest runs a separate build; this keeps its data out of the real folder.
+        let dir: URL
+        if let override = environment["QUICKREPLY_SUPPORT_DIR"], !override.isEmpty {
+            dir = URL(fileURLWithPath: override, isDirectory: true)
+        } else {
+            let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            dir = base.appendingPathComponent("com.cacr92.quickreply", isDirectory: true)
+        }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("phrases.json")
     }

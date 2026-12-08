@@ -70,3 +70,6 @@ CLAUDE.local.md
 *.swp
 *~
 *.dmg
+
+# XcodeGen-generated XCUITest project
+UITests/*.xcodeproj/

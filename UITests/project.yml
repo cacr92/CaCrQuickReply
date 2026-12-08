@@ -1,0 +1,88 @@
+name: QuickReplyUITest
+options:
+  bundleIdPrefix: com.cacr92
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ONLY_ACTIVE_ARCH: YES
+packages:
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: 2.4.0
+  CombineSchedulers:
+    url: https://github.com/pointfreeco/combine-schedulers
+    exactVersion: 1.2.2
+  CoreXLSX:
+    url: https://github.com/CoreOffice/CoreXLSX
+    exactVersion: 0.14.2
+targets:
+  QuickReplyCore:
+    type: framework
+    platform: macOS
+    sources:
+      - path: ../Sources/QuickReplyCore
+    dependencies:
+      - package: CoreXLSX
+        product: CoreXLSX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.core
+        PRODUCT_NAME: QuickReplyCore
+        CODE_SIGN_IDENTITY: "-"
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: YES
+  QuickReplyUITestApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../Sources/QuickReply
+    dependencies:
+      - target: QuickReplyCore
+        embed: true
+      - package: KeyboardShortcuts
+        product: KeyboardShortcuts
+      - package: CombineSchedulers
+        product: CombineSchedulers
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitest
+        PRODUCT_NAME: QuickReplyUITestApp
+        CODE_SIGN_IDENTITY: QuickReply Self-Signed
+        INFOPLIST_FILE: UITestApp-Info.plist
+  QuickReplyUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: QuickReplyUITestApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitests
+        # Ad-hoc keeps Xcode's runner out of a real sandbox, so the test app can
+        # write the shared temp support dir. A cert-signed runner is sandboxed
+        # and blocks that; keep ad-hoc.
+        CODE_SIGN_IDENTITY: "-"
+        TEST_TARGET_NAME: QuickReplyUITestApp
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  QuickReplyUITest:
+    build:
+      targets:
+        QuickReplyCore: all
+        QuickReplyUITestApp: all
+        QuickReplyUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - QuickReplyUITests

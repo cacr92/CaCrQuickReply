@@ -1,0 +1,120 @@
+import AppKit
+import CombineSchedulers
+import Testing
+
+@testable import QuickReply
+
+/// Locks down the clipboard → ⌘V → optional Return → restore sequence and the
+/// permission gate, with a private pasteboard, recorded events and virtual time.
+@MainActor
+struct PasteServiceTests {
+    private func makeHarness(
+        access: Bool = true,
+        onRequestAccess: @escaping () -> Void = {}
+    ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let spy = KeyEventSpy()
+        let scheduler = DispatchQueue.test
+        let service = PasteService(
+            pasteboard: pasteboard,
+            checkAccess: { access },
+            requestAccess: onRequestAccess,
+            postKey: { key, flags in spy.record(key, flags) },
+            scheduler: scheduler.eraseToAnyScheduler()
+        )
+        return (service, pasteboard, spy, scheduler)
+    }
+
+    @Test func fillWritesTextAndPostsCommandV() {
+        let (service, pasteboard, spy, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+
+        #expect(pasteboard.string(forType: .string) == "短语内容")
+        #expect(spy.keys == [9])  // ⌘V
+        #expect(spy.events.first?.flags == .maskCommand)
+
+        scheduler.advance(by: .milliseconds(240))
+        #expect(pasteboard.string(forType: .string) == "短语内容")
+        scheduler.advance(by: .milliseconds(20))
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    @Test func fillWithEnterPostsReturnAfterCommandV() {
+        let (service, pasteboard, spy, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("内容", pressEnter: true, restoreClipboard: true, restoreDelay: 0.2)
+
+        #expect(spy.keys == [9])
+        scheduler.advance(by: .milliseconds(50))
+        #expect(spy.keys == [9])
+        scheduler.advance(by: .milliseconds(20))  // 0.06
+        #expect(spy.keys == [9, 36])  // Return
+        #expect(spy.events.last?.flags == [])
+
+        scheduler.advance(by: .milliseconds(180))  // 0.25
+        #expect(pasteboard.string(forType: .string) == "内容")
+        scheduler.advance(by: .milliseconds(20))  // 0.26
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    @Test func fillWithoutRestoreLeavesTextInPlace() {
+        let (service, pasteboard, spy, scheduler) = makeHarness()
+
+        service.fill("内容", pressEnter: true, restoreClipboard: false, restoreDelay: 0.25)
+        scheduler.advance(by: .seconds(10))
+
+        #expect(pasteboard.string(forType: .string) == "内容")
+        #expect(spy.keys == [9, 36])
+    }
+
+    @Test func restoreDelayHasMinimum() {
+        let (service, pasteboard, _, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+
+        service.fill("内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.01)
+
+        scheduler.advance(by: .milliseconds(140))
+        #expect(pasteboard.string(forType: .string) == "内容")
+        scheduler.advance(by: .milliseconds(20))  // clamped to 0.15
+        #expect(pasteboard.string(forType: .string) == "原始")
+    }
+
+    @Test func onWillWritePasteboardFiresBeforeWriting() {
+        let (service, pasteboard, _, _) = makeHarness()
+        var clipboardWhenNotified: String?
+        service.onWillWritePasteboard = {
+            clipboardWhenNotified = pasteboard.string(forType: .string)
+        }
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+
+        service.fill("新内容", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(clipboardWhenNotified == "原始")
+    }
+
+    @Test func blockedAccessRequestsPermissionWithoutTouchingPasteboard() {
+        var requested = false
+        var blocked = false
+        let (service, pasteboard, spy, scheduler) = makeHarness(access: false) { requested = true }
+        service.onPasteBlocked = { blocked = true }
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+
+        service.fill("新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        scheduler.advance(by: .seconds(10))
+
+        #expect(requested)
+        #expect(blocked)
+        #expect(service.hasPostEventAccess == false)
+        #expect(pasteboard.string(forType: .string) == "原始")
+        #expect(spy.events.isEmpty)
+    }
+}

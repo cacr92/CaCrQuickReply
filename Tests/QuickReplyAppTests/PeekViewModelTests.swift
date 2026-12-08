@@ -233,4 +233,31 @@ struct PeekViewModelTests {
         viewModel.filter = .favorites
         #expect(viewModel.entries.count == 1)
     }
+
+    @Test func cachedEntriesRefreshWhenHistoryChanges() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        let viewModel = PeekViewModel(store: try TestSupport.makeStore(), history: history)
+        viewModel.filter = .clipboard
+        #expect(viewModel.entries.isEmpty)  // fills the cache
+
+        pasteboard.clearContents()
+        pasteboard.setString("新复制的内容", forType: .string)
+        history.refresh()
+
+        #expect(viewModel.entries.count == 1)
+    }
+
+    @Test func confirmingEmptyListDoesNothing() throws {
+        let viewModel = PeekViewModel(store: try TestSupport.makeStore(), history: TestSupport.makeHistory())
+        var filled = false
+        viewModel.onFill = { _, _ in filled = true }
+
+        viewModel.moveSelection(1)
+        viewModel.confirmSelection()
+        viewModel.activate(3)
+
+        #expect(filled == false)
+        #expect(viewModel.selectionIndex == 0)
+    }
 }

@@ -60,4 +60,35 @@ struct ClipboardHistoryTests {
 
         #expect(history.items.isEmpty)
     }
+
+    @Test func capsHistoryAtFiftyItems() {
+        let pasteboard = makePasteboard()
+        let history = ClipboardHistory(pasteboard: pasteboard)
+
+        for index in 0..<55 {
+            pasteboard.clearContents()
+            pasteboard.setString("item-\(index)", forType: .string)
+            history.refresh()
+        }
+
+        #expect(history.items.count == 50)
+        #expect(history.items.first == "item-54")
+        #expect(history.items.last == "item-5")
+    }
+
+    @Test func removeAndClear() {
+        let pasteboard = makePasteboard()
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        for text in ["A", "B"] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            history.refresh()
+        }
+
+        history.remove("A")
+        #expect(history.items == ["B"])
+
+        history.clear()
+        #expect(history.items.isEmpty)
+    }
 }

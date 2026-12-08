@@ -44,6 +44,7 @@ struct SettingsView: View {
             Section("填入行为") {
                 Toggle("默认填入后按回车（一键发送）", isOn: $settings.pressEnterByDefault)
                 Toggle("填入后还原剪贴板", isOn: $settings.restoreClipboard)
+                    .accessibilityIdentifier("restoreClipboardToggle")
                 if settings.restoreClipboard {
                     HStack {
                         Text("还原延迟")

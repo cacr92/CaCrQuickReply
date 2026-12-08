@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import CoreGraphics
 import QuickReplyCore
 
@@ -8,39 +9,62 @@ final class PasteService {
     var onPasteBlocked: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
-    var hasPostEventAccess: Bool { CGPreflightPostEventAccess() }
+    private let pasteboard: NSPasteboard
+    private let checkAccess: () -> Bool
+    private let requestAccess: () -> Void
+    private let postKey: (CGKeyCode, CGEventFlags) -> Void
+    private let scheduler: AnySchedulerOf<DispatchQueue>
+
+    var hasPostEventAccess: Bool { checkAccess() }
+
+    /// Current clipboard text through the injected pasteboard (tests use a private one).
+    var pasteboardString: String? { pasteboard.string(forType: .string) }
+
+    init(
+        pasteboard: NSPasteboard = .general,
+        checkAccess: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+        requestAccess: @escaping () -> Void = { _ = CGRequestPostEventAccess() },
+        postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
+        scheduler: AnySchedulerOf<DispatchQueue> = .main
+    ) {
+        self.pasteboard = pasteboard
+        self.checkAccess = checkAccess
+        self.requestAccess = requestAccess
+        self.postKey = postKey
+        self.scheduler = scheduler
+    }
 
     func fill(_ text: String, pressEnter: Bool, restoreClipboard: Bool, restoreDelay: TimeInterval) {
-        guard CGPreflightPostEventAccess() else {
-            _ = CGRequestPostEventAccess()
+        guard checkAccess() else {
+            requestAccess()
             onPasteBlocked?()
             return
         }
         onWillWritePasteboard?()
 
-        let pasteboard = NSPasteboard.general
         let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
 
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        postKey(9, flags: .maskCommand)  // ⌘V
+        postKey(9, .maskCommand)  // ⌘V
 
         var totalDelay = max(restoreDelay, 0.15)
         if pressEnter {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
-                self?.postKey(36, flags: [])  // Return
+            scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
+                self?.postKey(36, [])  // Return
             }
             totalDelay += 0.06
         }
         if let backup {
-            DispatchQueue.main.asyncAfter(deadline: .now() + totalDelay) {
+            let pasteboard = pasteboard
+            scheduler.schedule(after: scheduler.now.advanced(by: .seconds(totalDelay))) {
                 backup.restore(to: pasteboard)
             }
         }
     }
 
-    private func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags) {
+    static func postKeyToSystem(_ keyCode: CGKeyCode, _ flags: CGEventFlags) {
         let source = CGEventSource(stateID: .hidSystemState)
         let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
         down?.flags = flags

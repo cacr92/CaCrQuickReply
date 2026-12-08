@@ -88,4 +88,21 @@ struct MemoryTests {
         }
         #expect(weakService == nil)
     }
+
+    @Test func coordinatorDeallocates() throws {
+        _ = NSApplication.shared
+        let store = try TestSupport.makeStore()
+        let settings = TestSupport.makeSettings()
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+
+        weak var weakCoordinator: Coordinator?
+        do {
+            let coordinator = Coordinator(store: store, settings: settings, history: history, paste: PasteService())
+            coordinator.wireFlows()
+            weakCoordinator = coordinator
+        }
+        #expect(weakCoordinator == nil)
+    }
 }

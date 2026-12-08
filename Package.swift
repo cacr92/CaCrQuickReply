@@ -7,6 +7,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
+        .package(url: "https://github.com/pointfreeco/combine-schedulers", from: "1.0.0"),
     ],
     targets: [
         .target(
@@ -19,6 +20,7 @@ let package = Package(
             dependencies: [
                 "QuickReplyCore",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
+                .product(name: "CombineSchedulers", package: "combine-schedulers"),
             ],
             path: "Sources/QuickReply"
         ),
@@ -30,7 +32,10 @@ let package = Package(
         ),
         .testTarget(
             name: "QuickReplyAppTests",
-            dependencies: ["QuickReply"],
+            dependencies: [
+                "QuickReply",
+                .product(name: "CombineSchedulers", package: "combine-schedulers"),
+            ],
             path: "Tests/QuickReplyAppTests"
         ),
     ]

@@ -28,4 +28,24 @@ struct FuzzySearchTests {
         let latin = Phrase(title: "邮箱", content: "hello@example.com")
         #expect(FuzzySearch.score(query: "hello", phrase: latin) != nil)
     }
+
+    @Test func groupMatchesButScoresLower() throws {
+        let phrase = Phrase(title: "x", content: "y", group: "工作")
+        let score = try #require(FuzzySearch.score(query: "工作", phrase: phrase))
+        #expect(score == 40)
+    }
+
+    @Test func queryIsTrimmedAndCaseInsensitive() throws {
+        let phrase = Phrase(title: "Email", content: "Hello@Example.com")
+        let titleScore = try #require(FuzzySearch.score(query: "  EMAIL  ", phrase: phrase))
+        let contentScore = try #require(FuzzySearch.score(query: "HELLO", phrase: phrase))
+        #expect(titleScore == 100)
+        #expect(contentScore == 80)
+    }
+
+    @Test func pinyinInitialsMatchAsSubsequence() throws {
+        let phrase = Phrase(title: "工作汇报", content: "本周进展")
+        let score = try #require(FuzzySearch.score(query: "gzhb", phrase: phrase))
+        #expect(score == 30)  // initials are a subsequence of the full pinyin
+    }
 }

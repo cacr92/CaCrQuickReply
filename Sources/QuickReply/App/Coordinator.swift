@@ -1,25 +1,40 @@
 import AppKit
 import Combine
+import CombineSchedulers
 import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
 
 final class Coordinator: NSObject {
-    let store = PhraseStore()
-    let settings = SettingsStore()
-    let history = ClipboardHistory()
+    let store: PhraseStore
+    let settings: SettingsStore
+    let history: ClipboardHistory
 
     private let statusBar = StatusBarController()
-    private let paste = PasteService()
-    private let peekVM: PeekViewModel
-    private let managerVM: ManagerViewModel
-    private let panel: PanelController
+    private let paste: PasteService
+    let peekVM: PeekViewModel
+    let managerVM: ManagerViewModel
+    let panel: PanelController
     private let doubleTapMonitor = DoubleTapModifierMonitor()
     private var cancellables = Set<AnyCancellable>()
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
 
-    override init() {
+    /// Test seams: replace the modal variable prompt and time source so flows
+    /// can run deterministically. Production keeps the defaults.
+    var variablePrompt: (([String]) -> [String: String]?)?
+    var scheduler: AnySchedulerOf<DispatchQueue> = .main
+
+    init(
+        store: PhraseStore = PhraseStore(),
+        settings: SettingsStore = SettingsStore(),
+        history: ClipboardHistory = ClipboardHistory(),
+        paste: PasteService = PasteService()
+    ) {
+        self.store = store
+        self.settings = settings
+        self.history = history
+        self.paste = paste
         let peekViewModel = PeekViewModel(store: store, history: history)
         peekVM = peekViewModel
         managerVM = ManagerViewModel(store: store, settings: settings)
@@ -47,6 +62,31 @@ final class Coordinator: NSObject {
             return HotKeys.triggerDescription(settings: settings)
         }
 
+        HotKeys.installDefaultIfNeeded()
+        doubleTapMonitor.onDoubleTap = { [weak self] modifier in
+            guard let self, self.settings.doubleTapModifier == modifier else { return }
+            self.togglePeek()
+        }
+        // Register the combo first: the sink below fires immediately and must
+        // be able to unregister it when double-tap mode is active.
+        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
+            guard let self, self.settings.hotKeyTrigger == .shortcut else { return }
+            self.togglePeek()
+        }
+        settings.$hotKeyTrigger
+            .removeDuplicates()
+            .sink { [weak self] trigger in
+                self?.applyHotKeyTrigger(trigger)
+            }
+            .store(in: &cancellables)
+
+        history.start()
+        wireFlows()
+    }
+
+    /// Callback wiring only; kept out of `start()` so tests can exercise the
+    /// flows without registering global hotkeys, menus or the status item.
+    func wireFlows() {
         peekVM.onFill = { [weak self] entry, pressEnterOverride in
             self?.fill(entry, pressEnterOverride: pressEnterOverride)
         }
@@ -68,26 +108,6 @@ final class Coordinator: NSObject {
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
-
-        HotKeys.installDefaultIfNeeded()
-        doubleTapMonitor.onDoubleTap = { [weak self] modifier in
-            guard let self, self.settings.doubleTapModifier == modifier else { return }
-            self.togglePeek()
-        }
-        // Register the combo first: the sink below fires immediately and must
-        // be able to unregister it when double-tap mode is active.
-        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
-            guard let self, self.settings.hotKeyTrigger == .shortcut else { return }
-            self.togglePeek()
-        }
-        settings.$hotKeyTrigger
-            .removeDuplicates()
-            .sink { [weak self] trigger in
-                self?.applyHotKeyTrigger(trigger)
-            }
-            .store(in: &cancellables)
-
-        history.start()
     }
 
     /// Unregisters the combo while modifier taps are active so the stored
@@ -135,7 +155,7 @@ final class Coordinator: NSObject {
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
-        let clipboardText = NSPasteboard.general.string(forType: .string)
+        let clipboardText = paste.pasteboardString
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
         guard !result.customVariables.isEmpty else {
@@ -147,13 +167,19 @@ final class Coordinator: NSObject {
         // the app; remember the target app so we can hand focus back before pasting.
         let previousApp = NSWorkspace.shared.frontmostApplication
         NSApp.activate()
-        guard let values = promptForVariables(result.customVariables) else {
+        let values: [String: String]?
+        if let variablePrompt {
+            values = variablePrompt(result.customVariables)
+        } else {
+            values = promptForVariables(result.customVariables)
+        }
+        guard let values else {
             previousApp?.activate()
             return
         }
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         previousApp?.activate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+        scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             self?.performPaste(text: finalText, pressEnter: pressEnter, touchId: phrase.id)
         }
     }
@@ -161,7 +187,7 @@ final class Coordinator: NSObject {
     private func performPaste(text: String, pressEnter: Bool, touchId: UUID?) {
         panel.hide()
         // Give focus a moment to return to the previous app before ⌘V.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+        scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self else { return }
             self.paste.fill(
                 text,

@@ -86,6 +86,34 @@ struct ManagerViewModelTests {
         #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
     }
 
+    @Test func editingAfterReorderKeepsOrder() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let c = store.addNew(title: "c")
+        // The editor holds a draft copied before the move, with the old sortOrder.
+        viewModel.select(id: a.id)
+
+        viewModel.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        viewModel.titleBinding.wrappedValue = "a2"
+
+        #expect(store.phrase(id: a.id)?.title == "a2")
+        #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
+    }
+
+    @Test func selectingAnotherPhraseAfterReorderKeepsOrder() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let c = store.addNew(title: "c")
+        viewModel.select(id: a.id)
+
+        viewModel.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        viewModel.select(id: b.id)
+
+        #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
+    }
+
     @Test func importAndExportFiles() throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "一", content: "1")
@@ -133,7 +161,7 @@ struct ManagerViewModelTests {
 
     @Test func duplicateCreatesSelectedCopy() throws {
         let (viewModel, store) = try makeViewModel()
-        let original = store.addNew(title: "原标题", content: "内容", group: "工作")
+        let original = store.addNew(title: "原标题", content: "内容", group: "工作", pressEnterAfter: true)
 
         let copyId = try #require(viewModel.duplicate(id: original.id))
 
@@ -142,8 +170,64 @@ struct ManagerViewModelTests {
         #expect(copy.title == "原标题 副本")
         #expect(copy.content == "内容")
         #expect(copy.group == "工作")
+        #expect(copy.pressEnterAfter)
         #expect(viewModel.selectedId == copyId)
         #expect(viewModel.editing?.id == copyId)
+    }
+
+    @Test func saveWritesTheDraftToDisk() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        viewModel.titleBinding.wrappedValue = "保存的标题"
+        viewModel.contentBinding.wrappedValue = "保存的内容"
+
+        viewModel.save()
+
+        #expect(viewModel.statusMessage == "已保存")
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.phrases.count == 1)
+        #expect(reloaded.phrases.first?.title == "保存的标题")
+        #expect(reloaded.phrases.first?.content == "保存的内容")
+    }
+
+    @Test func toggleFavoriteUpdatesTheEditingDraft() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        let id = try #require(viewModel.editing?.id)
+
+        viewModel.toggleFavorite(id)
+
+        #expect(viewModel.editing?.isFavorite == true)
+        #expect(store.phrase(id: id)?.isFavorite == true)
+    }
+
+    @Test func deletingNonSelectedPhraseKeepsSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        let firstId = try #require(viewModel.editing?.id)
+        viewModel.newPhrase()
+        let secondId = try #require(viewModel.editing?.id)
+
+        viewModel.delete(id: firstId)
+
+        #expect(viewModel.selectedId == secondId)
+        #expect(viewModel.editing?.id == secondId)
+        #expect(store.phrase(id: firstId) == nil)
+    }
+
+    @Test func moveWithinFilterWritesBackToGlobalOrder() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a", group: "工作")
+        let b = store.addNew(title: "b", group: "生活")
+        let c = store.addNew(title: "c", group: "工作")
+
+        viewModel.filter = .group("工作")
+        #expect(viewModel.visiblePhrases.map(\.id) == [a.id, c.id])
+
+        viewModel.move(fromOffsets: IndexSet(integer: 0), toOffset: 2)
+
+        #expect(viewModel.visiblePhrases.map(\.id) == [c.id, a.id])
+        #expect(store.sortedPhrases().map(\.id) == [c.id, b.id, a.id])
     }
 
     @Test func searchSupportsPinyin() throws {
@@ -213,5 +297,25 @@ struct ManagerViewModelTests {
         #expect(viewModel.importFile(at: fixture))
         #expect(store.phrases.count == 4)
         #expect(viewModel.statusMessage == "没有新增短语（5 条已存在）")
+    }
+
+    @Test func importRejectsLegacyXLS() throws {
+        let (viewModel, store) = try makeViewModel()
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("old.xls")
+        try Data().write(to: url)
+
+        #expect(viewModel.importFile(at: url) == false)
+        #expect(viewModel.statusMessage.contains("xls"))
+        #expect(store.phrases.isEmpty)
+    }
+
+    @Test func exportFailureReportsMessage() throws {
+        let (viewModel, store) = try makeViewModel()
+        store.addNew(title: "A")
+        let url = try TestSupport.makeTempDirectory()
+            .appendingPathComponent("missing/sub/out.json")
+
+        #expect(viewModel.exportFile(to: url) == false)
+        #expect(viewModel.statusMessage.contains("导出失败"))
     }
 }

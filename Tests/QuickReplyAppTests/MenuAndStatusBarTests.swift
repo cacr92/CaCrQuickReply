@@ -1,0 +1,81 @@
+import AppKit
+import Testing
+
+@testable import QuickReply
+
+@MainActor
+struct MenuAndStatusBarTests {
+    @Test func mainMenuContainsStandardCommands() {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:))
+        )
+
+        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+        #expect(titles.contains("关于 QuickReply"))
+        #expect(titles.contains("管理短语…"))
+        #expect(titles.contains("设置…"))
+        #expect(titles.contains("退出 QuickReply"))
+        #expect(titles.contains("撤销"))
+        #expect(titles.contains("剪切"))
+        #expect(titles.contains("拷贝"))
+        #expect(titles.contains("粘贴"))
+        #expect(titles.contains("全选"))
+        #expect(titles.contains("最小化"))
+        #expect(titles.contains("关闭"))
+        #expect(NSApp.windowsMenu === NSApp.mainMenu?.items[2].submenu)
+    }
+
+    @Test func statusBarMenuUsesTriggerDescriptionAndWiresActions() {
+        _ = NSApplication.shared
+        let controller = StatusBarController()
+        controller.triggerDescription = { "搜索浮层（测试）" }
+
+        var events: [String] = []
+        controller.onToggle = { events.append("toggle") }
+        controller.onManage = { events.append("manage") }
+        controller.onSettings = { events.append("settings") }
+        controller.onOpenDataFolder = { events.append("folder") }
+        controller.onAbout = { events.append("about") }
+
+        let menu = controller.makeContextMenu()
+        let titles = menu.items.map(\.title)
+        #expect(
+            titles == [
+                "搜索浮层（测试）", "", "管理短语…", "设置…", "", "打开数据文件夹", "关于 QuickReply", "", "退出 QuickReply",
+            ])
+
+        for index in [0, 2, 3, 5, 6] {
+            invoke(menu.item(at: index))
+        }
+        #expect(events == ["toggle", "manage", "settings", "folder", "about"])
+    }
+
+    @Test func statusBarPrimaryClickInvokesToggle() {
+        _ = NSApplication.shared
+        let controller = StatusBarController()
+        var toggled = false
+        controller.onToggle = { toggled = true }
+
+        controller.button?.performClick(nil)
+
+        #expect(toggled)
+    }
+
+    private func invoke(_ item: NSMenuItem?) {
+        guard let item, let action = item.action else { return }
+        (item.target as? NSObject)?.perform(action, with: item)
+    }
+}

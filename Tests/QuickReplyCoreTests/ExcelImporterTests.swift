@@ -42,4 +42,17 @@ struct ExcelImporterTests {
             try ExcelImporter.parse(data: Data("not a zip".utf8))
         }
     }
+
+    @Test func rejectsOversizedFiles() {
+        let data = Data(count: 20 * 1024 * 1024 + 1)
+        #expect(throws: ExcelImportError.tooLarge) {
+            try ExcelImporter.parse(data: data)
+        }
+    }
+
+    @Test func rejectsWorkbookWithoutPhrases() throws {
+        #expect(throws: ExcelImportError.empty) {
+            try ExcelImporter.parse(data: try fixture("empty"))
+        }
+    }
 }

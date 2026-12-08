@@ -39,7 +39,7 @@ final class StatusBarController: NSObject {
         return item
     }
 
-    private func makeContextMenu() -> NSMenu {
+    func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
         let showTitle = triggerDescription()
 

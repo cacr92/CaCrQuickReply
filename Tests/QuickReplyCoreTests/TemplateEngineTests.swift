@@ -48,4 +48,22 @@ struct TemplateEngineTests {
         #expect(result.text == "没有变量")
         #expect(result.customVariables.isEmpty)
     }
+
+    @Test func missingValuesStayReportedAndUntouched() {
+        let result = TemplateEngine.expand("{a}{b}", values: ["a": "1"])
+        #expect(result.text == "1{b}")
+        #expect(result.customVariables == ["b"])
+    }
+
+    @Test func replacementValuesAreNotExpandedAgain() {
+        let result = TemplateEngine.expand("{a}", values: ["a": "{date}"])
+        #expect(result.text == "{date}")
+        #expect(result.customVariables.isEmpty)
+    }
+
+    @Test func unmatchedBracesAreLeftAlone() {
+        let result = TemplateEngine.expand("{} {未闭合")
+        #expect(result.text == "{} {未闭合")
+        #expect(result.customVariables.isEmpty)
+    }
 }

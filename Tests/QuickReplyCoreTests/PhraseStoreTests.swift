@@ -121,4 +121,63 @@ struct PhraseStoreTests {
         #expect(store.phrases.count == 3)
         #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path))
     }
+
+    @Test func addAssignsNextOrderButKeepsExplicitOrder() throws {
+        let store = try makeStore()
+        store.addNew(title: "a")
+        let explicit = Phrase(title: "explicit", sortOrder: 50)
+        store.add(explicit)
+        let next = store.addNew(title: "next")
+
+        #expect(store.phrase(id: explicit.id)?.sortOrder == 50)
+        #expect(store.phrase(id: next.id)?.sortOrder == 51)
+        #expect(store.sortedPhrases().map(\.title) == ["a", "explicit", "next"])
+    }
+
+    @Test func moveKeepsFilteredSubsetSlots() throws {
+        let store = try makeStore()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let c = store.addNew(title: "c")
+        let d = store.addNew(title: "d")
+
+        // Reorder only b and d, as a filtered list would: their slots swap.
+        store.move(fromOffsets: IndexSet(integer: 0), toOffset: 2, within: [b.id, d.id])
+
+        #expect(store.sortedPhrases().map(\.id) == [a.id, d.id, c.id, b.id])
+    }
+
+    @Test func unknownIdsAreIgnored() throws {
+        let store = try makeStore()
+        let phrase = store.addNew(title: "a")
+        let ghost = UUID()
+
+        store.update(Phrase(id: ghost, title: "ghost"))
+        store.delete(id: ghost)
+        store.toggleFavorite(id: ghost)
+        store.touch(id: ghost)
+        store.move(fromOffsets: IndexSet(integer: 0), toOffset: 1, within: [])
+
+        #expect(store.phrases.count == 1)
+        #expect(store.phrase(id: phrase.id)?.title == "a")
+        #expect(store.phrase(id: ghost) == nil)
+    }
+
+    @Test func groupsTrimWhitespaceAndDropBlanks() throws {
+        let store = try makeStore()
+        store.addNew(title: "a", group: "  工作  ")
+        store.addNew(title: "b", group: "   ")
+
+        #expect(store.groups == ["工作"])
+    }
+
+    @Test func supportDirectoryOverrideKeepsUITestDataOutOfProduction() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = PhraseStore.defaultFileURL(environment: ["QUICKREPLY_SUPPORT_DIR": dir.path])
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        #expect(url.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL)
+        #expect(url.lastPathComponent == "phrases.json")
+        #expect(FileManager.default.fileExists(atPath: dir.path))
+    }
 }

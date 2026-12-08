@@ -472,6 +472,12 @@ struct ManagerView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            Button("保存") {
+                viewModel.save()
+            }
+            .controlSize(.small)
+            .keyboardShortcut("s", modifiers: .command)
+            .help("保存当前短语（⌘S）")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

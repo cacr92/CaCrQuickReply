@@ -24,6 +24,16 @@ final class FloatingPanel: NSPanel {
     }
 }
 
+enum PanelKeyAction: Equatable {
+    case up
+    case down
+    case enter
+    case commandEnter
+    case quickFill(Int)
+    case escape
+    case passThrough
+}
+
 final class PanelController {
     let panel: FloatingPanel
 
@@ -61,37 +71,56 @@ final class PanelController {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel.isVisible else { return event }
             // Don't steal keys while an input method is composing (e.g. Chinese IME).
-            if let editor = self.panel.firstResponder as? NSTextView, editor.hasMarkedText() {
+            let isComposing = (self.panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+            switch Self.action(
+                forKeyCode: event.keyCode,
+                flags: event.modifierFlags,
+                isComposing: isComposing
+            ) {
+            case .up:
+                self.onUp?()
+                return nil
+            case .down:
+                self.onDown?()
+                return nil
+            case .enter:
+                self.onEnter?()
+                return nil
+            case .commandEnter:
+                self.onCommandEnter?()
+                return nil
+            case .quickFill(let index):
+                self.onQuickFill?(index)
+                return nil
+            case .escape:
+                self.onEscape?()
+                return nil
+            case .passThrough:
                 return event
             }
+        }
+    }
 
-            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if flags == .command {
-                if event.keyCode == 36 || event.keyCode == 76 {
-                    self.onCommandEnter?()
-                    return nil  // ⌘Return
-                }
-                if let index = Self.quickFillKeys[event.keyCode] {
-                    self.onQuickFill?(index)
-                    return nil  // ⌘1–⌘9
-                }
-            }
+    /// Pure key mapping so the panel's shortcuts are testable without events.
+    static func action(
+        forKeyCode keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        isComposing: Bool
+    ) -> PanelKeyAction {
+        guard !isComposing else { return .passThrough }
 
-            switch event.keyCode {
-            case 53:
-                self.onEscape?()
-                return nil  // Esc
-            case 125:
-                self.onDown?()
-                return nil  // ↓
-            case 126:
-                self.onUp?()
-                return nil  // ↑
-            case 36, 76:
-                self.onEnter?()
-                return nil  // Return / keypad Enter
-            default: return event
-            }
+        let flags = flags.intersection([.command, .option, .control, .shift])
+        if flags == .command {
+            if keyCode == 36 || keyCode == 76 { return .commandEnter }  // ⌘Return
+            if let index = quickFillKeys[keyCode] { return .quickFill(index) }  // ⌘1–⌘9
+        }
+
+        switch keyCode {
+        case 53: return .escape
+        case 125: return .down
+        case 126: return .up
+        case 36, 76: return .enter  // Return / keypad Enter
+        default: return .passThrough
         }
     }
 

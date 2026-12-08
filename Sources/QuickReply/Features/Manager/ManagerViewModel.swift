@@ -116,6 +116,14 @@ final class ManagerViewModel: ObservableObject {
         persistDraftIfNeeded()
     }
 
+    /// Explicit save for the toolbar button; edits already persist on change,
+    /// so this only rewrites the file and confirms.
+    func save() {
+        commitDraft()
+        store.save()
+        statusMessage = "已保存"
+    }
+
     func newPhrase() {
         commitDraft()
         let phrase = store.addNew(
@@ -174,8 +182,17 @@ final class ManagerViewModel: ObservableObject {
     }
 
     private func persistDraftIfNeeded() {
-        guard let editing, store.phrase(id: editing.id) != editing else { return }
-        store.update(editing)
+        guard let draft = editing, let stored = store.phrase(id: draft.id) else { return }
+        // Only the editable fields belong to the draft; writing the whole phrase
+        // would restore a stale sortOrder/isFavorite after a drag reorder or a
+        // toolbar toggle.
+        var merged = stored
+        merged.title = draft.title
+        merged.content = draft.content
+        merged.group = draft.group
+        merged.pressEnterAfter = draft.pressEnterAfter
+        guard merged != stored else { return }
+        store.update(merged)
     }
 
     // MARK: - Import / Export (callers own the file dialogs)

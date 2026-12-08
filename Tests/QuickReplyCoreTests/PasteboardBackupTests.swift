@@ -33,4 +33,24 @@ struct PasteboardBackupTests {
         backup.restore(to: pasteboard)
         #expect(pasteboard.string(forType: .string) == nil)
     }
+
+    @Test func restoresEveryItemAndType() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        let first = NSPasteboardItem()
+        first.setString("plain", forType: .string)
+        first.setData(Data([1, 2, 3]), forType: .png)
+        let second = NSPasteboardItem()
+        second.setString("second", forType: .string)
+        pasteboard.writeObjects([first, second])
+
+        let backup = PasteboardBackup.capture(from: pasteboard)
+        pasteboard.clearContents()
+        backup.restore(to: pasteboard)
+
+        let items = try #require(pasteboard.pasteboardItems)
+        #expect(items.count == 2)
+        #expect(items.map { $0.string(forType: .string) } == ["plain", "second"])
+        #expect(items.first?.data(forType: .png) == Data([1, 2, 3]))
+    }
 }

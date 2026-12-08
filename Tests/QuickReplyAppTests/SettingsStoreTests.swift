@@ -1,0 +1,28 @@
+import Foundation
+import Testing
+@testable import QuickReply
+
+struct SettingsStoreTests {
+    @Test func readsDefaults() {
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "com.cacr92.quickreply.tests.\(UUID().uuidString)")!)
+        #expect(store.restoreClipboard == true)
+        #expect(store.pressEnterByDefault == false)
+        #expect(abs(store.restoreDelay - 0.25) < 0.0001)
+    }
+
+    @Test func persistsChanges() {
+        let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = SettingsStore(defaults: defaults)
+        store.restoreClipboard = false
+        store.pressEnterByDefault = true
+        store.restoreDelay = 0.4
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.restoreClipboard == false)
+        #expect(reloaded.pressEnterByDefault == true)
+        #expect(abs(reloaded.restoreDelay - 0.4) < 0.0001)
+    }
+}

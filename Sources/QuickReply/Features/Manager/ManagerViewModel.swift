@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import AppKit
 import Combine
 import QuickReplyCore
 
@@ -86,13 +85,7 @@ final class ManagerViewModel: ObservableObject {
         statusMessage = ""
     }
 
-    func deletePhrase(_ id: UUID) {
-        let alert = NSAlert()
-        alert.messageText = "删除这条短语？"
-        alert.informativeText = "删除后无法恢复。"
-        alert.addButton(withTitle: "删除")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+    func delete(id: UUID) {
         store.delete(id: id)
         if selectedId == id {
             editing = nil
@@ -118,13 +111,10 @@ final class ManagerViewModel: ObservableObject {
         return nil
     }
 
-    // MARK: - Import / Export
+    // MARK: - Import / Export (callers own the file dialogs)
 
-    func importFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json, .plainText]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+    @discardableResult
+    func importFile(at url: URL) -> Bool {
         do {
             let data = try Data(contentsOf: url)
             let added: Int
@@ -134,22 +124,23 @@ final class ManagerViewModel: ObservableObject {
                 added = store.importLines(String(decoding: data, as: UTF8.self))
             }
             statusMessage = "已导入 \(added) 条短语"
+            return true
         } catch {
             statusMessage = "导入失败：\(error.localizedDescription)"
+            return false
         }
     }
 
-    func exportFile() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "QuickReply短语.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+    @discardableResult
+    func exportFile(to url: URL) -> Bool {
         do {
             let data = try store.exportJSON()
             try data.write(to: url, options: .atomic)
             statusMessage = "已导出到 \(url.lastPathComponent)"
+            return true
         } catch {
             statusMessage = "导出失败：\(error.localizedDescription)"
+            return false
         }
     }
 

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import KeyboardShortcuts
 import QuickReplyCore
 
 final class Coordinator {
@@ -9,12 +10,10 @@ final class Coordinator {
 
     private let statusBar = StatusBarController()
     private let paste = PasteService()
-    private let hotKeys = HotKeyManager()
     private let peekVM: PeekViewModel
     private let panel: PanelController
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var isRevertingHotKey = false
 
     init() {
         let peekViewModel = PeekViewModel(store: store, history: history)
@@ -40,14 +39,12 @@ final class Coordinator {
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
 
-        settings.onHotKeyChanged = { [weak self] code, modifiers, _ in
-            self?.applyHotKey(code: code, modifiers: modifiers)
+        HotKeys.installDefaultIfNeeded()
+        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
+            self?.togglePeek()
         }
 
         history.start()
-        _ = hotKeys.register(keyCode: settings.hotKeyCode, modifiers: settings.hotKeyModifiers) { [weak self] in
-            self?.togglePeek()
-        }
     }
 
     // MARK: - Peek panel
@@ -186,34 +183,13 @@ final class Coordinator {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    // MARK: - Hot key
-
-    private func applyHotKey(code: UInt32, modifiers: UInt32) {
-        guard !isRevertingHotKey else { return }
-        let succeeded = hotKeys.register(keyCode: code, modifiers: modifiers) { [weak self] in
-            self?.togglePeek()
-        }
-        if succeeded {
-            settings.markHotKeyValid()
-        } else {
-            isRevertingHotKey = true
-            settings.revertHotKey()
-            isRevertingHotKey = false
-            let alert = NSAlert()
-            alert.messageText = "快捷键不可用"
-            alert.informativeText = "这个组合可能已被其他应用占用，请换一个。"
-            alert.addButton(withTitle: "好")
-            alert.runModal()
-        }
-    }
-
     // MARK: - Permissions
 
     private func showPermissionGuide() {
         let previousApp = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.messageText = "需要“辅助功能”权限"
-        alert.informativeText = "QuickReply需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
+        alert.informativeText = "QuickReply 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         NSApp.activate()

@@ -1,28 +1,29 @@
-import XCTest
 import AppKit
+import Testing
 import QuickReplyCore
 
-final class PasteboardBackupTests: XCTestCase {
+@MainActor
+struct PasteboardBackupTests {
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
     }
 
-    func testCaptureAndRestore() {
+    @Test func captureAndRestore() {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()
         pasteboard.setString("原始内容", forType: .string)
 
         let backup = PasteboardBackup.capture(from: pasteboard)
-        XCTAssertFalse(backup.isEmpty)
+        #expect(!backup.isEmpty)
 
         pasteboard.clearContents()
         pasteboard.setString("临时内容", forType: .string)
 
         backup.restore(to: pasteboard)
-        XCTAssertEqual(pasteboard.string(forType: .string), "原始内容")
+        #expect(pasteboard.string(forType: .string) == "原始内容")
     }
 
-    func testRestoreEmptyBackupClearsPasteboard() {
+    @Test func restoreEmptyBackupClearsPasteboard() {
         let pasteboard = makePasteboard()
         let backup = PasteboardBackup.capture(from: pasteboard)
 
@@ -30,6 +31,6 @@ final class PasteboardBackupTests: XCTestCase {
         pasteboard.setString("临时", forType: .string)
 
         backup.restore(to: pasteboard)
-        XCTAssertNil(pasteboard.string(forType: .string))
+        #expect(pasteboard.string(forType: .string) == nil)
     }
 }

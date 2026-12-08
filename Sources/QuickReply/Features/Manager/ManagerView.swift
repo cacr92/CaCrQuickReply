@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import QuickReplyCore
 
@@ -63,13 +64,13 @@ struct ManagerView: View {
                 }
                 .help("新增短语")
                 Button {
-                    viewModel.importFile()
+                    chooseImportFile()
                 } label: {
                     Image(systemName: "square.and.arrow.down")
                 }
                 .help("导入（JSON / 纯文本，每行一条）")
                 Button {
-                    viewModel.exportFile()
+                    chooseExportFile()
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
@@ -95,7 +96,7 @@ struct ManagerView: View {
                             viewModel.toggleFavorite(phrase.id)
                         }
                         Button("删除", role: .destructive) {
-                            viewModel.deletePhrase(phrase.id)
+                            confirmDelete(id: phrase.id)
                         }
                     }
                 }
@@ -140,7 +141,7 @@ struct ManagerView: View {
                     .keyboardShortcut("s", modifiers: .command)
                     Button("删除", role: .destructive) {
                         if let id = viewModel.selectedId {
-                            viewModel.deletePhrase(id)
+                            confirmDelete(id: id)
                         }
                     }
                     Spacer()
@@ -156,5 +157,33 @@ struct ManagerView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    // MARK: - Dialogs (UI belongs in the view; the view model stays testable)
+
+    private func confirmDelete(id: UUID) {
+        let alert = NSAlert()
+        alert.messageText = "删除这条短语？"
+        alert.informativeText = "删除后无法恢复。"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        viewModel.delete(id: id)
+    }
+
+    private func chooseImportFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json, .plainText]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        viewModel.importFile(at: url)
+    }
+
+    private func chooseExportFile() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "QuickReply 短语.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        viewModel.exportFile(to: url)
     }
 }

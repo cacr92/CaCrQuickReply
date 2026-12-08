@@ -4,15 +4,21 @@ import Combine
 final class ClipboardHistory: ObservableObject {
     @Published private(set) var items: [String] = []
 
+    private let pasteboard: NSPasteboard
     private var timer: Timer?
-    private var lastChangeCount = NSPasteboard.general.changeCount
+    private var lastChangeCount: Int
     private var suppressUntil = Date.distantPast
     private let maxItems = 50
+
+    init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+        lastChangeCount = pasteboard.changeCount
+    }
 
     func start() {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
-            self?.poll()
+            self?.refresh()
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -24,8 +30,9 @@ final class ClipboardHistory: ObservableObject {
         suppressUntil = Date().addingTimeInterval(seconds)
     }
 
-    private func poll() {
-        let pasteboard = NSPasteboard.general
+    /// Polls the pasteboard for new content. Internal so tests can drive it
+    /// without a run loop.
+    func refresh() {
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChangeCount else { return }
         lastChangeCount = changeCount

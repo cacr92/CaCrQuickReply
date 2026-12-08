@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="QuickReply — Menu bar quick phrases for macOS">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F172A"/>
+      <stop offset="1" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#34D399"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="18" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="300" rx="0" fill="url(#bg)"/>
+
+  <!-- subtle grid dots -->
+  <g fill="#FFFFFF" opacity="0.05">
+    <circle cx="80" cy="40" r="2"/><circle cx="200" cy="40" r="2"/><circle cx="320" cy="40" r="2"/><circle cx="440" cy="40" r="2"/><circle cx="560" cy="40" r="2"/><circle cx="680" cy="40" r="2"/><circle cx="800" cy="40" r="2"/><circle cx="920" cy="40" r="2"/><circle cx="1040" cy="40" r="2"/><circle cx="1160" cy="40" r="2"/>
+    <circle cx="80" cy="260" r="2"/><circle cx="200" cy="260" r="2"/><circle cx="320" cy="260" r="2"/><circle cx="440" cy="260" r="2"/><circle cx="560" cy="260" r="2"/><circle cx="680" cy="260" r="2"/><circle cx="800" cy="260" r="2"/><circle cx="920" cy="260" r="2"/><circle cx="1040" cy="260" r="2"/><circle cx="1160" cy="260" r="2"/>
+  </g>
+
+  <!-- icon: speech bubble -->
+  <g transform="translate(120, 88)" filter="url(#glow)">
+    <rect x="0" y="0" width="124" height="124" rx="30" fill="#1E293B" stroke="url(#accent)" stroke-width="5"/>
+    <path d="M38 44 h48 a10 10 0 0 1 10 10 v22 a10 10 0 0 1 -10 10 h-26 l-16 14 v-14 h-6 a10 10 0 0 1 -10 -10 v-22 a10 10 0 0 1 10 -10 z" fill="url(#accent)"/>
+    <circle cx="50" cy="65" r="5" fill="#0F172A"/>
+    <circle cx="64" cy="65" r="5" fill="#0F172A"/>
+    <circle cx="78" cy="65" r="5" fill="#0F172A"/>
+  </g>
+
+  <!-- title -->
+  <text x="292" y="150" font-family="'SF Pro Display', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="76" font-weight="700" fill="#F8FAFC" letter-spacing="-1">QuickReply</text>
+
+  <!-- subtitle -->
+  <text x="294" y="196" font-family="'SF Pro Text', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="28" fill="#94A3B8">Menu bar quick phrases for macOS · 一点即填</text>
+
+  <!-- pills -->
+  <g font-family="'SF Pro Text', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#CBD5E1">
+    <g transform="translate(294, 224)">
+      <rect x="0" y="0" width="150" height="38" rx="19" fill="#FFFFFF" opacity="0.06"/>
+      <rect x="0.5" y="0.5" width="149" height="37" rx="18.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text x="75" y="25" text-anchor="middle">⌥⌘Space 唤起</text>
+    </g>
+    <g transform="translate(458, 224)">
+      <rect x="0" y="0" width="150" height="38" rx="19" fill="#FFFFFF" opacity="0.06"/>
+      <rect x="0.5" y="0.5" width="149" height="37" rx="18.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text x="75" y="25" text-anchor="middle">拼音搜索</text>
+    </g>
+    <g transform="translate(622, 224)">
+      <rect x="0" y="0" width="150" height="38" rx="19" fill="#FFFFFF" opacity="0.06"/>
+      <rect x="0.5" y="0.5" width="149" height="37" rx="18.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text x="75" y="25" text-anchor="middle">变量模板</text>
+    </g>
+  </g>
+
+  <!-- right accent arc -->
+  <g opacity="0.5">
+    <circle cx="1180" cy="80" r="120" fill="none" stroke="url(#accent)" stroke-width="2" opacity="0.35"/>
+    <circle cx="1180" cy="80" r="80" fill="none" stroke="url(#accent)" stroke-width="2" opacity="0.2"/>
+  </g>
+</svg>

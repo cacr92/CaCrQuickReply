@@ -1,0 +1,129 @@
+import Foundation
+import AppKit
+import Testing
+import QuickReplyCore
+@testable import QuickReply
+
+@MainActor
+struct PeekViewModelTests {
+    @Test func favoritesSortFirst() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "普通", content: "one")
+        let favorite = store.addNew(title: "收藏", content: "two")
+        store.toggleFavorite(id: favorite.id)
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        #expect(viewModel.entries.count == 2)
+        guard case .phrase(let first) = viewModel.entries.first else {
+            Issue.record("first entry should be a phrase")
+            return
+        }
+        #expect(first.id == favorite.id)
+    }
+
+    @Test func filterByFavoritesGroupAndRecent() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A", content: "aaa")
+        let b = store.addNew(title: "B", content: "bbb", group: "工作")
+        store.toggleFavorite(id: a.id)
+        store.touch(id: b.id)
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+
+        viewModel.filter = .favorites
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.filter = .group("工作")
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.filter = .recent
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.filter = .all
+        #expect(viewModel.entries.count == 2)
+    }
+
+    @Test func searchesChinesePinyinAndLatin() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "问候", content: "您好，请问有什么可以帮您？")
+        store.addNew(title: "邮箱", content: "hello@example.com")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+
+        viewModel.searchText = "您好"
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.searchText = "nihao"
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.searchText = "hello"
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.searchText = "zzzz"
+        #expect(viewModel.entries.isEmpty)
+    }
+
+    @Test func selectionMovesAndClamps() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "A", content: "a")
+        store.addNew(title: "B", content: "b")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        #expect(viewModel.selectionIndex == 0)
+        viewModel.moveSelection(1)
+        #expect(viewModel.selectionIndex == 1)
+        viewModel.moveSelection(1) // clamps at the last entry
+        #expect(viewModel.selectionIndex == 1)
+        viewModel.moveSelection(-5)
+        #expect(viewModel.selectionIndex == 0)
+    }
+
+    @Test func confirmSelectionEmitsEntry() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "A", content: "a")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        var received: PeekEntry?
+        viewModel.onFill = { received = $0 }
+        viewModel.confirmSelection()
+
+        guard case .phrase(let phrase)? = received else {
+            Issue.record("expected a phrase entry")
+            return
+        }
+        #expect(phrase.title == "A")
+    }
+
+    @Test func clipboardFilterListsHistory() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        pasteboard.clearContents()
+        pasteboard.setString("复制来的文字", forType: .string)
+        history.refresh()
+
+        let store = try TestSupport.makeStore()
+        let viewModel = PeekViewModel(store: store, history: history)
+        viewModel.filter = .clipboard
+
+        #expect(viewModel.entries.count == 1)
+        guard case .clipboard(let text) = viewModel.entries.first else {
+            Issue.record("expected a clipboard entry")
+            return
+        }
+        #expect(text == "复制来的文字")
+    }
+
+    @Test func resetClearsSearchFilterAndSelection() throws {
+        let store = try TestSupport.makeStore()
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        viewModel.searchText = "x"
+        viewModel.filter = .favorites
+        viewModel.selectionIndex = 1
+
+        viewModel.reset()
+
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.filter == .all)
+        #expect(viewModel.selectionIndex == 0)
+    }
+}

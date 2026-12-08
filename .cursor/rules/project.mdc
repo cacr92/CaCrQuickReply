@@ -1,0 +1,13 @@
+---
+description: QuickReply 项目规则（架构、命令、关键行为约束、测试与 Git 约定）
+alwaysApply: true
+---
+
+完整项目规则见仓库根目录 `CLAUDE.md`，以下为要点：
+
+- 技术栈：Swift + SwiftUI/AppKit，macOS 14+，SwiftPM（tools-version 5.9）。业务逻辑放 `Sources/QuickReplyCore` 或 ViewModel，View 只做展示与系统弹窗。
+- 命令：`swift build`、`swift test`（必须全绿再提交）、`./build.sh` 打包 `build/QuickReply.app`。
+- 全局热键用 KeyboardShortcuts 库（Recorder + onKeyUp），不要手写 Carbon 热键。
+- 填入时序不可改：隐藏浮层 → ~120ms → 备份/写剪贴板 → ⌘V →（可选）回车 → 延时还原。浮层为 nonactivatingPanel，不得激活 App；模拟按键需要辅助功能权限，先 `CGPreflightPostEventAccess()` 检查并引导授权。
+- 测试用 Swift Testing（`@Test`/`#expect`），隔离临时目录/独立 UserDefaults/私有 NSPasteboard；新增非平凡逻辑必须带测试。
+- Git：`main` 分支，中文 Conventional Commits（feat/fix/refactor/test/docs/chore），保持与 origin 一致。

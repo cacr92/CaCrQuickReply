@@ -1,89 +1,20 @@
 import Foundation
 import SwiftUI
 import AppKit
-import Combine
 import CoreGraphics
-import Carbon
 import ServiceManagement
-
-final class HotKeyRecorder: ObservableObject {
-    @Published var isRecording = false
-
-    private var monitor: Any?
-    private var onRecord: ((UInt32, UInt32, String) -> Void)?
-
-    func start(onRecord: @escaping (UInt32, UInt32, String) -> Void) {
-        guard !isRecording else { return }
-        self.onRecord = onRecord
-        isRecording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isRecording else { return event }
-            if event.keyCode == 53 { // Esc cancels recording
-                self.stop()
-                return nil
-            }
-            let carbon = Self.carbonModifiers(from: event.modifierFlags)
-            guard carbon != 0 else {
-                NSSound.beep()
-                return nil
-            }
-            let display = Self.displayString(for: event)
-            self.onRecord?(UInt32(event.keyCode), carbon, display)
-            self.stop()
-            return nil
-        }
-    }
-
-    func stop() {
-        isRecording = false
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-    }
-
-    private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
-        var result: UInt32 = 0
-        if flags.contains(.command) { result |= UInt32(cmdKey) }
-        if flags.contains(.option) { result |= UInt32(optionKey) }
-        if flags.contains(.control) { result |= UInt32(controlKey) }
-        if flags.contains(.shift) { result |= UInt32(shiftKey) }
-        return result
-    }
-
-    private static func displayString(for event: NSEvent) -> String {
-        var parts = ""
-        if event.modifierFlags.contains(.control) { parts += "⌃" }
-        if event.modifierFlags.contains(.option) { parts += "⌥" }
-        if event.modifierFlags.contains(.shift) { parts += "⇧" }
-        if event.modifierFlags.contains(.command) { parts += "⌘" }
-        let key = event.charactersIgnoringModifiers?.uppercased() ?? "?"
-        return parts + (key == " " ? "Space" : key)
-    }
-}
+import KeyboardShortcuts
 
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
-    @StateObject private var recorder = HotKeyRecorder()
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var permissionGranted = CGPreflightPostEventAccess()
 
     var body: some View {
         Form {
             Section("全局快捷键") {
-                HStack {
-                    Text(recorder.isRecording ? "请按下新的组合键…" : settings.hotKeyDisplay)
-                        .font(.system(.body, design: .monospaced))
-                    Spacer()
-                    Button(recorder.isRecording ? "取消" : "录制") {
-                        if recorder.isRecording {
-                            recorder.stop()
-                        } else {
-                            recorder.start { code, modifiers, display in
-                                settings.setHotKey(code: code, modifiers: modifiers, display: display)
-                            }
-                        }
-                    }
-                }
-                Text("用于在任意应用中唤起搜索浮层。")
+                KeyboardShortcuts.Recorder("唤起搜索浮层：", name: .togglePeek)
+                Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -4,7 +4,7 @@
 
 ## 项目概述
 
-QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或按全局热键（默认 ⌥⌘Space）唤起搜索浮层，把常用短语填入**当前焦点所在的输入框**。技术栈：Swift + SwiftUI/AppKit，SwiftPM（tools-version 5.9，Swift 5 语言模式），最低 macOS 14。无 Xcode 工程文件，全部通过命令行构建。
+QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或按全局热键（默认 ⌃⌥Space）唤起搜索浮层，把常用短语填入**当前焦点所在的输入框**。技术栈：Swift + SwiftUI/AppKit，SwiftPM（tools-version 5.9，Swift 5 语言模式），最低 macOS 14。无 Xcode 工程文件，全部通过命令行构建。
 
 ## 第一原则：成熟方案优先，禁止重复造轮子
 
@@ -25,6 +25,7 @@ QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或�
 | 测试框架 | Swift Testing（`@Test`/`#expect`/`#require`） | 新增 XCTest 用例 |
 | 格式 / 静态检查 | Apple 官方 `swift format`（配置见 `.swift-format`） | 未格式化的提交、自写 lint 脚本 |
 | 持久化 | Codable + JSON 原子写入 | 手写解析器 |
+| Excel 导入 | CoreXLSX | 手写 zip 解压 / XML 解析 |
 | 填入 | NSPasteboard + PasteboardBackup + CGEvent 模拟 ⌘V | 轮询焦点控件等不可靠方案 |
 | 拼音 | `CFStringTransform` | 自带拼音表 |
 | 登录启动 | SMAppService | 手写 LaunchAgent plist |
@@ -51,7 +52,7 @@ open build/QuickReply.app                      # 启动（菜单栏图标，无 
 swift format --in-place --recursive Sources Tests
 ```
 
-依赖只有 KeyboardShortcuts，首次构建由 SwiftPM 自动解析。构建产物在 `.build/` 与 `build/`，均已 gitignore。
+依赖只有 KeyboardShortcuts 与 CoreXLSX，首次构建由 SwiftPM 自动解析。构建产物在 `.build/` 与 `build/`，均已 gitignore。
 
 ## 工程结构
 

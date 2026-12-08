@@ -1,0 +1,42 @@
+import Foundation
+import KeyboardShortcuts
+import Testing
+
+@testable import QuickReply
+
+@MainActor
+struct HotKeysTests {
+    private func makeDefaults() -> UserDefaults {
+        UserDefaults(suiteName: "com.cacr92.quickreply.tests.\(UUID().uuidString)")!
+    }
+
+    @Test func installsDefaultOnFirstLaunch() {
+        let defaults = makeDefaults()
+        var shortcut: KeyboardShortcuts.Shortcut?
+        HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == HotKeys.defaultShortcut)
+    }
+
+    @Test func keepsExistingShortcutOnFirstLaunch() {
+        let defaults = makeDefaults()
+        let custom = KeyboardShortcuts.Shortcut(.k, modifiers: [.option, .command])
+        var shortcut: KeyboardShortcuts.Shortcut? = custom
+        HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == custom)
+    }
+
+    @Test func migratesLegacyFinderConflictOnce() {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: "didInstallDefaultHotKey")
+        var shortcut: KeyboardShortcuts.Shortcut? = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
+
+        HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == HotKeys.defaultShortcut)
+
+        // A later custom choice must survive future launches.
+        let custom = KeyboardShortcuts.Shortcut(.k, modifiers: [.option, .command])
+        shortcut = custom
+        HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == custom)
+    }
+}

@@ -6,10 +6,12 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
+        .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
     ],
     targets: [
         .target(
             name: "QuickReplyCore",
+            dependencies: ["CoreXLSX"],
             path: "Sources/QuickReplyCore"
         ),
         .executableTarget(
@@ -23,7 +25,8 @@ let package = Package(
         .testTarget(
             name: "QuickReplyCoreTests",
             dependencies: ["QuickReplyCore"],
-            path: "Tests/QuickReplyCoreTests"
+            path: "Tests/QuickReplyCoreTests",
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "QuickReplyAppTests",

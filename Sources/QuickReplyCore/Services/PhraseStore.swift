@@ -1,6 +1,16 @@
 import Combine
 import Foundation
 
+public struct ImportSummary: Equatable {
+    public let added: Int
+    public let skipped: Int
+
+    public init(added: Int, skipped: Int) {
+        self.added = added
+        self.skipped = skipped
+    }
+}
+
 public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
 
@@ -163,6 +173,36 @@ public final class PhraseStore: ObservableObject {
         }
         if added > 0 { save() }
         return added
+    }
+
+    /// Appends phrases that are not already present (title + content + group),
+    /// so importing the same Excel export twice doesn't create duplicates.
+    @discardableResult
+    public func importUnique(_ newPhrases: [Phrase]) -> ImportSummary {
+        var keys = Set(phrases.map(Self.identityKey))
+        var maxOrder = phrases.map(\.sortOrder).max() ?? 0
+        var added = 0
+        var skipped = 0
+        for var phrase in newPhrases {
+            let key = Self.identityKey(phrase)
+            guard !keys.contains(key) else {
+                skipped += 1
+                continue
+            }
+            keys.insert(key)
+            maxOrder += 1
+            phrase.sortOrder = maxOrder
+            phrases.append(phrase)
+            added += 1
+        }
+        if added > 0 { save() }
+        return ImportSummary(added: added, skipped: skipped)
+    }
+
+    private static func identityKey(_ phrase: Phrase) -> String {
+        let title = phrase.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = (phrase.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(title)\u{1F}\(phrase.content)\u{1F}\(group)"
     }
 
     // MARK: - Persistence

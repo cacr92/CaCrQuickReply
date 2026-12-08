@@ -7,11 +7,17 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
+    var onOpenDataFolder: () -> Void = {}
+    var onClearClipboardHistory: () -> Void = {}
+
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchError: String?
     @State private var permissionGranted = CGPreflightPostEventAccess()
 
     var body: some View {
         Form {
+            appHeader
+
             Section("全局快捷键") {
                 KeyboardShortcuts.Recorder("唤起搜索浮层：", name: .togglePeek)
                 Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
@@ -34,8 +40,10 @@ struct SettingsView: View {
             }
 
             Section("启动") {
-                Toggle("登录时启动", isOn: $launchAtLogin)
+                Toggle("登录时自动启动", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in
+                        guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
+                        launchError = nil
                         do {
                             if enabled {
                                 try SMAppService.mainApp.register()
@@ -44,44 +52,116 @@ struct SettingsView: View {
                             }
                         } catch {
                             launchAtLogin = SMAppService.mainApp.status == .enabled
+                            launchError = "设置失败：\(error.localizedDescription)"
                         }
                     }
+                if let launchError {
+                    Text(launchError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
 
             Section("权限") {
-                HStack {
-                    Text(permissionGranted ? "辅助功能权限：已授权" : "辅助功能权限：未授权")
+                HStack(spacing: 8) {
+                    Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(permissionGranted ? Color.green : Color.orange)
+                    Text(permissionGranted ? "辅助功能权限：已授权" : "辅助功能权限：未授权")
                     Spacer()
                     Button("重新检测") {
                         permissionGranted = CGPreflightPostEventAccess()
                     }
-                    Button("打开系统设置") {
-                        if let url = URL(
-                            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                        {
-                            NSWorkspace.shared.open(url)
+                    if !permissionGranted {
+                        Button("请求权限") {
+                            permissionGranted = CGRequestPostEventAccess()
                         }
                     }
+                    Button("打开系统设置") {
+                        openAccessibilitySettings()
+                    }
                 }
-                Text("“填入”功能需要辅助功能权限。修改授权后回到这里点“重新检测”。")
+                Text("填入功能通过模拟 ⌘V 实现，需要辅助功能权限。授权后回到这里点“重新检测”即可生效。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("数据") {
+                HStack {
+                    Button("打开数据文件夹") {
+                        onOpenDataFolder()
+                    }
+                    Spacer()
+                    Button("清空剪贴板历史", role: .destructive) {
+                        confirmClearClipboardHistory()
+                    }
+                }
+                Text("短语保存在本地 phrases.json；剪贴板历史仅存于内存，退出应用后清空。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section("关于") {
-                LabeledContent(
-                    "版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                LabeledContent("版本", value: appVersion)
+                LabeledContent("项目主页") {
+                    Link(
+                        "github.com/cacr92/QuickReply",
+                        destination: URL(string: "https://github.com/cacr92/QuickReply")!)
+                }
                 Text("QuickReply — 快捷短语，一点即填")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 560)
+        .frame(width: 480, height: 620)
         .onAppear {
             permissionGranted = CGPreflightPostEventAccess()
             launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private var appHeader: some View {
+        Section {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("QuickReply")
+                        .font(.system(size: 17, weight: .semibold))
+                    Text("常用短语，一点即填")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("v\(appVersion)")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    }
+
+    private func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func confirmClearClipboardHistory() {
+        let alert = NSAlert()
+        alert.messageText = "清空剪贴板历史？"
+        alert.informativeText = "已记录的剪贴板内容将从浮层中移除，无法恢复。"
+        alert.addButton(withTitle: "清空")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            onClearClipboardHistory()
         }
     }
 }

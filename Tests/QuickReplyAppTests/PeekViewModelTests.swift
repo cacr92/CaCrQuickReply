@@ -85,7 +85,11 @@ struct PeekViewModelTests {
 
         let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
         var received: PeekEntry?
-        viewModel.onFill = { received = $0 }
+        var override: Bool?
+        viewModel.onFill = { entry, pressEnterOverride in
+            received = entry
+            override = pressEnterOverride
+        }
         viewModel.confirmSelection()
 
         guard case .phrase(let phrase)? = received else {
@@ -93,6 +97,74 @@ struct PeekViewModelTests {
             return
         }
         #expect(phrase.title == "A")
+        #expect(override == nil)
+    }
+
+    @Test func quickFillActivatesIndexAndEmits() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "A", content: "a")
+        store.addNew(title: "B", content: "b")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        var received: PeekEntry?
+        viewModel.onFill = { entry, _ in received = entry }
+
+        viewModel.activate(1)
+
+        #expect(viewModel.selectionIndex == 1)
+        guard case .phrase(let phrase)? = received else {
+            Issue.record("expected the second phrase")
+            return
+        }
+        #expect(phrase.title == "B")
+    }
+
+    @Test func commandEnterOverridesPressEnter() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "A", content: "a")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        var override: Bool?
+        viewModel.onFill = { _, value in override = value }
+
+        viewModel.confirmSelection(pressEnterOverride: false)
+
+        #expect(override == false)
+    }
+
+    @Test func toggleFavoriteFromPeek() throws {
+        let store = try TestSupport.makeStore()
+        let phrase = store.addNew(title: "A", content: "a")
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        guard case .phrase(let entry) = try #require(viewModel.entries.first) else {
+            Issue.record("expected a phrase entry")
+            return
+        }
+        viewModel.toggleFavorite(.phrase(entry))
+
+        #expect(store.phrase(id: phrase.id)?.isFavorite == true)
+    }
+
+    @Test func clipboardItemsCanBeRemovedAndCleared() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        for text in ["A", "B"] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            history.refresh()
+        }
+
+        let store = try TestSupport.makeStore()
+        let viewModel = PeekViewModel(store: store, history: history)
+        viewModel.filter = .clipboard
+        #expect(viewModel.entries.count == 2)
+
+        viewModel.removeClipboardItem("A")
+        #expect(viewModel.entries.count == 1)
+
+        viewModel.clearClipboardHistory()
+        #expect(viewModel.entries.isEmpty)
     }
 
     @Test func clipboardFilterListsHistory() throws {

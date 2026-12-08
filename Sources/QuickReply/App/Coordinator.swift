@@ -11,6 +11,7 @@ final class Coordinator {
     private let statusBar = StatusBarController()
     private let paste = PasteService()
     private let peekVM: PeekViewModel
+    private let managerVM: ManagerViewModel
     private let panel: PanelController
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -18,6 +19,7 @@ final class Coordinator {
     init() {
         let peekViewModel = PeekViewModel(store: store, history: history)
         peekVM = peekViewModel
+        managerVM = ManagerViewModel(store: store, settings: settings)
         panel = PanelController(
             contentSize: NSSize(width: 400, height: 440),
             rootView: PeekView(viewModel: peekViewModel)
@@ -28,13 +30,27 @@ final class Coordinator {
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
         statusBar.onManage = { [weak self] in self?.openManager() }
         statusBar.onSettings = { [weak self] in self?.openSettings() }
+        statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
+        statusBar.onAbout = { [weak self] in self?.showAbout() }
 
-        peekVM.onFill = { [weak self] entry in self?.fill(entry) }
+        peekVM.onFill = { [weak self] entry, pressEnterOverride in
+            self?.fill(entry, pressEnterOverride: pressEnterOverride)
+        }
+        peekVM.onOpenManager = { [weak self] in
+            self?.panel.hide()
+            self?.openManager()
+        }
+        peekVM.onEditPhrase = { [weak self] id in
+            self?.panel.hide()
+            self?.openManager(selecting: id)
+        }
 
         panel.onUp = { [weak self] in self?.peekVM.moveSelection(-1) }
         panel.onDown = { [weak self] in self?.peekVM.moveSelection(1) }
         panel.onEnter = { [weak self] in self?.peekVM.confirmSelection() }
-        panel.onEscape = { [weak self] in self?.panel.hide() }
+        panel.onCommandEnter = { [weak self] in self?.peekVM.confirmSelection(pressEnterOverride: false) }
+        panel.onQuickFill = { [weak self] index in self?.peekVM.activate(index) }
+        panel.onEscape = { [weak self] in self?.dismissPeek() }
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
@@ -58,21 +74,33 @@ final class Coordinator {
         }
     }
 
-    private func fill(_ entry: PeekEntry) {
+    /// Esc clears the search first, then the filter, and only then closes.
+    private func dismissPeek() {
+        if !peekVM.searchText.isEmpty {
+            peekVM.searchText = ""
+        } else if peekVM.filter != .all {
+            peekVM.filter = .all
+        } else {
+            panel.hide()
+        }
+    }
+
+    private func fill(_ entry: PeekEntry, pressEnterOverride: Bool?) {
         switch entry {
         case .phrase(let phrase):
-            fillPhrase(phrase)
+            fillPhrase(phrase, pressEnterOverride: pressEnterOverride)
         case .clipboard(let text):
             performPaste(text: text, pressEnter: false, touchId: nil)
         }
     }
 
-    private func fillPhrase(_ phrase: Phrase) {
+    private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
+        let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
         let clipboardText = NSPasteboard.general.string(forType: .string)
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
         guard !result.customVariables.isEmpty else {
-            performPaste(text: result.text, pressEnter: phrase.pressEnterAfter, touchId: phrase.id)
+            performPaste(text: result.text, pressEnter: pressEnter, touchId: phrase.id)
             return
         }
 
@@ -80,11 +108,14 @@ final class Coordinator {
         // the app; remember the target app so we can hand focus back before pasting.
         let previousApp = NSWorkspace.shared.frontmostApplication
         NSApp.activate()
-        guard let values = promptForVariables(result.customVariables) else { return }
+        guard let values = promptForVariables(result.customVariables) else {
+            previousApp?.activate()
+            return
+        }
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         previousApp?.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            self?.performPaste(text: finalText, pressEnter: phrase.pressEnterAfter, touchId: phrase.id)
+            self?.performPaste(text: finalText, pressEnter: pressEnter, touchId: phrase.id)
         }
     }
 
@@ -144,20 +175,21 @@ final class Coordinator {
 
     // MARK: - Windows
 
-    private func openManager() {
+    private func openManager(selecting id: UUID? = nil) {
+        if let id { managerVM.select(id: id) }
         if managerWindow == nil {
-            let viewModel = ManagerViewModel(store: store, settings: settings)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 880, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
             window.title = "QuickReply · 短语管理"
-            window.contentView = NSHostingView(rootView: ManagerView(viewModel: viewModel))
+            window.contentView = NSHostingView(rootView: ManagerView(viewModel: managerVM))
             window.center()
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("ManagerWindow")
+            window.minSize = NSSize(width: 900, height: 580)
             managerWindow = window
         }
         NSApp.activate()
@@ -166,14 +198,19 @@ final class Coordinator {
 
     private func openSettings() {
         if settingsWindow == nil {
+            let view = SettingsView(
+                settings: settings,
+                onOpenDataFolder: { [weak self] in self?.openDataFolder() },
+                onClearClipboardHistory: { [weak self] in self?.history.clear() }
+            )
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 480, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
                 styleMask: [.titled, .closable],
                 backing: .buffered,
                 defer: false
             )
             window.title = "QuickReply · 设置"
-            window.contentView = NSHostingView(rootView: SettingsView(settings: settings))
+            window.contentView = NSHostingView(rootView: view)
             window.center()
             window.isReleasedWhenClosed = false
             window.isRestorable = false
@@ -181,6 +218,23 @@ final class Coordinator {
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func openDataFolder() {
+        NSWorkspace.shared.open(store.fileURL.deletingLastPathComponent())
+    }
+
+    private func showAbout() {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "QuickReply",
+            .applicationVersion: version,
+            .credits: NSAttributedString(
+                string: "快捷短语，一点即填\nhttps://github.com/cacr92/QuickReply",
+                attributes: [.font: NSFont.systemFont(ofSize: 11)]
+            ),
+        ])
     }
 
     // MARK: - Permissions

@@ -18,8 +18,14 @@ enum PeekEntry: Identifiable {
     var id: String {
         switch self {
         case .phrase(let phrase): return "p-\(phrase.id.uuidString)"
-        case .clipboard(let text): return "c-\(text.hashValue)"
+        // ClipboardHistory dedupes, so the text itself is a stable unique key.
+        case .clipboard(let text): return "c-\(text)"
         }
+    }
+
+    var phraseValue: Phrase? {
+        if case .phrase(let phrase) = self { return phrase }
+        return nil
     }
 }
 
@@ -30,7 +36,13 @@ final class PeekViewModel: ObservableObject {
 
     let store: PhraseStore
     let history: ClipboardHistory
-    var onFill: ((PeekEntry) -> Void)?
+
+    /// Supplies the entry to fill and an optional override for "press Enter after"
+    /// (`nil` keeps the phrase's own setting).
+    var onFill: ((PeekEntry, Bool?) -> Void)?
+    var onOpenManager: (() -> Void)?
+    var onEditPhrase: ((UUID) -> Void)?
+
     private var cancellables = Set<AnyCancellable>()
 
     init(store: PhraseStore, history: ClipboardHistory) {
@@ -38,6 +50,11 @@ final class PeekViewModel: ObservableObject {
         self.history = history
         // Keep the open panel in sync with store mutations.
         store.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
+            .store(in: &cancellables)
+        history.objectWillChange
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
@@ -98,21 +115,55 @@ final class PeekViewModel: ObservableObject {
         return candidates.map { .phrase($0) }
     }
 
+    var selectedEntry: PeekEntry? {
+        let entries = entries
+        guard entries.indices.contains(selectionIndex) else { return nil }
+        return entries[selectionIndex]
+    }
+
     func moveSelection(_ delta: Int) {
         let count = entries.count
         guard count > 0 else { return }
         selectionIndex = min(max(selectionIndex + delta, 0), count - 1)
     }
 
-    func confirmSelection() {
+    func confirmSelection(pressEnterOverride: Bool? = nil) {
         let entries = entries
         guard entries.indices.contains(selectionIndex) else { return }
-        onFill?(entries[selectionIndex])
+        onFill?(entries[selectionIndex], pressEnterOverride)
+    }
+
+    /// Fills the entry at `index` directly (⌘1–⌘9).
+    func activate(_ index: Int) {
+        let entries = entries
+        guard entries.indices.contains(index) else { return }
+        selectionIndex = index
+        onFill?(entries[index], nil)
+    }
+
+    func toggleFavorite(_ entry: PeekEntry) {
+        guard case .phrase(let phrase) = entry else { return }
+        store.toggleFavorite(id: phrase.id)
+    }
+
+    func removeClipboardItem(_ text: String) {
+        history.remove(text)
+        clampSelection()
+    }
+
+    func clearClipboardHistory() {
+        history.clear()
+        selectionIndex = 0
     }
 
     func reset() {
         searchText = ""
         filter = .all
         selectionIndex = 0
+    }
+
+    private func clampSelection() {
+        let count = entries.count
+        selectionIndex = count == 0 ? 0 : min(selectionIndex, count - 1)
     }
 }

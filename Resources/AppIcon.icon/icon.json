@@ -1,0 +1,53 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.24,0.67,1.00000,1.00000",
+      "srgb:0.04,0.28,0.94,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "Bolt",
+      "layers": [
+        {
+          "name": "Bolt",
+          "image-name": "Bolt.svg"
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.35
+      },
+      "lighting": "combined",
+      "specular": true
+    },
+    {
+      "name": "Bubble",
+      "layers": [
+        {
+          "name": "Lines",
+          "image-name": "Lines.svg"
+        },
+        {
+          "name": "Bubble",
+          "image-name": "Bubble.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.15
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared",
+    "circles": [
+      "watchOS"
+    ]
+  }
+}

@@ -36,6 +36,22 @@ struct PhraseStoreTests {
         #expect(store.phrases.isEmpty)
     }
 
+    @Test func importUniqueSkipsDuplicates() throws {
+        let store = try makeStore()
+        store.addNew(title: "A", content: "one")
+
+        let summary = store.importUnique([
+            Phrase(title: "A", content: "one"),
+            Phrase(title: "B", content: "two"),
+            Phrase(title: "B", content: "two"),
+            Phrase(title: "B", content: "two", group: "工作"),
+        ])
+
+        #expect(summary.added == 2)
+        #expect(summary.skipped == 2)
+        #expect(store.phrases.count == 3)
+    }
+
     @Test func touchUpdatesUsage() throws {
         let store = try makeStore()
         let phrase = store.addNew(content: "x")

@@ -16,7 +16,7 @@ struct MemoryTests {
         weak var weakViewModel: PeekViewModel?
         do {
             let viewModel = PeekViewModel(store: store, history: history)
-            viewModel.onFill = { _ in }
+            viewModel.onFill = { _, _ in }
             weakViewModel = viewModel
         }
         #expect(weakViewModel == nil)

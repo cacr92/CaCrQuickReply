@@ -7,14 +7,31 @@ extension KeyboardShortcuts.Name {
 }
 
 enum HotKeys {
-    /// Installs the default ⌥⌘Space shortcut on first launch only.
-    /// Afterwards the user's choice (including "no shortcut") is respected.
-    static func installDefaultIfNeeded(defaults: UserDefaults = .standard) {
+    /// ⌥⌘Space is also Finder's "Search This Mac", so the default is ⌃⌥Space.
+    static let defaultShortcut = KeyboardShortcuts.Shortcut(.space, modifiers: [.control, .option])
+    private static let legacyDefaultShortcut = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
+
+    /// Installs the default shortcut on first launch and moves the old
+    /// Finder-conflicting default once. A user's custom shortcut is never overridden.
+    static func installDefaultIfNeeded(
+        defaults: UserDefaults = .standard,
+        getShortcut: () -> KeyboardShortcuts.Shortcut? = { KeyboardShortcuts.getShortcut(for: .togglePeek) },
+        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { KeyboardShortcuts.setShortcut($0, for: .togglePeek) }
+    ) {
         let flagKey = "didInstallDefaultHotKey"
-        guard !defaults.bool(forKey: flagKey) else { return }
-        defaults.set(true, forKey: flagKey)
-        if KeyboardShortcuts.getShortcut(for: .togglePeek) == nil {
-            KeyboardShortcuts.setShortcut(.init(.space, modifiers: [.option, .command]), for: .togglePeek)
+        if !defaults.bool(forKey: flagKey) {
+            defaults.set(true, forKey: flagKey)
+            if getShortcut() == nil {
+                setShortcut(defaultShortcut)
+            }
+            return
+        }
+
+        let migrationKey = "didMigrateHotKeyFromFinderConflict"
+        guard !defaults.bool(forKey: migrationKey) else { return }
+        defaults.set(true, forKey: migrationKey)
+        if getShortcut() == legacyDefaultShortcut {
+            setShortcut(defaultShortcut)
         }
     }
 }

@@ -13,7 +13,10 @@ final class ManagerViewModel: ObservableObject {
     @Published var searchText = ""
     @Published var filter: ManagerFilter = .all
     @Published var selectedId: UUID?
-    @Published var editing: Phrase?
+    @Published var editing: Phrase? {
+        // Edits persist immediately, so closing the window can never lose a draft.
+        didSet { persistDraftIfNeeded() }
+    }
     @Published var statusMessage = ""
 
     let store: PhraseStore
@@ -43,15 +46,30 @@ final class ManagerViewModel: ObservableObject {
         case .group(let group):
             result = store.sortedPhrases().filter { ($0.group ?? "") == group }
         }
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !query.isEmpty {
-            result = result.filter { phrase in
-                phrase.title.lowercased().contains(query)
-                    || phrase.content.lowercased().contains(query)
-                    || (phrase.group ?? "").lowercased().contains(query)
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return result }
+        return
+            result
+            .compactMap { phrase -> (Phrase, Int)? in
+                guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
+                return (phrase, score)
             }
+            .sorted { a, b in
+                if a.1 != b.1 { return a.1 > b.1 }
+                return a.0.sortOrder < b.0.sortOrder
+            }
+            .map(\.0)
+    }
+
+    func count(for filter: ManagerFilter) -> Int {
+        switch filter {
+        case .all:
+            return store.phrases.count
+        case .favorites:
+            return store.phrases.filter(\.isFavorite).count
+        case .group(let group):
+            return store.phrases.filter { ($0.group ?? "") == group }.count
         }
-        return result
     }
 
     // MARK: - Selection & editing
@@ -67,11 +85,24 @@ final class ManagerViewModel: ObservableObject {
         filter = newFilter
         selectedId = nil
         editing = nil
+        if let first = visiblePhrases.first {
+            selectedId = first.id
+            editing = first
+        }
+    }
+
+    func select(id: UUID) {
+        commitDraft()
+        guard let phrase = store.phrase(id: id) else { return }
+        filter = .all
+        searchText = ""
+        selectedId = phrase.id
+        editing = phrase
+        statusMessage = ""
     }
 
     func commitDraft() {
-        guard let editing else { return }
-        store.update(editing)
+        persistDraftIfNeeded()
     }
 
     func newPhrase() {
@@ -101,6 +132,26 @@ final class ManagerViewModel: ObservableObject {
         }
     }
 
+    /// Copies a phrase (with its group and Enter setting) and selects the copy.
+    @discardableResult
+    func duplicate(id: UUID) -> UUID? {
+        commitDraft()
+        guard var copy = store.phrase(id: id) else { return nil }
+        let baseTitle = copy.displayTitle
+        copy.id = UUID()
+        copy.title = "\(baseTitle) 副本"
+        copy.createdAt = Date()
+        copy.lastUsedAt = nil
+        copy.useCount = 0
+        copy.isFavorite = false
+        copy.sortOrder = 0
+        store.add(copy)
+        selectedId = copy.id
+        editing = store.phrase(id: copy.id)
+        statusMessage = "已创建副本"
+        return copy.id
+    }
+
     func move(fromOffsets: IndexSet, toOffset: Int) {
         let visible = visiblePhrases.map(\.id)
         store.move(fromOffsets: fromOffsets, toOffset: toOffset, within: visible)
@@ -111,19 +162,32 @@ final class ManagerViewModel: ObservableObject {
         return nil
     }
 
+    private func persistDraftIfNeeded() {
+        guard let editing, store.phrase(id: editing.id) != editing else { return }
+        store.update(editing)
+    }
+
     // MARK: - Import / Export (callers own the file dialogs)
 
     @discardableResult
     func importFile(at url: URL) -> Bool {
         do {
             let data = try Data(contentsOf: url)
-            let added: Int
-            if url.pathExtension.lowercased() == "json" {
-                added = try store.importJSON(data)
-            } else {
-                added = store.importLines(String(decoding: data, as: UTF8.self))
+            switch url.pathExtension.lowercased() {
+            case "json":
+                let added = try store.importJSON(data)
+                statusMessage = "已导入 \(added) 条短语"
+            case "xlsx":
+                let result = try ExcelImporter.parse(data: data)
+                let summary = store.importUnique(result.phrases)
+                statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
+            case "xls":
+                statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
+                return false
+            default:
+                let added = store.importLines(String(decoding: data, as: UTF8.self))
+                statusMessage = "已导入 \(added) 条短语"
             }
-            statusMessage = "已导入 \(added) 条短语"
             return true
         } catch {
             statusMessage = "导入失败：\(error.localizedDescription)"
@@ -142,6 +206,12 @@ final class ManagerViewModel: ObservableObject {
             statusMessage = "导出失败：\(error.localizedDescription)"
             return false
         }
+    }
+
+    private func importStatus(added: Int, skipped: Int) -> String {
+        if added == 0 && skipped > 0 { return "没有新增短语（\(skipped) 条已存在）" }
+        if skipped > 0 { return "已导入 \(added) 条短语，跳过 \(skipped) 条重复" }
+        return "已导入 \(added) 条短语"
     }
 
     // MARK: - Draft bindings

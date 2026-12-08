@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bolt" x1="0.15" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#FFD93B"/>
+      <stop offset="1" stop-color="#FFB000"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bolt)" stroke="url(#bolt)" stroke-width="26" stroke-linejoin="round" d="M 705 450 L 780 435 L 745 580 L 900 580 L 660 880 L 705 665 L 560 665 Z"/>
+</svg>

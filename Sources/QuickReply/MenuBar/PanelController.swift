@@ -30,11 +30,18 @@ final class PanelController {
     var onUp: (() -> Void)?
     var onDown: (() -> Void)?
     var onEnter: (() -> Void)?
+    var onCommandEnter: (() -> Void)?
+    var onQuickFill: ((Int) -> Void)?
     var onEscape: (() -> Void)?
 
     private var lastHiddenAt = Date.distantPast
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
+
+    /// Virtual key codes for the number row 1–9.
+    private static let quickFillKeys: [UInt16: Int] = [
+        18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8,
+    ]
 
     init(contentSize: NSSize, rootView: some View) {
         panel = FloatingPanel(contentSize: contentSize)
@@ -57,6 +64,19 @@ final class PanelController {
             if let editor = self.panel.firstResponder as? NSTextView, editor.hasMarkedText() {
                 return event
             }
+
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if flags == .command {
+                if event.keyCode == 36 || event.keyCode == 76 {
+                    self.onCommandEnter?()
+                    return nil  // ⌘Return
+                }
+                if let index = Self.quickFillKeys[event.keyCode] {
+                    self.onQuickFill?(index)
+                    return nil  // ⌘1–⌘9
+                }
+            }
+
             switch event.keyCode {
             case 53:
                 self.onEscape?()
@@ -98,7 +118,12 @@ final class PanelController {
             }
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
+        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            panel.animator().alphaValue = 1
+        }
         NotificationCenter.default.post(name: .peekDidShow, object: nil)
     }
 
@@ -106,6 +131,7 @@ final class PanelController {
         guard panel.isVisible else { return }
         lastHiddenAt = Date()
         panel.orderOut(nil)
+        panel.alphaValue = 1
     }
 }
 

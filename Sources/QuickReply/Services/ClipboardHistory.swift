@@ -36,6 +36,14 @@ final class ClipboardHistory: ObservableObject {
         suppressUntil = Date().addingTimeInterval(seconds)
     }
 
+    func remove(_ text: String) {
+        items.removeAll { $0 == text }
+    }
+
+    func clear() {
+        items.removeAll()
+    }
+
     /// Polls the pasteboard for new content. Internal so tests can drive it
     /// without a run loop.
     func refresh() {

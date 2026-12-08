@@ -1,32 +1,44 @@
-import Combine
 import QuickReplyCore
 import SwiftUI
 
 struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel
     @FocusState private var searchFocused: Bool
+    @State private var hoveredEntryID: String?
+
+    private let panelSize = CGSize(width: 400, height: 440)
 
     var body: some View {
         VStack(spacing: 0) {
-            searchField
-            Divider()
+            searchBar
             filterBar
-            Divider()
+            Divider().opacity(0.6)
             resultList
-            Divider()
+            Divider().opacity(0.6)
             footer
         }
-        .frame(width: 400, height: 440)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(width: panelSize.width, height: panelSize.height)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                LinearGradient(
+                    colors: [Color.white.opacity(0.04), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
         )
         .onAppear { focusSearch() }
         .onReceive(NotificationCenter.default.publisher(for: .peekDidShow)) { _ in
+            hoveredEntryID = nil
             focusSearch()
         }
+        .onChange(of: viewModel.filter) { _, _ in focusSearch() }
     }
 
     private func focusSearch() {
@@ -35,50 +47,95 @@ struct PeekView: View {
         }
     }
 
-    private var searchField: some View {
-        TextField("搜索短语（支持拼音 / 首字母）", text: $viewModel.searchText)
-            .textFieldStyle(.plain)
-            .font(.system(size: 15))
-            .focused($searchFocused)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+    // MARK: - Search & filters
+
+    private var searchBar: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("搜索短语、拼音或首字母", text: $viewModel.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .focused($searchFocused)
+            if !viewModel.searchText.isEmpty {
+                Button {
+                    viewModel.searchText = ""
+                    focusSearch()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("清空搜索")
+                .accessibilityLabel("清空搜索")
+            } else if viewModel.filter == .clipboard && !viewModel.history.items.isEmpty {
+                Button {
+                    viewModel.clearClipboardHistory()
+                    focusSearch()
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("清空剪贴板历史")
+                .accessibilityLabel("清空剪贴板历史")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                chip("全部", .all)
-                chip("收藏", .favorites)
-                chip("最近", .recent)
-                chip("剪贴板", .clipboard)
+                chip("全部", icon: "square.grid.2x2", filter: .all)
+                chip("收藏", icon: "star", filter: .favorites)
+                chip("最近", icon: "clock", filter: .recent)
+                chip("剪贴板", icon: "doc.on.clipboard", filter: .clipboard)
                 ForEach(viewModel.groups, id: \.self) { group in
-                    chip(group, .group(group))
+                    chip(group, icon: "folder", filter: .group(group))
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
         }
     }
 
-    private func chip(_ title: String, _ filter: PeekFilter) -> some View {
-        Button {
+    private func chip(_ title: String, icon: String, filter: PeekFilter) -> some View {
+        let selected = viewModel.filter == filter
+        return Button {
             viewModel.filter = filter
         } label: {
-            Text(title)
-                .font(.system(size: 11))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule().fill(
-                        viewModel.filter == filter
-                            ? Color.accentColor.opacity(0.22)
-                            : Color.primary.opacity(0.06)
-                    )
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(
+                Capsule().fill(
+                    selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.055)
                 )
-                .foregroundStyle(viewModel.filter == filter ? Color.accentColor : Color.primary)
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    selected ? Color.accentColor.opacity(0.35) : Color.clear,
+                    lineWidth: 0.5
+                )
+            )
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.12), value: selected)
     }
+
+    // MARK: - Results
 
     private var resultList: some View {
         let entries = viewModel.entries
@@ -86,89 +143,259 @@ struct PeekView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if entries.isEmpty {
-                        Text(emptyText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 44)
+                        emptyState
                     } else {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                             row(entry, selected: index == viewModel.selectionIndex)
                                 .id(entry.id)
-                                .onTapGesture {
-                                    viewModel.selectionIndex = index
-                                    viewModel.confirmSelection()
+                                .onTapGesture { viewModel.activate(index) }
+                                .onHover { hovering in
+                                    if hovering {
+                                        hoveredEntryID = entry.id
+                                    } else if hoveredEntryID == entry.id {
+                                        hoveredEntryID = nil
+                                    }
                                 }
+                                .contextMenu { contextMenu(for: entry) }
                         }
                     }
                 }
-                .padding(6)
+                .padding(8)
             }
+            .scrollIndicators(.hidden)
             .onChange(of: viewModel.selectionIndex) { _, newValue in
                 let current = viewModel.entries
                 if current.indices.contains(newValue) {
-                    proxy.scrollTo(current[newValue].id, anchor: .center)
-                }
-            }
-        }
-    }
-
-    private var emptyText: String {
-        if viewModel.filter == .clipboard { return "剪贴板历史为空" }
-        if !viewModel.searchText.isEmpty { return "没有匹配的短语" }
-        return "还没有短语，右键菜单栏图标 → 管理短语"
-    }
-
-    private func row(_ entry: PeekEntry, selected: Bool) -> some View {
-        HStack(spacing: 8) {
-            switch entry {
-            case .phrase(let phrase):
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(phrase.displayTitle)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    if !phrase.content.isEmpty && phrase.content != phrase.displayTitle {
-                        Text(phrase.content.replacingOccurrences(of: "\n", with: " "))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(current[newValue].id, anchor: .center)
                     }
                 }
-                Spacer(minLength: 4)
-                if phrase.isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.yellow)
+            }
+            .onChange(of: viewModel.searchText) { _, _ in
+                if let first = viewModel.entries.first {
+                    proxy.scrollTo(first.id, anchor: .top)
                 }
-            case .clipboard(let text):
-                Image(systemName: "doc.on.clipboard")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text(text.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+            }
+            .onChange(of: viewModel.filter) { _, _ in
+                if let first = viewModel.entries.first {
+                    proxy.scrollTo(first.id, anchor: .top)
+                }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear)
-        )
-        .contentShape(Rectangle())
     }
 
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: emptyIcon)
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(emptyTitle)
+                .font(.system(size: 13, weight: .medium))
+            Text(emptyHint)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                viewModel.filter != .clipboard
+            {
+                Button("打开短语管理") { viewModel.onOpenManager?() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 56)
+        .padding(.horizontal, 24)
+    }
+
+    private var emptyIcon: String {
+        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "magnifyingglass"
+        }
+        switch viewModel.filter {
+        case .clipboard: return "doc.on.clipboard"
+        case .favorites: return "star"
+        case .recent: return "clock"
+        case .group: return "folder"
+        case .all: return "text.bubble"
+        }
+    }
+
+    private var emptyTitle: String {
+        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "没有匹配结果"
+        }
+        switch viewModel.filter {
+        case .clipboard: return "剪贴板历史为空"
+        case .favorites: return "还没有收藏"
+        case .recent: return "还没有使用记录"
+        case .group(let group): return "「\(group)」为空"
+        case .all: return "还没有短语"
+        }
+    }
+
+    private var emptyHint: String {
+        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "换个关键词，或检查当前筛选分组"
+        }
+        switch viewModel.filter {
+        case .clipboard: return "复制一段文字后会自动出现在这里"
+        case .favorites: return "在管理中点亮星标，常用短语就会排在最前"
+        case .recent: return "填入过的短语会出现在这里"
+        case .group: return "在管理中为短语设置这个分组"
+        case .all: return "在短语管理中添加常用回复"
+        }
+    }
+
+    // MARK: - Rows
+
+    private func row(_ entry: PeekEntry, selected: Bool) -> some View {
+        let hovered = hoveredEntryID == entry.id
+        return HStack(alignment: .center, spacing: 9) {
+            switch entry {
+            case .phrase(let phrase):
+                phraseContent(phrase, selected: selected)
+            case .clipboard(let text):
+                clipboardContent(text, selected: selected)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(
+                    selected
+                        ? Color.accentColor.opacity(0.16)
+                        : hovered ? Color.primary.opacity(0.045) : Color.clear
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor.opacity(0.30) : Color.clear, lineWidth: 0.5)
+        )
+        .contentShape(Rectangle())
+        .help(helpText(for: entry))
+    }
+
+    private func phraseContent(_ phrase: Phrase, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(phrase.displayTitle)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                if let group = phrase.group, !group.isEmpty {
+                    Text(group)
+                        .font(.system(size: 9, weight: .medium))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if phrase.pressEnterAfter {
+                    Image(systemName: "return")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                        .help("填入后自动回车；按 ⌘↵ 可跳过")
+                }
+                if phrase.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.yellow)
+                }
+            }
+            if showsContentLine(phrase) {
+                Text(phrase.content.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(selected ? 2 : 1)
+            }
+        }
+    }
+
+    private func clipboardContent(_ text: String, selected: Bool) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: "doc.on.clipboard")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+            Text(text.replacingOccurrences(of: "\n", with: " "))
+                .font(.system(size: 12))
+                .lineLimit(selected ? 2 : 1)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func showsContentLine(_ phrase: Phrase) -> Bool {
+        !phrase.content.isEmpty && phrase.content != phrase.displayTitle
+    }
+
+    private func helpText(for entry: PeekEntry) -> String {
+        switch entry {
+        case .phrase(let phrase): return phrase.content.isEmpty ? phrase.displayTitle : phrase.content
+        case .clipboard(let text): return text
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(for entry: PeekEntry) -> some View {
+        switch entry {
+        case .phrase(let phrase):
+            Button {
+                viewModel.toggleFavorite(entry)
+                focusSearch()
+            } label: {
+                Label(phrase.isFavorite ? "取消收藏" : "收藏", systemImage: phrase.isFavorite ? "star.fill" : "star")
+            }
+            Button {
+                viewModel.onEditPhrase?(phrase.id)
+            } label: {
+                Label("在管理中编辑…", systemImage: "square.and.pencil")
+            }
+        case .clipboard(let text):
+            Button {
+                viewModel.removeClipboardItem(text)
+                focusSearch()
+            } label: {
+                Label("删除此条", systemImage: "trash")
+            }
+            Divider()
+            Button(role: .destructive) {
+                viewModel.clearClipboardHistory()
+                focusSearch()
+            } label: {
+                Label("清空剪贴板历史", systemImage: "trash")
+            }
+        }
+    }
+
+    // MARK: - Footer
+
     private var footer: some View {
-        HStack {
-            Text("↑↓ 选择 · ↵ 填入 · esc 关闭")
+        HStack(spacing: 8) {
+            hint("↑↓", "选择")
+            hint("↵", "填入")
+            hint("⌘1-9", "快捷")
+            hint("esc", "关闭")
             Spacer()
             Text("\(viewModel.entries.count) 条")
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
         }
-        .font(.system(size: 10))
-        .foregroundStyle(.tertiary)
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
+    }
+
+    private func hint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 3) {
+            KeyCap(key)
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+        }
     }
 }

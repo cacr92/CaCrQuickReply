@@ -1,0 +1,45 @@
+import Foundation
+import QuickReplyCore
+import Testing
+
+struct ExcelImporterTests {
+    private func fixture(_ name: String) throws -> Data {
+        let url = try #require(
+            Bundle.module.url(forResource: name, withExtension: "xlsx", subdirectory: "Fixtures")
+        )
+        return try Data(contentsOf: url)
+    }
+
+    @Test func readsHeaderColumnsAndMultilineContent() throws {
+        let result = try ExcelImporter.parse(data: try fixture("phrases"))
+        #expect(result.phrases.count == 5)
+        #expect(result.skippedRows == 1)
+
+        let welcome = try #require(result.phrases.first)
+        #expect(welcome.group == "常用")
+        #expect(welcome.title == "问候")
+        #expect(welcome.content == "您好，请问有什么可以帮您？")
+
+        let multiline = try #require(result.phrases.first { $0.title == "提交" })
+        #expect(multiline.content == "第一行\n第二行")
+
+        let untitled = try #require(result.phrases.first { $0.title == "无标题" })
+        #expect(untitled.group == nil)
+        #expect(untitled.content == "只有内容")
+    }
+
+    @Test func readsHeaderlessIPhraseLayout() throws {
+        let result = try ExcelImporter.parse(data: try fixture("phrases-positional"))
+        #expect(result.phrases.count == 2)
+        #expect(result.skippedRows == 0)
+        #expect(result.phrases[0].group == "常用")
+        #expect(result.phrases[0].title == "欢迎")
+        #expect(result.phrases[0].content == "欢迎使用 QuickReply")
+    }
+
+    @Test func rejectsNonXLSXData() {
+        #expect(throws: ExcelImportError.self) {
+            try ExcelImporter.parse(data: Data("not a zip".utf8))
+        }
+    }
+}

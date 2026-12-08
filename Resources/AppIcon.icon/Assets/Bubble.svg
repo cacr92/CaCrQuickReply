@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bubble" x1="0.25" y1="0.05" x2="0.7" y2="0.95">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4E9FA"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bubble)" d="M 300 175 H 680 C 795 175 885 255 885 370 V 535 C 885 640 810 715 705 715 H 340 C 300 760 225 815 175 848 C 152 864 128 850 136 822 L 168 730 C 150 705 130 660 130 610 V 370 C 130 255 195 175 300 175 Z"/>
+</svg>

@@ -68,7 +68,7 @@ swift format --in-place --recursive Sources Tests
 2. 浮层是 `.nonactivatingPanel`，**不得激活本 App**，否则原输入框丢失焦点。
 3. 模拟按键受 TCC 管控：入口处用 `CGPreflightPostEventAccess()` 检查，无权限时引导去系统设置，不要静默失败。
 4. Bundle ID `com.cacr92.quickreply`，`LSUIElement=true`；数据位于 `~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入，损坏时备份 `.corrupt` 并重建示例数据）。
-5. ad-hoc 签名：重新构建后辅助功能授权可能失效，属预期行为，文档中需保留此提示。
+5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 
 ## 代码约定
 

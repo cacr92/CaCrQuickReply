@@ -118,6 +118,10 @@ struct SettingsView: View {
             permissionGranted = CGPreflightPostEventAccess()
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
+        // Refresh after the user grants permission in System Settings and comes back.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissionGranted = CGPreflightPostEventAccess()
+        }
     }
 
     private var appHeader: some View {

@@ -25,9 +25,16 @@ fi
 find -H ".build/$CONFIG" -maxdepth 1 -name "*.bundle" ! -name "*Tests*" \
     -exec cp -R {} "$APP/Contents/Resources/" \;
 
-# Ad-hoc signature so macOS treats it as a proper app bundle.
-# note: TCC (accessibility) grants are tied to the signature, so a rebuild may need re-approval.
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+# Sign with the fixed self-signed identity so TCC (accessibility) grants survive
+# rebuilds; an ad-hoc signature changes cdhash every build and invalidates them.
+# Setup: Scripts/setup-signing.sh
+SIGN_IDENTITY="QuickReply Self-Signed"
+if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP" >/dev/null
+else
+    echo "提示: 未找到签名证书，回退 ad-hoc（重建后需重新授权）。运行 Scripts/setup-signing.sh 创建。"
+    codesign --force --deep --sign - "$APP" >/dev/null
+fi
 
 echo "构建完成: $APP"
 echo "运行: open \"$APP\""

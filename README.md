@@ -75,7 +75,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 | 场景 | 命令 | 产物 |
 | --- | --- | --- |
 | 开发版（功能测试） | `./build.sh debug` | `build/QuickReply.app`（debug 配置，断言开启，便于排查问题） |
-| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg`（release 配置 + ad-hoc 签名） |
+| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg`（release 配置 + 自签名证书） |
 
 ```bash
 git clone https://github.com/cacr92/QuickReply.git
@@ -96,7 +96,7 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 2. **右键**图标 → 管理短语 / 设置 / 退出。
 3. 在任意 App 的输入框里按 **⌃⌥Space** 试试。
 
-> 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/QuickReply.app` 并做 ad-hoc 签名。
+> 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/QuickReply.app` 并用固定自签名证书签名（首次构建前先运行一次 `./Scripts/setup-signing.sh` 创建证书）。
 
 ## 使用说明
 
@@ -207,13 +207,14 @@ swift test                                     # 运行全部测试（Swift Test
 多半是没给辅助功能权限。打开 系统设置 → 隐私与安全性 → 辅助功能，勾选 QuickReply。如果列表里没有它，先在设置窗口点「请求权限」按钮触发系统弹窗。
 
 **重新构建后填入失效了？**
-本项目使用 ad-hoc 签名，签名变化会让系统认为是一个"新 App"，之前的授权失效。重新在辅助功能里勾选即可；正式分发请使用 Developer ID 签名并公证。
+本项目使用固定的自签名证书签名，TCC 授权锚定证书，重建后仍然有效。若从旧版 ad-hoc 签名切换过来（或换了签名证书），先在终端执行 `tccutil reset All com.cacr92.quickreply` 清除旧记录，再打开 QuickReply 设置点「请求权限」重新授权一次即可；正式分发请使用 Developer ID 签名并公证。
+若系统里 QuickReply 开关已打开但仍提示未授权，同样是旧 cdhash 记录残留，按上面的 `tccutil reset` 流程处理。
 
 **⌥⌘Space 打不开浮层？**
 macOS 自带的“搜索这台 Mac”也占用 ⌥⌘Space，所以默认热键改成了 **⌃⌥Space**。若仍被别的软件占用，在 设置 → 全局快捷键 中换一个组合键。注意：KeyboardShortcuts 不检测冲突，换了之后若无反应，换一个更冷门的组合。
 
 **「登录时启动」无效？**
-开发期的 ad-hoc 签名可能导致 SMAppService 注册失败，正式签名后正常。
+开发期的自签名证书可能导致 SMAppService 注册失败，正式签名后正常。
 
 **支持 Intel Mac 吗？**
 支持。通用二进制请在有 Intel 目标的环境下自行构建。

@@ -1,6 +1,14 @@
-# AGENTS.md
+# QuickReply — 项目规则
 
-本文件面向所有编码代理（OpenAI Codex 等），是仓库根级的代理规则文件。**修改本文件时必须同步更新 `CLAUDE.md` 与 `.cursor/rules/project.mdc`**，三份规则内容保持一致。
+本规则同时以三种形式存在于仓库根目录，**内容必须完全一致**：
+
+| 文件 | 服务对象 |
+| --- | --- |
+| `AGENTS.md` | **唯一来源**，面向 OpenAI Codex 等编码代理 |
+| `CLAUDE.md` | Claude Code |
+| `.cursor/rules/project.mdc` | Cursor |
+
+**只允许编辑 `AGENTS.md`。** 修改后运行 `./Scripts/sync-rules.sh` 重新生成其余两份；`./Scripts/sync-rules.sh --check` 校验三者是否一致（不一致时退出码非 0）。`CLAUDE.md` 与 `project.mdc` 是生成文件，不要直接编辑。
 
 ## 项目概述
 
@@ -14,6 +22,8 @@ QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或�
 2. **已有依赖能做吗？** 项目已选定的库直接用；不允许在成熟库旁边再造平行实现。
 3. **有维护良好的开源库能做吗？** 选活跃、文档全、社区大的库，经 SwiftPM 引入并提交 `Package.resolved` 锁定版本。
 4. **以上都没有，才允许手写。** 手写实现必须有测试锁定行为，并在一行注释里说明为什么不用现成方案。
+
+同理适用于代码质量与内存管理：优先用语言/系统机制（ARC、`weak`、`deinit`、Swift Testing）和成熟工具，不手写内存管理设施，不发明测试框架。
 
 已完成的选型（**不要回退、不要重写**）：
 
@@ -79,7 +89,7 @@ swift format --in-place --recursive Sources Tests
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
 - 测试必须隔离：临时目录、独立 UserDefaults suite、私有 NSPasteboard，不碰真实用户数据。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
-- 提交门槛：`swift format lint` 零告警 + `swift test` 全绿。
+- 提交门槛：`swift format lint` 零告警 + `swift test` 全绿；改动规则文件时先运行 `./Scripts/sync-rules.sh` 并 `--check` 通过。
 
 ## 提交与协作规则
 

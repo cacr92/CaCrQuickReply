@@ -14,7 +14,7 @@ final class StatusBarController: NSObject {
         menu.addItem(makeMenuItem("管理短语…", #selector(manageClicked)))
         menu.addItem(makeMenuItem("设置…", #selector(settingsClicked)))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("退出妙语", #selector(quitClicked)))
+        menu.addItem(makeMenuItem("退出 QuickReply", #selector(quitClicked)))
         return menu
     }()
 
@@ -22,7 +22,7 @@ final class StatusBarController: NSObject {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: "妙语")
+            let image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: "QuickReply")
             image?.isTemplate = true
             button.image = image
             button.target = self

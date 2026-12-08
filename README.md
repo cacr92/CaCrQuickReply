@@ -1,4 +1,4 @@
-# 妙语 QuickReply
+# QuickReply
 
 macOS 菜单栏快捷短语工具：点一下（或按全局热键），把常用短语填入**当前焦点所在的输入框**。
 
@@ -9,8 +9,8 @@ macOS 菜单栏快捷短语工具：点一下（或按全局热键），把常�
 要求：macOS 14+，Xcode 或命令行工具（Swift 5.9+）。
 
 ```bash
-./build.sh          # 编译并打包到 build/妙语.app（ad-hoc 签名）
-open build/妙语.app  # 启动后出现在菜单栏（不会显示 Dock 图标）
+./build.sh          # 编译并打包到 build/QuickReply.app（ad-hoc 签名）
+open build/QuickReply.app  # 启动后出现在菜单栏（不会显示 Dock 图标）
 ```
 
 开发调试：
@@ -23,7 +23,7 @@ swift test           # 运行单元测试
 ## 首次使用
 
 1. 启动后菜单栏出现气泡图标；**左键**打开搜索浮层，**右键**打开菜单（管理短语 / 设置 / 退出）。
-2. 第一次"填入"时，macOS 会要求**辅助功能权限**：系统设置 → 隐私与安全性 → 辅助功能 → 勾选"妙语"。授权后无需重启。
+2. 第一次"填入"时，macOS 会要求**辅助功能权限**：系统设置 → 隐私与安全性 → 辅助功能 → 勾选"QuickReply"。授权后无需重启。
 3. 默认全局热键是 **⌥⌘Space**，可在 设置 → 全局快捷键 中重新录制。
 
 ## 功能
@@ -38,7 +38,7 @@ swift test           # 运行单元测试
 
 ## 数据位置
 
-`~/Library/Application Support/com.miaoyu.quickreply/phrases.json`（原子写入；损坏时自动备份为 .corrupt 并重建示例数据）
+`~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入；损坏时自动备份为 .corrupt 并重建示例数据）
 
 ## 注意
 

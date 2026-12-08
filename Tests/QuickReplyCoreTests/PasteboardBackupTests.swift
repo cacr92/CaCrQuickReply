@@ -4,7 +4,7 @@ import QuickReplyCore
 
 final class PasteboardBackupTests: XCTestCase {
     private func makePasteboard() -> NSPasteboard {
-        NSPasteboard(name: NSPasteboard.Name("com.miaoyu.quickreply.tests.\(UUID().uuidString)"))
+        NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
     }
 
     func testCaptureAndRestore() {

@@ -1,4 +1,4 @@
-# 妙语（QuickReply）— Swift 技术栈架构与功能方案
+# QuickReply — Swift 技术栈架构与功能方案
 
 平台：**macOS 14+** ｜ 技术栈：**Swift + SwiftUI/AppKit 混合** ｜ 形态：菜单栏常驻工具
 

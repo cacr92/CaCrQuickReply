@@ -156,7 +156,7 @@ final class Coordinator {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "妙语 · 短语管理"
+            window.title = "QuickReply · 短语管理"
             window.contentView = NSHostingView(rootView: ManagerView(viewModel: viewModel))
             window.center()
             window.isReleasedWhenClosed = false
@@ -175,7 +175,7 @@ final class Coordinator {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "妙语 · 设置"
+            window.title = "QuickReply · 设置"
             window.contentView = NSHostingView(rootView: SettingsView(settings: settings))
             window.center()
             window.isReleasedWhenClosed = false
@@ -213,7 +213,7 @@ final class Coordinator {
         let previousApp = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.messageText = "需要“辅助功能”权限"
-        alert.informativeText = "妙语需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“妙语”，然后重试（无需重启应用）。"
+        alert.informativeText = "QuickReply需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         NSApp.activate()

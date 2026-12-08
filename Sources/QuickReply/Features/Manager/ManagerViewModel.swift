@@ -142,7 +142,7 @@ final class ManagerViewModel: ObservableObject {
     func exportFile() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "妙语短语.json"
+        panel.nameFieldStringValue = "QuickReply短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let data = try store.exportJSON()

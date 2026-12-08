@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 CONFIG="${1:-release}"
 swift build -c "$CONFIG"
 
-APP="build/妙语.app"
+APP="build/QuickReply.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp ".build/$CONFIG/QuickReply" "$APP/Contents/MacOS/QuickReply"

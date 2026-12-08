@@ -14,7 +14,7 @@ public final class PhraseStore: ObservableObject {
     public static func defaultFileURL() -> URL {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("com.miaoyu.quickreply", isDirectory: true)
+        let dir = base.appendingPathComponent("com.cacr92.quickreply", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("phrases.json")
     }

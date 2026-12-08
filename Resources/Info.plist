@@ -5,11 +5,11 @@
     <key>CFBundleExecutable</key>
     <string>QuickReply</string>
     <key>CFBundleIdentifier</key>
-    <string>com.miaoyu.quickreply</string>
+    <string>com.cacr92.quickreply</string>
     <key>CFBundleName</key>
-    <string>妙语</string>
+    <string>QuickReply</string>
     <key>CFBundleDisplayName</key>
-    <string>妙语</string>
+    <string>QuickReply</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -23,6 +23,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>妙语 QuickReply</string>
+    <string>QuickReply</string>
 </dict>
 </plist>

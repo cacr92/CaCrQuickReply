@@ -138,7 +138,7 @@ struct SettingsView: View {
 
             Section("关于") {
                 LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
-                Text("妙语 — 快捷短语，一点即填")
+                Text("QuickReply — 快捷短语，一点即填")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

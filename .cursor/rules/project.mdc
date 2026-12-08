@@ -1,13 +1,13 @@
 ---
-description: QuickReply 项目规则（架构、命令、关键行为约束、测试与 Git 约定）
+description: QuickReply 项目规则（成熟框架优先、内存管理、架构、命令、测试与 Git 约定）
 alwaysApply: true
 ---
 
-完整项目规则见仓库根目录 `CLAUDE.md`，以下为要点：
+完整规则见仓库根目录 `CLAUDE.md`，**第一原则**与要点：
 
+- **【不可违反】成熟方案优先，禁止重复造轮子**：先系统框架（Foundation/AppKit/SwiftUI/Combine/Swift Testing/SMAppService/CFStringTransform）→ 已有依赖 → 维护良好的开源库（SwiftPM + 提交 Package.resolved）→ 最后才手写，且手写必须带测试并注明原因。已选型不得回退：KeyboardShortcuts（热键+录制）、Swift Testing（测试）、`swift format`（格式/静态检查，配置 `.swift-format`）；禁止手写 Carbon 热键、禁止新增 XCTest、禁止自制录制器/拼音表/JSON 解析。
+- **内存管理**：闭包一律 `[weak self]`；Timer / NSEvent 本地监听 / NotificationCenter observer / NSStatusItem / NSWindow 必须在 `deinit` 释放或注销；每个持有资源或订阅的对象必须有 weak「释放即销毁」测试（`Tests/QuickReplyAppTests/MemoryTests.swift`），新增同类对象同步补测试。
 - 技术栈：Swift + SwiftUI/AppKit，macOS 14+，SwiftPM（tools-version 5.9）。业务逻辑放 `Sources/QuickReplyCore` 或 ViewModel，View 只做展示与系统弹窗。
-- 命令：`swift build`、`swift test`（必须全绿再提交）、`./build.sh` 打包 `build/QuickReply.app`。
-- 全局热键用 KeyboardShortcuts 库（Recorder + onKeyUp），不要手写 Carbon 热键。
+- 命令与门槛：`swift format lint --recursive Sources Tests` 零告警 + `swift test` 全绿后才允许提交；`./build.sh` 打包 `build/QuickReply.app`。
 - 填入时序不可改：隐藏浮层 → ~120ms → 备份/写剪贴板 → ⌘V →（可选）回车 → 延时还原。浮层为 nonactivatingPanel，不得激活 App；模拟按键需要辅助功能权限，先 `CGPreflightPostEventAccess()` 检查并引导授权。
-- 测试用 Swift Testing（`@Test`/`#expect`），隔离临时目录/独立 UserDefaults/私有 NSPasteboard；新增非平凡逻辑必须带测试。
 - Git：`main` 分支，中文 Conventional Commits（feat/fix/refactor/test/docs/chore），保持与 origin 一致。

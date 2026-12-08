@@ -1,5 +1,5 @@
-import Foundation
 import Combine
+import Foundation
 
 public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
@@ -22,10 +22,13 @@ public final class PhraseStore: ObservableObject {
     // MARK: - Queries
 
     public var groups: [String] {
-        Array(Set(phrases.compactMap { phrase -> String? in
-            let group = phrase.group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return group.isEmpty ? nil : group
-        })).sorted()
+        Array(
+            Set(
+                phrases.compactMap { phrase -> String? in
+                    let group = phrase.group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    return group.isEmpty ? nil : group
+                })
+        ).sorted()
     }
 
     public func sortedPhrases() -> [Phrase] {
@@ -198,7 +201,8 @@ public final class PhraseStore: ObservableObject {
     private func seed() {
         let now = Date()
         phrases = [
-            Phrase(title: "问候开场", content: "您好，请问有什么可以帮您？", group: "常用", isFavorite: true, sortOrder: 1, createdAt: now),
+            Phrase(
+                title: "问候开场", content: "您好，请问有什么可以帮您？", group: "常用", isFavorite: true, sortOrder: 1, createdAt: now),
             Phrase(title: "稍后回复", content: "收到，我稍后回复您。", group: "常用", sortOrder: 2, createdAt: now),
             Phrase(title: "带日期", content: "{date} 您好，您的需求已记录。", group: "常用", sortOrder: 3, createdAt: now),
         ]

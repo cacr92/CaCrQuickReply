@@ -1,9 +1,9 @@
-import Foundation
-import SwiftUI
 import AppKit
 import CoreGraphics
-import ServiceManagement
+import Foundation
 import KeyboardShortcuts
+import ServiceManagement
+import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
@@ -57,7 +57,9 @@ struct SettingsView: View {
                         permissionGranted = CGPreflightPostEventAccess()
                     }
                     Button("打开系统设置") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        if let url = URL(
+                            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                        {
                             NSWorkspace.shared.open(url)
                         }
                     }
@@ -68,7 +70,8 @@ struct SettingsView: View {
             }
 
             Section("关于") {
-                LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                LabeledContent(
+                    "版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
                 Text("QuickReply — 快捷短语，一点即填")
                     .font(.caption)
                     .foregroundStyle(.secondary)

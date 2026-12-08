@@ -24,12 +24,12 @@ final class PasteService {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        postKey(9, flags: .maskCommand) // ⌘V
+        postKey(9, flags: .maskCommand)  // ⌘V
 
         var totalDelay = max(restoreDelay, 0.15)
         if pressEnter {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
-                self?.postKey(36, flags: []) // Return
+                self?.postKey(36, flags: [])  // Return
             }
             totalDelay += 0.06
         }

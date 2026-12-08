@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import QuickReplyCore
+import SwiftUI
 
 struct ManagerView: View {
     @ObservedObject var viewModel: ManagerViewModel

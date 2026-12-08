@@ -1,5 +1,5 @@
-import Foundation
 import Combine
+import Foundation
 
 final class SettingsStore: ObservableObject {
     @Published var pressEnterByDefault: Bool { didSet { persist() } }

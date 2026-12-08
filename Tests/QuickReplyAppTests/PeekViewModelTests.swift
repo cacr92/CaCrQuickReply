@@ -1,7 +1,8 @@
-import Foundation
 import AppKit
-import Testing
+import Foundation
 import QuickReplyCore
+import Testing
+
 @testable import QuickReply
 
 @MainActor
@@ -72,7 +73,7 @@ struct PeekViewModelTests {
         #expect(viewModel.selectionIndex == 0)
         viewModel.moveSelection(1)
         #expect(viewModel.selectionIndex == 1)
-        viewModel.moveSelection(1) // clamps at the last entry
+        viewModel.moveSelection(1)  // clamps at the last entry
         #expect(viewModel.selectionIndex == 1)
         viewModel.moveSelection(-5)
         #expect(viewModel.selectionIndex == 0)

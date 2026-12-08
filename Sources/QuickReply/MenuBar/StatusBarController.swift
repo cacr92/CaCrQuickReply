@@ -31,6 +31,11 @@ final class StatusBarController: NSObject {
         }
     }
 
+    deinit {
+        // NSStatusBar keeps the item forever unless removed explicitly.
+        NSStatusBar.system.removeStatusItem(statusItem)
+    }
+
     private func makeMenuItem(_ title: String, _ action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self

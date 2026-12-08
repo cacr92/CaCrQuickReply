@@ -1,7 +1,7 @@
-import Foundation
-import SwiftUI
 import Combine
+import Foundation
 import QuickReplyCore
+import SwiftUI
 
 enum ManagerFilter: Hashable {
     case all

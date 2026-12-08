@@ -1,7 +1,7 @@
 import AppKit
-import SwiftUI
 import KeyboardShortcuts
 import QuickReplyCore
+import SwiftUI
 
 final class Coordinator {
     let store = PhraseStore()
@@ -189,13 +189,15 @@ final class Coordinator {
         let previousApp = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.messageText = "需要“辅助功能”权限"
-        alert.informativeText = "QuickReply 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
+        alert.informativeText =
+            "QuickReply 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         NSApp.activate()
         let response = alert.runModal()
         if response == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        {
             NSWorkspace.shared.open(url)
         }
         previousApp?.activate()

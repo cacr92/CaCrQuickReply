@@ -1,4 +1,5 @@
 import Testing
+
 @testable import QuickReply
 
 /// Verifies the executable module is importable from tests and internal

@@ -2,29 +2,53 @@
 
 macOS 菜单栏快捷短语工具：点菜单栏或按全局热键唤起搜索浮层，把常用短语填入**当前焦点输入框**。Swift + SwiftUI/AppKit，macOS 14+。
 
+## 第一原则：成熟方案优先，禁止重复造轮子
+
+**这一条优先级最高，任何改动不得违反。** 写新代码前按顺序自问，命中即停：
+
+1. **系统框架能做吗？** Foundation / AppKit / SwiftUI / Combine / Swift Testing / SMAppService / CFStringTransform —— 直接用。系统的就是最成熟的。
+2. **已有依赖能做吗？** 项目已选定的库直接用；不允许在成熟库旁边再造一个平行实现。
+3. **有维护良好的开源库能做吗？** 选活跃、文档全、社区大的库（如 KeyboardShortcuts），经 SwiftPM 引入并提交 `Package.resolved` 锁定版本。
+4. **以上都没有，才允许手写。** 手写的实现必须有测试锁定行为，并在一行注释里说明为什么没有用现成方案。
+
+已完成的选型（**不要回退、不要重写**）：
+
+| 需求 | 选定方案 | 禁止事项 |
+| --- | --- | --- |
+| 全局热键 + 录制 UI | KeyboardShortcuts（sindresorhus） | 手写 Carbon `RegisterEventHotKey`、自制录制器 |
+| 测试框架 | Swift Testing（`@Test`/`#expect`/`#require`） | 新增 XCTest 用例 |
+| 格式 / 静态检查 | Apple 官方 `swift format`（工具链自带，配置见 `.swift-format`） | 未格式化的提交；自写 lint 脚本 |
+| 持久化 | Codable + JSON 原子写入 | 手写解析器 |
+| 填入 | NSPasteboard + PasteboardBackup + CGEvent 模拟 ⌘V | 轮询焦点控件等不可靠方案 |
+| 拼音 | `CFStringTransform` | 自带拼音表 |
+| 登录启动 | SMAppService | 手写 LaunchAgent plist |
+
+同理适用于**代码质量与内存管理**：优先用语言/系统机制（ARC、`weak`、`deinit`、Swift Testing）和成熟工具，不手写内存管理设施，不发明测试框架。
+
+### 内存管理（必须测试锁定）
+
+- 闭包一律 `[weak self]`（除非对象生命周期明确覆盖闭包），跨对象引用不得成环。
+- 持有系统资源的对象（`Timer`、`NSEvent` 本地监听、`NotificationCenter` observer、`NSStatusItem`、`NSWindow`）**必须在 `deinit` 释放/注销**。
+- 每个持有资源、订阅或闭包的对象都要有「**释放即销毁**」测试：weak 引用断言为 `nil`。见 `Tests/QuickReplyAppTests/MemoryTests.swift`；新增此类对象必须同步补测试。
+- 定时器 block、`addLocalMonitorForEvents`、Combine `sink` 必须捕获 `[weak self]`。
+
 ## 常用命令
 
 ```bash
-swift build                 # 编译
-swift test                  # 运行全部测试（提交前必须全绿）
-./build.sh                  # 打包 build/QuickReply.app（release + ad-hoc 签名）
-open build/QuickReply.app   # 启动（菜单栏图标，无 Dock 图标）
+swift build                                    # 编译
+swift format lint --recursive Sources Tests    # 格式 / 静态检查（提交前必须零输出）
+swift test                                     # 全部测试（提交前必须全绿）
+./build.sh                                     # 打包 build/QuickReply.app（release + ad-hoc 签名）
+open build/QuickReply.app                      # 启动（菜单栏图标，无 Dock 图标）
 ```
 
 ## 工程结构
 
 - `Sources/QuickReplyCore/` — 纯逻辑，**不依赖 AppKit UI**，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、剪贴板备份（PasteboardBackup）。
 - `Sources/QuickReply/` — 可执行目标，AppKit/SwiftUI 组装层：App（Coordinator/AppDelegate/SettingsStore/HotKeys）、MenuBar（StatusBar/FloatingPanel/PanelController）、Features（Peek/Manager/Settings 的 View + ViewModel）、Services（PasteService/ClipboardHistory）。
-- `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）与共享 fixture（`TestSupport`）。
+- `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）、内存测试与共享 fixture（`TestSupport`）。
 
 原则：**业务逻辑优先放 QuickReplyCore 或 ViewModel**（可注入依赖、可测试）；View 只做展示与系统弹窗（NSAlert/NSOpenPanel）。新增能力先查平台框架与已有依赖，不要从零手写。
-
-## 依赖与平台框架（优先使用成熟方案）
-
-- 全局热键：**KeyboardShortcuts**（sindresorhus）——`KeyboardShortcuts.Recorder` 做录制 UI，`onKeyUp(for:)` 监听，默认 ⌥⌘Space。**不要**再手写 Carbon `RegisterEventHotKey`。
-- 填入：NSPasteboard 备份/还原 + `CGEvent` 模拟 ⌘V（这是唯一可靠的全 App 填入方式，需要辅助功能权限）。
-- 登录启动：SMAppService。拼音转换：`CFStringTransform`。
-- 新增第三方依赖需谨慎：能用系统框架解决的不加库；加库时在 `Package.swift` 声明并提交 `Package.resolved`。
 
 ## 关键行为约束（改动前必须理解，破坏会导致功能不可用）
 
@@ -36,16 +60,17 @@ open build/QuickReply.app   # 启动（菜单栏图标，无 Dock 图标）
 
 ## 代码约定
 
-- Swift 5 语言模式（tools-version 5.9），4 空格缩进；标识符与代码注释用英文，UI 文案用中文。
+- Swift 5 语言模式（tools-version 5.9），4 空格缩进（`.swift-format` 强制）；标识符与代码注释用英文，UI 文案用中文。
 - 避免不必要的强制解包；系统弹窗逻辑留在 View 层，ViewModel 不弹窗（便于测试）。
 - 注释只写代码本身看不出的「为什么」，一行即可。
 - 修改共享代码前先全文搜索其调用方，从根因处改一次。
 
 ## 测试
 
-- 使用 **Swift Testing**（`import Testing`，`@Test`/`#expect`/`#require`），不要新增 XCTest 用例。
-- 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试；测试用临时目录/独立 UserDefaults suite/私有 NSPasteboard 隔离，不碰真实用户数据。
-- `swift test` 全绿才允许提交。
+- 测试框架固定为 **Swift Testing**。新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
+- 测试必须隔离：临时目录、独立 UserDefaults suite、私有 NSPasteboard，不碰真实用户数据。
+- 内存相关：新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
+- 提交门槛：`swift format lint` 零告警 + `swift test` 全绿。
 
 ## Git
 

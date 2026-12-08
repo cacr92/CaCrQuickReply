@@ -1,5 +1,5 @@
-import Foundation
 import CoreFoundation
+import Foundation
 
 public enum FuzzySearch {
     private struct PinyinIndex {
@@ -58,7 +58,10 @@ public enum FuzzySearch {
         for character in needle {
             var found = false
             while let next = iterator.next() {
-                if next == character { found = true; break }
+                if next == character {
+                    found = true
+                    break
+                }
             }
             if !found { return false }
         }

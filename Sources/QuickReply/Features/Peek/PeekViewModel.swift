@@ -1,7 +1,7 @@
-import Foundation
-import SwiftUI
 import Combine
+import Foundation
 import QuickReplyCore
+import SwiftUI
 
 enum PeekFilter: Hashable {
     case all
@@ -78,7 +78,8 @@ final class PeekViewModel: ObservableObject {
 
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
-            candidates = candidates
+            candidates =
+                candidates
                 .compactMap { phrase -> (Phrase, Int)? in
                     guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
                     return (phrase, score)

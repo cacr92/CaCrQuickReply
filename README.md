@@ -132,9 +132,10 @@ Sources/
 ### 常用命令
 
 ```bash
-swift build        # 编译
-swift test         # 运行全部测试（Swift Testing）
-./build.sh         # 打包 release 版 .app
+swift build                                    # 编译
+swift format lint --recursive Sources Tests    # 格式 / 静态检查（Apple 官方 swift format）
+swift test                                     # 运行全部测试（Swift Testing）
+./build.sh                                     # 打包 release 版 .app
 ```
 
 ### 测试
@@ -146,6 +147,7 @@ swift test         # 运行全部测试（Swift Testing）
 - 搜索：中文、拼音、首字母、相关度排序
 - 剪贴板历史与备份还原
 - Peek / Manager ViewModel 的完整交互路径
+- **内存释放**：Timer、事件监听、状态栏项等资源宿主对象的「释放即销毁」测试，防止循环引用与系统侧滞留
 
 测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard），不会触碰真实数据。
 

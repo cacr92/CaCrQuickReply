@@ -1,5 +1,5 @@
-import Testing
 import QuickReplyCore
+import Testing
 
 struct FuzzySearchTests {
     private let phrase = Phrase(title: "问候开场", content: "您好，请问有什么可以帮您？")

@@ -58,16 +58,29 @@ final class PanelController {
                 return event
             }
             switch event.keyCode {
-            case 53:  self.onEscape?(); return nil   // Esc
-            case 125: self.onDown?(); return nil     // ↓
-            case 126: self.onUp?(); return nil       // ↑
-            case 36, 76: self.onEnter?(); return nil // Return / keypad Enter
+            case 53:
+                self.onEscape?()
+                return nil  // Esc
+            case 125:
+                self.onDown?()
+                return nil  // ↓
+            case 126:
+                self.onUp?()
+                return nil  // ↑
+            case 36, 76:
+                self.onEnter?()
+                return nil  // Return / keypad Enter
             default: return event
             }
         }
     }
 
     var isVisible: Bool { panel.isVisible }
+
+    deinit {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+    }
 
     /// Guards against immediately reopening after a click on the status item
     /// resigned the panel's key status.

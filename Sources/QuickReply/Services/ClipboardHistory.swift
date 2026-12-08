@@ -15,6 +15,12 @@ final class ClipboardHistory: ObservableObject {
         lastChangeCount = pasteboard.changeCount
     }
 
+    deinit {
+        // The block holds self weakly, but the repeating timer itself would
+        // keep firing after release unless invalidated here.
+        timer?.invalidate()
+    }
+
     func start() {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
@@ -38,8 +44,9 @@ final class ClipboardHistory: ObservableObject {
         lastChangeCount = changeCount
         guard Date() >= suppressUntil else { return }
         guard let string = pasteboard.string(forType: .string),
-              !string.isEmpty,
-              string != items.first else { return }
+            !string.isEmpty,
+            string != items.first
+        else { return }
         items.removeAll { $0 == string }
         items.insert(string, at: 0)
         if items.count > maxItems {

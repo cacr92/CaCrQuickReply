@@ -1,6 +1,6 @@
 import Foundation
-import Testing
 import QuickReplyCore
+import Testing
 
 struct PhraseStoreTests {
     private func makeTempDirectory() throws -> URL {

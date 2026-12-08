@@ -62,7 +62,8 @@ public enum TemplateEngine {
         var result = template
         for item in items.reversed() {
             guard let replacement = item.replacement,
-                  let range = Range(item.range, in: result) else { continue }
+                let range = Range(item.range, in: result)
+            else { continue }
             result.replaceSubrange(range, with: replacement)
         }
         return TemplateResult(text: result, customVariables: custom)

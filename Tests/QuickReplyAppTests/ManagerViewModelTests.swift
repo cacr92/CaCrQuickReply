@@ -1,6 +1,7 @@
 import Foundation
-import Testing
 import QuickReplyCore
+import Testing
+
 @testable import QuickReply
 
 @MainActor

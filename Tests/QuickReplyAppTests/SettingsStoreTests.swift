@@ -1,10 +1,12 @@
 import Foundation
 import Testing
+
 @testable import QuickReply
 
 struct SettingsStoreTests {
     @Test func readsDefaults() {
-        let store = SettingsStore(defaults: UserDefaults(suiteName: "com.cacr92.quickreply.tests.\(UUID().uuidString)")!)
+        let store = SettingsStore(
+            defaults: UserDefaults(suiteName: "com.cacr92.quickreply.tests.\(UUID().uuidString)")!)
         #expect(store.restoreClipboard == true)
         #expect(store.pressEnterByDefault == false)
         #expect(abs(store.restoreDelay - 0.25) < 0.0001)

@@ -1,6 +1,6 @@
-import SwiftUI
 import Combine
 import QuickReplyCore
+import SwiftUI
 
 struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel

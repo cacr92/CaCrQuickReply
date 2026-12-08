@@ -1,6 +1,7 @@
-import Foundation
 import AppKit
+import Foundation
 import QuickReplyCore
+
 @testable import QuickReply
 
 /// Shared fixtures for the app-target test suites.
@@ -27,6 +28,7 @@ enum TestSupport {
 
     /// ClipboardHistory backed by a private pasteboard.
     static func makeHistory() -> ClipboardHistory {
-        ClipboardHistory(pasteboard: NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)")))
+        ClipboardHistory(
+            pasteboard: NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)")))
     }
 }

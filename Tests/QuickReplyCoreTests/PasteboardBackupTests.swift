@@ -1,6 +1,6 @@
 import AppKit
-import Testing
 import QuickReplyCore
+import Testing
 
 @MainActor
 struct PasteboardBackupTests {

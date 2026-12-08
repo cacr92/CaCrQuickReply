@@ -31,8 +31,18 @@ public enum FuzzySearch {
         let group = (phrase.group ?? "").lowercased()
 
         var best = 0
-        if !title.isEmpty && title.contains(query) { best = max(best, 100) }
-        if content.contains(query) { best = max(best, 80) }
+        if !title.isEmpty {
+            if title.hasPrefix(query) {
+                best = max(best, 120)
+            } else if title.contains(query) {
+                best = max(best, 100)
+            }
+        }
+        if content.hasPrefix(query) {
+            best = max(best, 90)
+        } else if content.contains(query) {
+            best = max(best, 80)
+        }
         if !group.isEmpty && group.contains(query) { best = max(best, 40) }
 
         // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).

@@ -95,6 +95,20 @@ struct EndToEndTests {
         #expect(harness.spy.events.last?.flags == [])
     }
 
+    @Test func formattedPhrasePastesStoredPayload() throws {
+        let harness = try Harness()
+        var phrase = harness.store.addNew(title: "格式", content: "格式文本")
+        phrase.rtfData = Data("rtf-payload".utf8)
+        harness.store.update(phrase)
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+
+        #expect(harness.pasteboard.string(forType: .string) == "格式文本")
+        #expect(harness.pasteboard.data(forType: .rtf) == Data("rtf-payload".utf8))
+        #expect(harness.spy.keys == [9])
+    }
+
     @Test func commandEnterSkipsAutoReturn() throws {
         let harness = try Harness()
         harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)

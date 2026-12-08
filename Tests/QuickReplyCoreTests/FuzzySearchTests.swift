@@ -39,8 +39,16 @@ struct FuzzySearchTests {
         let phrase = Phrase(title: "Email", content: "Hello@Example.com")
         let titleScore = try #require(FuzzySearch.score(query: "  EMAIL  ", phrase: phrase))
         let contentScore = try #require(FuzzySearch.score(query: "HELLO", phrase: phrase))
-        #expect(titleScore == 100)
-        #expect(contentScore == 80)
+        #expect(titleScore == 120)
+        #expect(contentScore == 90)
+    }
+
+    @Test func titlePrefixOutranksTitleSubstring() throws {
+        let prefix = Phrase(title: "工作汇报", content: "")
+        let substring = Phrase(title: "本周工作汇报", content: "")
+        let prefixScore = try #require(FuzzySearch.score(query: "工作", phrase: prefix))
+        let substringScore = try #require(FuzzySearch.score(query: "工作", phrase: substring))
+        #expect(prefixScore > substringScore)
     }
 
     @Test func pinyinInitialsMatchAsSubsequence() throws {

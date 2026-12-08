@@ -64,4 +64,38 @@ struct PanelControllerTests {
         let controller = PanelController(contentSize: NSSize(width: 10, height: 10), rootView: EmptyView())
         #expect(controller.canReopenNow)
     }
+
+    @Test func originAnchorsUnderStatusItemAndClampsToScreen() throws {
+        let size = NSSize(width: 400, height: 440)
+        let visible = NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let button = NSRect(x: 950, y: 776, width: 24, height: 24)
+
+        let origin = try #require(
+            PanelController.origin(panelSize: size, buttonRect: button, pointer: nil, visibleFrame: visible)
+        )
+        #expect(origin.x == 592)  // clamped to 1000 - 400 - 8
+        #expect(origin.y == 330)  // 776 - 6 - 440
+    }
+
+    @Test func originNearPointerFlipsAboveWhenBottomSpaceIsTight() throws {
+        let size = NSSize(width: 400, height: 440)
+        let visible = NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let pointer = NSPoint(x: 500, y: 100)
+
+        let origin = try #require(
+            PanelController.origin(panelSize: size, buttonRect: nil, pointer: pointer, visibleFrame: visible)
+        )
+        #expect(origin.x == 300)
+        #expect(origin.y == 110)  // no room below, so above the pointer
+    }
+
+    @Test func originWithoutAnchorReturnsNil() {
+        #expect(
+            PanelController.origin(
+                panelSize: NSSize(width: 10, height: 10),
+                buttonRect: nil,
+                pointer: nil,
+                visibleFrame: nil
+            ) == nil)
+    }
 }

@@ -41,6 +41,17 @@ struct SettingsView: View {
                 }
             }
 
+            Section("浮层") {
+                Picker("打开位置：", selection: $settings.panelPosition) {
+                    ForEach(PanelPosition.allCases) { position in
+                        Text(position.label).tag(position)
+                    }
+                }
+                Text("“鼠标指针附近”适合多显示器；内容较长时浮层底部会显示预览。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("填入行为") {
                 Toggle("默认填入后按回车（一键发送）", isOn: $settings.pressEnterByDefault)
                 Toggle("填入后还原剪贴板", isOn: $settings.restoreClipboard)
@@ -103,6 +114,8 @@ struct SettingsView: View {
             }
 
             Section("数据") {
+                Toggle("暂停记录剪贴板历史", isOn: $settings.clipboardHistoryPaused)
+                    .accessibilityIdentifier("clipboardHistoryPausedToggle")
                 HStack {
                     Button("打开数据文件夹") {
                         onOpenDataFolder()
@@ -112,7 +125,7 @@ struct SettingsView: View {
                         confirmClearClipboardHistory()
                     }
                 }
-                Text("短语保存在本地 phrases.json；剪贴板历史仅存于内存，退出应用后清空。")
+                Text("短语保存在本地 phrases.json（每日自动备份 7 份）；剪贴板历史仅存于内存，退出应用后清空。密码管理器标记的隐藏内容不会被记录。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

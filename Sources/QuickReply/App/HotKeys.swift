@@ -6,6 +6,11 @@ import QuickReplyCore
 extension KeyboardShortcuts.Name {
     /// Global shortcut that toggles the peek panel.
     static let togglePeek = Self("togglePeek")
+
+    /// Per-phrase shortcut, stored by KeyboardShortcuts under a stable name.
+    static func phrase(_ id: UUID) -> Self {
+        Self("phrase.\(id.uuidString)")
+    }
 }
 
 /// How the peek panel is summoned. The combo recorder and modifier taps are

@@ -1,4 +1,5 @@
 import AppKit
+import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -57,11 +58,17 @@ struct ManagerView: View {
                 Section("短语") {
                     sidebarRow("全部", icon: "square.grid.2x2", filter: .all)
                     sidebarRow("收藏", icon: "star", filter: .favorites)
+                    if viewModel.ungroupedCount > 0 {
+                        sidebarRow("未分组", icon: "tray", filter: .ungrouped)
+                    }
                 }
                 if !viewModel.groups.isEmpty {
                     Section("分组") {
                         ForEach(viewModel.groups, id: \.self) { group in
                             sidebarRow(group, icon: "folder", filter: .group(group))
+                                .contextMenu {
+                                    groupMenu(group)
+                                }
                         }
                     }
                 }
@@ -105,15 +112,118 @@ struct ManagerView: View {
         .listRowInsets(EdgeInsets(top: 1, leading: 5, bottom: 1, trailing: 5))
     }
 
+    @ViewBuilder
+    private func groupMenu(_ group: String) -> some View {
+        Button("重命名分组…") { promptRenameGroup(group) }
+        Button("删除分组（保留短语）", role: .destructive) { confirmDeleteGroup(group) }
+        if viewModel.groups.count > 1 {
+            Menu("合并到") {
+                ForEach(viewModel.groups.filter { $0 != group }, id: \.self) { target in
+                    Button(target) { viewModel.mergeGroups([group], into: target) }
+                }
+            }
+        }
+    }
+
     // MARK: - Phrase list
 
     private var phraseColumn: some View {
         VStack(spacing: 0) {
+            if let warning = viewModel.dataWarning {
+                dataWarningBanner(warning)
+            }
             searchHeader
             Divider()
             phraseList
+            if viewModel.isBatchMode {
+                batchBar
+            }
+            if viewModel.canUndoDelete {
+                undoBar
+            }
         }
         .frame(minWidth: 300)
+    }
+
+    private func dataWarningBanner(_ warning: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(warning)
+                .font(.caption)
+                .lineLimit(2)
+            Spacer()
+            Button("知道了") { viewModel.dismissDataWarning() }
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.10))
+    }
+
+    private var undoBar: some View {
+        HStack(spacing: 8) {
+            Text("已删除「\(viewModel.undoDeleteTitle)」")
+                .font(.caption)
+                .lineLimit(1)
+            Spacer()
+            Button("撤销") { viewModel.undoDelete() }
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private var batchBar: some View {
+        HStack(spacing: 8) {
+            Text("已选 \(viewModel.batchSelection.count) 条")
+                .font(.caption)
+                .monospacedDigit()
+            Button("全选") { viewModel.selectAllVisible() }
+                .controlSize(.small)
+            Spacer()
+            Button {
+                viewModel.batchSetFavorite(true)
+            } label: {
+                Image(systemName: "star")
+            }
+            .controlSize(.small)
+            .help("收藏所选")
+            .accessibilityLabel("收藏所选")
+            .disabled(viewModel.batchSelection.isEmpty)
+
+            Menu {
+                Button("未分组") { viewModel.batchMove(toGroup: nil) }
+                ForEach(viewModel.groupSuggestions, id: \.self) { group in
+                    Button(group) { viewModel.batchMove(toGroup: group) }
+                }
+            } label: {
+                Image(systemName: "folder")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("移动到分组")
+            .accessibilityLabel("移动到分组")
+            .disabled(viewModel.batchSelection.isEmpty)
+
+            Button(role: .destructive) {
+                confirmBatchDelete()
+            } label: {
+                Image(systemName: "trash")
+            }
+            .controlSize(.small)
+            .help("删除所选")
+            .accessibilityLabel("删除所选")
+            .disabled(viewModel.batchSelection.isEmpty)
+
+            Button("完成") { viewModel.isBatchMode = false }
+                .controlSize(.small)
+                .accessibilityLabel("退出批量选择")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 
     private var searchHeader: some View {
@@ -162,24 +272,50 @@ struct ManagerView: View {
                 .accessibilityLabel("新增短语")
 
                 Button {
-                    chooseImportFile()
+                    viewModel.isBatchMode.toggle()
+                } label: {
+                    Image(systemName: viewModel.isBatchMode ? "checklist.checked" : "checklist")
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(viewModel.isBatchMode ? Color.accentColor : Color.secondary)
+                .help("批量选择")
+                .accessibilityLabel("批量选择")
+                .accessibilityIdentifier("batchModeButton")
+
+                Menu {
+                    Button("从文件导入…") { chooseImportFile() }
+                    Button("从剪贴板新建（保留格式）…") {
+                        if viewModel.createPhraseFromPasteboard() == nil {
+                            viewModel.statusMessage = "剪贴板里没有可保存的内容"
+                        }
+                    }
                 } label: {
                     Image(systemName: "square.and.arrow.down")
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
-                .help("导入（JSON / Excel / 纯文本）")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("导入文件，或从剪贴板新建")
                 .accessibilityLabel("导入短语")
 
-                Button {
-                    chooseExportFile()
+                Menu {
+                    Button("导出全部…") { chooseExportFile(phrases: nil) }
+                    Button("导出当前筛选（\(viewModel.visiblePhrases.count) 条）…") {
+                        chooseExportFile(phrases: viewModel.visiblePhrases)
+                    }
+                    .disabled(viewModel.visiblePhrases.isEmpty)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help("导出 JSON")
                 .accessibilityLabel("导出 JSON")
             }
@@ -192,6 +328,20 @@ struct ManagerView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
+                Menu {
+                    Picker("排序", selection: $viewModel.sort) {
+                        ForEach(ManagerSort.allCases) { sort in
+                            Text(sort.label).tag(sort)
+                        }
+                    }
+                } label: {
+                    Label(viewModel.sort.label, systemImage: "arrow.up.arrow.down")
+                        .font(.caption)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("排序方式")
+                .accessibilityIdentifier("managerSortMenu")
             }
         }
         .padding(.horizontal, 10)
@@ -202,6 +352,7 @@ struct ManagerView: View {
         switch viewModel.filter {
         case .all: return "全部短语"
         case .favorites: return "收藏"
+        case .ungrouped: return "未分组"
         case .group(let group): return group
         }
     }
@@ -246,6 +397,28 @@ struct ManagerView: View {
 
     private func phraseRow(_ phrase: Phrase) -> some View {
         HStack(spacing: 8) {
+            if viewModel.isBatchMode {
+                Button {
+                    viewModel.toggleBatchSelection(phrase.id)
+                } label: {
+                    Image(
+                        systemName: viewModel.batchSelection.contains(phrase.id)
+                            ? "checkmark.circle.fill" : "circle"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(
+                        viewModel.batchSelection.contains(phrase.id)
+                            ? Color.accentColor : Color.secondary
+                    )
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    viewModel.batchSelection.contains(phrase.id) ? "取消选择" : "选择此短语"
+                )
+                .accessibilityIdentifier("selectPhraseCheckbox")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text.highlighted(phrase.displayTitle, query: viewModel.searchText)
@@ -257,9 +430,9 @@ struct ManagerView: View {
                             .foregroundStyle(.yellow)
                     }
                 }
-                if !phrase.content.isEmpty && phrase.content != phrase.displayTitle {
+                if !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle {
                     Text.highlighted(
-                        phrase.content.replacingOccurrences(of: "\n", with: " "),
+                        phrase.displayContent.replacingOccurrences(of: "\n", with: " "),
                         query: viewModel.searchText
                     )
                     .font(.caption)
@@ -268,11 +441,28 @@ struct ManagerView: View {
                 }
             }
             Spacer(minLength: 4)
+            if phrase.imageData != nil {
+                Image(systemName: "photo")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .help("图片短语")
+            } else if phrase.rtfData != nil {
+                Image(systemName: "textformat")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .help("保留格式")
+            }
             if phrase.pressEnterAfter {
                 Image(systemName: "return")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .help("填入后自动回车")
+            }
+            if viewModel.sort == .mostUsed && phrase.useCount > 0 {
+                Text("\(phrase.useCount) 次")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
             if let group = phrase.group, !group.isEmpty {
                 Text(group)
@@ -319,35 +509,77 @@ struct ManagerView: View {
                                 .textFieldStyle(.roundedBorder)
                         }
                         field("分组") {
-                            HStack(spacing: 6) {
-                                TextField("例如：工作、客服（可留空）", text: viewModel.groupBinding)
-                                    .textFieldStyle(.roundedBorder)
-                                if !viewModel.groups.isEmpty {
-                                    Menu {
-                                        ForEach(viewModel.groups, id: \.self) { group in
-                                            Button(group) {
-                                                viewModel.groupBinding.wrappedValue = group
-                                            }
-                                        }
-                                    } label: {
-                                        Image(systemName: "chevron.down")
-                                            .font(.caption.weight(.semibold))
-                                            .frame(width: 20, height: 20)
-                                            .contentShape(Rectangle())
+                            Menu {
+                                Button {
+                                    viewModel.groupBinding.wrappedValue = ""
+                                } label: {
+                                    if (phrase.group ?? "").isEmpty {
+                                        Label("未分组", systemImage: "checkmark")
+                                    } else {
+                                        Text("未分组")
                                     }
-                                    .menuStyle(.borderlessButton)
-                                    .menuIndicator(.hidden)
-                                    .fixedSize()
-                                    .help("选择已有分组")
-                                    .accessibilityLabel("选择已有分组")
                                 }
+                                Divider()
+                                ForEach(viewModel.groupSuggestions, id: \.self) { group in
+                                    Button {
+                                        viewModel.groupBinding.wrappedValue = group
+                                    } label: {
+                                        if phrase.group == group {
+                                            Label(group, systemImage: "checkmark")
+                                        } else {
+                                            Text(group)
+                                        }
+                                    }
+                                }
+                                Divider()
+                                Button("新增分组…") { promptNewGroup() }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(groupTitle(phrase.group))
+                                        .foregroundStyle(
+                                            (phrase.group ?? "").isEmpty ? .secondary : .primary
+                                        )
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .fill(Color(nsColor: .textBackgroundColor))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .stroke(Color(nsColor: .separatorColor))
+                                )
                             }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("groupMenuButton")
+                            .accessibilityLabel("分组")
+                            .help("选择分组")
                         }
                         field("内容") {
                             VStack(alignment: .leading, spacing: 6) {
+                                if phrase.hasAttachments {
+                                    Label(
+                                        phrase.imageData != nil
+                                            ? "含图片，编辑内容会移除图片；保留格式的短语不展开模板变量"
+                                            : "保留剪贴板格式，编辑内容会移除格式；保留格式的短语不展开模板变量",
+                                        systemImage: phrase.imageData != nil ? "photo" : "textformat"
+                                    )
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                                }
                                 contentEditor(phrase)
                                 HStack {
-                                    Text("支持 {date} {time} {datetime} {clipboard} 与自定义 {变量}")
+                                    Text(
+                                        "支持 {date} {time:HH:mm} {datetime} {clipboard}、{变量} 与 {变量=默认值}"
+                                    )
                                     Spacer()
                                     Text("\(phrase.content.count) 字")
                                         .monospacedDigit()
@@ -359,6 +591,14 @@ struct ManagerView: View {
                         Toggle("填入后自动按回车（一键发送）", isOn: viewModel.pressEnterBinding)
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                        field("全局快捷键") {
+                            HStack(spacing: 8) {
+                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id))
+                                Text("无需打开浮层，直接填入当前输入框")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                     .padding(16)
                 }
@@ -425,6 +665,11 @@ struct ManagerView: View {
         }
     }
 
+    private func groupTitle(_ group: String?) -> String {
+        let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "未分组" : trimmed
+    }
+
     private func contentEditor(_ phrase: Phrase) -> some View {
         ZStack(alignment: .topLeading) {
             TextEditor(text: viewModel.contentBinding)
@@ -432,7 +677,7 @@ struct ManagerView: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .focused($contentFocused)
-            if phrase.content.isEmpty {
+            if phrase.content.isEmpty && phrase.imageData == nil {
                 Text("在这里输入短语内容…")
                     .font(.body)
                     .foregroundStyle(.tertiary)
@@ -523,11 +768,64 @@ struct ManagerView: View {
     private func confirmDelete(id: UUID) {
         let alert = NSAlert()
         alert.messageText = "删除这条短语？"
-        alert.informativeText = "删除后无法恢复。"
+        alert.informativeText = "删除后可在底部提示条中撤销。"
         alert.addButton(withTitle: "删除")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         viewModel.delete(id: id)
+    }
+
+    private func promptNewGroup() {
+        let alert = NSAlert()
+        alert.messageText = "新增分组"
+        alert.informativeText = "输入分组名称，创建后会用于当前短语。"
+        alert.addButton(withTitle: "创建")
+        alert.addButton(withTitle: "取消")
+        let field = NSTextField(string: "")
+        field.placeholderString = "例如：售后"
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        viewModel.groupBinding.wrappedValue = name
+    }
+
+    private func promptRenameGroup(_ group: String) {
+        let alert = NSAlert()
+        alert.messageText = "重命名分组"
+        alert.informativeText = "留空并确认会移除分组，短语移到未分组。"
+        alert.addButton(withTitle: "重命名")
+        alert.addButton(withTitle: "取消")
+        let field = NSTextField(string: group)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        viewModel.renameGroup(group, to: field.stringValue)
+    }
+
+    private func confirmDeleteGroup(_ group: String) {
+        let alert = NSAlert()
+        alert.messageText = "删除分组「\(group)」？"
+        alert.informativeText = "分组内的短语会移到未分组，不会被删除。"
+        alert.addButton(withTitle: "删除分组")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        viewModel.deleteGroup(group)
+    }
+
+    private func confirmBatchDelete() {
+        let count = viewModel.batchSelection.count
+        guard count > 0 else { return }
+        let alert = NSAlert()
+        alert.messageText = "删除所选的 \(count) 条短语？"
+        alert.informativeText = "批量删除无法撤销。"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        viewModel.batchDelete()
     }
 
     private func chooseImportFile() {
@@ -542,11 +840,11 @@ struct ManagerView: View {
         viewModel.importFile(at: url)
     }
 
-    private func chooseExportFile() {
+    private func chooseExportFile(phrases: [Phrase]?) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "QuickReply 短语.json"
+        panel.nameFieldStringValue = phrases == nil ? "QuickReply 短语.json" : "QuickReply 筛选短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        viewModel.exportFile(to: url)
+        viewModel.exportFile(to: url, phrases: phrases)
     }
 }

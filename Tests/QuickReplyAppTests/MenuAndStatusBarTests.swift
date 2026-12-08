@@ -74,6 +74,24 @@ struct MenuAndStatusBarTests {
         #expect(toggled)
     }
 
+    @Test func statusBarQuickPhrasesFillDirectly() {
+        _ = NSApplication.shared
+        let controller = StatusBarController()
+        let id = UUID()
+        controller.quickPhrases = [(title: "问候", id: id)]
+        var filled: UUID?
+        controller.onQuickFill = { filled = $0 }
+
+        let menu = controller.makeContextMenu()
+        let quickItem = menu.items.first { $0.title == "常用短语" }
+        let submenu = quickItem?.submenu
+        let entry = submenu?.items.first
+        #expect(entry?.title == "问候")
+
+        invoke(entry)
+        #expect(filled == id)
+    }
+
     private func invoke(_ item: NSMenuItem?) {
         guard let item, let action = item.action else { return }
         (item.target as? NSObject)?.perform(action, with: item)

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import QuickReplyCore
 import Testing
@@ -213,6 +214,210 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == secondId)
         #expect(viewModel.editing?.id == secondId)
         #expect(store.phrase(id: firstId) == nil)
+    }
+
+    @Test func undoDeleteRestoresPhraseAndSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "要撤销", content: "内容")
+        viewModel.select(id: phrase.id)
+
+        viewModel.delete(id: phrase.id)
+        #expect(store.phrase(id: phrase.id) == nil)
+        #expect(viewModel.canUndoDelete)
+
+        viewModel.undoDelete()
+
+        #expect(store.phrase(id: phrase.id)?.title == "要撤销")
+        #expect(viewModel.selectedId == phrase.id)
+        #expect(viewModel.editing?.id == phrase.id)
+        #expect(!viewModel.canUndoDelete)
+    }
+
+    @Test func sortingByRecentUsageAndTitle() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "B 短语")
+        let b = store.addNew(title: "A 短语")
+        store.touch(id: a.id)
+        store.touch(id: a.id)
+        store.touch(id: b.id)
+
+        viewModel.sort = .recent
+        #expect(viewModel.visiblePhrases.first?.id == b.id)
+
+        viewModel.sort = .mostUsed
+        #expect(viewModel.visiblePhrases.first?.id == a.id)
+
+        viewModel.sort = .title
+        #expect(viewModel.visiblePhrases.first?.id == b.id)
+        #expect(!viewModel.canReorder)
+    }
+
+    @Test func groupRenameAndDeleteUpdateTheCurrentFilter() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", group: "工作")
+        viewModel.filter = .group("工作")
+
+        viewModel.renameGroup("工作", to: "项目")
+        #expect(store.phrase(id: phrase.id)?.group == "项目")
+        #expect(viewModel.filter == .group("项目"))
+
+        viewModel.deleteGroup("项目")
+        #expect(store.phrase(id: phrase.id)?.group == nil)
+        #expect(viewModel.filter == .ungrouped)
+    }
+
+    @Test func groupSuggestionsOfferDefaultsAndPersistNewGroup() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        #expect(viewModel.groupSuggestions.starts(with: PhraseStore.defaultGroups))
+
+        viewModel.groupBinding.wrappedValue = "售后"
+        let id = try #require(viewModel.editing?.id)
+        #expect(store.phrase(id: id)?.group == "售后")
+        #expect(viewModel.groupSuggestions.contains("售后"))
+    }
+
+    @Test func mergeGroupsMovesPhrasesAndFilter() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a", group: "工作")
+        store.addNew(title: "b", group: "客服")
+        viewModel.filter = .group("客服")
+
+        viewModel.mergeGroups(["客服"], into: "工作")
+
+        #expect(store.phrase(id: a.id)?.group == "工作")
+        #expect(store.groups == ["工作"])
+        #expect(viewModel.filter == .group("工作"))
+    }
+
+    @Test func batchSelectAllFavoriteAndMove() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        store.addNew(title: "c", group: "其他")
+        viewModel.filter = .ungrouped
+        viewModel.isBatchMode = true
+
+        viewModel.selectAllVisible()
+        #expect(viewModel.batchSelection == [a.id, b.id])
+
+        viewModel.batchSetFavorite(true)
+        #expect(store.phrase(id: a.id)?.isFavorite == true)
+        #expect(store.phrase(id: b.id)?.isFavorite == true)
+
+        viewModel.batchMove(toGroup: "工作")
+        #expect(store.phrase(id: a.id)?.group == "工作")
+        #expect(viewModel.batchSelection.isEmpty)
+    }
+
+    @Test func batchDeleteRemovesSelectionAndExitsMode() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let c = store.addNew(title: "c")
+        viewModel.isBatchMode = true
+        viewModel.toggleBatchSelection(a.id)
+        viewModel.toggleBatchSelection(b.id)
+
+        viewModel.batchDelete()
+
+        #expect(store.phrases.map(\.id) == [c.id])
+        #expect(viewModel.batchSelection.isEmpty)
+        #expect(!viewModel.isBatchMode)
+    }
+
+    @Test func leavingBatchModeClearsSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a")
+        viewModel.isBatchMode = true
+        viewModel.toggleBatchSelection(phrase.id)
+
+        viewModel.isBatchMode = false
+
+        #expect(viewModel.batchSelection.isEmpty)
+    }
+
+    @Test func createPhraseFromOutsideSelectsAndEditsIt() throws {
+        let (viewModel, store) = try makeViewModel()
+        let id = viewModel.createPhrase(content: "来自剪贴板")
+
+        #expect(store.phrase(id: id)?.content == "来自剪贴板")
+        #expect(viewModel.selectedId == id)
+        #expect(viewModel.editing?.id == id)
+    }
+
+    @Test func createPhraseFromPasteboardKeepsRichText() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let item = NSPasteboardItem()
+        item.setString("格式文本", forType: .string)
+        let rtf = Data("rtf-payload".utf8)
+        item.setData(rtf, forType: .rtf)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+
+        #expect(store.phrase(id: id)?.content == "格式文本")
+        #expect(store.phrase(id: id)?.rtfData == rtf)
+        #expect(viewModel.selectedId == id)
+    }
+
+    @Test func editingContentDropsStoredAttachments() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let item = NSPasteboardItem()
+        item.setString("格式文本", forType: .string)
+        item.setData(Data("rtf".utf8), forType: .rtf)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+
+        viewModel.contentBinding.wrappedValue = "改过的纯文本"
+
+        #expect(store.phrase(id: id)?.content == "改过的纯文本")
+        #expect(store.phrase(id: id)?.rtfData == nil)
+    }
+
+    @Test func createPhraseFromPasteboardRejectsEmptyClipboard() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        let (viewModel, store) = try makeViewModel()
+
+        #expect(viewModel.createPhraseFromPasteboard(pasteboard) == nil)
+        #expect(store.phrases.isEmpty)
+    }
+
+    @Test func exportCurrentFilterWritesOnlyVisiblePhrases() throws {
+        let (viewModel, store) = try makeViewModel()
+        store.addNew(title: "工作", group: "工作")
+        store.addNew(title: "生活", group: "生活")
+        viewModel.filter = .group("工作")
+
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("filtered.json")
+        #expect(viewModel.exportFile(to: url, phrases: viewModel.visiblePhrases))
+
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode([Phrase].self, from: data)
+        #expect(decoded.map(\.title) == ["工作"])
+    }
+
+    @Test func corruptStoreSurfacesDataWarning() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("not json".utf8).write(to: url)
+        let store = PhraseStore(fileURL: url)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+
+        #expect(viewModel.dataWarning != nil)
+        viewModel.dismissDataWarning()
+        #expect(viewModel.dataWarning == nil)
     }
 
     @Test func moveWithinFilterWritesBackToGlobalOrder() throws {

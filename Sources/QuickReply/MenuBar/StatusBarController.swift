@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 
 final class StatusBarController: NSObject {
     let statusItem: NSStatusItem
@@ -8,6 +9,9 @@ final class StatusBarController: NSObject {
     var onSettings: (() -> Void)?
     var onOpenDataFolder: (() -> Void)?
     var onAbout: (() -> Void)?
+    var onQuickFill: ((UUID) -> Void)?
+    /// Favorites/recent phrases shown as a direct-fill submenu.
+    var quickPhrases: [(title: String, id: UUID)] = []
     /// Menu title hint for the current trigger; the menu is rebuilt on each right click.
     var triggerDescription: () -> String = { "搜索浮层" }
 
@@ -44,6 +48,20 @@ final class StatusBarController: NSObject {
         let showTitle = triggerDescription()
 
         menu.addItem(menuItem(showTitle, #selector(toggleClicked), symbol: "magnifyingglass"))
+        if !quickPhrases.isEmpty {
+            let quickItem = NSMenuItem(title: "常用短语", action: nil, keyEquivalent: "")
+            quickItem.image = NSImage(systemSymbolName: "star", accessibilityDescription: nil)
+            let submenu = NSMenu()
+            for phrase in quickPhrases {
+                let item = NSMenuItem(
+                    title: phrase.title, action: #selector(quickFillClicked(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = phrase.id.uuidString
+                submenu.addItem(item)
+            }
+            quickItem.submenu = submenu
+            menu.addItem(quickItem)
+        }
         menu.addItem(.separator())
         menu.addItem(menuItem("管理短语…", #selector(manageClicked), symbol: "list.bullet.rectangle"))
         menu.addItem(menuItem("设置…", #selector(settingsClicked), symbol: "gearshape"))
@@ -69,4 +87,9 @@ final class StatusBarController: NSObject {
     @objc private func openDataFolderClicked() { onOpenDataFolder?() }
     @objc private func aboutClicked() { onAbout?() }
     @objc private func quitClicked() { NSApp.terminate(nil) }
+
+    @objc private func quickFillClicked(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
+        onQuickFill?(id)
+    }
 }

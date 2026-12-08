@@ -7,7 +7,8 @@ enum MainMenu {
         target: AnyObject,
         openManager: Selector,
         openSettings: Selector,
-        showAbout: Selector
+        showAbout: Selector,
+        checkForUpdates: Selector? = nil
     ) {
         let mainMenu = NSMenu()
 
@@ -17,7 +18,8 @@ enum MainMenu {
             target: target,
             openManager: openManager,
             openSettings: openSettings,
-            showAbout: showAbout
+            showAbout: showAbout,
+            checkForUpdates: checkForUpdates
         )
 
         let editMenuItem = NSMenuItem()
@@ -37,13 +39,20 @@ enum MainMenu {
         target: AnyObject,
         openManager: Selector,
         openSettings: Selector,
-        showAbout: Selector
+        showAbout: Selector,
+        checkForUpdates: Selector?
     ) -> NSMenu {
         let menu = NSMenu()
 
         let about = NSMenuItem(title: "关于 QuickReply", action: showAbout, keyEquivalent: "")
         about.target = target
         menu.addItem(about)
+
+        if let checkForUpdates {
+            let updates = NSMenuItem(title: "检查更新…", action: checkForUpdates, keyEquivalent: "")
+            updates.target = target
+            menu.addItem(updates)
+        }
 
         let servicesItem = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
         let servicesMenu = NSMenu()

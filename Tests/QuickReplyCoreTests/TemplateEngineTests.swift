@@ -66,4 +66,39 @@ struct TemplateEngineTests {
         #expect(result.text == "{} {未闭合")
         #expect(result.customVariables.isEmpty)
     }
+
+    @Test func builtinAcceptsCustomDateFormat() {
+        let result = TemplateEngine.expand("{date:yyyy年M月d日}", date: fixedDate)
+        #expect(result.text.range(of: "\\d{4}年\\d{1,2}月\\d{1,2}日", options: .regularExpression) != nil)
+        #expect(result.customVariables.isEmpty)
+    }
+
+    @Test func timeAcceptsCustomFormat() {
+        let result = TemplateEngine.expand("{time:HH-mm}", date: fixedDate)
+        #expect(result.text.range(of: "\\d{2}-\\d{2}", options: .regularExpression) != nil)
+        #expect(result.customVariables.isEmpty)
+    }
+
+    @Test func customVariableDefaultIsReportedForPrefill() {
+        let first = TemplateEngine.expand("你好{称呼=客户}")
+        #expect(first.text == "你好{称呼=客户}")
+        #expect(first.customVariables == ["称呼"])
+        #expect(first.defaults["称呼"] == "客户")
+
+        let second = TemplateEngine.expand("你好{称呼=客户}", values: ["称呼": "张三"])
+        #expect(second.text == "你好张三")
+        #expect(second.customVariables.isEmpty)
+    }
+
+    @Test func suppliedValueWinsOverDefault() {
+        let result = TemplateEngine.expand("{x=1}", values: ["x": "2"])
+        #expect(result.text == "2")
+        #expect(result.customVariables.isEmpty)
+    }
+
+    @Test func clipboardIsNotMistakenForCustomVariable() {
+        let result = TemplateEngine.expand("{clipboard}", clipboard: "文字")
+        #expect(result.text == "文字")
+        #expect(result.customVariables.isEmpty)
+    }
 }

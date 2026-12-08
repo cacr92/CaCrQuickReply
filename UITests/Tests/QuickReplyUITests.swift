@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import XCTest
 
@@ -24,6 +25,10 @@ final class QuickReplyUITests: XCTestCase {
             #""{"carbonKeyCode":40,"carbonModifiers":6400}""#,
         ]
         app.launch()
+        // Let the status item settle into the menu bar before interacting;
+        // clicking while it is still being laid out is unreliable.
+        XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
     }
 
     override func tearDownWithError() throws {
@@ -32,8 +37,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testStatusItemOpensPanelAndEscapeClosesIt() {
-        let statusItem = statusItem()
-        statusItem.click()
+        openPeek()
 
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), "peek panel should show its search field")
@@ -138,6 +142,31 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(greeting["isFavorite"] as? Bool, false)
     }
 
+    func testManagerGroupDropdownAddsNewGroup() throws {
+        openManager()
+        let window = app.windows["QuickReply · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
+        XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
+        groupMenu.click()
+
+        // Preset groups are offered even though no seeded phrase uses them.
+        XCTAssertTrue(app.menuItems["工作"].waitForExistence(timeout: 3))
+        let add = app.menuItems["新增分组…"]
+        XCTAssertTrue(add.waitForExistence(timeout: 3))
+        add.click()
+
+        let field = app.textFields["例如：售后"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.click()
+        field.typeText("售后")
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+
+        let first = try XCTUnwrap(try storedPhrases().first)
+        XCTAssertEqual(first["group"] as? String, "售后")
+    }
+
     func testManagerDeleteUsesConfirmationAlert() throws {
         openManager()
         let window = app.windows["QuickReply · 短语管理"]
@@ -151,7 +180,9 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3), "delete must ask for confirmation")
         XCTAssertTrue(alert.staticTexts["删除这条短语？"].exists)
-        alert.buttons["删除"].click()
+        // Return triggers the default "删除" button without cross-app hit-testing.
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        XCTAssertFalse(alert.waitForExistence(timeout: 3))
 
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         XCTAssertFalse(titles.contains("稍后回复"))
@@ -179,8 +210,70 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across reopen")
     }
 
+    func testManagerBatchFavoriteAndDelete() throws {
+        openManager()
+        let window = app.windows["QuickReply · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let batch = app.buttons["batchModeButton"]
+        XCTAssertTrue(batch.waitForExistence(timeout: 3))
+        batch.click()
+
+        let checkboxes = window.buttons.matching(identifier: "selectPhraseCheckbox")
+        XCTAssertTrue(checkboxes.element(boundBy: 1).waitForExistence(timeout: 3))
+        checkboxes.element(boundBy: 1).click()  // 稍后回复
+        XCTAssertTrue(window.staticTexts["已选 1 条"].waitForExistence(timeout: 3))
+
+        app.buttons["收藏所选"].click()
+        let rows = try storedPhrases()
+        let later = try XCTUnwrap(rows.first { ($0["title"] as? String) == "稍后回复" })
+        XCTAssertEqual(later["isFavorite"] as? Bool, true)
+
+        app.buttons["删除所选"].click()
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+
+        let titles = try storedPhrases().compactMap { $0["title"] as? String }
+        XCTAssertFalse(titles.contains("稍后回复"))
+        XCTAssertEqual(titles.count, 2)
+    }
+
+    func testClipboardEntrySavesAsPhrase() throws {
+        let pasteboard = NSPasteboard.general
+        let saved = snapshotPasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("剪贴板转短语测试", forType: .string)
+        defer { restorePasteboard(saved) }
+
+        openPeek()
+        let search = app.textFields["搜索短语"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+
+        let clipboardChip = app.buttons["剪贴板"]
+        XCTAssertTrue(clipboardChip.waitForExistence(timeout: 3))
+        clipboardChip.click()
+
+        let entry = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "剪贴板转短语测试")
+        ).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "clipboard history should pick up the text")
+        entry.rightClick()
+
+        let saveItem = app.menuItems["保存为短语…"]
+        XCTAssertTrue(saveItem.waitForExistence(timeout: 3))
+        saveItem.click()
+
+        let window = app.windows["QuickReply · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let titles = try storedPhrases().compactMap { $0["title"] as? String }
+        let contents = try storedPhrases().compactMap { $0["content"] as? String }
+        XCTAssertTrue(titles.contains("剪贴板转短语测试") || contents.contains("剪贴板转短语测试"))
+    }
+
     func testFillWithoutAccessibilityShowsPermissionGuide() {
-        statusItem().click()
+        openPeek()
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
@@ -191,7 +284,10 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "permission guide should appear")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
-        alert.buttons["稍后"].click()
+        // Esc maps to "稍后"; keyboard avoids XCUITest's cross-app click
+        // hit-testing, whose banner handler crashes on Xcode 27 here.
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        XCTAssertFalse(alert.waitForExistence(timeout: 3))
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {
@@ -230,11 +326,52 @@ final class QuickReplyUITests: XCTestCase {
         return (toggle.value as? String) == "1"
     }
 
+    /// Snapshot every pasteboard type so the test never destroys the user's clipboard.
+    private func snapshotPasteboard() -> [[NSPasteboard.PasteboardType: Data]] {
+        (NSPasteboard.general.pasteboardItems ?? []).map { item in
+            Dictionary(
+                uniqueKeysWithValues: item.types.compactMap { type in
+                    item.data(forType: type).map { (type, $0) }
+                })
+        }
+    }
+
+    private func restorePasteboard(_ snapshot: [[NSPasteboard.PasteboardType: Data]]) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let items = snapshot.map { entry in
+            let item = NSPasteboardItem()
+            for (type, data) in entry { item.setData(data, forType: type) }
+            return item
+        }
+        if !items.isEmpty { pasteboard.writeObjects(items) }
+    }
+
+    /// XCUITest occasionally delivers the click twice (open then close) or the
+    /// inactive agent loses key right after opening; retry before failing.
+    private func openPeek() {
+        for _ in 0..<3 {
+            statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            if app.textFields["搜索短语"].waitForExistence(timeout: 2) { return }
+        }
+        XCTFail("peek panel should show its search field")
+    }
+
     private func openSettings() {
-        statusItem().rightClick()
-        let item = app.menuItems["settingsClicked"]
-        XCTAssertTrue(item.waitForExistence(timeout: 3), "context menu should list settings entry")
-        item.click()
+        statusMenuItem("settingsClicked", name: "settings").click()
+    }
+
+    /// The status menu occasionally fails to open from an inactive agent's
+    /// right click; close and retry before failing.
+    private func statusMenuItem(_ identifier: String, name: String) -> XCUIElement {
+        let item = app.menuItems[identifier]
+        for _ in 0..<3 {
+            statusItem().rightClick()
+            if item.waitForExistence(timeout: 2) { return item }
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        }
+        XCTFail("context menu should list \(name) entry")
+        return item
     }
 
     private func storedPhrases() throws -> [[String: Any]] {
@@ -250,11 +387,8 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     private func openManager() {
-        statusItem().rightClick()
         // The same title exists in the app's main menu; the status item's item
         // is identified by its action selector.
-        let item = app.menuItems["manageClicked"]
-        XCTAssertTrue(item.waitForExistence(timeout: 3), "context menu should list manager entry")
-        item.click()
+        statusMenuItem("manageClicked", name: "manager").click()
     }
 }

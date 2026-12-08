@@ -135,17 +135,24 @@ final class PanelController {
     /// resigned the panel's key status.
     var canReopenNow: Bool { Date().timeIntervalSince(lastHiddenAt) > 0.25 }
 
-    func show(relativeTo button: NSStatusBarButton?) {
-        if let button, let buttonWindow = button.window {
-            let rectInScreen = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-            let screen = buttonWindow.screen ?? NSScreen.main
-            var x = rectInScreen.midX - panel.frame.width / 2
-            var y = rectInScreen.minY - 6 - panel.frame.height
-            if let visibleFrame = screen?.visibleFrame {
-                x = min(max(x, visibleFrame.minX + 8), visibleFrame.maxX - panel.frame.width - 8)
-                y = max(y, visibleFrame.minY + 8)
+    func show(relativeTo button: NSStatusBarButton?, at pointer: NSPoint? = nil) {
+        let buttonWindow = button?.window
+        let buttonRect = button.flatMap { button in
+            buttonWindow.map { window in
+                window.convertToScreen(button.convert(button.bounds, to: nil))
             }
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
+        let screen =
+            pointer.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } }
+            ?? buttonWindow?.screen
+            ?? NSScreen.main
+        if let origin = Self.origin(
+            panelSize: panel.frame.size,
+            buttonRect: buttonRect,
+            pointer: pointer,
+            visibleFrame: screen?.visibleFrame
+        ) {
+            panel.setFrameOrigin(origin)
         }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = reduceMotion ? 1 : 0
@@ -157,6 +164,35 @@ final class PanelController {
             }
         }
         NotificationCenter.default.post(name: .peekDidShow, object: nil)
+    }
+
+    /// Anchors under the status item, or near the pointer, then clamps on screen.
+    static func origin(
+        panelSize: NSSize,
+        buttonRect: NSRect?,
+        pointer: NSPoint?,
+        visibleFrame: NSRect?
+    ) -> NSPoint? {
+        var x: CGFloat
+        var y: CGFloat
+        if let pointer {
+            x = pointer.x - panelSize.width / 2
+            y = pointer.y - panelSize.height - 10
+        } else if let buttonRect {
+            x = buttonRect.midX - panelSize.width / 2
+            y = buttonRect.minY - 6 - panelSize.height
+        } else {
+            return nil
+        }
+        if let visibleFrame {
+            if let pointer, y < visibleFrame.minY + 8 {
+                // Not enough room below the pointer; flip above it.
+                y = pointer.y + 10
+            }
+            x = min(max(x, visibleFrame.minX + 8), visibleFrame.maxX - panelSize.width - 8)
+            y = min(max(y, visibleFrame.minY + 8), visibleFrame.maxY - panelSize.height - 8)
+        }
+        return NSPoint(x: x, y: y)
     }
 
     func hide() {

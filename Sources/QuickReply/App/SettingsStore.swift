@@ -2,12 +2,28 @@ import Combine
 import Foundation
 import QuickReplyCore
 
+enum PanelPosition: String, CaseIterable, Identifiable {
+    case statusBar
+    case mouse
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .statusBar: return "菜单栏图标下方"
+        case .mouse: return "鼠标指针附近"
+        }
+    }
+}
+
 final class SettingsStore: ObservableObject {
     @Published var pressEnterByDefault: Bool { didSet { persist() } }
     @Published var restoreClipboard: Bool { didSet { persist() } }
     @Published var restoreDelay: Double { didSet { persist() } }
     @Published var hotKeyTrigger: HotKeyTrigger { didSet { persist() } }
     @Published var doubleTapModifier: DoubleTapDetector.Modifier { didSet { persist() } }
+    @Published var clipboardHistoryPaused: Bool { didSet { persist() } }
+    @Published var panelPosition: PanelPosition { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -19,6 +35,9 @@ final class SettingsStore: ObservableObject {
         hotKeyTrigger = defaults.string(forKey: "hotKeyTrigger").flatMap(HotKeyTrigger.init(rawValue:)) ?? .shortcut
         doubleTapModifier =
             defaults.string(forKey: "doubleTapModifier").flatMap(DoubleTapDetector.Modifier.init(rawValue:)) ?? .control
+        clipboardHistoryPaused = defaults.bool(forKey: "clipboardHistoryPaused")
+        panelPosition =
+            defaults.string(forKey: "panelPosition").flatMap(PanelPosition.init(rawValue:)) ?? .statusBar
     }
 
     private func persist() {
@@ -27,5 +46,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(restoreDelay, forKey: "restoreDelay")
         defaults.set(hotKeyTrigger.rawValue, forKey: "hotKeyTrigger")
         defaults.set(doubleTapModifier.rawValue, forKey: "doubleTapModifier")
+        defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")
+        defaults.set(panelPosition.rawValue, forKey: "panelPosition")
     }
 }

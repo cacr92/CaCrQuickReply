@@ -13,8 +13,13 @@ public struct ImportSummary: Equatable {
 
 public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
+    /// Set when the data file could not be decoded and a `.corrupt` copy was kept.
+    public private(set) var recoveryNotice: String?
 
     public let fileURL: URL
+    /// Last day a backup was attempted; `save()` runs on every keystroke, so
+    /// avoid a directory scan per edit.
+    private var lastBackupDay: Date?
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
@@ -39,6 +44,8 @@ public final class PhraseStore: ObservableObject {
 
     // MARK: - Queries
 
+    public static let defaultGroups = ["常用", "问候", "工作", "客服"]
+
     public var groups: [String] {
         Array(
             Set(
@@ -47,6 +54,15 @@ public final class PhraseStore: ObservableObject {
                     return group.isEmpty ? nil : group
                 })
         ).sorted()
+    }
+
+    /// Defaults first, then groups already used by phrases.
+    public var groupSuggestions: [String] {
+        var result = Self.defaultGroups
+        for group in groups where !result.contains(group) {
+            result.append(group)
+        }
+        return result
     }
 
     public func sortedPhrases() -> [Phrase] {
@@ -93,6 +109,83 @@ public final class PhraseStore: ObservableObject {
 
     public func delete(id: UUID) {
         phrases.removeAll { $0.id == id }
+        save()
+    }
+
+    public func delete(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        phrases.removeAll { ids.contains($0.id) }
+        save()
+    }
+
+    /// Re-inserts a deleted phrase (used by undo); the original order is kept.
+    public func restore(_ phrase: Phrase, at index: Int? = nil) {
+        guard !phrases.contains(where: { $0.id == phrase.id }) else { return }
+        let position = min(max(index ?? phrases.count, 0), phrases.count)
+        phrases.insert(phrase, at: position)
+        save()
+    }
+
+    public func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
+        guard !ids.isEmpty else { return }
+        var changed = false
+        for index in phrases.indices where ids.contains(phrases[index].id) {
+            phrases[index].isFavorite = isFavorite
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    public func setGroup(ids: Set<UUID>, group: String?) {
+        guard !ids.isEmpty else { return }
+        let target = normalizedGroup(group)
+        var changed = false
+        for index in phrases.indices where ids.contains(phrases[index].id) {
+            phrases[index].group = target
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    /// Renames a group in place; an empty target removes the group.
+    public func renameGroup(_ old: String, to new: String) {
+        let target = normalizedGroup(new)
+        var changed = false
+        for index in phrases.indices where normalizedGroup(phrases[index].group) == old {
+            phrases[index].group = target
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    /// Removes a group without deleting its phrases (they become ungrouped).
+    public func deleteGroup(_ group: String) {
+        renameGroup(group, to: "")
+    }
+
+    public func mergeGroups(_ groups: [String], into target: String) {
+        guard let destination = normalizedGroup(target), !destination.isEmpty else { return }
+        var changed = false
+        for index in phrases.indices {
+            guard let current = normalizedGroup(phrases[index].group), groups.contains(current) else {
+                continue
+            }
+            phrases[index].group = destination
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    private func normalizedGroup(_ group: String?) -> String? {
+        let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Remembers the values typed into a phrase's custom-variable form.
+    public func setLastVariables(id: UUID, values: [String: String]) {
+        guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
+        let cleaned = values.filter { !$0.value.isEmpty }
+        phrases[index].lastVariables = cleaned.isEmpty ? nil : cleaned
         save()
     }
 
@@ -146,7 +239,12 @@ public final class PhraseStore: ObservableObject {
     // MARK: - Import / Export
 
     public func exportJSON() throws -> Data {
-        try Self.encoder.encode(sortedPhrases())
+        try exportJSON(sortedPhrases())
+    }
+
+    /// Exports an explicit subset (e.g. the current filter) without reordering.
+    public func exportJSON(_ phrases: [Phrase]) throws -> Data {
+        try Self.encoder.encode(phrases)
     }
 
     @discardableResult
@@ -242,6 +340,8 @@ public final class PhraseStore: ObservableObject {
             let backup = fileURL.appendingPathExtension("corrupt")
             try? fm.removeItem(at: backup)
             try? fm.moveItem(at: fileURL, to: backup)
+            recoveryNotice =
+                "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
             seed()
         }
     }
@@ -261,8 +361,40 @@ public final class PhraseStore: ObservableObject {
         do {
             let data = try Self.encoder.encode(phrases)
             try data.write(to: fileURL, options: .atomic)
+            createDailyBackupIfNeeded()
         } catch {
             NSLog("PhraseStore save failed: \(error)")
+        }
+    }
+
+    private func createDailyBackupIfNeeded() {
+        let day = Calendar.current.startOfDay(for: Date())
+        guard lastBackupDay != day else { return }
+        lastBackupDay = day
+        createDailyBackup()
+    }
+
+    /// Keeps one snapshot per day, retaining the newest `keep` files.
+    public func createDailyBackup(now: Date = Date(), keep: Int = 7) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        let directory = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
+        if !fm.fileExists(atPath: destination.path) {
+            try? fm.copyItem(at: fileURL, to: destination)
+        }
+
+        let files =
+            (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
+            .filter { $0.lastPathComponent.hasPrefix("phrases-") && $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
+        for stale in files.dropLast(max(0, keep)) {
+            try? fm.removeItem(at: stale)
         }
     }
 }

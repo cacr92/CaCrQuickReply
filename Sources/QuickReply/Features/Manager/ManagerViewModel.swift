@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import QuickReplyCore
@@ -6,18 +7,45 @@ import SwiftUI
 enum ManagerFilter: Hashable {
     case all
     case favorites
+    case ungrouped
     case group(String)
+}
+
+enum ManagerSort: String, CaseIterable, Identifiable {
+    case manual
+    case recent
+    case mostUsed
+    case title
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .manual: return "手动排序"
+        case .recent: return "最近使用"
+        case .mostUsed: return "使用次数"
+        case .title: return "标题"
+        }
+    }
 }
 
 final class ManagerViewModel: ObservableObject {
     @Published var searchText = "" { didSet { visibleCache = nil } }
     @Published var filter: ManagerFilter = .all { didSet { visibleCache = nil } }
+    @Published var sort: ManagerSort = .manual { didSet { visibleCache = nil } }
     @Published var selectedId: UUID?
     @Published var editing: Phrase? {
         // Edits persist immediately, so closing the window can never lose a draft.
         didSet { persistDraftIfNeeded() }
     }
     @Published var statusMessage = ""
+    @Published var dataWarning: String?
+    @Published var isBatchMode = false {
+        didSet {
+            if !isBatchMode { batchSelection.removeAll() }
+        }
+    }
+    @Published var batchSelection: Set<UUID> = []
 
     let store: PhraseStore
     private let settings: SettingsStore
@@ -25,10 +53,12 @@ final class ManagerViewModel: ObservableObject {
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?
+    private var deleted: (phrase: Phrase, index: Int)?
 
     init(store: PhraseStore, settings: SettingsStore) {
         self.store = store
         self.settings = settings
+        dataWarning = store.recoveryNotice
         // Keep the list in sync with store mutations (drag reorder, delete, …).
         store.objectWillChange
             .sink { [weak self] _ in
@@ -39,6 +69,18 @@ final class ManagerViewModel: ObservableObject {
     }
 
     var groups: [String] { store.groups }
+    var groupSuggestions: [String] { store.groupSuggestions }
+
+    var ungroupedCount: Int {
+        store.phrases.filter {
+            ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+    }
+
+    var canReorder: Bool { sort == .manual }
+
+    var canUndoDelete: Bool { deleted != nil }
+    var undoDeleteTitle: String { deleted?.phrase.displayTitle ?? "" }
 
     var visiblePhrases: [Phrase] {
         if let visibleCache { return visibleCache }
@@ -54,22 +96,52 @@ final class ManagerViewModel: ObservableObject {
             result = store.sortedPhrases()
         case .favorites:
             result = store.sortedPhrases().filter(\.isFavorite)
+        case .ungrouped:
+            result = store.sortedPhrases().filter {
+                ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         case .group(let group):
             result = store.sortedPhrases().filter { ($0.group ?? "") == group }
         }
+
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return result }
-        return
-            result
-            .compactMap { phrase -> (Phrase, Int)? in
-                guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
-                return (phrase, score)
+        if !query.isEmpty {
+            return
+                result
+                .compactMap { phrase -> (Phrase, Int)? in
+                    guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
+                    return (phrase, score)
+                }
+                .sorted { a, b in
+                    if a.1 != b.1 { return a.1 > b.1 }
+                    if a.0.isFavorite != b.0.isFavorite { return a.0.isFavorite }
+                    if a.0.useCount != b.0.useCount { return a.0.useCount > b.0.useCount }
+                    return a.0.sortOrder < b.0.sortOrder
+                }
+                .map(\.0)
+        }
+
+        switch sort {
+        case .manual:
+            break
+        case .recent:
+            result.sort { a, b in
+                let aUsed = a.lastUsedAt ?? .distantPast
+                let bUsed = b.lastUsedAt ?? .distantPast
+                if aUsed != bUsed { return aUsed > bUsed }
+                return a.sortOrder < b.sortOrder
             }
-            .sorted { a, b in
-                if a.1 != b.1 { return a.1 > b.1 }
-                return a.0.sortOrder < b.0.sortOrder
+        case .mostUsed:
+            result.sort { a, b in
+                if a.useCount != b.useCount { return a.useCount > b.useCount }
+                return (a.lastUsedAt ?? .distantPast) > (b.lastUsedAt ?? .distantPast)
             }
-            .map(\.0)
+        case .title:
+            result.sort {
+                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+            }
+        }
+        return result
     }
 
     func count(for filter: ManagerFilter) -> Int {
@@ -78,6 +150,8 @@ final class ManagerViewModel: ObservableObject {
             return store.phrases.count
         case .favorites:
             return store.phrases.filter(\.isFavorite).count
+        case .ungrouped:
+            return ungroupedCount
         case .group(let group):
             return store.phrases.filter { ($0.group ?? "") == group }.count
         }
@@ -135,13 +209,131 @@ final class ManagerViewModel: ObservableObject {
         statusMessage = ""
     }
 
+    /// Creates a phrase from outside the editor (clipboard entry or search term).
+    @discardableResult
+    func createPhrase(content: String, title: String = "") -> UUID {
+        commitDraft()
+        let phrase = store.addNew(
+            title: title,
+            content: content,
+            group: currentGroupName,
+            pressEnterAfter: settings.pressEnterByDefault
+        )
+        selectedId = phrase.id
+        editing = phrase
+        statusMessage = ""
+        return phrase.id
+    }
+
+    /// Creates a phrase that keeps the clipboard's rich-text or image payload.
+    @discardableResult
+    func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
+        commitDraft()
+        let text = pasteboard.string(forType: .string) ?? ""
+        let rtf = pasteboard.data(forType: .rtf)
+        let image = NSImage(pasteboard: pasteboard)?.tiffRepresentation
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
+        else { return nil }
+
+        var phrase = store.addNew(
+            title: "",
+            content: text,
+            group: currentGroupName,
+            pressEnterAfter: settings.pressEnterByDefault
+        )
+        phrase.rtfData = rtf
+        phrase.imageData = image
+        store.update(phrase)
+        selectedId = phrase.id
+        editing = store.phrase(id: phrase.id)
+        if image != nil {
+            statusMessage = "已从剪贴板新建图片短语"
+        } else if rtf != nil {
+            statusMessage = "已从剪贴板新建格式短语"
+        } else {
+            statusMessage = "已从剪贴板新建短语"
+        }
+        return phrase.id
+    }
+
     func delete(id: UUID) {
+        commitDraft()
+        guard let phrase = store.phrase(id: id),
+            let index = store.phrases.firstIndex(where: { $0.id == id })
+        else { return }
+        deleted = (phrase, index)
         store.delete(id: id)
         if selectedId == id {
             editing = nil
             selectedId = nil
         }
-        statusMessage = "已删除"
+        statusMessage = "已删除「\(phrase.displayTitle)」"
+    }
+
+    func undoDelete() {
+        guard let deleted else { return }
+        store.restore(deleted.phrase, at: deleted.index)
+        self.deleted = nil
+        selectedId = deleted.phrase.id
+        editing = store.phrase(id: deleted.phrase.id)
+        statusMessage = "已撤销删除"
+    }
+
+    func delete(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        commitDraft()
+        deleted = nil
+        store.delete(ids: ids)
+        if let selectedId, ids.contains(selectedId) {
+            editing = nil
+            self.selectedId = nil
+        }
+        statusMessage = "已删除 \(ids.count) 条短语"
+    }
+
+    func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
+        guard !ids.isEmpty else { return }
+        store.setFavorite(ids: ids, isFavorite: isFavorite)
+        if let id = editing?.id { editing = store.phrase(id: id) }
+        statusMessage = isFavorite ? "已收藏 \(ids.count) 条" : "已取消收藏 \(ids.count) 条"
+    }
+
+    func toggleBatchSelection(_ id: UUID) {
+        if batchSelection.contains(id) {
+            batchSelection.remove(id)
+        } else {
+            batchSelection.insert(id)
+        }
+    }
+
+    func selectAllVisible() {
+        batchSelection = Set(visiblePhrases.map(\.id))
+    }
+
+    func clearBatchSelection() {
+        batchSelection.removeAll()
+    }
+
+    func batchSetFavorite(_ isFavorite: Bool) {
+        setFavorite(ids: batchSelection, isFavorite: isFavorite)
+    }
+
+    func batchMove(toGroup group: String?) {
+        move(ids: batchSelection, toGroup: group)
+        clearBatchSelection()
+    }
+
+    func batchDelete() {
+        delete(ids: batchSelection)
+        clearBatchSelection()
+        isBatchMode = false
+    }
+
+    func move(ids: Set<UUID>, toGroup group: String?) {
+        guard !ids.isEmpty else { return }
+        store.setGroup(ids: ids, group: group)
+        if let id = editing?.id { editing = store.phrase(id: id) }
+        statusMessage = group.map { "已移动到「\($0)」" } ?? "已移到未分组"
     }
 
     func toggleFavorite(_ id: UUID) {
@@ -164,6 +356,7 @@ final class ManagerViewModel: ObservableObject {
         copy.useCount = 0
         copy.isFavorite = false
         copy.sortOrder = 0
+        copy.lastVariables = nil
         store.add(copy)
         selectedId = copy.id
         editing = store.phrase(id: copy.id)
@@ -172,8 +365,41 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func move(fromOffsets: IndexSet, toOffset: Int) {
+        guard canReorder else { return }
         let visible = visiblePhrases.map(\.id)
         store.move(fromOffsets: fromOffsets, toOffset: toOffset, within: visible)
+    }
+
+    // MARK: - Groups
+
+    func renameGroup(_ group: String, to newName: String) {
+        let target = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.renameGroup(group, to: target)
+        if case .group(let current) = filter, current == group {
+            filter = target.isEmpty ? .ungrouped : .group(target)
+        }
+        if let id = editing?.id { editing = store.phrase(id: id) }
+        statusMessage = target.isEmpty ? "已移除分组「\(group)」" : "已重命名为「\(target)」"
+    }
+
+    func deleteGroup(_ group: String) {
+        store.deleteGroup(group)
+        if case .group(let current) = filter, current == group {
+            filter = .ungrouped
+        }
+        statusMessage = "已移除分组「\(group)」，短语已移到未分组"
+    }
+
+    func mergeGroups(_ groups: [String], into target: String) {
+        store.mergeGroups(groups, into: target)
+        if case .group(let current) = filter, groups.contains(current) {
+            filter = .group(target)
+        }
+        statusMessage = "已合并到「\(target)」"
+    }
+
+    func dismissDataWarning() {
+        dataWarning = nil
     }
 
     private var currentGroupName: String? {
@@ -191,6 +417,11 @@ final class ManagerViewModel: ObservableObject {
         merged.content = draft.content
         merged.group = draft.group
         merged.pressEnterAfter = draft.pressEnterAfter
+        // Text edits drop the stored rich-text/image payload so they never drift.
+        if merged.content != stored.content {
+            merged.rtfData = nil
+            merged.imageData = nil
+        }
         guard merged != stored else { return }
         store.update(merged)
     }
@@ -223,12 +454,13 @@ final class ManagerViewModel: ObservableObject {
         }
     }
 
+    /// Exports all phrases by default, or an explicit subset (current filter).
     @discardableResult
-    func exportFile(to url: URL) -> Bool {
+    func exportFile(to url: URL, phrases: [Phrase]? = nil) -> Bool {
         do {
-            let data = try store.exportJSON()
+            let data = try store.exportJSON(phrases ?? store.sortedPhrases())
             try data.write(to: url, options: .atomic)
-            statusMessage = "已导出到 \(url.lastPathComponent)"
+            statusMessage = "已导出 \(phrases?.count ?? store.phrases.count) 条到 \(url.lastPathComponent)"
             return true
         } catch {
             statusMessage = "导出失败：\(error.localizedDescription)"

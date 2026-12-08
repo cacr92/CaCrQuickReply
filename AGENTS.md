@@ -126,17 +126,19 @@ swift format --in-place --recursive Sources Tests UITests
 | 功能 | 主要测试 |
 | --- | --- |
 | 短语模型、CRUD、持久化、导入导出、排序 | `PhraseTests`、`PhraseStoreTests` |
-| 模板变量、拼音搜索、Excel 导入 | `TemplateEngineTests`、`FuzzySearchTests`、`ExcelImporterTests` |
-| 剪贴板备份与历史 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
-| 管理界面（搜索/筛选/排序/收藏/复制/删除/保存） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
-| 搜索浮层（筛选/选择/快捷填入/剪贴板条目） | `PeekViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
-| 填入管线（模板/剪贴板/⌘V/回车/还原/次数/权限） | `PasteServiceTests`、`EndToEndTests` |
-| 面板按键与窗口行为 | `PanelControllerTests` |
-| 全局热键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |
-| 菜单与状态栏 | `MenuAndStatusBarTests` |
-| 设置持久化 | `SettingsStoreTests` |
-| 资源释放 | `MemoryTests` |
-| 真机 UI：状态栏/浮层/填入/管理/设置 | `UITests/QuickReplyUITests.swift`（XCUITest） |
+| 分组管理、批量操作、删除撤销、每日备份、损坏恢复 | `PhraseStoreTests`、`ManagerViewModelTests` |
+| 模板变量（格式 / 默认值 / 记忆值）、拼音搜索、Excel 导入 | `TemplateEngineTests`、`FuzzySearchTests`、`ExcelImporterTests` |
+| 剪贴板备份、历史与隐私过滤 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
+| 管理界面（搜索/筛选/排序/收藏/复制/删除/保存/批量/富文本） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
+| 搜索浮层（筛选/选择/快捷填入/预览/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
+| 填入管线（模板/剪贴板/⌘V/回车/还原/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
+| 面板按键、窗口行为与浮层定位 | `PanelControllerTests` |
+| 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |
+| 菜单、状态栏与常用短语子菜单 | `MenuAndStatusBarTests` |
+| 设置持久化（含浮层位置、剪贴板暂停） | `SettingsStoreTests` |
+| 系统集成（Services / URL Scheme） | `AutomationTests` |
+| 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
+| 真机 UI：状态栏/浮层/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
 
 ## 提交与协作规则
 

@@ -77,13 +77,19 @@ struct ViewRenderingTests {
             view.subviews.forEach(walk)
         }
         walk(hosting)
-
-        // The phrase list is the only list with one row per phrase (the sidebar
-        // has two fixed filters here).
-        let phraseList = try #require(outlines.first { $0.numberOfRows == viewModel.visiblePhrases.count })
+        let selector = NSSelectorFromString("outlineView:pasteboardWriterForItem:")
+        // Section headers count as rows, so the sidebar can match the phrase
+        // count; pick the list that actually offers drag writers.
+        let phraseList = try #require(
+            outlines.first { outline in
+                guard outline.numberOfRows == viewModel.visiblePhrases.count,
+                    let source = outline.dataSource as? NSObject,
+                    source.responds(to: selector)
+                else { return false }
+                return source.perform(selector, with: outline, with: outline.item(atRow: 0) as Any) != nil
+            })
         let dataSource = try #require(phraseList.dataSource as? NSObject)
         let item = try #require(phraseList.item(atRow: 0))
-        let selector = NSSelectorFromString("outlineView:pasteboardWriterForItem:")
         #expect(dataSource.responds(to: selector))
         #expect(dataSource.perform(selector, with: phraseList, with: item) != nil)
     }
@@ -122,5 +128,12 @@ struct ViewRenderingTests {
 
     @Test func settingsViewRenders() {
         renderOffscreen(SettingsView(settings: TestSupport.makeSettings()), size: NSSize(width: 480, height: 620))
+    }
+
+    @Test func onboardingViewRenders() {
+        renderOffscreen(
+            OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", onFinish: {}),
+            size: NSSize(width: 520, height: 440)
+        )
     }
 }

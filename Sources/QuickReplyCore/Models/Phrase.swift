@@ -11,6 +11,12 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable {
     public var createdAt: Date
     public var lastUsedAt: Date?
     public var useCount: Int
+    /// Values typed into the custom-variable form last time, keyed by variable name.
+    public var lastVariables: [String: String]?
+    /// Optional formatted payloads captured from the pasteboard. Plain `content`
+    /// stays the editable fallback.
+    public var rtfData: Data?
+    public var imageData: Data?
 
     public init(
         id: UUID = UUID(),
@@ -22,7 +28,10 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable {
         sortOrder: Int = 0,
         createdAt: Date = Date(),
         lastUsedAt: Date? = nil,
-        useCount: Int = 0
+        useCount: Int = 0,
+        lastVariables: [String: String]? = nil,
+        rtfData: Data? = nil,
+        imageData: Data? = nil
     ) {
         self.id = id
         self.title = title
@@ -34,14 +43,26 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable {
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.useCount = useCount
+        self.lastVariables = lastVariables
+        self.rtfData = rtfData
+        self.imageData = imageData
     }
 
     /// Title for display; falls back to the first line of content.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
+        if content.isEmpty { return imageData != nil ? "（图片短语）" : "（空短语）" }
         let oneLine = content.replacingOccurrences(of: "\n", with: " ")
         let prefix = String(oneLine.prefix(20))
         return prefix.isEmpty ? "（空短语）" : prefix
+    }
+
+    public var hasAttachments: Bool { rtfData != nil || imageData != nil }
+
+    /// Text to show in list rows; image-only phrases get a readable placeholder.
+    public var displayContent: String {
+        if content.isEmpty, imageData != nil { return "（图片）" }
+        return content
     }
 }

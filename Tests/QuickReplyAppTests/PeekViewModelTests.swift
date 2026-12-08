@@ -260,4 +260,67 @@ struct PeekViewModelTests {
         #expect(filled == false)
         #expect(viewModel.selectionIndex == 0)
     }
+
+    @Test func ungroupedFilterAndCount() throws {
+        let store = try TestSupport.makeStore()
+        let grouped = store.addNew(title: "分组", group: "工作")
+        let loose = store.addNew(title: "未分组", group: "  ")
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+
+        #expect(viewModel.ungroupedCount == 1)
+        viewModel.filter = .ungrouped
+        guard case .phrase(let entry)? = viewModel.entries.first else {
+            Issue.record("expected an ungrouped phrase")
+            return
+        }
+        #expect(entry.id == loose.id)
+        #expect(entry.id != grouped.id)
+    }
+
+    @Test func useCountBreaksTiesWhenNothingWasUsedRecently() throws {
+        let store = try TestSupport.makeStore()
+        let low = store.addNew(title: "少用")
+        let high = store.addNew(title: "常用")
+        var updated = try #require(store.phrase(id: high.id))
+        updated.useCount = 5
+        store.update(updated)
+
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        guard case .phrase(let first)? = viewModel.entries.first else {
+            Issue.record("expected a phrase")
+            return
+        }
+        #expect(first.id == high.id)
+        #expect(first.id != low.id)
+    }
+
+    @Test func createPhraseCallbacksCarryClipboardAndSearchText() throws {
+        let viewModel = PeekViewModel(store: try TestSupport.makeStore(), history: TestSupport.makeHistory())
+        var created: [String] = []
+        viewModel.onCreatePhrase = { created.append($0) }
+
+        viewModel.saveClipboardAsPhrase("剪贴板内容")
+        viewModel.searchText = "  新短语  "
+        viewModel.createPhraseFromSearch()
+        viewModel.searchText = "   "
+        viewModel.createPhraseFromSearch()
+
+        #expect(created == ["剪贴板内容", "新短语"])
+    }
+
+    @Test func previewAppearsOnlyForLongOrMultilineContent() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "短", content: "简短内容")
+        store.addNew(title: "长", content: String(repeating: "长", count: 100))
+        store.addNew(title: "多行", content: "第一行\n第二行")
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+
+        #expect(viewModel.selectedPreviewText == nil)
+
+        viewModel.selectionIndex = 1
+        #expect(viewModel.selectedPreviewText?.count == 100)
+
+        viewModel.selectionIndex = 2
+        #expect(viewModel.selectedPreviewText?.contains("\n") == true)
+    }
 }

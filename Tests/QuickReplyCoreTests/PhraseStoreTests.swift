@@ -69,6 +69,20 @@ struct PhraseStoreTests {
         #expect(store.groups == ["工作", "生活"])
     }
 
+    @Test func groupSuggestionsStartWithDefaultsAndDedupe() throws {
+        let store = try makeStore()
+        #expect(store.groupSuggestions == PhraseStore.defaultGroups)
+
+        store.addNew(title: "a", group: "工作")
+        store.addNew(title: "b", group: "售后")
+        #expect(
+            store.groupSuggestions.prefix(PhraseStore.defaultGroups.count)
+                .elementsEqual(PhraseStore.defaultGroups))
+        #expect(store.groupSuggestions.filter { $0 == "工作" }.count == 1)
+        #expect(store.groupSuggestions.contains("售后"))
+        #expect(store.groups.contains("售后"))
+    }
+
     @Test func moveReordersVisibleSubset() throws {
         let store = try makeStore()
         let a = store.addNew(title: "a")
@@ -120,6 +134,7 @@ struct PhraseStoreTests {
         let store = PhraseStore(fileURL: url)
         #expect(store.phrases.count == 3)
         #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path))
+        #expect(store.recoveryNotice?.contains("phrases.json.corrupt") == true)
     }
 
     @Test func addAssignsNextOrderButKeepsExplicitOrder() throws {
@@ -169,6 +184,93 @@ struct PhraseStoreTests {
         store.addNew(title: "b", group: "   ")
 
         #expect(store.groups == ["工作"])
+    }
+
+    @Test func restoreReinsertsDeletedPhraseAtItsIndex() throws {
+        let store = try makeStore()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let index = try #require(store.phrases.firstIndex(where: { $0.id == a.id }))
+        let snapshot = try #require(store.phrase(id: a.id))
+
+        store.delete(id: a.id)
+        store.restore(snapshot, at: index)
+
+        #expect(store.sortedPhrases().map(\.id) == [a.id, b.id])
+    }
+
+    @Test func groupRenameMergeAndDelete() throws {
+        let store = try makeStore()
+        let a = store.addNew(title: "a", group: "工作")
+        let b = store.addNew(title: "b", group: "客服")
+        let c = store.addNew(title: "c", group: "客服")
+
+        store.renameGroup("工作", to: " 项目 ")
+        #expect(store.phrase(id: a.id)?.group == "项目")
+
+        store.mergeGroups(["客服"], into: "项目")
+        #expect(store.groups == ["项目"])
+        #expect(store.phrase(id: b.id)?.group == "项目")
+        #expect(store.phrase(id: c.id)?.group == "项目")
+
+        store.deleteGroup("项目")
+        #expect(store.groups.isEmpty)
+        #expect(store.phrase(id: a.id)?.group == nil)
+    }
+
+    @Test func setLastVariablesSkipsEmptyValuesAndPersists() throws {
+        let store = try makeStore()
+        let phrase = store.addNew(title: "a", content: "{称呼}")
+
+        store.setLastVariables(id: phrase.id, values: ["称呼": "张三", "空": ""])
+
+        #expect(store.phrase(id: phrase.id)?.lastVariables == ["称呼": "张三"])
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.phrase(id: phrase.id)?.lastVariables == ["称呼": "张三"])
+    }
+
+    @Test func dailyBackupKeepsOneFilePerDayAndPrunes() throws {
+        let store = try makeStore()
+        store.addNew(title: "a")
+        let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
+        let calendar = Calendar(identifier: .gregorian)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+        for offset in 0..<9 {
+            let day = try #require(calendar.date(byAdding: .day, value: offset, to: base))
+            store.createDailyBackup(now: day, keep: 7)
+        }
+        var files = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)
+        #expect(files.count == 7)
+
+        store.createDailyBackup(now: base, keep: 7)
+        files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        #expect(files.count == 7)
+    }
+
+    @Test func repeatedSavesDoNotScanForBackupEveryTime() throws {
+        let store = try makeStore()
+        let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
+
+        store.addNew(title: "a")
+        store.addNew(title: "b")
+
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)
+        #expect(files.count == 1, "saves on the same day must reuse one backup")
+    }
+
+    @Test func exportSubsetWritesOnlyThosePhrases() throws {
+        let store = try makeStore()
+        let a = store.addNew(title: "a")
+        store.addNew(title: "b")
+
+        let data = try store.exportJSON([try #require(store.phrase(id: a.id))])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode([Phrase].self, from: data)
+        #expect(decoded.map(\.title) == ["a"])
     }
 
     @Test func supportDirectoryOverrideKeepsUITestDataOutOfProduction() {

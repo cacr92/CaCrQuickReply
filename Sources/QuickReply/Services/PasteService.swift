@@ -34,7 +34,14 @@ final class PasteService {
         self.scheduler = scheduler
     }
 
-    func fill(_ text: String, pressEnter: Bool, restoreClipboard: Bool, restoreDelay: TimeInterval) {
+    func fill(
+        _ text: String,
+        rtfData: Data? = nil,
+        imageData: Data? = nil,
+        pressEnter: Bool,
+        restoreClipboard: Bool,
+        restoreDelay: TimeInterval
+    ) {
         guard checkAccess() else {
             requestAccess()
             onPasteBlocked?()
@@ -44,8 +51,19 @@ final class PasteService {
 
         let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
 
+        let item = NSPasteboardItem()
+        // An image-only phrase must not put an empty string in front of the image.
+        if !(text.isEmpty && imageData != nil) {
+            item.setString(text, forType: .string)
+        }
+        if let rtfData {
+            item.setData(rtfData, forType: .rtf)
+        }
+        if let imageData {
+            item.setData(imageData, forType: .tiff)
+        }
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        pasteboard.writeObjects([item])
 
         postKey(9, .maskCommand)  // ⌘V
 

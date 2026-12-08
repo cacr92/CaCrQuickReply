@@ -12,6 +12,8 @@ struct SettingsStoreTests {
         #expect(abs(store.restoreDelay - 0.25) < 0.0001)
         #expect(store.hotKeyTrigger == .shortcut)
         #expect(store.doubleTapModifier == .control)
+        #expect(store.clipboardHistoryPaused == false)
+        #expect(store.panelPosition == .statusBar)
     }
 
     @Test func persistsChanges() {
@@ -25,6 +27,8 @@ struct SettingsStoreTests {
         store.restoreDelay = 0.4
         store.hotKeyTrigger = .doubleTapModifier
         store.doubleTapModifier = .option
+        store.clipboardHistoryPaused = true
+        store.panelPosition = .mouse
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
@@ -32,6 +36,8 @@ struct SettingsStoreTests {
         #expect(abs(reloaded.restoreDelay - 0.4) < 0.0001)
         #expect(reloaded.hotKeyTrigger == .doubleTapModifier)
         #expect(reloaded.doubleTapModifier == .option)
+        #expect(reloaded.clipboardHistoryPaused == true)
+        #expect(reloaded.panelPosition == .mouse)
     }
 
     @Test func invalidStoredValuesFallBackToDefaults() {

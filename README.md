@@ -28,41 +28,64 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 
 ### 一点即填
 - 菜单栏 **左键** 打开搜索浮层，**右键** 打开管理菜单
-- 全局热键 **⌃⌥Space** 随处唤起（可自定义，见设置；避开 Finder 占用的 ⌥⌘Space）
+- 全局热键 **⌃⌥Space** 随处唤起，也可改为双击修饰键（见设置；避开 Finder 占用的 ⌘⌥Space）
+- 浮层可固定在菜单栏下方，或跟随鼠标指针（多显示器友好）
 - ↑↓ 选择、↵ 填入、esc 关闭；尊重输入法状态，中文输入中不误触
+- 结果内容较长时，浮层底部显示预览，回车前先确认全文
 - 可选「填入后自动回车」，一步完成发送（适合聊天工具）
+- 状态栏右键菜单的「常用短语」直接填入收藏与最近常用项
 
 ### 聪明的搜索
 - 中文、英文、数字直接匹配
 - **全拼与首字母**：输入 `nihao` 或 `nh` 都能找到「您好」
-- 结果按 标题 > 内容 > 分组 > 拼音 的相关度排序，收藏置顶
+- 结果按 标题 > 内容 > 分组 > 拼音 的相关度排序，收藏置顶，常用短语优先
+- 筛选「全部 / 收藏 / 未分组 / 各分组」，分组多时也能快速定位
 
 ### 短语管理
-- 分组、收藏、拖拽排序、一键创建副本
+- 分组、收藏、拖拽排序、一键创建副本；分组可从「常用 / 问候 / 工作 / 客服」等默认建议中下拉选择，也可新增自定义分组；已有分组可重命名、删除、合并
+- 按手动顺序、最近使用、使用次数或标题排序
+- 批量选择后收藏、移动分组或删除；单条删除后可撤销
 - 编辑内容即时自动保存，关闭窗口也不会丢草稿
-- 导入：JSON（完整备份）、Excel（`.xlsx`，兼容「快捷短语 / iPhrase」导出）或 纯文本（每行一条，快速录入）；导出：JSON
+- 导入：JSON（完整备份）、Excel（`.xlsx`，兼容「快捷短语 / iPhrase」导出）、纯文本（每行一条）或剪贴板（保留富文本 / 图片）
+- 导出：全部或仅当前筛选结果
 - 重复导入自动跳过相同短语（标题 + 内容 + 分组），不会越导越多
-- 内置示例短语，首次启动即可体验
+- 每条短语可录制独立的全局快捷键，常用话术一键直达
+- 内置示例短语，首次启动即可体验；首次运行有简短引导
 
 ### 变量模板
 在短语内容里写 `{date}`、`{clipboard}` 等占位符，填入时自动展开：
 
 | 变量 | 展开为 |
 | --- | --- |
-| `{date}` | 当天日期（如 2026年12月8日） |
-| `{time}` | 当前时间 |
+| `{date}` | 当天日期（如 2026-12-08） |
+| `{date:yyyy年M月d日}` | 自定义格式的日期 |
+| `{time}` / `{time:HH-mm}` | 当前时间（可自定义格式） |
 | `{datetime}` | 日期 + 时间 |
 | `{clipboard}` | 当前剪贴板文字 |
 | `{自定义名}` | 弹出表单让你现场填写 |
+| `{自定义名=默认值}` | 带默认值的填写项 |
+
+表单会记住每条短语上次填写的值；`{name=默认值}` 作为首次使用的默认值。
 
 ### 剪贴板历史
-- 自动记录最近 50 条剪贴板文字
+- 自动记录最近 50 条剪贴板文字，仅存于内存，退出应用即清空
 - 浮层切到「剪贴板」分组，一键把历史内容回填到输入框
+- 右键剪贴板条目即可「保存为短语」，或删除、清空历史
+- 跳过密码管理器等标记为隐藏 / 临时的内容；可在设置中暂停记录
+
+### 系统集成
+- **服务菜单**：在任意 App 中选中文字 → 右键 → 服务 → 保存到 QuickReply，直接生成短语（若菜单里没有，先在「系统设置 → 键盘 → 键盘快捷键 → 服务」中勾选）
+- **URL Scheme**：供快捷指令、脚本或其他 App 调用
+  - `quickreply://fill?id=<短语 UUID>` 直接填入指定短语
+  - `quickreply://search?q=<关键词>` 打开浮层并带入搜索词（`q` 可省略）
+  - UUID 可在导出的 JSON 中找到；填入仍会展开模板变量并需要辅助功能权限
 
 ### 体贴的细节
 - 填入后**自动还原剪贴板**，不污染你原来的复制内容（延时与开关可在设置中调整）
 - 浮层里右键结果即可收藏，或直接跳到管理窗口继续编辑
-- 状态栏右键菜单可直达数据文件夹、设置与关于
+- 状态栏右键菜单可直达常用短语、数据文件夹、设置与关于
+- 首次启动引导 + 辅助功能授权检查，未授权时明确提示而不是静默失败
+- 菜单「检查更新…」跳转 GitHub Releases，应用本身不发起网络请求
 - 登录时自动启动（SMAppService）
 - 无 Dock 图标，安静地待在菜单栏
 
@@ -104,16 +127,17 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 
 | 操作 | 效果 |
 | --- | --- |
-| 左键菜单栏图标 / ⌃⌥Space | 唤起搜索浮层 |
-| 右键菜单栏图标 | 搜索浮层 / 管理 / 设置 / 数据文件夹 / 关于 |
+| 左键菜单栏图标 / ⌃⌥Space / 双击修饰键 | 唤起搜索浮层 |
+| 右键菜单栏图标 | 常用短语 / 搜索浮层 / 管理 / 设置 / 数据文件夹 / 关于 |
 | 输入文字 | 实时搜索（中文 / 拼音 / 首字母） |
 | ↑ ↓ | 移动选中项 |
 | ↵ | 填入当前选中项并关闭浮层 |
 | ⌘1 – ⌘9 | 直接填入第 1–9 条结果 |
 | ⌘↵ | 填入但不自动回车（覆盖单条短语的设置） |
 | esc | 先清空搜索 / 重置筛选，再按一次关闭浮层 |
-| 右键结果 | 收藏 / 取消收藏、跳到管理编辑；剪贴板条目可删除或清空 |
+| 右键结果 | 收藏 / 取消收藏、跳到管理编辑；剪贴板条目可保存为短语、删除或清空 |
 | 点击别处 | 关闭浮层 |
+| 系统「服务」菜单 | 把选中文字保存为短语 |
 
 ### 管理窗口快捷键
 
@@ -144,12 +168,16 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 
 - **填入后回车**：全局默认开关；每条短语也可单独指定
 - **还原剪贴板**：开关 + 还原延时（默认 0.25s，太短可能在慢速 App 中丢失粘贴）
+- **浮层位置**：菜单栏下方或鼠标指针附近
+- **剪贴板历史**：可暂停记录；隐藏 / 临时类型的内容不会被记录
 
 ## 数据与隐私
 
 - 所有短语保存在本地：`~/Library/Application Support/com.cacr92.quickreply/phrases.json`
-- 原子写入；文件损坏时自动备份为 `phrases.json.corrupt` 并重建示例数据，不会静默丢数据
-- 不联网、不上传、无遥测
+- 原子写入；每日自动备份到同目录 `Backups/phrases-YYYY-MM-DD.json`，保留最近 7 份
+- 文件损坏时自动备份为 `phrases.json.corrupt` 并在管理窗口提示，不会静默丢数据
+- 剪贴板历史只存于内存，退出即清空；密码管理器标记的隐藏内容不记录
+- 不联网、不上传、无遥测；「检查更新」只是打开浏览器中的 Releases 页面
 
 ## 开发
 
@@ -161,13 +189,14 @@ Sources/
 │   ├── Models/Phrase.swift
 │   └── Services/              # PhraseStore · TemplateEngine · FuzzySearch · PasteboardBackup · ExcelImporter
 ├── QuickReply/                # 可执行目标（AppKit/SwiftUI 组装层）
-│   ├── App/                   # main · AppDelegate · Coordinator · SettingsStore · HotKeys
+│   ├── App/                   # main · AppDelegate · Coordinator · QuickReplyURL · SettingsStore · HotKeys
 │   ├── MenuBar/               # StatusBarController · PanelController · FloatingPanel
-│   ├── Features/              # Peek（搜索浮层）· Manager（管理窗口）· Settings
+│   ├── Features/              # Peek（搜索浮层）· Manager（管理窗口）· Settings · Onboarding
 │   └── Services/              # PasteService · ClipboardHistory
-└── Tests/
-    ├── QuickReplyCoreTests/   # 核心逻辑测试
-    └── QuickReplyAppTests/    # ViewModel / 服务测试 + 共享 fixtures
+├── Tests/
+│   ├── QuickReplyCoreTests/   # 核心逻辑测试
+│   └── QuickReplyAppTests/    # ViewModel / 服务 / 离屏渲染 / 内存测试
+└── UITests/                   # XCUITest 真机 UI 端到端（XcodeGen 工程，由脚本驱动）
 ```
 
 设计原则：业务逻辑放在 `QuickReplyCore` 或 ViewModel（依赖可注入），View 只做展示与系统弹窗，保证核心行为都能被测试覆盖。
@@ -176,8 +205,9 @@ Sources/
 
 ```bash
 swift build                                    # 编译
-swift format lint --recursive Sources Tests    # 格式 / 静态检查（Apple 官方 swift format）
-swift test                                     # 运行全部测试（Swift Testing）
+swift format lint --recursive Sources Tests UITests   # 格式 / 静态检查（Apple 官方 swift format）
+swift test                                     # 运行全部单元 / 集成测试（Swift Testing）
+./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端（需 Xcode + XcodeGen）
 ./build.sh debug                               # 开发版 .app（debug 配置）→ build/QuickReply.app
 ./build.sh                                     # release 版 .app → build/QuickReply.app
 ./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg
@@ -185,17 +215,14 @@ swift test                                     # 运行全部测试（Swift Test
 
 ### 测试
 
-测试使用 **Swift Testing**（`@Test` / `#expect` / `#require`），覆盖：
+测试分四层：
 
-- 短语存储：CRUD、排序、导入导出、去重、损坏文件恢复
-- Excel 导入：表头识别、无表头回退、多行内容、跳过空行、拒绝非 xlsx 文件
-- 模板引擎：内置变量、自定义变量
-- 搜索：中文、拼音、首字母、相关度排序
-- 剪贴板历史与备份还原
-- Peek / Manager ViewModel 的完整交互路径（含快捷填入、收藏、自动保存、创建副本）
-- **内存释放**：Timer、事件监听、状态栏项等资源宿主对象的「释放即销毁」测试，防止循环引用与系统侧滞留
+- **单元 / 集成（Swift Testing）**：短语存储（CRUD、排序、分组、撤销、导入导出、备份与损坏恢复）、Excel 导入、模板引擎（格式 / 默认值 / 记忆值）、搜索、剪贴板历史隐私过滤、URL 解析、Peek / Manager ViewModel 完整交互
+- **端到端（Swift Testing）**：选择短语 → 模板展开 → 写剪贴板 → ⌘V → 回车 → 还原 → 次数 +1；新建 → 编辑 → 保存 → 排序 → 收藏 → 复制 → 删除 → 重载校验
+- **离屏渲染**：Peek / Manager / Settings / Onboarding 用临时数据构建、布局并绘制
+- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导
 
-测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard），不会触碰真实数据。
+另有 `MemoryTests` 锁定 Timer、监听、状态栏项、窗口等资源宿主对象的「释放即销毁」。测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard、一次性测试数据目录），不会触碰真实数据。
 
 ### 技术要点
 

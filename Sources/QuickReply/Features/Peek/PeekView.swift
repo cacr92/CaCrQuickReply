@@ -17,6 +17,20 @@ struct PeekView: View {
             filterBar
             Divider().opacity(0.6)
             resultList
+            if let preview = viewModel.selectedPreviewText {
+                Divider().opacity(0.6)
+                ScrollView {
+                    Text(preview)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                }
+                .frame(height: 64)
+                .background(Color.primary.opacity(0.025))
+            }
             Divider().opacity(0.6)
             footer
         }
@@ -114,6 +128,9 @@ struct PeekView: View {
                 chip("收藏", icon: "star", filter: .favorites)
                 chip("最近", icon: "clock", filter: .recent)
                 chip("剪贴板", icon: "doc.on.clipboard", filter: .clipboard)
+                if viewModel.ungroupedCount > 0 {
+                    chip("未分组", icon: "tray", filter: .ungrouped)
+                }
                 ForEach(viewModel.groups, id: \.self) { group in
                     chip(group, icon: "folder", filter: .group(group))
                 }
@@ -228,9 +245,14 @@ struct PeekView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                viewModel.filter != .clipboard
-            {
+            if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("新建短语「\(viewModel.searchText)」") {
+                    viewModel.createPhraseFromSearch()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .padding(.top, 2)
+            } else if viewModel.filter != .clipboard {
                 Button("打开短语管理") { viewModel.onOpenManager?() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -250,6 +272,7 @@ struct PeekView: View {
         case .clipboard: return "doc.on.clipboard"
         case .favorites: return "star"
         case .recent: return "clock"
+        case .ungrouped: return "tray"
         case .group: return "folder"
         case .all: return "text.bubble"
         }
@@ -263,6 +286,7 @@ struct PeekView: View {
         case .clipboard: return "剪贴板历史为空"
         case .favorites: return "还没有收藏"
         case .recent: return "还没有使用记录"
+        case .ungrouped: return "没有未分组短语"
         case .group(let group): return "「\(group)」为空"
         case .all: return "还没有短语"
         }
@@ -276,6 +300,7 @@ struct PeekView: View {
         case .clipboard: return "复制一段文字后会自动出现在这里"
         case .favorites: return "在管理中点亮星标，常用短语就会排在最前"
         case .recent: return "填入过的短语会出现在这里"
+        case .ungrouped: return "在管理中清空分组即可归到这里"
         case .group: return "在管理中为短语设置这个分组"
         case .all: return "在短语管理中添加常用回复"
         }
@@ -335,6 +360,17 @@ struct PeekView: View {
                 Text.highlighted(phrase.displayTitle, query: viewModel.searchText)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
+                if phrase.imageData != nil {
+                    Image(systemName: "photo")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel("图片短语")
+                } else if phrase.rtfData != nil {
+                    Image(systemName: "textformat")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityLabel("保留格式")
+                }
                 if let group = phrase.group, !group.isEmpty {
                     Text(group)
                         .font(.caption2.weight(.medium))
@@ -361,7 +397,7 @@ struct PeekView: View {
             }
             if showsContentLine(phrase) {
                 Text.highlighted(
-                    phrase.content.replacingOccurrences(of: "\n", with: " "),
+                    phrase.displayContent.replacingOccurrences(of: "\n", with: " "),
                     query: viewModel.searchText
                 )
                 .font(.subheadline)
@@ -389,12 +425,13 @@ struct PeekView: View {
     }
 
     private func showsContentLine(_ phrase: Phrase) -> Bool {
-        !phrase.content.isEmpty && phrase.content != phrase.displayTitle
+        !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle
     }
 
     private func helpText(for entry: PeekEntry) -> String {
         switch entry {
-        case .phrase(let phrase): return phrase.content.isEmpty ? phrase.displayTitle : phrase.content
+        case .phrase(let phrase):
+            return phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
         case .clipboard(let text): return text
         }
     }
@@ -415,6 +452,11 @@ struct PeekView: View {
                 Label("在管理中编辑…", systemImage: "square.and.pencil")
             }
         case .clipboard(let text):
+            Button {
+                viewModel.saveClipboardAsPhrase(text)
+            } label: {
+                Label("保存为短语…", systemImage: "plus.square.on.square")
+            }
             Button {
                 viewModel.removeClipboardItem(text)
                 focusSearch()

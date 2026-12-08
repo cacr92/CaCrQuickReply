@@ -19,6 +19,9 @@ final class Coordinator: NSObject {
     private var cancellables = Set<AnyCancellable>()
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
+    private var registeredPhraseShortcuts = Set<UUID>()
+    private static let onboardingKey = "didCompleteOnboarding"
 
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
@@ -50,13 +53,18 @@ final class Coordinator: NSObject {
             target: self,
             openManager: #selector(openManagerFromMenu),
             openSettings: #selector(openSettingsFromMenu),
-            showAbout: #selector(showAboutFromMenu)
+            showAbout: #selector(showAboutFromMenu),
+            checkForUpdates: #selector(checkForUpdatesFromMenu)
         )
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
         statusBar.onManage = { [weak self] in self?.openManager() }
         statusBar.onSettings = { [weak self] in self?.openSettings() }
         statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
         statusBar.onAbout = { [weak self] in self?.showAbout() }
+        statusBar.onQuickFill = { [weak self] id in
+            guard let self, let phrase = self.store.phrase(id: id) else { return }
+            self.fillPhrase(phrase, pressEnterOverride: nil)
+        }
         statusBar.triggerDescription = { [weak self] in
             guard let self else { return "搜索浮层" }
             return HotKeys.triggerDescription(settings: settings)
@@ -80,8 +88,29 @@ final class Coordinator: NSObject {
             }
             .store(in: &cancellables)
 
+        history.shouldRecord = { [weak self] in self?.settings.clipboardHistoryPaused == false }
         history.start()
         wireFlows()
+        store.$phrases
+            .sink { [weak self] phrases in
+                // Use the emitted value: @Published fires in willSet, before
+                // `store.phrases` reflects the change.
+                self?.registerPhraseShortcuts(phrases)
+                self?.updateQuickPhrases(phrases)
+            }
+            .store(in: &cancellables)
+        showOnboardingIfNeeded()
+    }
+
+    /// Favorites and frequently used phrases for the status bar's direct-fill menu.
+    private func updateQuickPhrases(_ phrases: [Phrase]) {
+        let candidates = phrases.filter { $0.isFavorite || $0.useCount > 0 }
+        let sorted = candidates.sorted { a, b in
+            if a.isFavorite != b.isFavorite { return a.isFavorite }
+            if a.useCount != b.useCount { return a.useCount > b.useCount }
+            return (a.lastUsedAt ?? .distantPast) > (b.lastUsedAt ?? .distantPast)
+        }
+        statusBar.quickPhrases = sorted.prefix(5).map { ($0.displayTitle, $0.id) }
     }
 
     /// Callback wiring only; kept out of `start()` so tests can exercise the
@@ -98,6 +127,12 @@ final class Coordinator: NSObject {
             self?.panel.hide()
             self?.openManager(selecting: id)
         }
+        peekVM.onCreatePhrase = { [weak self] text in
+            guard let self else { return }
+            self.panel.hide()
+            let id = self.managerVM.createPhrase(content: text)
+            self.openManager(selecting: id)
+        }
 
         panel.onUp = { [weak self] in self?.peekVM.moveSelection(-1) }
         panel.onDown = { [weak self] in self?.peekVM.moveSelection(1) }
@@ -108,6 +143,18 @@ final class Coordinator: NSObject {
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
+    }
+
+    /// Registers one handler per phrase; deleted phrases resolve to nil at fire
+    /// time, so handlers never need to be torn down.
+    private func registerPhraseShortcuts(_ phrases: [Phrase]) {
+        for phrase in phrases where registeredPhraseShortcuts.insert(phrase.id).inserted {
+            let id = phrase.id
+            KeyboardShortcuts.onKeyUp(for: .phrase(id)) { [weak self] in
+                guard let self, let phrase = self.store.phrase(id: id) else { return }
+                self.fillPhrase(phrase, pressEnterOverride: nil)
+            }
+        }
     }
 
     /// Unregisters the combo while modifier taps are active so the stored
@@ -128,9 +175,15 @@ final class Coordinator: NSObject {
         if panel.isVisible {
             panel.hide()
         } else if panel.canReopenNow {
-            peekVM.reset()
-            panel.show(relativeTo: statusBar.button)
+            showPeek()
         }
+    }
+
+    private func showPeek(searchText: String? = nil) {
+        peekVM.reset()
+        if let searchText { peekVM.searchText = searchText }
+        let pointer = settings.panelPosition == .mouse ? NSEvent.mouseLocation : nil
+        panel.show(relativeTo: statusBar.button, at: pointer)
     }
 
     /// Esc clears the search first, then the filter, and only then closes.
@@ -155,6 +208,18 @@ final class Coordinator: NSObject {
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
+        // Formatted/image phrases paste their stored payload as-is; templates
+        // only apply to plain text.
+        if phrase.hasAttachments {
+            performPaste(
+                text: phrase.content,
+                rtfData: phrase.rtfData,
+                imageData: phrase.imageData,
+                pressEnter: pressEnter,
+                touchId: phrase.id
+            )
+            return
+        }
         let clipboardText = paste.pasteboardString
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
@@ -171,12 +236,17 @@ final class Coordinator: NSObject {
         if let variablePrompt {
             values = variablePrompt(result.customVariables)
         } else {
-            values = promptForVariables(result.customVariables)
+            values = promptForVariables(
+                result.customVariables,
+                defaults: result.defaults,
+                previous: phrase.lastVariables ?? [:]
+            )
         }
         guard let values else {
             previousApp?.activate()
             return
         }
+        store.setLastVariables(id: phrase.id, values: values)
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         previousApp?.activate()
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
@@ -184,13 +254,21 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func performPaste(text: String, pressEnter: Bool, touchId: UUID?) {
+    private func performPaste(
+        text: String,
+        rtfData: Data? = nil,
+        imageData: Data? = nil,
+        pressEnter: Bool,
+        touchId: UUID?
+    ) {
         panel.hide()
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self else { return }
             self.paste.fill(
                 text,
+                rtfData: rtfData,
+                imageData: imageData,
                 pressEnter: pressEnter,
                 restoreClipboard: self.settings.restoreClipboard,
                 restoreDelay: self.settings.restoreDelay
@@ -201,7 +279,11 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func promptForVariables(_ names: [String]) -> [String: String]? {
+    private func promptForVariables(
+        _ names: [String],
+        defaults: [String: String] = [:],
+        previous: [String: String] = [:]
+    ) -> [String: String]? {
         let alert = NSAlert()
         alert.messageText = "填写短语变量"
         alert.informativeText = "这条短语包含自定义变量，填写后将填入当前输入框。"
@@ -219,7 +301,8 @@ final class Coordinator: NSObject {
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
             let field = NSTextField()
-            field.placeholderString = name
+            field.placeholderString = defaults[name] ?? name
+            field.stringValue = previous[name] ?? defaults[name] ?? ""
             field.translatesAutoresizingMaskIntoConstraints = false
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
             stack.addArrangedSubview(label)
@@ -243,6 +326,12 @@ final class Coordinator: NSObject {
     @objc private func openManagerFromMenu() { openManager() }
     @objc private func openSettingsFromMenu() { openSettings() }
     @objc private func showAboutFromMenu() { showAbout() }
+    @objc private func checkForUpdatesFromMenu() { checkForUpdates() }
+
+    private func checkForUpdates() {
+        guard let url = URL(string: "https://github.com/cacr92/QuickReply/releases/latest") else { return }
+        NSWorkspace.shared.open(url)
+    }
 
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }
@@ -295,6 +384,82 @@ final class Coordinator: NSObject {
         NSWorkspace.shared.open(store.fileURL.deletingLastPathComponent())
     }
 
+    // MARK: - System integration
+
+    /// Services menu entry: selected text becomes a new phrase.
+    @objc func saveToQuickReply(
+        _ pboard: NSPasteboard,
+        userData: String,
+        error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        guard let text = pboard.string(forType: .string),
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            error.pointee = "没有可保存的文本" as NSString
+            return
+        }
+        if Thread.isMainThread {
+            saveServiceText(text)
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.saveServiceText(text) }
+        }
+    }
+
+    private func saveServiceText(_ text: String) {
+        let id = managerVM.createPhrase(content: text)
+        openManager(selecting: id)
+    }
+
+    /// `quickreply://fill?id=<uuid>` and `quickreply://search?q=...`
+    func handle(urls: [URL]) {
+        for url in urls { handle(url: url) }
+    }
+
+    func handle(url: URL) {
+        guard let command = QuickReplyURL.parse(url) else { return }
+        switch command {
+        case .fill(let id):
+            guard let phrase = store.phrase(id: id) else { return }
+            fillPhrase(phrase, pressEnterOverride: nil)
+        case .search(let query):
+            if panel.isVisible { panel.hide() }
+            showPeek(searchText: query)
+        }
+    }
+
+    // MARK: - Onboarding
+
+    /// UI tests use a support-directory override; never cover their window with onboarding.
+    private func showOnboardingIfNeeded() {
+        guard ProcessInfo.processInfo.environment["QUICKREPLY_SUPPORT_DIR"] == nil else { return }
+        guard !UserDefaults.standard.bool(forKey: Self.onboardingKey) else { return }
+
+        let view = OnboardingView(
+            hotKeyDescription: HotKeys.triggerDescription(settings: settings),
+            onFinish: { [weak self] in self?.finishOnboarding() }
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 440),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "欢迎使用 QuickReply"
+        window.contentView = NSHostingView(rootView: view)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+        onboardingWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func finishOnboarding() {
+        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        onboardingWindow?.close()
+    }
+
     private func showAbout() {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         NSApp.activate()
@@ -318,6 +483,8 @@ final class Coordinator: NSObject {
             "QuickReply 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
+        // Esc cancels the prompt; AppKit assigns no shortcut to a second button.
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
         NSApp.activate()
         let response = alert.runModal()
         if response == .alertFirstButtonReturn,
@@ -341,6 +508,38 @@ extension Coordinator: NSWindowDelegate {
         } else if window === settingsWindow {
             window.contentView = nil
             settingsWindow = nil
+        } else if window === onboardingWindow {
+            UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+            window.contentView = nil
+            onboardingWindow = nil
+        }
+    }
+}
+
+/// Parsed automation URLs. Kept pure so the routing rules are unit-testable.
+enum QuickReplyURL: Equatable {
+    case fill(UUID)
+    case search(String)
+
+    static func parse(_ url: URL) -> QuickReplyURL? {
+        guard url.scheme?.lowercased() == "quickreply" else { return nil }
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let host = (components?.host ?? "").lowercased()
+        let action =
+            host.isEmpty
+            ? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            : host
+        let items = components?.queryItems ?? []
+        switch action {
+        case "fill":
+            guard let raw = items.first(where: { $0.name == "id" })?.value,
+                let id = UUID(uuidString: raw)
+            else { return nil }
+            return .fill(id)
+        case "search":
+            return .search(items.first(where: { $0.name == "q" })?.value ?? "")
+        default:
+            return nil
         }
     }
 }

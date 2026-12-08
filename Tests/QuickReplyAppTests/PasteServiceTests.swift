@@ -117,4 +117,39 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "原始")
         #expect(spy.events.isEmpty)
     }
+
+    @Test func fillWritesRichTextAndImagePayloads() {
+        let (service, pasteboard, spy, _) = makeHarness()
+        let rtf = Data("rtf-payload".utf8)
+        let tiff = Data("tiff-payload".utf8)
+
+        service.fill(
+            "格式文本",
+            rtfData: rtf,
+            imageData: tiff,
+            pressEnter: false,
+            restoreClipboard: false,
+            restoreDelay: 0.25
+        )
+
+        #expect(pasteboard.string(forType: .string) == "格式文本")
+        #expect(pasteboard.data(forType: .rtf) == rtf)
+        #expect(pasteboard.data(forType: .tiff) == tiff)
+        #expect(spy.keys == [9])
+    }
+
+    @Test func imageOnlyPhraseOmitsEmptyPlainText() {
+        let (service, pasteboard, _, _) = makeHarness()
+
+        service.fill(
+            "",
+            imageData: Data("tiff".utf8),
+            pressEnter: false,
+            restoreClipboard: false,
+            restoreDelay: 0.25
+        )
+
+        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(pasteboard.data(forType: .tiff) == Data("tiff".utf8))
+    }
 }

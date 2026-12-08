@@ -8,6 +8,7 @@ enum PeekFilter: Hashable {
     case favorites
     case recent
     case clipboard
+    case ungrouped
     case group(String)
 }
 
@@ -42,6 +43,9 @@ final class PeekViewModel: ObservableObject {
     var onFill: ((PeekEntry, Bool?) -> Void)?
     var onOpenManager: (() -> Void)?
     var onEditPhrase: ((UUID) -> Void)?
+    /// Saves clipboard text (or a fresh search term) as a new phrase and opens
+    /// the manager for editing.
+    var onCreatePhrase: ((String) -> Void)?
 
     private var cancellables = Set<AnyCancellable>()
     // The view reads `entries` several times per render; recomputing the
@@ -68,6 +72,12 @@ final class PeekViewModel: ObservableObject {
 
     var groups: [String] { store.groups }
 
+    var ungroupedCount: Int {
+        store.phrases.filter {
+            ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+    }
+
     var entries: [PeekEntry] {
         if let cache = entriesCache, cache.searchText == searchText, cache.filter == filter {
             return cache.entries
@@ -91,18 +101,23 @@ final class PeekViewModel: ObservableObject {
             candidates = store.phrases.filter(\.isFavorite)
         case .recent:
             candidates = store.phrases.filter { $0.lastUsedAt != nil }
+        case .ungrouped:
+            candidates = store.phrases.filter {
+                ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         case .group(let group):
             candidates = store.phrases.filter { ($0.group ?? "") == group }
         case .all, .clipboard:
             candidates = store.phrases
         }
 
-        // Default ordering: favorites first, then recently used.
+        // Default ordering: favorites first, then recently used, then most used.
         candidates.sort { a, b in
             if a.isFavorite != b.isFavorite { return a.isFavorite }
             let aUsed = a.lastUsedAt ?? .distantPast
             let bUsed = b.lastUsedAt ?? .distantPast
             if aUsed != bUsed { return aUsed > bUsed }
+            if a.useCount != b.useCount { return a.useCount > b.useCount }
             if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
             return a.createdAt < b.createdAt
         }
@@ -135,6 +150,25 @@ final class PeekViewModel: ObservableObject {
         selectionIndex = min(max(selectionIndex + delta, 0), count - 1)
     }
 
+    var selectedEntry: PeekEntry? {
+        let entries = entries
+        guard entries.indices.contains(selectionIndex) else { return nil }
+        return entries[selectionIndex]
+    }
+
+    /// Long or multi-line content gets a scrollable preview under the list.
+    var selectedPreviewText: String? {
+        guard let entry = selectedEntry else { return nil }
+        let text: String
+        switch entry {
+        case .phrase(let phrase): text = phrase.displayContent
+        case .clipboard(let textValue): text = textValue
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsPreview = trimmed.count > 80 || trimmed.contains("\n")
+        return needsPreview ? trimmed : nil
+    }
+
     func confirmSelection(pressEnterOverride: Bool? = nil) {
         let entries = entries
         guard entries.indices.contains(selectionIndex) else { return }
@@ -157,6 +191,17 @@ final class PeekViewModel: ObservableObject {
     func removeClipboardItem(_ text: String) {
         history.remove(text)
         clampSelection()
+    }
+
+    func saveClipboardAsPhrase(_ text: String) {
+        onCreatePhrase?(text)
+    }
+
+    /// Creates a phrase from the current search term (shown when nothing matches).
+    func createPhraseFromSearch() {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        onCreatePhrase?(query)
     }
 
     func clearClipboardHistory() {

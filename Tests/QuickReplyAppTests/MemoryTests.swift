@@ -66,6 +66,18 @@ struct MemoryTests {
         #expect(weakController == nil)
     }
 
+    @Test func doubleTapModifierMonitorDeallocatesAndRemovesEventMonitors() {
+        _ = NSApplication.shared
+        weak var weakMonitor: DoubleTapModifierMonitor?
+        do {
+            let monitor = DoubleTapModifierMonitor()
+            monitor.onDoubleTap = { _ in }
+            monitor.start()
+            weakMonitor = monitor
+        }
+        #expect(weakMonitor == nil)
+    }
+
     @Test func pasteServiceDeallocates() {
         weak var weakService: PasteService?
         do {

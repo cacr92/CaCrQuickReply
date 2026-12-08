@@ -10,6 +10,8 @@ struct SettingsStoreTests {
         #expect(store.restoreClipboard == true)
         #expect(store.pressEnterByDefault == false)
         #expect(abs(store.restoreDelay - 0.25) < 0.0001)
+        #expect(store.hotKeyTrigger == .shortcut)
+        #expect(store.doubleTapModifier == .control)
     }
 
     @Test func persistsChanges() {
@@ -21,10 +23,14 @@ struct SettingsStoreTests {
         store.restoreClipboard = false
         store.pressEnterByDefault = true
         store.restoreDelay = 0.4
+        store.hotKeyTrigger = .doubleTapModifier
+        store.doubleTapModifier = .option
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
         #expect(reloaded.pressEnterByDefault == true)
         #expect(abs(reloaded.restoreDelay - 0.4) < 0.0001)
+        #expect(reloaded.hotKeyTrigger == .doubleTapModifier)
+        #expect(reloaded.doubleTapModifier == .option)
     }
 }

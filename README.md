@@ -135,7 +135,10 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 
 ### 自定义热键
 
-设置 → 全局快捷键 → 点击录制框，按下新的组合键即可。热键基于 [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts)，无需额外权限。
+设置 → 全局快捷键，二选一：
+
+- **快捷键**：点击录制框，按下新的组合键即可。热键基于 [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts)，无需额外权限。
+- **双击修饰键**：在 ⌃ / ⌥ / ⇧ / ⌘ 中选一个，在任意应用里快速连按两次即可唤起。该模式通过监听全局按键实现，需要辅助功能权限（与填入功能相同）。
 
 ### 填入行为设置
 

@@ -1,9 +1,97 @@
+import AppKit
 import Foundation
 import KeyboardShortcuts
+import QuickReplyCore
 
 extension KeyboardShortcuts.Name {
     /// Global shortcut that toggles the peek panel.
     static let togglePeek = Self("togglePeek")
+}
+
+/// How the peek panel is summoned. The combo recorder and modifier taps are
+/// mutually exclusive so the two never compete for the same keys.
+enum HotKeyTrigger: String {
+    case shortcut
+    case doubleTapModifier
+}
+
+extension DoubleTapDetector.Modifier {
+    var symbol: String {
+        switch self {
+        case .control: return "⌃"
+        case .option: return "⌥"
+        case .shift: return "⇧"
+        case .command: return "⌘"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .control: return "Control"
+        case .option: return "Option"
+        case .shift: return "Shift"
+        case .command: return "Command"
+        }
+    }
+
+    fileprivate var eventFlag: NSEvent.ModifierFlags {
+        switch self {
+        case .control: return .control
+        case .option: return .option
+        case .shift: return .shift
+        case .command: return .command
+        }
+    }
+}
+
+/// Watches modifier flags app-wide. Hand-rolled because KeyboardShortcuts can
+/// only register key combinations; no maintained library covers modifier-only taps.
+final class DoubleTapModifierMonitor {
+    var onDoubleTap: ((DoubleTapDetector.Modifier) -> Void)?
+
+    private var detector = DoubleTapDetector()
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
+
+    init(interval: TimeInterval = NSEvent.doubleClickInterval) {
+        detector.interval = interval
+    }
+
+    func start() {
+        guard globalMonitor == nil else { return }
+        // Global covers other apps; local covers our own nonactivating panel.
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            self?.handle(event)
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            self?.handle(event)
+            return event
+        }
+    }
+
+    func stop() {
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+            self.globalMonitor = nil
+        }
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
+    }
+
+    deinit { stop() }
+
+    private func handle(_ event: NSEvent) {
+        guard event.type == .flagsChanged else {
+            detector.invalidatePendingTap()
+            return
+        }
+        let down = Set(DoubleTapDetector.Modifier.allCases.filter { event.modifierFlags.contains($0.eventFlag) })
+        if let modifier = detector.handle(modifiersDown: down, at: event.timestamp) {
+            onDoubleTap?(modifier)
+        }
+    }
 }
 
 enum HotKeys {
@@ -32,6 +120,18 @@ enum HotKeys {
         defaults.set(true, forKey: migrationKey)
         if getShortcut() == legacyDefaultShortcut {
             setShortcut(defaultShortcut)
+        }
+    }
+
+    /// Menu hint for the current trigger, e.g. "搜索浮层（⌃⌥Space）".
+    static func triggerDescription(settings: SettingsStore) -> String {
+        switch settings.hotKeyTrigger {
+        case .shortcut:
+            // Shortcut.description is main-actor isolated; menus are built on main.
+            let shortcut = MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: .togglePeek)?.description }
+            return shortcut.map { "搜索浮层（\($0)）" } ?? "搜索浮层"
+        case .doubleTapModifier:
+            return "搜索浮层（双击 \(settings.doubleTapModifier.symbol)）"
         }
     }
 }

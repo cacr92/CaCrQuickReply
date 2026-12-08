@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
@@ -13,6 +14,8 @@ final class Coordinator: NSObject {
     private let peekVM: PeekViewModel
     private let managerVM: ManagerViewModel
     private let panel: PanelController
+    private let doubleTapMonitor = DoubleTapModifierMonitor()
+    private var cancellables = Set<AnyCancellable>()
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
 
@@ -39,6 +42,10 @@ final class Coordinator: NSObject {
         statusBar.onSettings = { [weak self] in self?.openSettings() }
         statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
         statusBar.onAbout = { [weak self] in self?.showAbout() }
+        statusBar.triggerDescription = { [weak self] in
+            guard let self else { return "搜索浮层" }
+            return HotKeys.triggerDescription(settings: settings)
+        }
 
         peekVM.onFill = { [weak self] entry, pressEnterOverride in
             self?.fill(entry, pressEnterOverride: pressEnterOverride)
@@ -63,11 +70,36 @@ final class Coordinator: NSObject {
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
 
         HotKeys.installDefaultIfNeeded()
-        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
-            self?.togglePeek()
+        doubleTapMonitor.onDoubleTap = { [weak self] modifier in
+            guard let self, self.settings.doubleTapModifier == modifier else { return }
+            self.togglePeek()
         }
+        // Register the combo first: the sink below fires immediately and must
+        // be able to unregister it when double-tap mode is active.
+        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
+            guard let self, self.settings.hotKeyTrigger == .shortcut else { return }
+            self.togglePeek()
+        }
+        settings.$hotKeyTrigger
+            .removeDuplicates()
+            .sink { [weak self] trigger in
+                self?.applyHotKeyTrigger(trigger)
+            }
+            .store(in: &cancellables)
 
         history.start()
+    }
+
+    /// Unregisters the combo while modifier taps are active so the stored
+    /// shortcut neither fires nor blocks its keys.
+    private func applyHotKeyTrigger(_ trigger: HotKeyTrigger) {
+        if trigger == .doubleTapModifier {
+            KeyboardShortcuts.disable(.togglePeek)
+            doubleTapMonitor.start()
+        } else {
+            doubleTapMonitor.stop()
+            KeyboardShortcuts.enable(.togglePeek)
+        }
     }
 
     // MARK: - Peek panel

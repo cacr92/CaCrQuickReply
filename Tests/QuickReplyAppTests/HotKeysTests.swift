@@ -25,6 +25,13 @@ struct HotKeysTests {
         #expect(shortcut == custom)
     }
 
+    @Test func triggerDescriptionShowsDoubleTapModifier() {
+        let settings = TestSupport.makeSettings()
+        settings.hotKeyTrigger = .doubleTapModifier
+        settings.doubleTapModifier = .option
+        #expect(HotKeys.triggerDescription(settings: settings) == "搜索浮层（双击 ⌥）")
+    }
+
     @Test func migratesLegacyFinderConflictOnce() {
         let defaults = makeDefaults()
         defaults.set(true, forKey: "didInstallDefaultHotKey")

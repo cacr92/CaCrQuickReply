@@ -1,5 +1,4 @@
 import AppKit
-import KeyboardShortcuts
 
 final class StatusBarController: NSObject {
     let statusItem: NSStatusItem
@@ -9,6 +8,8 @@ final class StatusBarController: NSObject {
     var onSettings: (() -> Void)?
     var onOpenDataFolder: (() -> Void)?
     var onAbout: (() -> Void)?
+    /// Menu title hint for the current trigger; the menu is rebuilt on each right click.
+    var triggerDescription: () -> String = { "搜索浮层" }
 
     var button: NSStatusBarButton? { statusItem.button }
 
@@ -40,11 +41,7 @@ final class StatusBarController: NSObject {
 
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        // Shortcut.description is main-actor isolated; status menus are built on main.
-        let shortcutHint = MainActor.assumeIsolated {
-            KeyboardShortcuts.getShortcut(for: .togglePeek)?.description
-        }
-        let showTitle = shortcutHint.map { "搜索浮层（\($0)）" } ?? "搜索浮层"
+        let showTitle = triggerDescription()
 
         menu.addItem(menuItem(showTitle, #selector(toggleClicked), symbol: "magnifyingglass"))
         menu.addItem(.separator())

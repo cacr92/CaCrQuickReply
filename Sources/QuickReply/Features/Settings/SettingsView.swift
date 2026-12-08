@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import KeyboardShortcuts
+import QuickReplyCore
 import ServiceManagement
 import SwiftUI
 
@@ -19,10 +20,25 @@ struct SettingsView: View {
             appHeader
 
             Section("全局快捷键") {
-                KeyboardShortcuts.Recorder("唤起搜索浮层：", name: .togglePeek)
-                Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Picker("唤起方式：", selection: $settings.hotKeyTrigger) {
+                    Text("快捷键").tag(HotKeyTrigger.shortcut)
+                    Text("双击修饰键").tag(HotKeyTrigger.doubleTapModifier)
+                }
+                if settings.hotKeyTrigger == .shortcut {
+                    KeyboardShortcuts.Recorder("快捷键：", name: .togglePeek)
+                    Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Picker("双击修饰键：", selection: $settings.doubleTapModifier) {
+                        ForEach(DoubleTapDetector.Modifier.allCases, id: \.self) { modifier in
+                            Text("\(modifier.symbol) \(modifier.displayName)").tag(modifier)
+                        }
+                    }
+                    Text("在任何应用中快速连按两次所选修饰键即可唤出浮层；监听全局按键需要辅助功能权限。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("填入行为") {

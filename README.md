@@ -66,11 +66,24 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 
 **要求**：macOS 14 Sonoma 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 5.9+）。
 
+### 常用构建命令
+
+| 场景 | 命令 | 产物 |
+| --- | --- | --- |
+| 开发版（功能测试） | `./build.sh debug` | `build/QuickReply.app`（debug 配置，断言开启，便于排查问题） |
+| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg`（release 配置 + ad-hoc 签名） |
+
 ```bash
 git clone https://github.com/cacr92/QuickReply.git
 cd QuickReply
-./build.sh
+
+# 开发版：编译 debug 配置并打包成可运行的 .app，用于功能测试
+./build.sh debug
 open build/QuickReply.app
+
+# 生产版：编译 release 配置并生成 DMG 安装包
+./Scripts/package.sh
+open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 ```
 
 启动后菜单栏出现气泡图标。**首次使用**：
@@ -135,7 +148,9 @@ Sources/
 swift build                                    # 编译
 swift format lint --recursive Sources Tests    # 格式 / 静态检查（Apple 官方 swift format）
 swift test                                     # 运行全部测试（Swift Testing）
-./build.sh                                     # 打包 release 版 .app
+./build.sh debug                               # 开发版 .app（debug 配置）→ build/QuickReply.app
+./build.sh                                     # release 版 .app → build/QuickReply.app
+./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg
 ```
 
 ### 测试

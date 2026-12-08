@@ -50,7 +50,9 @@ QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或�
 swift build                                    # 编译
 swift format lint --recursive Sources Tests    # 格式 / 静态检查（提交前必须零输出）
 swift test                                     # 全部测试（提交前必须全绿）
-./build.sh                                     # 打包 build/QuickReply.app（release + ad-hoc 签名）
+./build.sh debug                               # 开发版 .app（debug 配置，功能测试用）→ build/QuickReply.app
+./build.sh                                     # release 版 .app → build/QuickReply.app
+./Scripts/package.sh                           # 生产安装包（release + DMG）→ dist/QuickReply-<版本>.dmg
 open build/QuickReply.app                      # 启动（菜单栏图标，无 Dock 图标）
 
 # 修改 Swift 代码后统一格式：
@@ -95,5 +97,5 @@ swift format --in-place --recursive Sources Tests
 
 - 分支 `main`，远端 `origin` = https://github.com/cacr92/QuickReply，保持本地与远端一致。
 - 提交信息用中文、Conventional Commits 前缀：`feat:` `fix:` `refactor:` `test:` `docs:` `chore:`。
-- 不提交 `.build/`、`build/`、`.DS_Store`、任何密钥或本地配置。
+- 不提交 `.build/`、`build/`、`dist/`、`.DS_Store`、任何密钥或本地配置。
 - 不要在未运行测试的情况下声称改动完成；涉及权限、热键、焦点行为的改动需在回复中注明「需人工验证」的部分。

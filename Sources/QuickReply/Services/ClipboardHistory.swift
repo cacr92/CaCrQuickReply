@@ -1,0 +1,42 @@
+import AppKit
+import Combine
+
+final class ClipboardHistory: ObservableObject {
+    @Published private(set) var items: [String] = []
+
+    private var timer: Timer?
+    private var lastChangeCount = NSPasteboard.general.changeCount
+    private var suppressUntil = Date.distantPast
+    private let maxItems = 50
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
+            self?.poll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// Ignores pasteboard changes for a while (used while we paste a phrase,
+    /// so our own writes don't end up in the history).
+    func suppress(for seconds: TimeInterval) {
+        suppressUntil = Date().addingTimeInterval(seconds)
+    }
+
+    private func poll() {
+        let pasteboard = NSPasteboard.general
+        let changeCount = pasteboard.changeCount
+        guard changeCount != lastChangeCount else { return }
+        lastChangeCount = changeCount
+        guard Date() >= suppressUntil else { return }
+        guard let string = pasteboard.string(forType: .string),
+              !string.isEmpty,
+              string != items.first else { return }
+        items.removeAll { $0 == string }
+        items.insert(string, at: 0)
+        if items.count > maxItems {
+            items.removeLast(items.count - maxItems)
+        }
+    }
+}

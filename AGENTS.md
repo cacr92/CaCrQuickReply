@@ -35,6 +35,8 @@ QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或�
 | 截图捕获 | ScreenCaptureKit（项目内 `ScreenCaptureService`） | 手写 CGWindowListCreateImage / 轮询截屏 |
 | 长截图 | 项目内 ScrollCaptureController + ScrollStitcher（manual 模式，改编自 Capso MIT） | 自写滚动拼接算法 |
 | 截图标注 | 项目内标注对象模型 + 渲染器（改编自 Capso MIT） | 自写标注系统 |
+| 自动更新 | Sparkle 2（`SPUStandardUpdaterController`，GitHub Releases appcast） | 自写更新检查 / 下载 / 安装逻辑 |
+| CI 自动构建发布 | GitHub Actions（`.github/workflows/release.yml`） | 自写发布脚本或第三方发布服务 |
 
 ## 内存管理（必须测试锁定）
 
@@ -53,14 +55,14 @@ swift test                                     # 全部测试（提交前必须�
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑本次改动相关的 XCUITest 用例（开发迭代用）
 ./build.sh debug                               # 开发版 .app（debug 配置，功能测试用）→ build/QuickReply.app
 ./build.sh                                     # release 版 .app → build/QuickReply.app
-./Scripts/package.sh                           # 生产安装包（release + DMG）→ dist/QuickReply-<版本>.dmg
+./Scripts/package.sh                           # 生产安装包（release + DMG + Sparkle 更新 zip）→ dist/
 open build/QuickReply.app                      # 启动（菜单栏图标，无 Dock 图标）
 
 # 修改 Swift 代码后统一格式：
 swift format --in-place --recursive Sources Tests UITests
 ```
 
-依赖只有 KeyboardShortcuts、CoreXLSX、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间），首次构建由 SwiftPM 自动解析。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只是生成本地 XCUITest 工程的开发生成器（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
+依赖只有 KeyboardShortcuts、CoreXLSX、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只是生成本地 XCUITest 工程的开发生成器（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
 
 `Scripts/ui-test.sh` 的三个环境约束（不要删）：UI 测试构建产物放内置磁盘（外置卷上 dyld 偶发停顿会卡死启动）；测试前用 `lsregister -f` 把 App 固定到最新构建（同一 bundle id 的旧注册会让 testmanagerd 启动失败）；macOS 27 / Xcode 27 存在已知的 XCUITest 启动卡死，脚本做一次有界重试。
 
@@ -150,7 +152,16 @@ swift format --in-place --recursive Sources Tests UITests
 | 系统集成（Services / URL Scheme） | `AutomationTests` |
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
 | 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
+| 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
 | 截图（选区几何/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/设置入口） |
+
+## 自动更新与 CI 发布
+
+- 自动更新用 Sparkle（`Sources/QuickReply/App/AppUpdater.swift` 是唯一接触 Sparkle 的地方）；信息源是 `Resources/Info.plist` 的 `SUFeedURL`（`releases/latest/download/appcast.xml`）与 `SUPublicEDKey`。Bundle 没有 `SUFeedURL` 时更新器不启动。
+- `CFBundleVersion` 由 `build.sh` 从 `CFBundleShortVersionString` 推导（1.2.3 → 1002003）；发版只需改 `Resources/Info.plist` 的 `CFBundleShortVersionString`。
+- CI（`.github/workflows/release.yml`）只在版本号与最新 release tag 不同时构建：测试 → 打包 → `generate_appcast` 签名 → `gh release create` 上传 DMG、zip 与 appcast.xml。普通推送只跑版本比较 job。
+- 所需 secrets：`SPARKLE_PRIVATE_KEY`（EdDSA 私钥，`generate_keys -x` 导出）、`SIGNING_CERT_P12` + `SIGNING_CERT_PASSWORD`（`QuickReply Self-Signed` 身份）。私钥与证书绝不入库；缺失时 CI 明确失败或警告，不回退 ad-hoc 交付更新包。
+- 更新包必须是 zip（`ditto`），保留 `Sparkle.framework` 符号链接与签名；`build.sh` 从内到外重签嵌套代码（XPC services → Updater.app → Autoupdate → framework → App），不要用 `--deep`。
 
 ## 提交与协作规则
 

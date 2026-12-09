@@ -22,6 +22,14 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/cacr92/QuickReply/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>4VjXX25276Ga78YSk/oQdFJ7GX4tgE8nIjbFuB8CBDs=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

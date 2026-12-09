@@ -8,6 +8,7 @@ let package = Package(
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
         .package(url: "https://github.com/pointfreeco/combine-schedulers", from: "1.0.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
     ],
     targets: [
         .target(
@@ -21,8 +22,13 @@ let package = Package(
                 "QuickReplyCore",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
                 .product(name: "CombineSchedulers", package: "combine-schedulers"),
+                .product(name: "Sparkle", package: "Sparkle"),
             ],
-            path: "Sources/QuickReply"
+            path: "Sources/QuickReply",
+            // The framework is embedded in Contents/Frameworks by build.sh.
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../Frameworks"])
+            ]
         ),
         .testTarget(
             name: "QuickReplyCoreTests",

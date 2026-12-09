@@ -19,7 +19,15 @@ ln -s /Applications "$STAGE/Applications"
 
 DMG="$DIST/QuickReply-$VERSION.dmg"
 rm -f "$DMG"
-diskutil image create from --volumeName "QuickReply" --format UDZO "$STAGE" "$DMG" >/dev/null
+# hdiutil still accepts a folder source on every macOS the project supports;
+# diskutil image create from <folder> only exists on newer releases.
+hdiutil create -srcfolder "$STAGE" -volname "QuickReply" -format UDZO "$DMG" >/dev/null
+
+# Sparkle updates ship as a zip so the framework's symlinks and signature survive.
+ZIP="$DIST/QuickReply-$VERSION.zip"
+rm -f "$ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 echo "安装包: $DMG"
+echo "更新包: $ZIP"
 echo "安装: 双击挂载 DMG，将 QuickReply 拖入“应用程序”"

@@ -18,6 +18,7 @@ final class Coordinator: NSObject {
     let managerVM: ManagerViewModel
     let panel: PanelController
     private let doubleTapMonitor = DoubleTapModifierMonitor()
+    private var updater: AppUpdater?
     private var cancellables = Set<AnyCancellable>()
     private var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -51,12 +52,13 @@ final class Coordinator: NSObject {
     }
 
     func start() {
+        updater = AppUpdater()
         MainMenu.install(
             target: self,
             openManager: #selector(openManagerFromMenu),
             openSettings: #selector(openSettingsFromMenu),
             showAbout: #selector(showAboutFromMenu),
-            checkForUpdates: #selector(checkForUpdatesFromMenu),
+            checkForUpdates: updater == nil ? nil : #selector(checkForUpdatesFromMenu),
             captureArea: #selector(captureAreaFromMenu),
             captureScrolling: #selector(captureScrollingFromMenu)
         )
@@ -67,6 +69,9 @@ final class Coordinator: NSObject {
         statusBar.onSettings = { [weak self] in self?.openSettings() }
         statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
         statusBar.onAbout = { [weak self] in self?.showAbout() }
+        if updater != nil {
+            statusBar.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
+        }
         statusBar.onQuickFill = { [weak self] id in
             guard let self, let phrase = self.store.phrase(id: id) else { return }
             self.fillPhrase(phrase, pressEnterOverride: nil)
@@ -337,14 +342,9 @@ final class Coordinator: NSObject {
     @objc private func openManagerFromMenu() { openManager() }
     @objc private func openSettingsFromMenu() { openSettings() }
     @objc private func showAboutFromMenu() { showAbout() }
-    @objc private func checkForUpdatesFromMenu() { checkForUpdates() }
+    @objc private func checkForUpdatesFromMenu() { updater?.checkForUpdates() }
     @objc private func captureAreaFromMenu() { screenshot.captureArea() }
     @objc private func captureScrollingFromMenu() { screenshot.captureScrolling() }
-
-    private func checkForUpdates() {
-        guard let url = URL(string: "https://github.com/cacr92/QuickReply/releases/latest") else { return }
-        NSWorkspace.shared.open(url)
-    }
 
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }

@@ -23,6 +23,9 @@ packages:
   CoreXLSX:
     url: https://github.com/CoreOffice/CoreXLSX
     exactVersion: 0.14.2
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 targets:
   QuickReplyCore:
     type: framework
@@ -51,6 +54,8 @@ targets:
         product: KeyboardShortcuts
       - package: CombineSchedulers
         product: CombineSchedulers
+      - package: Sparkle
+        product: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitest

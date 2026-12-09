@@ -63,6 +63,29 @@ struct MenuAndStatusBarTests {
         #expect(titles.contains("长截图…"))
     }
 
+    @Test func mainMenuIncludesCheckForUpdatesWhenProvided() {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:)),
+            checkForUpdates: #selector(NSApplication.terminate(_:))
+        )
+
+        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+        #expect(titles.contains("检查更新…"))
+    }
+
     @Test func statusBarMenuUsesTriggerDescriptionAndWiresActions() {
         _ = NSApplication.shared
         let controller = StatusBarController()
@@ -89,6 +112,20 @@ struct MenuAndStatusBarTests {
             invoke(menu.item(at: index))
         }
         #expect(events == ["toggle", "capture", "scrolling", "manage", "settings", "folder", "about"])
+    }
+
+    @Test func statusBarCheckForUpdatesEntryAppearsOnlyWhenWired() {
+        _ = NSApplication.shared
+        let controller = StatusBarController()
+        #expect(!controller.makeContextMenu().items.contains { $0.title == "检查更新…" })
+
+        var checked = false
+        controller.onCheckForUpdates = { checked = true }
+        let menu = controller.makeContextMenu()
+        let item = menu.items.first { $0.title == "检查更新…" }
+        #expect(item != nil)
+        invoke(item)
+        #expect(checked)
     }
 
     @Test func statusBarPrimaryClickInvokesToggle() {

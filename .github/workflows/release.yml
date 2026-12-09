@@ -1,0 +1,115 @@
+name: Release
+
+# Only builds when the version in Resources/Info.plist changes; ordinary pushes
+# to main run the check job and stop there.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      changed: ${{ steps.version.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare version with latest release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          latest=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "v$version" = "$latest" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "版本未变化（$version），跳过构建。"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "版本变化：${latest:-无历史版本} → v$version"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    # combine-schedulers 1.2.2 declares swift-tools-version 6.4, which the
+    # Xcode 16 toolchain on macos-15 cannot parse; xcode-27 ships Swift 6.4.
+    runs-on: xcode-27
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+      TAG: v${{ needs.check.outputs.version }}
+      SPARKLE_VERSION: "2.10.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint and test
+        run: |
+          swift format lint --recursive Sources Tests UITests
+          swift test
+
+      - name: Import self-signed identity
+        env:
+          CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_P12" ]; then
+            echo "::warning::缺少 SIGNING_CERT_P12，回退 ad-hoc 签名；更新后辅助功能授权会失效。"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p actions "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p actions "$KEYCHAIN"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/identity.p12"
+          security import "$RUNNER_TEMP/identity.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/identity.p12"
+
+      - name: Package
+        run: ./Scripts/package.sh
+
+      - name: Generate appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::缺少 SPARKLE_PRIVATE_KEY，无法签名更新包。"
+            exit 1
+          fi
+          TOOLS="$RUNNER_TEMP/sparkle-tools"
+          curl -fsSL -o "$RUNNER_TEMP/sparkle.zip" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-for-Swift-Package-Manager.zip"
+          unzip -q "$RUNNER_TEMP/sparkle.zip" -d "$TOOLS"
+
+          FEED="dist/feed"
+          mkdir -p "$FEED"
+          cp "dist/QuickReply-$VERSION.zip" "$FEED/"
+          # Keep history: reuse the previous appcast so older entries stay in the feed.
+          gh release download --pattern appcast.xml --dir "$FEED" || true
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$TOOLS/bin/generate_appcast" \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/cacr92/QuickReply/releases/download/$TAG/" \
+            --link "https://github.com/cacr92/QuickReply" \
+            "$FEED"
+          mv "$FEED/appcast.xml" dist/appcast.xml
+
+      - name: Publish release
+        run: |
+          gh release create "$TAG" \
+            "dist/QuickReply-$VERSION.dmg" \
+            "dist/QuickReply-$VERSION.zip" \
+            dist/appcast.xml \
+            --title "QuickReply $VERSION" \
+            --generate-notes

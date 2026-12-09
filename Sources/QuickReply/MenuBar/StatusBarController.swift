@@ -9,6 +9,7 @@ final class StatusBarController: NSObject {
     var onSettings: (() -> Void)?
     var onOpenDataFolder: (() -> Void)?
     var onAbout: (() -> Void)?
+    var onCheckForUpdates: (() -> Void)?
     var onCaptureArea: (() -> Void)?
     var onCaptureScrolling: (() -> Void)?
     var onQuickFill: ((UUID) -> Void)?
@@ -73,6 +74,10 @@ final class StatusBarController: NSObject {
         menu.addItem(.separator())
         menu.addItem(menuItem("打开数据文件夹", #selector(openDataFolderClicked), symbol: "folder"))
         menu.addItem(menuItem("关于 QuickReply", #selector(aboutClicked), symbol: "info.circle"))
+        if onCheckForUpdates != nil {
+            menu.addItem(
+                menuItem("检查更新…", #selector(checkForUpdatesClicked), symbol: "arrow.triangle.2.circlepath"))
+        }
         menu.addItem(.separator())
         menu.addItem(menuItem("退出 QuickReply", #selector(quitClicked), symbol: "power"))
         return menu
@@ -93,6 +98,7 @@ final class StatusBarController: NSObject {
     @objc private func settingsClicked() { onSettings?() }
     @objc private func openDataFolderClicked() { onOpenDataFolder?() }
     @objc private func aboutClicked() { onAbout?() }
+    @objc private func checkForUpdatesClicked() { onCheckForUpdates?() }
     @objc private func quitClicked() { NSApp.terminate(nil) }
 
     @objc private func quickFillClicked(_ sender: NSMenuItem) {

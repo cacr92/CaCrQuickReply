@@ -93,7 +93,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 - 浮层里右键结果即可收藏，或直接跳到管理窗口继续编辑
 - 状态栏右键菜单可直达常用短语、数据文件夹、设置与关于
 - 首次启动引导 + 辅助功能授权检查，未授权时明确提示而不是静默失败
-- 菜单「检查更新…」跳转 GitHub Releases，应用本身不发起网络请求
+- 菜单「检查更新…」通过 Sparkle 从 GitHub Releases 自动更新（签名校验，可关闭自动检查）
 - 登录时自动启动（SMAppService）
 - 无 Dock 图标，安静地待在菜单栏
 
@@ -106,7 +106,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 | 场景 | 命令 | 产物 |
 | --- | --- | --- |
 | 开发版（功能测试） | `./build.sh debug` | `build/QuickReply.app`（debug 配置，断言开启，便于排查问题） |
-| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg`（release 配置 + 自签名证书） |
+| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg` + `QuickReply-<版本>.zip`（Sparkle 更新包） |
 
 ```bash
 git clone https://github.com/cacr92/QuickReply.git
@@ -188,7 +188,7 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 - 原子写入；每日自动备份到同目录 `Backups/phrases-YYYY-MM-DD.json`，保留最近 7 份
 - 文件损坏时自动备份为 `phrases.json.corrupt` 并在管理窗口提示，不会静默丢数据
 - 剪贴板历史只存于内存，退出即清空；密码管理器标记的隐藏内容不记录
-- 不联网、不上传、无遥测；「检查更新」只是打开浏览器中的 Releases 页面
+- 唯一的网络请求是 Sparkle 检查更新（只读取 GitHub Releases 的 appcast.xml）；不上传任何数据、无遥测
 
 ## 开发
 
@@ -226,7 +226,7 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
 ./build.sh debug                               # 开发版 .app（debug 配置）→ build/QuickReply.app
 ./build.sh                                     # release 版 .app → build/QuickReply.app
-./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg
+./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg + .zip
 ```
 
 ### 测试
@@ -251,6 +251,28 @@ XCUITest 会真实占用屏幕与鼠标，且本机合成按键可能触发系�
 - **长截图**：固定 manual 模式，用户自己滚动；Vision 检测相邻帧偏移，只追加新行，固定页眉/页脚只保留一次。
 - **标注**：项目内对象模型 + Core Graphics 渲染，撤销/重做基于文档快照；渲染与画布交互均可在离屏环境测试。
 - **Excel 导入**：[CoreXLSX](https://github.com/CoreOffice/CoreXLSX) 解析 `.xlsx`，按表头把「分类 / 标题 / 内容」映射到任意列；无表头时回退到 A / B / C。
+- **自动更新**：[Sparkle 2](https://sparkle-project.org) 读取 GitHub Releases 的 `appcast.xml`，EdDSA 签名校验后下载 zip 并替换应用；主菜单与状态栏右键菜单都有「检查更新…」。
+
+### 发布流程
+
+CI 在 `.github/workflows/release.yml`：每次推送 `main` 只比较版本号，**仅当 `Resources/Info.plist` 的 `CFBundleShortVersionString` 与最新 release tag 不同**时才执行构建、测试、打包、生成签名 appcast 并创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+
+首次使用需在仓库 Secrets 中配置：
+
+| Secret | 内容 |
+| --- | --- |
+| `SPARKLE_PRIVATE_KEY` | Sparkle EdDSA 私钥（`generate_keys -x 文件` 导出的单行文本） |
+| `SIGNING_CERT_P12` | `QuickReply Self-Signed` 身份的 p12 经 base64 编码 |
+| `SIGNING_CERT_PASSWORD` | 上述 p12 的密码 |
+
+发版只需改版本号并推送：
+
+```bash
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.0" Resources/Info.plist
+git commit -am "chore: 发布 1.1.0" && git push
+```
+
+`CFBundleVersion` 由 `build.sh` 按版本号推导（1.1.0 → 1001000），无需手改。
 
 ## FAQ
 

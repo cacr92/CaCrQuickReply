@@ -55,8 +55,8 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 ### 截图与标注
 - 菜单栏右键「截图…」或全局热键 **⌃⌥X**（可在设置中修改）框选区域截图
 - 框选后可拖动选区或边缘控制点调整范围，回车 / 双击确认，Esc 取消
-- 框选后进入标注编辑器：矩形、椭圆、箭头、直线、画笔、文字、马赛克、聚光灯、高亮，支持颜色、线宽、撤销/重做
-- 标注完成默认复制 PNG 到剪贴板，也可另存为文件
+- 框选后进入标注编辑器：矩形、椭圆、箭头、直线、画笔、文字、马赛克、聚光灯、计数器、高亮，支持颜色、线宽、撤销/重做
+- 标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）与「保存」（⌘S，另存为 PNG 文件），Esc 关闭
 - 「长截图…」：框选可滚动区域后自己向下滚动，自动拼接成一张长图（manual 模式，无需模拟滚轮）
 - 截图需要屏幕录制权限，首次使用会引导到系统设置
 
@@ -220,7 +220,7 @@ Sources/
 ```bash
 swift build                                    # 编译
 swift format lint --recursive Sources Tests UITests   # 格式 / 静态检查（Apple 官方 swift format）
-swift test                                     # 运行全部单元 / 集成测试（Swift Testing）
+swift test                                     # 运行全部单元 / 集成 / 端到端 / 离屏渲染测试（Swift Testing）
 brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）
 ./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + XcodeGen）
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
@@ -233,10 +233,12 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 测试分四层：
 
-- **单元 / 集成（Swift Testing）**：短语存储（CRUD、排序、分组、撤销、导入导出、备份与损坏恢复）、Excel 导入、模板引擎（格式 / 默认值 / 记忆值）、搜索、剪贴板历史隐私过滤、URL 解析、Peek / Manager ViewModel 完整交互
+- **单元 / 集成（Swift Testing）**：短语存储（CRUD、排序、分组、撤销、导入导出、备份与损坏恢复）、Excel 导入、模板引擎（格式 / 默认值 / 记忆值）、搜索、剪贴板历史隐私过滤、URL 解析、Peek / Manager ViewModel 完整交互；截图与标注（选区几何、长截图行拼接、标注对象模型与渲染、画布交互、复制/保存）
 - **端到端（Swift Testing）**：选择短语 → 模板展开 → 写剪贴板 → ⌘V → 回车 → 还原 → 次数 +1；新建 → 编辑 → 保存 → 排序 → 收藏 → 复制 → 删除 → 重载校验
 - **离屏渲染**：Peek / Manager / Settings / Onboarding / 截图标注画布用临时数据构建、布局并绘制
-- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导、截图入口
+- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导、截图菜单与快捷键入口
+
+XCUITest 会真实占用屏幕与鼠标，且本机合成按键可能触发系统输入法授权框。开发迭代用上面的过滤参数只跑本次改动相关的用例（不传参才跑全量）；无人值守的批量运行建议放 CI Mac 或虚拟机。
 
 另有 `MemoryTests` 锁定 Timer、监听、状态栏项、窗口等资源宿主对象的「释放即销毁」。测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard、一次性测试数据目录），不会触碰真实数据。
 
@@ -245,6 +247,9 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 - **填入机制**：备份剪贴板 → 写入短语 → `CGEvent` 模拟 ⌘V → 延时还原。这是 macOS 上跨 App 填入最可靠的方式，代价是需要辅助功能权限。
 - **浮层不抢焦点**：`.nonactivatingPanel` 面板，隐藏后才投递按键，确保按键落入原 App 的输入框。
 - **拼音搜索**：`CFStringTransform` 转拉丁并去声调，再做子序列匹配。
+- **截图**：ScreenCaptureKit 按选区捕获（`SCScreenshotManager`），屏幕录制权限在入口预检并引导授权。
+- **长截图**：固定 manual 模式，用户自己滚动；Vision 检测相邻帧偏移，只追加新行，固定页眉/页脚只保留一次。
+- **标注**：项目内对象模型 + Core Graphics 渲染，撤销/重做基于文档快照；渲染与画布交互均可在离屏环境测试。
 - **Excel 导入**：[CoreXLSX](https://github.com/CoreOffice/CoreXLSX) 解析 `.xlsx`，按表头把「分类 / 标题 / 内容」映射到任意列；无表头时回退到 A / B / C。
 
 ## FAQ
@@ -262,11 +267,16 @@ macOS 自带的“搜索这台 Mac”也占用 ⌥⌘Space，所以默认热键�
 **「登录时启动」无效？**
 开发期的自签名证书可能导致 SMAppService 注册失败，正式签名后正常。
 
+**截图提示没有「屏幕录制」权限？**
+打开 系统设置 → 隐私与安全性 → 屏幕录制，勾选 QuickReply，然后**重启应用**（系统只在启动时读取该权限）。若列表里没有 QuickReply，先在应用里触发一次「截图…」，让系统弹出授权提示后再勾选。
+
 **支持 Intel Mac 吗？**
 支持。通用二进制请在有 Intel 目标的环境下自行构建。
 
 ## License
 
 [MIT](LICENSE)
+
+截图与标注实现改编自 [Capso](https://github.com/lzhgus/Capso)（MIT），来源、修改说明与许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [CAPSO-LICENSE.txt](CAPSO-LICENSE.txt)。
 
 <p align="center"><sub>QuickReply — 把重复输入，压缩成一次点击。</sub></p>

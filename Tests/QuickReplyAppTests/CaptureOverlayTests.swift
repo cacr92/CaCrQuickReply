@@ -184,6 +184,19 @@ struct CaptureOverlayTests {
 
     // MARK: - Overlay interaction
 
+    @Test func overlayWindowIsANonactivatingKeyPanel() throws {
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.screens.first)
+        let window = CaptureOverlayWindow(screen: screen)
+        defer { window.orderOut(nil) }
+        // A plain window would need the app to be active before it can become
+        // key; a hotkey-triggered capture runs in the background.
+        #expect(window.styleMask.contains(.nonactivatingPanel))
+        #expect(window.canBecomeKey)
+        #expect(!window.canBecomeMain)
+        #expect(window.level == .screenSaver)
+    }
+
     @Test func draggingASelectionRevealsTheQuickBarAndCopyHandsBack() throws {
         let (window, overlay) = makeOverlay()
         var copied: (CGRect, [any AnnotationObject])?
@@ -197,6 +210,8 @@ struct CaptureOverlayTests {
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         #expect(!bar.isHidden, "the quick bar should appear once a region is dragged")
+        #expect(bar.frame.width > 0 && bar.frame.height > 0, "the quick bar must have a real size")
+        #expect(overlay.bounds.contains(bar.frame), "the quick bar must be on screen")
         // Dragging must not also fire the plain-click confirm path.
         #expect(confirmed == nil)
 

@@ -94,7 +94,8 @@ final class CaptureOverlayController {
             return
         }
 
-        NSApp.activate()
+        // The overlay panels become key without activating the app, so the
+        // keyboard works even when a global hotkey starts the capture.
         for window in windows {
             window.orderFrontRegardless()
         }
@@ -141,14 +142,19 @@ final class CaptureOverlayController {
     }
 }
 
-private final class CaptureOverlayWindow: NSWindow {
+/// A nonactivating panel can become key while the app stays in the background.
+/// A plain window cannot: the system refuses the activation and the overlay
+/// never receives Esc/Enter, leaving the screen covered with no way out.
+final class CaptureOverlayWindow: NSPanel {
     init(screen: NSScreen) {
         super.init(
             contentRect: screen.frame,
-            styleMask: .borderless,
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        isFloatingPanel = true
+        hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -616,6 +622,7 @@ final class CaptureOverlayView: NSView {
         // The overlay lives at screen-saver level; a normal-level alert would
         // open behind it and look like a hang.
         alert.window.level = .screenSaver
+        NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }

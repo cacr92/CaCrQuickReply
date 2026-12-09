@@ -197,6 +197,23 @@ struct CaptureOverlayTests {
         #expect(window.level == .screenSaver)
     }
 
+    @Test func overlayTakesTheMouseWithoutActivatingTheApp() throws {
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.screens.first)
+        let window = CaptureOverlayWindow(screen: screen)
+        defer { window.orderOut(nil) }
+        let view = CaptureOverlayView(screenFrame: screen.frame, scale: screen.backingScaleFactor)
+        window.contentView = view
+
+        // Capture runs with the app inactive, and AppKit drops an inactive
+        // app's first click unless the view opts in; without these the press
+        // and drag reach the window underneath instead of drawing a selection.
+        #expect(view.acceptsFirstMouse(for: nil))
+        #expect(!view.mouseDownCanMoveWindow)
+        #expect(!window.ignoresMouseEvents)
+        #expect(!window.isMovable)
+    }
+
     @Test func draggingASelectionRevealsTheQuickBarAndCopyHandsBack() throws {
         let (window, overlay) = makeOverlay()
         var copied: (CGRect, [any AnnotationObject])?

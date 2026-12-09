@@ -158,6 +158,11 @@ final class CaptureOverlayWindow: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
+        // The overlay covers other apps while our app stays inactive; without
+        // these the first click is eaten by activation and a drag moves the
+        // panel instead of drawing a selection.
+        ignoresMouseEvents = false
+        isMovable = false
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isReleasedWhenClosed = false
@@ -233,6 +238,10 @@ final class CaptureOverlayView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    // AppKit swallows the first click of an inactive app unless the view opts
+    // in, and the capture overlay always runs while the app is in the background.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .crosshair)

@@ -19,9 +19,13 @@ ln -s /Applications "$STAGE/Applications"
 
 DMG="$DIST/QuickReply-$VERSION.dmg"
 rm -f "$DMG"
-# hdiutil still accepts a folder source on every macOS the project supports;
-# diskutil image create from <folder> only exists on newer releases.
-hdiutil create -srcfolder "$STAGE" -volname "QuickReply" -format UDZO "$DMG" >/dev/null
+# diskutil is the current tool (hdiutil prints a deprecation warning); fall back
+# for macOS releases that predate `diskutil image create`.
+if diskutil image create from --format UDZO --volumeName "QuickReply" "$STAGE" "$DMG" >/dev/null 2>&1; then
+    :
+else
+    hdiutil create -srcfolder "$STAGE" -volname "QuickReply" -format UDZO "$DMG" >/dev/null
+fi
 
 # Sparkle updates ship as a zip so the framework's symlinks and signature survive.
 ZIP="$DIST/QuickReply-$VERSION.zip"

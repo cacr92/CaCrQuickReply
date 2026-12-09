@@ -107,6 +107,8 @@ struct SettingsView: View {
                     }
                     if !permissionGranted {
                         Button("请求权限") {
+                            // A UI-test run must never raise a real TCC dialog; the guide still shows.
+                            guard !UITestMode.isActive() else { return }
                             permissionGranted = CGRequestPostEventAccess()
                         }
                     }

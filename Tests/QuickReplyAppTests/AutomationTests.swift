@@ -4,6 +4,19 @@ import Testing
 @testable import QuickReply
 
 struct AutomationTests {
+    @Test func uiTestModeKeysOffTheIsolatedSupportDir() {
+        #expect(UITestMode.isActive(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]))
+        #expect(!UITestMode.isActive(environment: [:]))
+    }
+
+    @Test func uiTestModeDefaultsSuiteIsPerRun() {
+        let first = UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/QuickReplyUITest-A"])
+        let second = UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/QuickReplyUITest-B"])
+        #expect(first == "com.cacr92.quickreply.uitest.defaults.QuickReplyUITest-A")
+        #expect(first != second)
+        #expect(UITestMode.defaultsSuite(environment: [:]) == nil)
+    }
+
     @Test func parsesFillURL() {
         let id = UUID()
         let url = URL(string: "quickreply://fill?id=\(id.uuidString)")!

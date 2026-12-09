@@ -10,9 +10,12 @@ final class QuickReplyUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        supportDir = FileManager.default.temporaryDirectory
+        // The runner is sandboxed: its own temporaryDirectory is inside its
+        // container (the app under test cannot write there) and it cannot write
+        // /tmp at all. Point both at /tmp and let the unsandboxed app create it;
+        // the runner only reads it, which its read-only "/" exception allows.
+        supportDir = URL(fileURLWithPath: "/tmp", isDirectory: true)
             .appendingPathComponent("QuickReplyUITest-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
 
         app = XCUIApplication()
         app.launchEnvironment["QUICKREPLY_SUPPORT_DIR"] = supportDir.path
@@ -36,7 +39,8 @@ final class QuickReplyUITests: XCTestCase {
 
     override func tearDownWithError() throws {
         app.terminate()
-        try? FileManager.default.removeItem(at: supportDir)
+        // The app under test creates this dir; the sandboxed runner can't.
+        try? FileManager.default.removeItem(atPath: supportDir.path)
     }
 
     func testStatusItemOpensPanelAndEscapeClosesIt() {
@@ -45,8 +49,10 @@ final class QuickReplyUITests: XCTestCase {
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), "peek panel should show its search field")
 
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
-        XCTAssertFalse(search.waitForExistence(timeout: 2), "Esc should close the panel")
+        // Click the status item to toggle; typeKey would trip the system IME
+        // consent dialog for the machine's input source.
+        statusItem().click()
+        XCTAssertFalse(search.waitForExistence(timeout: 2), "clicking the status item again should close the panel")
     }
 
     /// Typing into fields is covered by ManagerViewModelTests: synthesized
@@ -181,8 +187,8 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3), "delete must ask for confirmation")
         XCTAssertTrue(alert.staticTexts["删除这条短语？"].exists)
-        // Return triggers the default "删除" button without cross-app hit-testing.
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        // Click the default button; typeKey would trip the IME consent dialog.
+        alert.buttons["删除"].click()
         XCTAssertFalse(alert.waitForExistence(timeout: 3))
 
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
@@ -270,7 +276,7 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["删除所选"].click()
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        alert.buttons["删除"].click()
         XCTAssertFalse(alert.waitForExistence(timeout: 3))
 
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
@@ -314,7 +320,8 @@ final class QuickReplyUITests: XCTestCase {
         openPeek()
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        // Click a row to fill; no keystrokes, so no IME consent dialog.
+        peekEntry("问候开场").click()
 
         // Without the one-time Accessibility grant the app must guide the user,
         // never fail silently. (After granting, this branch becomes the real
@@ -322,9 +329,7 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "permission guide should appear")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
-        // Esc maps to "稍后"; keyboard avoids XCUITest's cross-app click
-        // hit-testing, whose banner handler crashes on Xcode 27 here.
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        alert.buttons["稍后"].click()
         XCTAssertFalse(alert.waitForExistence(timeout: 3))
     }
 
@@ -366,6 +371,13 @@ final class QuickReplyUITests: XCTestCase {
         up?.post(tap: .cghidEventTap)
     }
 
+    /// Closes an open status menu by clicking the status item, avoiding the
+    /// typeKey IME consent dialog. A click that opens the peek is toggled shut.
+    private func dismissStatusMenu() {
+        statusItem().click()
+        if app.textFields["搜索短语"].waitForExistence(timeout: 1) { statusItem().click() }
+    }
+
     private func isOn(_ toggle: XCUIElement) -> Bool {
         if let number = toggle.value as? NSNumber { return number.boolValue }
         return (toggle.value as? String) == "1"
@@ -398,8 +410,9 @@ final class QuickReplyUITests: XCTestCase {
         for _ in 0..<3 {
             statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
             if app.textFields["搜索短语"].waitForExistence(timeout: 3) { return }
-            // Dismiss a panel that opened late or a stray menu before retrying.
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            // A late panel opened on the second click; toggle it closed. Clicking
+            // the status item avoids typeKey, which trips the IME consent dialog.
+            statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
         XCTFail("peek panel should show its search field")
@@ -416,7 +429,8 @@ final class QuickReplyUITests: XCTestCase {
         for _ in 0..<3 {
             statusItem().rightClick()
             if item.waitForExistence(timeout: 3) { return item }
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            // Clicking the status item dismisses a stray menu without typeKey.
+            statusItem().click()
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
         XCTFail("context menu should list \(name) entry")
@@ -453,12 +467,12 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             statusMenuItem("captureAreaClicked", name: "screenshot").exists,
             "status menu should expose the screenshot entry")
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        dismissStatusMenu()
 
         XCTAssertTrue(
             statusMenuItem("captureScrollingClicked", name: "scrolling screenshot").exists,
             "status menu should expose the scrolling-screenshot entry")
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        dismissStatusMenu()
     }
 
     /// Screen Recording is a TCC boundary the test build cannot grant itself:
@@ -481,7 +495,7 @@ final class QuickReplyUITests: XCTestCase {
 
         if guide.exists {
             XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            guide.buttons["稍后"].click()
             return
         }
 
@@ -507,7 +521,7 @@ final class QuickReplyUITests: XCTestCase {
         if guide.exists {
             // Same TCC boundary as the entry test: assert the guide, not silence.
             XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            guide.buttons["稍后"].click()
             return
         }
         XCTAssertTrue(overlay.exists, "screenshot overlay should open with permission granted")
@@ -534,7 +548,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             statusMenuItem("checkForUpdatesClicked", name: "check for updates").exists,
             "status menu should expose the update entry")
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        dismissStatusMenu()
     }
 
     /// The screenshot hotkey must stay user-configurable from Settings.

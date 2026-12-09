@@ -23,7 +23,12 @@ final class PasteService {
     init(
         pasteboard: NSPasteboard = .general,
         checkAccess: @escaping () -> Bool = { CGPreflightPostEventAccess() },
-        requestAccess: @escaping () -> Void = { _ = CGRequestPostEventAccess() },
+        requestAccess: @escaping () -> Void = {
+            // A UI-test run must never block on a TCC consent dialog; the guide
+            // still shows, so the denied path stays covered.
+            guard !UITestMode.isActive() else { return }
+            _ = CGRequestPostEventAccess()
+        },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
         scheduler: AnySchedulerOf<DispatchQueue> = .main
     ) {

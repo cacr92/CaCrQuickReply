@@ -76,7 +76,9 @@ enum ScreenshotService {
 
     @discardableResult
     static func requestScreenRecordingPermission() -> Bool {
-        CGRequestScreenCaptureAccess()
+        // Same TCC guard as PasteService: UI tests assert the guide, not a dialog.
+        guard !UITestMode.isActive() else { return false }
+        return CGRequestScreenCaptureAccess()
     }
 
     static func capture(_ selection: ScreenshotSelection) async throws -> CGImage {

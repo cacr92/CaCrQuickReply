@@ -72,10 +72,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitests
-        # Ad-hoc keeps Xcode's runner out of a real sandbox, so the test app can
-        # write the shared temp support dir. A cert-signed runner is sandboxed
-        # and blocks that; keep ad-hoc.
-        CODE_SIGN_IDENTITY: "-"
+        # The runner is sandboxed either way (Xcode injects the sandbox
+        # entitlement), so ad-hoc buys nothing — and its cdhash changes every
+        # build, which voids the Accessibility/IME grants each run. The stable
+        # self-signed identity keeps those one-time grants valid across rebuilds.
+        CODE_SIGN_IDENTITY: QuickReply Self-Signed
         TEST_TARGET_NAME: QuickReplyUITestApp
         GENERATE_INFOPLIST_FILE: YES
 schemes:

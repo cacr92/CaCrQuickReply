@@ -26,6 +26,12 @@ final class Coordinator: NSObject {
     private var registeredPhraseShortcuts = Set<UUID>()
     private static let onboardingKey = "didCompleteOnboarding"
 
+    /// UI tests get a per-run defaults suite so settings left behind by one run
+    /// never leak into the next.
+    nonisolated static var defaults: UserDefaults {
+        UITestMode.defaultsSuite().flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    }
+
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
     var variablePrompt: (([String]) -> [String: String]?)?
@@ -33,7 +39,7 @@ final class Coordinator: NSObject {
 
     init(
         store: PhraseStore = PhraseStore(),
-        settings: SettingsStore = SettingsStore(),
+        settings: SettingsStore = SettingsStore(defaults: Coordinator.defaults),
         history: ClipboardHistory = ClipboardHistory(),
         paste: PasteService = PasteService()
     ) {
@@ -81,8 +87,8 @@ final class Coordinator: NSObject {
             return HotKeys.triggerDescription(settings: settings)
         }
 
-        HotKeys.installDefaultIfNeeded()
-        HotKeys.installScreenshotDefaultIfNeeded()
+        HotKeys.installDefaultIfNeeded(defaults: Self.defaults)
+        HotKeys.installScreenshotDefaultIfNeeded(defaults: Self.defaults)
         screenshot.onPermissionDenied = { [weak self] in self?.showScreenRecordingGuide() }
         KeyboardShortcuts.onKeyUp(for: .screenshot) { [weak self] in
             self?.screenshot.captureArea()
@@ -444,8 +450,8 @@ final class Coordinator: NSObject {
 
     /// UI tests use a support-directory override; never cover their window with onboarding.
     private func showOnboardingIfNeeded() {
-        guard ProcessInfo.processInfo.environment["QUICKREPLY_SUPPORT_DIR"] == nil else { return }
-        guard !UserDefaults.standard.bool(forKey: Self.onboardingKey) else { return }
+        guard !UITestMode.isActive() else { return }
+        guard !Self.defaults.bool(forKey: Self.onboardingKey) else { return }
 
         let view = OnboardingView(
             hotKeyDescription: HotKeys.triggerDescription(settings: settings),
@@ -469,7 +475,7 @@ final class Coordinator: NSObject {
     }
 
     private func finishOnboarding() {
-        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        Self.defaults.set(true, forKey: Self.onboardingKey)
         onboardingWindow?.close()
     }
 
@@ -539,7 +545,7 @@ extension Coordinator: NSWindowDelegate {
             window.contentView = nil
             settingsWindow = nil
         } else if window === onboardingWindow {
-            UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+            Self.defaults.set(true, forKey: Self.onboardingKey)
             window.contentView = nil
             onboardingWindow = nil
         }

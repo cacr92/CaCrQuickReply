@@ -46,4 +46,36 @@ struct HotKeysTests {
         HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
         #expect(shortcut == custom)
     }
+
+    @Test func installsDefaultScreenshotShortcutOnce() {
+        let defaults = makeDefaults()
+        var shortcut: KeyboardShortcuts.Shortcut?
+        HotKeys.installScreenshotDefaultIfNeeded(
+            defaults: defaults,
+            getShortcut: { shortcut },
+            setShortcut: { shortcut = $0 }
+        )
+        #expect(shortcut == HotKeys.defaultScreenshotShortcut)
+
+        // A user-cleared shortcut must not be re-installed on later launches.
+        shortcut = nil
+        HotKeys.installScreenshotDefaultIfNeeded(
+            defaults: defaults,
+            getShortcut: { shortcut },
+            setShortcut: { shortcut = $0 }
+        )
+        #expect(shortcut == nil)
+    }
+
+    @Test func keepsCustomScreenshotShortcut() {
+        let defaults = makeDefaults()
+        let custom = KeyboardShortcuts.Shortcut(.j, modifiers: [.option, .command])
+        var shortcut: KeyboardShortcuts.Shortcut? = custom
+        HotKeys.installScreenshotDefaultIfNeeded(
+            defaults: defaults,
+            getShortcut: { shortcut },
+            setShortcut: { shortcut = $0 }
+        )
+        #expect(shortcut == custom)
+    }
 }

@@ -1,0 +1,286 @@
+import AppKit
+
+/// Draws the captured image plus the annotation document, and turns mouse
+/// gestures into annotation objects. All geometry is kept in image pixels;
+/// the view only scales it for display.
+@MainActor
+final class AnnotationCanvasView: NSView {
+    let sourceImage: CGImage
+    let document: AnnotationDocument
+
+    var tool: AnnotationTool = .select {
+        didSet {
+            draft = nil
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+    var currentStyle = StrokeStyle(color: .red, lineWidth: 3)
+    var onCopy: (() -> Void)?
+    var onSave: (() -> Void)?
+    /// Fires after any document mutation so the toolbar can refresh undo state.
+    var onDocumentChanged: (() -> Void)?
+
+    private var draft: (any AnnotationObject)?
+    private var dragStart: CGPoint?
+    private var draggedObjectID: ObjectID?
+    private var lastDragPoint: CGPoint?
+
+    var imageSize: CGSize {
+        CGSize(width: sourceImage.width, height: sourceImage.height)
+    }
+
+    init(sourceImage: CGImage) {
+        self.sourceImage = sourceImage
+        document = AnnotationDocument(
+            imageSize: CGSize(width: sourceImage.width, height: sourceImage.height)
+        )
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    var imageRect: CGRect {
+        ScreenshotGeometry.imageRect(imageSize: imageSize, in: bounds)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: tool == .select ? .arrow : .crosshair)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        bounds.fill()
+
+        let rect = imageRect
+        guard !rect.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else {
+            return
+        }
+
+        NSImage(cgImage: sourceImage, size: rect.size).draw(in: rect)
+
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.minY)
+        ctx.scaleBy(
+            x: rect.width / imageSize.width,
+            y: rect.height / imageSize.height
+        )
+        // Spotlights dim everything outside their rect in one shared layer;
+        // their per-object render is intentionally empty.
+        SpotlightObject.renderDim(
+            for: document.objects,
+            extra: (draft as? SpotlightObject)?.rect,
+            canvas: CGRect(origin: .zero, size: imageSize),
+            in: ctx
+        )
+        for object in document.objects {
+            draw(object, in: ctx)
+        }
+        if let draft {
+            draw(draft, in: ctx)
+        }
+        ctx.restoreGState()
+
+        if let selected = document.selectedObject {
+            let viewRect = ScreenshotGeometry.viewRect(
+                fromImage: selected.bounds,
+                imageRect: rect,
+                imageSize: imageSize
+            )
+            let path = NSBezierPath(rect: viewRect.insetBy(dx: -2, dy: -2))
+            path.lineWidth = 1
+            let dash: [CGFloat] = [4, 3]
+            path.setLineDash(dash, count: dash.count, phase: 0)
+            NSColor.controlAccentColor.setStroke()
+            path.stroke()
+        }
+    }
+
+    private func draw(_ object: any AnnotationObject, in ctx: CGContext) {
+        if let pixelate = object as? PixelateObject {
+            pixelate.renderWithSource(in: ctx, sourceImage: sourceImage)
+        } else {
+            object.render(in: ctx)
+        }
+    }
+
+    // MARK: - Interaction
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let point = imagePoint(for: event)
+
+        switch tool {
+        case .select:
+            if let hit = document.objectAt(point: point) {
+                document.selectObject(id: hit.id)
+                document.beginDrag()
+                draggedObjectID = hit.id
+                lastDragPoint = point
+            } else {
+                document.clearSelection()
+            }
+            needsDisplay = true
+        case .text:
+            promptForText(at: point)
+        default:
+            dragStart = point
+            draft = makeObject(from: point, to: point)
+            needsDisplay = true
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = imagePoint(for: event)
+
+        if let draggedObjectID, let lastDragPoint {
+            document.moveObject(
+                id: draggedObjectID,
+                by: CGSize(
+                    width: point.x - lastDragPoint.x,
+                    height: point.y - lastDragPoint.y
+                )
+            )
+            self.lastDragPoint = point
+            needsDisplay = true
+        } else if let dragStart {
+            if let freehand = draft as? FreehandObject {
+                freehand.addPoint(point)
+            } else {
+                draft = makeObject(from: dragStart, to: point)
+            }
+            needsDisplay = true
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let draft, isMeaningful(draft) {
+            document.addObject(draft)
+            onDocumentChanged?()
+        }
+        draft = nil
+        draggedObjectID = nil
+        lastDragPoint = nil
+        dragStart = nil
+        needsDisplay = true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command),
+            let key = event.charactersIgnoringModifiers?.lowercased()
+        else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch key {
+        case "z":
+            if event.modifierFlags.contains(.shift) {
+                document.redo()
+            } else {
+                document.undo()
+            }
+            onDocumentChanged?()
+            needsDisplay = true
+            return true
+        case "c":
+            onCopy?()
+            return true
+        case "s":
+            onSave?()
+            return true
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 51, 117:  // Delete / forward delete
+            document.removeSelected()
+            onDocumentChanged?()
+            needsDisplay = true
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    private func imagePoint(for event: NSEvent) -> CGPoint {
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        let point = ScreenshotGeometry.imagePoint(
+            fromView: viewPoint,
+            imageRect: imageRect,
+            imageSize: imageSize
+        )
+        return CGPoint(
+            x: min(max(point.x, 0), imageSize.width),
+            y: min(max(point.y, 0), imageSize.height)
+        )
+    }
+
+    /// Builds the object for the active tool. Internal so tests can lock the
+    /// tool-to-object mapping without synthesizing mouse events.
+    func makeObject(
+        from start: CGPoint,
+        to end: CGPoint
+    ) -> (any AnnotationObject)? {
+        let rect = CGRect(
+            x: min(start.x, end.x),
+            y: min(start.y, end.y),
+            width: abs(end.x - start.x),
+            height: abs(end.y - start.y)
+        )
+        switch tool {
+        case .rectangle:
+            return RectangleObject(rect: rect, style: currentStyle)
+        case .ellipse:
+            return EllipseObject(rect: rect, style: currentStyle)
+        case .arrow:
+            return ArrowObject(start: start, end: end, style: currentStyle)
+        case .line:
+            return LineObject(start: start, end: end, style: currentStyle)
+        case .freehand:
+            return FreehandObject(points: [start, end], style: currentStyle)
+        case .pixelate:
+            return PixelateObject(rect: rect, blockSize: 12, mode: .pixelate)
+        case .spotlight:
+            return SpotlightObject(rect: rect, style: currentStyle)
+        case .highlighter:
+            var style = currentStyle
+            style.color = .yellow
+            style.opacity = 0.35
+            style.filled = true
+            style.lineWidth = 12
+            return RectangleObject(rect: rect, style: style)
+        case .select, .text, .counter:
+            return nil
+        }
+    }
+
+    private func isMeaningful(_ object: any AnnotationObject) -> Bool {
+        let bounds = object.bounds
+        return bounds.width >= 1 || bounds.height >= 1
+    }
+
+    private func promptForText(at point: CGPoint) {
+        let alert = NSAlert()
+        alert.messageText = "添加文字"
+        alert.informativeText = "输入要标注的文字"
+        alert.addButton(withTitle: "添加")
+        alert.addButton(withTitle: "取消")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        document.addObject(
+            TextObject(text: text, origin: point, fontSize: 28, style: currentStyle)
+        )
+        onDocumentChanged?()
+        needsDisplay = true
+    }
+}

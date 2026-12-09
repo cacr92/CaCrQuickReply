@@ -9,6 +9,8 @@ final class StatusBarController: NSObject {
     var onSettings: (() -> Void)?
     var onOpenDataFolder: (() -> Void)?
     var onAbout: (() -> Void)?
+    var onCaptureArea: (() -> Void)?
+    var onCaptureScrolling: (() -> Void)?
     var onQuickFill: ((UUID) -> Void)?
     /// Favorites/recent phrases shown as a direct-fill submenu.
     var quickPhrases: [(title: String, id: UUID)] = []
@@ -63,6 +65,9 @@ final class StatusBarController: NSObject {
             menu.addItem(quickItem)
         }
         menu.addItem(.separator())
+        menu.addItem(menuItem("截图…", #selector(captureAreaClicked), symbol: "camera.viewfinder"))
+        menu.addItem(menuItem("长截图…", #selector(captureScrollingClicked), symbol: "arrow.down.to.line"))
+        menu.addItem(.separator())
         menu.addItem(menuItem("管理短语…", #selector(manageClicked), symbol: "list.bullet.rectangle"))
         menu.addItem(menuItem("设置…", #selector(settingsClicked), symbol: "gearshape"))
         menu.addItem(.separator())
@@ -82,6 +87,8 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func toggleClicked() { onToggle?() }
+    @objc private func captureAreaClicked() { onCaptureArea?() }
+    @objc private func captureScrollingClicked() { onCaptureScrolling?() }
     @objc private func manageClicked() { onManage?() }
     @objc private func settingsClicked() { onSettings?() }
     @objc private func openDataFolderClicked() { onOpenDataFolder?() }

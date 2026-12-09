@@ -1,0 +1,146 @@
+import AppKit
+
+/// Floating HUD shown while the user scrolls. The controller keeps stitching
+/// frames in the background and hands back the merged image on 完成.
+@MainActor
+final class ScrollCaptureHUDController {
+    private var panel: NSPanel?
+    private var scrollController: ScrollCaptureController?
+    /// Second parameter is true when the user cancelled, so the caller can
+    /// tell a deliberate cancel from a failed capture.
+    private var onComplete: ((CGImage?, Bool) -> Void)?
+    private var progressLabel: NSTextField?
+    private var finished = false
+
+    func start(
+        selection: ScreenshotSelection,
+        onComplete: @escaping (CGImage?, Bool) -> Void
+    ) {
+        self.onComplete = onComplete
+        finished = false
+
+        let config = ScrollCaptureConfig(
+            captureRect: selection.rect,
+            displayID: selection.displayID,
+            mode: .manual,
+            maxHeight: 30_000
+        )
+        let controller = ScrollCaptureController(config: config)
+        scrollController = controller
+        buildPanel(selection: selection)
+
+        controller.start(
+            onProgress: { [weak self] progress in
+                Task { @MainActor in self?.update(progress) }
+            },
+            onComplete: { [weak self] image in
+                Task { @MainActor in self?.finish(image) }
+            }
+        )
+    }
+
+    func cancel() {
+        guard !finished else { return }
+        finished = true
+        scrollController?.stop()
+        scrollController = nil
+        closePanel()
+        onComplete?(nil, true)
+        onComplete = nil
+    }
+
+    deinit {
+        // Stop the background capture loop; the panel is released with self.
+        scrollController?.stop()
+    }
+
+    private func finish(_ image: CGImage?) {
+        guard !finished else { return }
+        finished = true
+        scrollController = nil
+        closePanel()
+        onComplete?(image, false)
+        onComplete = nil
+    }
+
+    private func update(_ progress: ScrollCaptureProgress) {
+        progressLabel?.stringValue =
+            "已截取 \(progress.currentHeight) px · \(progress.frameCount) 帧"
+    }
+
+    private func buildPanel(selection: ScreenshotSelection) {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 148),
+            styleMask: [.titled, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "长截图"
+        panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+
+        let content = NSStackView()
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 6
+        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+
+        let title = NSTextField(labelWithString: "滚动页面，QuickReply 会自动拼接长图")
+        title.font = .systemFont(ofSize: 13, weight: .medium)
+        content.addArrangedSubview(title)
+
+        let hint = NSTextField(labelWithString: "在目标窗口中向下滚动，完成后点击“完成”。")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        content.addArrangedSubview(hint)
+
+        let progress = NSTextField(labelWithString: "已截取 0 px · 1 帧")
+        progress.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        progress.textColor = .secondaryLabelColor
+        progressLabel = progress
+        content.addArrangedSubview(progress)
+
+        let buttons = NSStackView()
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        buttons.addArrangedSubview(NSView())
+        buttons.addArrangedSubview(
+            NSButton(title: "取消", target: self, action: #selector(cancelTapped))
+        )
+        let done = NSButton(title: "完成", target: self, action: #selector(doneTapped))
+        done.keyEquivalent = "\r"
+        buttons.addArrangedSubview(done)
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        buttons.widthAnchor.constraint(equalToConstant: 348).isActive = true
+        content.addArrangedSubview(buttons)
+
+        panel.contentView = content
+        let visible = selection.screenVisibleFrame
+        panel.setFrameOrigin(
+            NSPoint(
+                x: visible.midX - panel.frame.width / 2,
+                y: visible.maxY - panel.frame.height - 24
+            )
+        )
+        panel.orderFrontRegardless()
+        self.panel = panel
+    }
+
+    private func closePanel() {
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+    }
+
+    @objc private func doneTapped() {
+        progressLabel?.stringValue = "正在生成…"
+        scrollController?.stop()
+    }
+
+    @objc private func cancelTapped() {
+        cancel()
+    }
+}

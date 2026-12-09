@@ -31,4 +31,81 @@ enum TestSupport {
         ClipboardHistory(
             pasteboard: NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)")))
     }
+
+    /// Solid-color image used by screenshot and annotation tests.
+    static func makeImage(
+        width: Int = 64,
+        height: Int = 48,
+        color: NSColor = .systemBlue
+    ) -> CGImage {
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { fatalError("Unable to create test image context") }
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let image = context.makeImage() else {
+            fatalError("Unable to render test image")
+        }
+        return image
+    }
+
+    /// Every row is a distinct red value (`firstRow + y`), so stitching tests
+    /// can verify row order by reading pixels instead of comparing textures.
+    static func makeRowIndexedImage(
+        width: Int = 32,
+        height: Int,
+        firstRow: Int = 0
+    ) -> CGImage {
+        makeRowImage(
+            width: width,
+            rowValues: (0..<height).map { UInt8((firstRow + $0) % 256) }
+        )
+    }
+
+    /// One red value per row; lets frame-comparison tests control exactly
+    /// which rows match between two images.
+    static func makeRowImage(width: Int = 32, rowValues: [UInt8]) -> CGImage {
+        let height = rowValues.count
+        let bytesPerRow = width * 4
+        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+        for (y, value) in rowValues.enumerated() {
+            for x in 0..<width {
+                let offset = y * bytesPerRow + x * 4
+                bytes[offset] = value
+                bytes[offset + 1] = 0
+                bytes[offset + 2] = 0
+                bytes[offset + 3] = 255
+            }
+        }
+        guard
+            let provider = CGDataProvider(data: Data(bytes) as CFData),
+            let image = CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            )
+        else { fatalError("Unable to create row-indexed test image") }
+        return image
+    }
+
+    /// Device-RGB color of one pixel (top-left origin), or nil without bitmap data.
+    static func color(of image: CGImage, x: Int, y: Int) -> NSColor? {
+        NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
+    }
 }

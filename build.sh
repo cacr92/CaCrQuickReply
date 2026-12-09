@@ -15,7 +15,7 @@ cp "Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 if xcrun --find actool >/dev/null 2>&1; then
     PARTIAL_PLIST=$(mktemp)
     xcrun actool "Resources/AppIcon.icon" --compile "$APP/Contents/Resources" \
-        --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
+        --platform macosx --minimum-deployment-target 15.0 --app-icon AppIcon \
         --output-partial-info-plist "$PARTIAL_PLIST" >/dev/null
     rm -f "$PARTIAL_PLIST"
 else

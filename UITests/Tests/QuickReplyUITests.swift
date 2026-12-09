@@ -23,6 +23,9 @@ final class QuickReplyUITests: XCTestCase {
             // The argument domain parses values as old-style plists; the outer
             // quotes keep the JSON a string instead of being dropped.
             #""{"carbonKeyCode":40,"carbonModifiers":6400}""#,
+            // Keep the test build off the production screenshot shortcut too.
+            "-KeyboardShortcuts_screenshot",
+            #""{"carbonKeyCode":7,"carbonModifiers":6400}""#,
         ]
         app.launch()
         // Let the status item settle into the menu bar before interacting;
@@ -210,6 +213,43 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across reopen")
     }
 
+    func testSettingsClipboardPauseTogglePersists() {
+        openSettings()
+        let window = app.windows["QuickReply 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let pauseToggle = window.switches["clipboardHistoryPausedToggle"]
+        XCTAssertTrue(pauseToggle.waitForExistence(timeout: 3))
+        let before = isOn(pauseToggle)
+        pauseToggle.click()
+
+        window.buttons["_XCUI:CloseWindow"].click()
+        XCTAssertFalse(window.waitForExistence(timeout: 2))
+
+        openSettings()
+        let reopened = app.windows["QuickReply 设置"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        let reopenedToggle = reopened.switches["clipboardHistoryPausedToggle"]
+        XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(isOn(reopenedToggle), !before, "pause toggle should persist across reopen")
+    }
+
+    /// Search/pinyin filtering is covered by PeekViewModelTests; synthesizing
+    /// keystrokes locally trips the system IME permission dialog, which steals
+    /// focus and closes the nonactivating panel, so the UI layer only covers
+    /// the chip interaction.
+    func testPeekFavoriteFilterShowsFavoritesOnly() {
+        openPeek()
+        let favoriteChip = app.buttons["收藏"]
+        XCTAssertTrue(favoriteChip.waitForExistence(timeout: 5))
+        favoriteChip.click()
+
+        XCTAssertTrue(peekEntry("问候开场").waitForExistence(timeout: 3))
+        XCTAssertFalse(
+            peekEntry("稍后回复").waitForExistence(timeout: 1),
+            "favorites filter should hide non-favorite phrases")
+    }
+
     func testManagerBatchFavoriteAndDelete() throws {
         openManager()
         let window = app.windows["QuickReply · 短语管理"]
@@ -306,6 +346,13 @@ final class QuickReplyUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// A peek list row carrying `title` in its accessibility label.
+    private func peekEntry(_ title: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", title)
+        ).firstMatch
+    }
+
     /// XCUITest's typeKey injects into the target app's queue and never reaches
     /// system-wide Carbon hotkeys; only a HID-level event does. Never skips.
     private func postGlobalKeystroke(keyCode: CGKeyCode, flags: CGEventFlags) {
@@ -352,7 +399,10 @@ final class QuickReplyUITests: XCTestCase {
     private func openPeek() {
         for _ in 0..<3 {
             statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-            if app.textFields["搜索短语"].waitForExistence(timeout: 2) { return }
+            if app.textFields["搜索短语"].waitForExistence(timeout: 3) { return }
+            // Dismiss a panel that opened late or a stray menu before retrying.
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
         XCTFail("peek panel should show its search field")
     }
@@ -367,8 +417,9 @@ final class QuickReplyUITests: XCTestCase {
         let item = app.menuItems[identifier]
         for _ in 0..<3 {
             statusItem().rightClick()
-            if item.waitForExistence(timeout: 2) { return item }
+            if item.waitForExistence(timeout: 3) { return item }
             app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }
         XCTFail("context menu should list \(name) entry")
         return item
@@ -383,6 +434,12 @@ final class QuickReplyUITests: XCTestCase {
     private func statusItem() -> XCUIElement {
         let item = app.statusItems.firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 10), "menu bar item should exist")
+        // Right after a relaunch the item can report a stale frame; clicking it
+        // then lands at the menu bar's far left and opens the Apple menu.
+        let deadline = Date().addingTimeInterval(3)
+        while !item.isHittable && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
         return item
     }
 
@@ -390,5 +447,31 @@ final class QuickReplyUITests: XCTestCase {
         // The same title exists in the app's main menu; the status item's item
         // is identified by its action selector.
         statusMenuItem("manageClicked", name: "manager").click()
+    }
+
+    /// Screenshot capture itself needs Screen Recording TCC, which the UI-test
+    /// build cannot grant itself; the menu entry is the automatable boundary.
+    func testStatusMenuListsScreenshotEntries() {
+        XCTAssertTrue(
+            statusMenuItem("captureAreaClicked", name: "screenshot").exists,
+            "status menu should expose the screenshot entry")
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+
+        XCTAssertTrue(
+            statusMenuItem("captureScrollingClicked", name: "scrolling screenshot").exists,
+            "status menu should expose the scrolling-screenshot entry")
+        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+    }
+
+    /// The screenshot hotkey must stay user-configurable from Settings.
+    func testSettingsShowsScreenshotShortcutRecorder() {
+        openSettings()
+        let window = app.windows["QuickReply 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        XCTAssertTrue(
+            window.descendants(matching: .any)["screenshotShortcutRecorder"]
+                .waitForExistence(timeout: 3),
+            "settings should expose the screenshot shortcut recorder")
     }
 }

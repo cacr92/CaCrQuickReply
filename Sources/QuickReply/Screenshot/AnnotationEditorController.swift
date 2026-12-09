@@ -1,0 +1,294 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// Hosts the annotation canvas in a normal window with a compact toolbar.
+/// Copying renders the annotated image and writes it to the pasteboard.
+@MainActor
+final class AnnotationEditorController: NSObject, NSWindowDelegate {
+    private static let tools: [(tool: AnnotationTool, symbol: String, name: String)] = [
+        (.select, "cursorarrow", "选择"),
+        (.rectangle, "rectangle", "矩形"),
+        (.ellipse, "circle", "椭圆"),
+        (.arrow, "arrow.up.right", "箭头"),
+        (.line, "line.diagonal", "直线"),
+        (.freehand, "pencil.tip", "画笔"),
+        (.text, "textformat", "文字"),
+        (.pixelate, "square.grid.3x3.fill", "马赛克"),
+        (.spotlight, "flashlight.on.fill", "聚光灯"),
+        (.highlighter, "highlighter", "高亮"),
+    ]
+
+    let window: NSWindow
+    let canvas: AnnotationCanvasView
+    var onClose: (() -> Void)?
+    private var undoButton: NSButton?
+    private var redoButton: NSButton?
+
+    init(image: CGImage) {
+        canvas = AnnotationCanvasView(sourceImage: image)
+
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let pointSize = NSSize(
+            width: CGFloat(image.width) / scale,
+            height: CGFloat(image.height) / scale
+        )
+        let contentSize = NSSize(
+            width: min(max(pointSize.width, 800), 1280),
+            height: min(max(pointSize.height + 44, 400), 900)
+        )
+        window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+
+        window.title = "QuickReply · 截图标注"
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 800, height: 400)
+        window.center()
+        window.delegate = self
+
+        canvas.onCopy = { [weak self] in self?.copyToPasteboard() }
+        canvas.onSave = { [weak self] in self?.save() }
+        canvas.onDocumentChanged = { [weak self] in self?.refreshUndoButtons() }
+
+        let container = NSView()
+        let toolbar = makeToolbar()
+        container.addSubview(toolbar)
+        container.addSubview(canvas)
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        canvas.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            toolbar.topAnchor.constraint(equalTo: container.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: 44),
+            canvas.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            canvas.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            canvas.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        window.contentView = container
+    }
+
+    func show() {
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(canvas)
+    }
+
+    func close() {
+        window.close()
+    }
+
+    /// Renders the annotated image; internal so tests can verify the export path.
+    func render() -> CGImage? {
+        AnnotationRenderer.render(
+            sourceImage: canvas.sourceImage,
+            objects: canvas.document.objects,
+            cropRect: canvas.document.cropRect,
+            expandsCanvas: true
+        )
+    }
+
+    func copyToPasteboard() {
+        guard let rendered = render() else {
+            presentRenderError()
+            return
+        }
+        ScreenshotService.copyToPasteboard(rendered)
+        close()
+    }
+
+    func save() {
+        guard let rendered = render() else {
+            presentRenderError()
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "QuickReply-截图-\(Self.timestamp()).png"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try ScreenshotService.save(rendered, to: url)
+                self?.close()
+            } catch {
+                self?.presentSaveError(error)
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window.contentView = nil
+        onClose?()
+    }
+
+    // MARK: - Toolbar
+
+    private func makeToolbar() -> NSView {
+        let toolbar = NSStackView()
+        toolbar.orientation = .horizontal
+        toolbar.alignment = .centerY
+        toolbar.spacing = 8
+        toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+
+        let images = Self.tools.map { tool in
+            NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.name)
+                ?? NSImage(size: NSSize(width: 16, height: 16))
+        }
+        let tools = NSSegmentedControl(
+            images: images,
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(toolChanged(_:))
+        )
+        tools.segmentStyle = .texturedRounded
+        tools.selectedSegment = 0
+        for (index, tool) in Self.tools.enumerated() {
+            tools.setToolTip(tool.name, forSegment: index)
+            tools.setWidth(26, forSegment: index)
+        }
+        toolbar.addArrangedSubview(tools)
+
+        toolbar.addArrangedSubview(separator())
+
+        let colorWell = NSColorWell()
+        colorWell.color = NSColor(cgColor: canvas.currentStyle.color.cgColor) ?? .systemRed
+        colorWell.target = self
+        colorWell.action = #selector(colorChanged(_:))
+        colorWell.translatesAutoresizingMaskIntoConstraints = false
+        colorWell.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        colorWell.toolTip = "标注颜色"
+        toolbar.addArrangedSubview(colorWell)
+
+        let lineWidth = NSSlider(
+            value: 3,
+            minValue: 1,
+            maxValue: 12,
+            target: self,
+            action: #selector(lineWidthChanged(_:))
+        )
+        lineWidth.translatesAutoresizingMaskIntoConstraints = false
+        lineWidth.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        lineWidth.toolTip = "线宽"
+        toolbar.addArrangedSubview(lineWidth)
+
+        toolbar.addArrangedSubview(separator())
+
+        let undo = iconButton(
+            "arrow.uturn.backward", name: "撤销", action: #selector(undoTapped))
+        undo.isEnabled = false
+        undoButton = undo
+        toolbar.addArrangedSubview(undo)
+        let redo = iconButton(
+            "arrow.uturn.forward", name: "重做", action: #selector(redoTapped))
+        redo.isEnabled = false
+        redoButton = redo
+        toolbar.addArrangedSubview(redo)
+
+        toolbar.addArrangedSubview(NSView())
+
+        toolbar.addArrangedSubview(
+            textButton("复制", action: #selector(copyTapped), keyEquivalent: "c")
+        )
+        toolbar.addArrangedSubview(
+            textButton("保存", action: #selector(saveTapped), keyEquivalent: "s")
+        )
+        toolbar.addArrangedSubview(
+            textButton("关闭", action: #selector(closeTapped), keyEquivalent: "\u{1b}")
+        )
+        return toolbar
+    }
+
+    private func separator() -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        view.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        return view
+    }
+
+    private func iconButton(_ symbol: String, name: String, action: Selector) -> NSButton {
+        let image =
+            NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+            ?? NSImage(size: NSSize(width: 16, height: 16))
+        let button = NSButton(image: image, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.toolTip = name
+        return button
+    }
+
+    private func textButton(
+        _ title: String,
+        action: Selector,
+        keyEquivalent: String = ""
+    ) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.keyEquivalent = keyEquivalent
+        return button
+    }
+
+    @objc private func toolChanged(_ sender: NSSegmentedControl) {
+        let index = sender.selectedSegment
+        guard Self.tools.indices.contains(index) else { return }
+        canvas.tool = Self.tools[index].tool
+    }
+
+    @objc private func colorChanged(_ sender: NSColorWell) {
+        canvas.currentStyle.color = AnnotationColor(nsColor: sender.color)
+    }
+
+    @objc private func lineWidthChanged(_ sender: NSSlider) {
+        canvas.currentStyle.lineWidth = CGFloat(sender.doubleValue)
+    }
+
+    @objc private func undoTapped() {
+        canvas.document.undo()
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    @objc private func redoTapped() {
+        canvas.document.redo()
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    private func refreshUndoButtons() {
+        undoButton?.isEnabled = canvas.document.canUndo
+        redoButton?.isEnabled = canvas.document.canRedo
+    }
+
+    @objc private func copyTapped() { copyToPasteboard() }
+    @objc private func saveTapped() { save() }
+    @objc private func closeTapped() { close() }
+
+    private func presentSaveError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "保存失败"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    private func presentRenderError() {
+        let alert = NSAlert()
+        alert.messageText = "无法生成图片"
+        alert.informativeText = "标注渲染失败，请尝试减少标注数量或重新截图。"
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    private static func timestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: Date())
+    }
+}

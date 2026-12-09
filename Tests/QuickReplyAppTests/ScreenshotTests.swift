@@ -1,0 +1,400 @@
+import AppKit
+import Testing
+
+@testable import QuickReply
+
+/// Screenshot flow: geometry, tool mapping, clipboard/save output and offscreen
+/// rendering. Capture itself needs TCC and is covered by the UI-test layer.
+@MainActor
+struct ScreenshotTests {
+    // MARK: - Geometry
+
+    @Test func imageRectFitsAndCentersWithoutUpscaling() {
+        let rect = ScreenshotGeometry.imageRect(
+            imageSize: CGSize(width: 200, height: 100),
+            in: CGRect(x: 0, y: 0, width: 400, height: 300)
+        )
+        #expect(rect == CGRect(x: 100, y: 100, width: 200, height: 100))
+    }
+
+    @Test func imageRectShrinksLargeImage() {
+        let rect = ScreenshotGeometry.imageRect(
+            imageSize: CGSize(width: 1000, height: 500),
+            in: CGRect(x: 0, y: 0, width: 400, height: 400)
+        )
+        #expect(rect.width == 400)
+        #expect(rect.height == 200)
+        #expect(rect.minX == 0)
+        #expect(rect.minY == 100)
+    }
+
+    @Test func imageAndViewPointsRoundTrip() {
+        let imageSize = CGSize(width: 800, height: 600)
+        let imageRect = CGRect(x: 20, y: 30, width: 400, height: 300)
+        let imagePoint = CGPoint(x: 123, y: 456)
+        let viewRect = ScreenshotGeometry.viewRect(
+            fromImage: CGRect(origin: imagePoint, size: CGSize(width: 10, height: 10)),
+            imageRect: imageRect,
+            imageSize: imageSize
+        )
+        let back = ScreenshotGeometry.imagePoint(
+            fromView: CGPoint(x: viewRect.minX, y: viewRect.minY),
+            imageRect: imageRect,
+            imageSize: imageSize
+        )
+        #expect(abs(back.x - imagePoint.x) < 0.001)
+        #expect(abs(back.y - imagePoint.y) < 0.001)
+    }
+
+    @Test func pixelSizeUsesBackingScale() {
+        let selection = ScreenshotSelection(
+            rect: CGRect(x: 0, y: 0, width: 100, height: 50),
+            displayID: CGMainDisplayID(),
+            scale: 2,
+            screenFrame: .zero,
+            screenVisibleFrame: .zero
+        )
+        #expect(selection.pixelSize == CGSize(width: 200, height: 100))
+    }
+
+    // MARK: - Output
+
+    @Test func copyToPasteboardWritesPNG() {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let image = TestSupport.makeImage()
+        #expect(ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard))
+        #expect(pasteboard.data(forType: .png) != nil)
+    }
+
+    @Test func saveWritesPNGFile() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quickreply-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let image = TestSupport.makeImage()
+        try ScreenshotService.save(image, to: url)
+        let data = try Data(contentsOf: url)
+        #expect(!data.isEmpty)
+        #expect(NSBitmapImageRep(data: data)?.pixelsWide == image.width)
+    }
+
+    @Test func captureErrorsCarryLocalizedMessages() {
+        #expect(ScreenCaptureError.noDisplay.errorDescription == "没有找到可截图的显示器。")
+        #expect(ScreenCaptureError.permissionDenied.errorDescription == "未获得“屏幕录制”权限。")
+        #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
+        #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
+    }
+
+    // MARK: - Canvas
+
+    @Test func canvasMapsEveryToolToItsObject() {
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
+        let start = CGPoint(x: 10, y: 20)
+        let end = CGPoint(x: 60, y: 70)
+
+        canvas.tool = .rectangle
+        let rectangle = canvas.makeObject(from: start, to: end)
+        #expect(rectangle is RectangleObject)
+        #expect(rectangle?.bounds == CGRect(x: 10, y: 20, width: 50, height: 50))
+
+        canvas.tool = .ellipse
+        #expect(canvas.makeObject(from: start, to: end) is EllipseObject)
+
+        canvas.tool = .arrow
+        #expect(canvas.makeObject(from: start, to: end) is ArrowObject)
+
+        canvas.tool = .line
+        #expect(canvas.makeObject(from: start, to: end) is LineObject)
+
+        canvas.tool = .freehand
+        #expect(canvas.makeObject(from: start, to: end) is FreehandObject)
+
+        canvas.tool = .pixelate
+        #expect(canvas.makeObject(from: start, to: end) is PixelateObject)
+
+        canvas.tool = .spotlight
+        #expect(canvas.makeObject(from: start, to: end) is SpotlightObject)
+
+        canvas.tool = .highlighter
+        let highlight = canvas.makeObject(from: start, to: end) as? RectangleObject
+        #expect(highlight?.style.filled == true)
+        #expect(highlight?.style.opacity == 0.35)
+
+        canvas.tool = .select
+        #expect(canvas.makeObject(from: start, to: end) == nil)
+
+        canvas.tool = .text
+        #expect(canvas.makeObject(from: start, to: end) == nil)
+    }
+
+    @Test func canvasRendersOffscreen() {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 80, height: 40)))
+
+        if let representation = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) {
+            canvas.cacheDisplay(in: canvas.bounds, to: representation)
+            #expect(representation.pixelsWide > 0)
+        }
+        #expect(canvas.imageRect.width == 200)
+        #expect(canvas.imageRect.height == 120)
+    }
+
+    @Test func editorRendersAnnotationsAtImageSize() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        editor.canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20)))
+
+        let rendered = editor.render()
+        #expect(rendered?.width == 100)
+        #expect(rendered?.height == 80)
+        editor.close()
+    }
+
+    /// The canvas must dim outside spotlights while drawing the document —
+    /// `SpotlightObject.render` is intentionally empty, so skipping
+    /// `renderDim` would make the preview silently differ from the export.
+    @Test func canvasSpotlightDimsOutsideItsRect() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        // Centered hole: the sample points stay valid regardless of the
+        // bitmap's y orientation.
+        canvas.document.addObject(
+            SpotlightObject(rect: CGRect(x: 60, y: 40, width: 80, height: 40)))
+
+        let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: rep)
+
+        // imageRect is 200×120 centered at (100, 90); sample the hole center
+        // and a far corner of the image.
+        let scale = CGFloat(rep.pixelsWide) / canvas.bounds.width
+        let inside = try #require(
+            rep.colorAt(x: Int(200 * scale), y: Int(150 * scale))?.usingColorSpace(.deviceRGB))
+        let outside = try #require(
+            rep.colorAt(x: Int(110 * scale), y: Int(100 * scale))?.usingColorSpace(.deviceRGB))
+        #expect(inside.blueComponent > 0.9)
+        #expect(outside.blueComponent < 0.6)
+    }
+
+    /// The toolbar must fit the minimum window width without clipping.
+    @Test func editorToolbarFitsMinimumWindowWidth() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        let container = try #require(editor.window.contentView)
+        container.layoutSubtreeIfNeeded()
+        let toolbar = try #require(container.subviews.first)
+        #expect(toolbar.fittingSize.width <= 800)
+        editor.close()
+    }
+
+    // MARK: - Canvas interaction
+
+    @Test func canvasSelectsAndClearsObjectOnClick() throws {
+        let (canvas, window) = makeCanvasWindow()
+        let object = RectangleObject(
+            rect: CGRect(x: 20, y: 20, width: 40, height: 40),
+            style: StrokeStyle(lineWidth: 4)
+        )
+        canvas.document.addObject(object)
+        canvas.tool = .select
+
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+        #expect(canvas.document.selectedObjectID == object.id)
+
+        click(canvas, window, imagePoint: CGPoint(x: 180, y: 100))
+        #expect(canvas.document.selectedObjectID == nil)
+    }
+
+    @Test func canvasDragsSelectedObject() throws {
+        let (canvas, window) = makeCanvasWindow()
+        let object = RectangleObject(
+            rect: CGRect(x: 20, y: 20, width: 40, height: 40),
+            style: StrokeStyle(lineWidth: 4)
+        )
+        canvas.document.addObject(object)
+        canvas.tool = .select
+
+        drag(
+            canvas, window,
+            from: CGPoint(x: 20, y: 20),
+            to: CGPoint(x: 50, y: 40)
+        )
+
+        #expect(object.bounds.origin == CGPoint(x: 50, y: 40))
+    }
+
+    @Test func canvasDeleteRemovesSelectedObject() throws {
+        let (canvas, window) = makeCanvasWindow()
+        let object = RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40))
+        canvas.document.addObject(object)
+        canvas.tool = .select
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+
+        canvas.keyDown(with: keyEvent(window, characters: "\u{7f}", keyCode: 51))
+
+        #expect(canvas.document.objects.isEmpty)
+    }
+
+    @Test func canvasUndoRedoShortcutsRestoreObjects() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+
+        #expect(
+            canvas.performKeyEquivalent(
+                with: keyEvent(window, characters: "z", keyCode: 6, modifiers: .command)))
+        #expect(canvas.document.objects.isEmpty)
+
+        #expect(
+            canvas.performKeyEquivalent(
+                with: keyEvent(
+                    window, characters: "z", keyCode: 6,
+                    modifiers: [.command, .shift])))
+        #expect(canvas.document.objects.count == 1)
+    }
+
+    @Test func canvasFiresDocumentChangedAfterCreation() throws {
+        let (canvas, window) = makeCanvasWindow()
+        var changes = 0
+        canvas.onDocumentChanged = { changes += 1 }
+        canvas.tool = .rectangle
+
+        drag(
+            canvas, window,
+            from: CGPoint(x: 20, y: 20),
+            to: CGPoint(x: 60, y: 60)
+        )
+
+        #expect(changes == 1)
+        #expect(canvas.document.objects.count == 1)
+    }
+
+    @Test func canvasIgnoresTinyDraftObjects() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.tool = .rectangle
+
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+
+        #expect(canvas.document.objects.isEmpty)
+    }
+
+    // MARK: - End to end
+
+    /// User path: annotate a captured image, export it, and verify the PNG on
+    /// a private pasteboard (never the real clipboard).
+    @Test func annotatedImageReachesPasteboardAsPNG() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        editor.canvas.document.addObject(
+            RectangleObject(
+                rect: CGRect(x: 10, y: 10, width: 30, height: 30),
+                style: StrokeStyle(color: .red, filled: true)
+            ))
+
+        let rendered = try #require(editor.render())
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        #expect(ScreenshotService.copyToPasteboard(rendered, pasteboard: pasteboard))
+
+        let data = try #require(pasteboard.data(forType: .png))
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 100)
+        #expect(rep.pixelsHigh == 80)
+        editor.close()
+    }
+
+    // MARK: - Helpers
+
+    /// 200×120 image centered in a 400×300 canvas: image point (x, y) maps to
+    /// view point (x + 100, y + 90).
+    private func makeCanvasWindow() -> (AnnotationCanvasView, NSWindow) {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        return (canvas, window)
+    }
+
+    private func viewPoint(_ imagePoint: CGPoint) -> CGPoint {
+        CGPoint(x: imagePoint.x + 100, y: imagePoint.y + 90)
+    }
+
+    private func click(
+        _ canvas: AnnotationCanvasView,
+        _ window: NSWindow,
+        imagePoint: CGPoint
+    ) {
+        let location = canvas.convert(viewPoint(imagePoint), to: nil)
+        canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, location))
+        canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, location))
+    }
+
+    private func drag(
+        _ canvas: AnnotationCanvasView,
+        _ window: NSWindow,
+        from start: CGPoint,
+        to end: CGPoint
+    ) {
+        let startLocation = canvas.convert(viewPoint(start), to: nil)
+        let endLocation = canvas.convert(viewPoint(end), to: nil)
+        canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, startLocation))
+        canvas.mouseDragged(with: mouseEvent(window, .leftMouseDragged, endLocation))
+        canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, endLocation))
+    }
+
+    private func mouseEvent(
+        _ window: NSWindow,
+        _ type: NSEvent.EventType,
+        _ location: CGPoint
+    ) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )!
+    }
+
+    private func keyEvent(
+        _ window: NSWindow,
+        characters: String,
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: keyCode
+        )!
+    }
+}

@@ -12,6 +12,7 @@ import Testing
 /// events and virtual time only (no real ⌘V, clipboard or global hotkeys).
 @MainActor
 struct EndToEndTests {
+    @MainActor
     private final class Harness {
         let spy = KeyEventSpy()
         let scheduler = DispatchQueue.test

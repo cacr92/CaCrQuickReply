@@ -1,0 +1,114 @@
+import AppKit
+import CoreGraphics
+import Testing
+
+@testable import QuickReply
+
+/// Rendering is the export path: output size, crop, canvas growth and the two
+/// objects whose pixels are shared across the document (spotlight, pixelate).
+struct AnnotationRendererTests {
+    private let source = TestSupport.makeImage(width: 200, height: 100)
+
+    @Test func renderWithoutObjectsKeepsSourceSize() throws {
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: []))
+        #expect(rendered.width == 200)
+        #expect(rendered.height == 100)
+    }
+
+    @Test func cropRectProducesCroppedSizeAndKeepsSourcePixels() throws {
+        let rendered = try #require(
+            AnnotationRenderer.render(
+                sourceImage: source,
+                objects: [],
+                cropRect: CGRect(x: 50, y: 20, width: 60, height: 40)
+            ))
+        #expect(rendered.width == 60)
+        #expect(rendered.height == 40)
+
+        let color = try #require(TestSupport.color(of: rendered, x: 10, y: 10))
+        #expect(color.blueComponent > 0.9)
+    }
+
+    @Test func expandsCanvasGrowsForOutOfBoundsAnnotations() throws {
+        let object = RectangleObject(
+            rect: CGRect(x: -20, y: -20, width: 50, height: 50),
+            style: StrokeStyle(lineWidth: 2)
+        )
+        let canvas = AnnotationRenderer.canvasRect(
+            imageSize: CGSize(width: 200, height: 100), objects: [object])
+        #expect(canvas.width > 200)
+        #expect(canvas.height > 100)
+        #expect(canvas.minX < 0)
+
+        let rendered = try #require(
+            AnnotationRenderer.render(
+                sourceImage: source, objects: [object], expandsCanvas: true))
+        #expect(rendered.width == Int(canvas.width))
+        #expect(rendered.height == Int(canvas.height))
+    }
+
+    @Test func containedObjectsDoNotGrowCanvas() {
+        let object = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        let canvas = AnnotationRenderer.canvasRect(
+            imageSize: CGSize(width: 200, height: 100), objects: [object])
+        #expect(canvas == CGRect(x: 0, y: 0, width: 200, height: 100))
+    }
+
+    @Test func filledRectangleChangesPixelsInsideOnly() throws {
+        let rectangle = RectangleObject(
+            rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+            style: StrokeStyle(color: .red, filled: true)
+        )
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [rectangle]))
+
+        let inside = try #require(TestSupport.color(of: rendered, x: 15, y: 15))
+        let outside = try #require(TestSupport.color(of: rendered, x: 80, y: 80))
+        #expect(inside.redComponent > 0.8)
+        #expect(outside.blueComponent > 0.9)
+    }
+
+    @Test func spotlightDimsOutsideItsHole() throws {
+        let spotlight = SpotlightObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40))
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [spotlight]))
+
+        let inside = try #require(TestSupport.color(of: rendered, x: 40, y: 40))
+        let outside = try #require(TestSupport.color(of: rendered, x: 5, y: 5))
+        #expect(inside.blueComponent > 0.9)
+        #expect(outside.blueComponent < 0.6)
+    }
+
+    @Test func pixelateMakesPixelsUniformWithinABlock() throws {
+        let textured = TestSupport.makeRowIndexedImage(width: 100, height: 100)
+        let pixelate = PixelateObject(
+            rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+            blockSize: 10
+        )
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: textured, objects: [pixelate]))
+
+        // Two pixels inside the same 10×10 block must end up identical.
+        let first = try #require(TestSupport.color(of: rendered, x: 2, y: 2))
+        let second = try #require(TestSupport.color(of: rendered, x: 8, y: 8))
+        #expect(abs(first.redComponent - second.redComponent) < 0.01)
+    }
+
+    @Test func renderAppliesObjectsInArrayOrder() throws {
+        let red = RectangleObject(
+            rect: CGRect(x: 10, y: 10, width: 30, height: 30),
+            style: StrokeStyle(color: .red, filled: true)
+        )
+        let green = RectangleObject(
+            rect: CGRect(x: 20, y: 20, width: 30, height: 30),
+            style: StrokeStyle(color: .green, filled: true)
+        )
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [red, green]))
+
+        // The overlap is painted by the later object.
+        let overlap = try #require(TestSupport.color(of: rendered, x: 30, y: 30))
+        #expect(overlap.greenComponent > overlap.redComponent)
+    }
+}

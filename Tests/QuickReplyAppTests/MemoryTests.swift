@@ -105,4 +105,47 @@ struct MemoryTests {
         }
         #expect(weakCoordinator == nil)
     }
+
+    @Test func screenshotCoordinatorDeallocates() {
+        _ = NSApplication.shared
+        weak var weakCoordinator: ScreenshotCoordinator?
+        do {
+            weakCoordinator = ScreenshotCoordinator()
+        }
+        #expect(weakCoordinator == nil)
+    }
+
+    @Test func captureOverlayControllerDeallocatesAfterCancel() {
+        _ = NSApplication.shared
+        weak var weakOverlay: CaptureOverlayController?
+        do {
+            let overlay = CaptureOverlayController()
+            weakOverlay = overlay
+            overlay.start { _ in }
+            overlay.cancel()
+        }
+        #expect(weakOverlay == nil)
+    }
+
+    @Test func annotationEditorControllerDeallocates() {
+        _ = NSApplication.shared
+        weak var weakEditor: AnnotationEditorController?
+        autoreleasepool {
+            let editor = AnnotationEditorController(image: TestSupport.makeImage())
+            weakEditor = editor
+            editor.close()
+        }
+        #expect(weakEditor == nil)
+    }
+
+    @Test func scrollCaptureHUDControllerDeallocatesAfterCancel() {
+        _ = NSApplication.shared
+        weak var weakHUD: ScrollCaptureHUDController?
+        do {
+            let hud = ScrollCaptureHUDController()
+            weakHUD = hud
+            hud.cancel()
+        }
+        #expect(weakHUD == nil)
+    }
 }

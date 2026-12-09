@@ -39,6 +39,12 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                KeyboardShortcuts.Recorder("截图快捷键：", name: .screenshot)
+                    .accessibilityIdentifier("screenshotShortcutRecorder")
+                Text("按此快捷键在任意应用中框选截图；清空即可禁用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("浮层") {

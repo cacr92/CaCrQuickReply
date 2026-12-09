@@ -2,6 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Optional filters: run only the tests covering the current change, e.g.
+#   ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly
+#   ./Scripts/ui-test.sh QuickReplyUITests/testManagerBatchFavoriteAndDelete
+# Without arguments the whole suite runs (commit/release gate).
+# -only-testing needs target/class/method; the target is added automatically.
+ONLY_TESTING=()
+for arg in "$@"; do
+    case "$arg" in
+        */*/*) ONLY_TESTING+=("-only-testing:$arg") ;;
+        */*) ONLY_TESTING+=("-only-testing:QuickReplyUITests/$arg") ;;
+        *) ONLY_TESTING+=("-only-testing:QuickReplyUITests/QuickReplyUITests/$arg") ;;
+    esac
+done
+
 # XcodeGen is a dev-time generator only; the Xcode project is never committed.
 XCODEGEN="${XCODEGEN:-}"
 if [ -z "$XCODEGEN" ]; then
@@ -46,6 +60,7 @@ for attempt in 1 2; do
         -derivedDataPath "$DERIVED" \
         -test-timeouts-enabled YES \
         -default-test-execution-time-allowance 120 \
+        ${ONLY_TESTING[@]+"${ONLY_TESTING[@]}"} \
         -quiet; then
         exit 0
     fi

@@ -7,6 +7,9 @@ extension KeyboardShortcuts.Name {
     /// Global shortcut that toggles the peek panel.
     static let togglePeek = Self("togglePeek")
 
+    /// Global shortcut that starts an area screenshot.
+    static let screenshot = Self("screenshot")
+
     /// Per-phrase shortcut, stored by KeyboardShortcuts under a stable name.
     static func phrase(_ id: UUID) -> Self {
         Self("phrase.\(id.uuidString)")
@@ -103,6 +106,24 @@ enum HotKeys {
     /// ⌥⌘Space is also Finder's "Search This Mac", so the default is ⌃⌥Space.
     static let defaultShortcut = KeyboardShortcuts.Shortcut(.space, modifiers: [.control, .option])
     private static let legacyDefaultShortcut = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
+
+    /// ⌃⌥X is free on a stock macOS and mirrors the screenshot mnemonic.
+    static let defaultScreenshotShortcut = KeyboardShortcuts.Shortcut(.x, modifiers: [.control, .option])
+
+    /// Installs the default screenshot shortcut once; a user's custom choice is
+    /// never overridden. Separate from the peek shortcut so each can be cleared.
+    static func installScreenshotDefaultIfNeeded(
+        defaults: UserDefaults = .standard,
+        getShortcut: () -> KeyboardShortcuts.Shortcut? = { KeyboardShortcuts.getShortcut(for: .screenshot) },
+        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { KeyboardShortcuts.setShortcut($0, for: .screenshot) }
+    ) {
+        let flagKey = "didInstallDefaultScreenshotHotKey"
+        guard !defaults.bool(forKey: flagKey) else { return }
+        defaults.set(true, forKey: flagKey)
+        if getShortcut() == nil {
+            setShortcut(defaultScreenshotShortcut)
+        }
+    }
 
     /// Installs the default shortcut on first launch and moves the old
     /// Finder-conflicting default once. A user's custom shortcut is never overridden.

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white">
+  <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift 5.9+" src="https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white">
   <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-34D399?style=flat-square">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-Swift%20Testing-60A5FA?style=flat-square">
@@ -52,6 +52,14 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 - 每条短语可录制独立的全局快捷键，常用话术一键直达
 - 内置示例短语，首次启动即可体验；首次运行有简短引导
 
+### 截图与标注
+- 菜单栏右键「截图…」或全局热键 **⌃⌥X**（可在设置中修改）框选区域截图
+- 框选后可拖动选区或边缘控制点调整范围，回车 / 双击确认，Esc 取消
+- 框选后进入标注编辑器：矩形、椭圆、箭头、直线、画笔、文字、马赛克、聚光灯、高亮，支持颜色、线宽、撤销/重做
+- 标注完成默认复制 PNG 到剪贴板，也可另存为文件
+- 「长截图…」：框选可滚动区域后自己向下滚动，自动拼接成一张长图（manual 模式，无需模拟滚轮）
+- 截图需要屏幕录制权限，首次使用会引导到系统设置
+
 ### 变量模板
 在短语内容里写 `{date}`、`{clipboard}` 等占位符，填入时自动展开：
 
@@ -91,7 +99,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 
 ## 快速开始
 
-**要求**：macOS 14 Sonoma 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 5.9+）。
+**要求**：macOS 15 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 5.9+）。
 
 ### 常用构建命令
 
@@ -118,6 +126,7 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 1. **左键**图标 → 搜索浮层；选中短语回车，第一次会提示授予 **辅助功能权限**（系统设置 → 隐私与安全性 → 辅助功能 → 勾选 QuickReply）。模拟 ⌘V 需要它，授权后立即生效。
 2. **右键**图标 → 管理短语 / 设置 / 退出。
 3. 在任意 App 的输入框里按 **⌃⌥Space** 试试。
+4. 右键菜单「截图…」首次使用会提示授予 **屏幕录制权限**（系统设置 → 隐私与安全性 → 屏幕录制），授权后重启 QuickReply 生效。
 
 > 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/QuickReply.app` 并用固定自签名证书签名（首次构建前先运行一次 `./Scripts/setup-signing.sh` 创建证书）。
 
@@ -138,6 +147,8 @@ open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
 | 右键结果 | 收藏 / 取消收藏、跳到管理编辑；剪贴板条目可保存为短语、删除或清空 |
 | 点击别处 | 关闭浮层 |
 | 系统「服务」菜单 | 把选中文字保存为短语 |
+| ⌃⌥X（可自定义）/ 右键菜单「截图…」 | 框选截图并进入标注 |
+| 右键菜单「长截图…」 | 框选区域后滚动，拼接长图 |
 
 ### 管理窗口快捷键
 
@@ -192,7 +203,10 @@ Sources/
 │   ├── App/                   # main · AppDelegate · Coordinator · QuickReplyURL · SettingsStore · HotKeys
 │   ├── MenuBar/               # StatusBarController · PanelController · FloatingPanel
 │   ├── Features/              # Peek（搜索浮层）· Manager（管理窗口）· Settings · Onboarding
-│   └── Services/              # PasteService · ClipboardHistory
+│   ├── Services/              # PasteService · ClipboardHistory
+│   └── Screenshot/            # 选区浮层 · 标注编辑器 · 长截图 HUD · 截图流程编排
+│       ├── Capture/           # 项目内截图引擎（ScreenCaptureKit · 选区几何 · 滚动拼接）
+│       └── Annotation/        # 项目内标注对象模型与渲染器
 ├── Tests/
 │   ├── QuickReplyCoreTests/   # 核心逻辑测试
 │   └── QuickReplyAppTests/    # ViewModel / 服务 / 离屏渲染 / 内存测试
@@ -207,7 +221,9 @@ Sources/
 swift build                                    # 编译
 swift format lint --recursive Sources Tests UITests   # 格式 / 静态检查（Apple 官方 swift format）
 swift test                                     # 运行全部单元 / 集成测试（Swift Testing）
-./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端（需 Xcode + XcodeGen）
+brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）
+./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + XcodeGen）
+./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
 ./build.sh debug                               # 开发版 .app（debug 配置）→ build/QuickReply.app
 ./build.sh                                     # release 版 .app → build/QuickReply.app
 ./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg
@@ -219,8 +235,8 @@ swift test                                     # 运行全部单元 / 集成测�
 
 - **单元 / 集成（Swift Testing）**：短语存储（CRUD、排序、分组、撤销、导入导出、备份与损坏恢复）、Excel 导入、模板引擎（格式 / 默认值 / 记忆值）、搜索、剪贴板历史隐私过滤、URL 解析、Peek / Manager ViewModel 完整交互
 - **端到端（Swift Testing）**：选择短语 → 模板展开 → 写剪贴板 → ⌘V → 回车 → 还原 → 次数 +1；新建 → 编辑 → 保存 → 排序 → 收藏 → 复制 → 删除 → 重载校验
-- **离屏渲染**：Peek / Manager / Settings / Onboarding 用临时数据构建、布局并绘制
-- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导
+- **离屏渲染**：Peek / Manager / Settings / Onboarding / 截图标注画布用临时数据构建、布局并绘制
+- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导、截图入口
 
 另有 `MemoryTests` 锁定 Timer、监听、状态栏项、窗口等资源宿主对象的「释放即销毁」。测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard、一次性测试数据目录），不会触碰真实数据。
 

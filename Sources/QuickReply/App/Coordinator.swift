@@ -5,6 +5,7 @@ import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
 
+@MainActor
 final class Coordinator: NSObject {
     let store: PhraseStore
     let settings: SettingsStore
@@ -12,6 +13,7 @@ final class Coordinator: NSObject {
 
     private let statusBar = StatusBarController()
     private let paste: PasteService
+    private let screenshot = ScreenshotCoordinator()
     let peekVM: PeekViewModel
     let managerVM: ManagerViewModel
     let panel: PanelController
@@ -54,9 +56,13 @@ final class Coordinator: NSObject {
             openManager: #selector(openManagerFromMenu),
             openSettings: #selector(openSettingsFromMenu),
             showAbout: #selector(showAboutFromMenu),
-            checkForUpdates: #selector(checkForUpdatesFromMenu)
+            checkForUpdates: #selector(checkForUpdatesFromMenu),
+            captureArea: #selector(captureAreaFromMenu),
+            captureScrolling: #selector(captureScrollingFromMenu)
         )
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
+        statusBar.onCaptureArea = { [weak self] in self?.screenshot.captureArea() }
+        statusBar.onCaptureScrolling = { [weak self] in self?.screenshot.captureScrolling() }
         statusBar.onManage = { [weak self] in self?.openManager() }
         statusBar.onSettings = { [weak self] in self?.openSettings() }
         statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
@@ -71,6 +77,11 @@ final class Coordinator: NSObject {
         }
 
         HotKeys.installDefaultIfNeeded()
+        HotKeys.installScreenshotDefaultIfNeeded()
+        screenshot.onPermissionDenied = { [weak self] in self?.showScreenRecordingGuide() }
+        KeyboardShortcuts.onKeyUp(for: .screenshot) { [weak self] in
+            self?.screenshot.captureArea()
+        }
         doubleTapMonitor.onDoubleTap = { [weak self] modifier in
             guard let self, self.settings.doubleTapModifier == modifier else { return }
             self.togglePeek()
@@ -327,6 +338,8 @@ final class Coordinator: NSObject {
     @objc private func openSettingsFromMenu() { openSettings() }
     @objc private func showAboutFromMenu() { showAbout() }
     @objc private func checkForUpdatesFromMenu() { checkForUpdates() }
+    @objc private func captureAreaFromMenu() { screenshot.captureArea() }
+    @objc private func captureScrollingFromMenu() { screenshot.captureScrolling() }
 
     private func checkForUpdates() {
         guard let url = URL(string: "https://github.com/cacr92/QuickReply/releases/latest") else { return }
@@ -493,6 +506,23 @@ final class Coordinator: NSObject {
             NSWorkspace.shared.open(url)
         }
         previousApp?.activate()
+    }
+
+    private func showScreenRecordingGuide() {
+        let alert = NSAlert()
+        alert.messageText = "需要“屏幕录制”权限"
+        alert.informativeText =
+            "QuickReply 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“QuickReply”，然后重新启动应用。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "稍后")
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        NSApp.activate()
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn,
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        {
+            NSWorkspace.shared.open(url)
+        }
     }
 }
 

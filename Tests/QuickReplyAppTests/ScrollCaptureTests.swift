@@ -1,0 +1,235 @@
+import CoreGraphics
+import Testing
+
+@testable import QuickReply
+
+/// Pixel compositing for scrolling capture: only new rows are appended, the
+/// sticky footer is excluded from the body and added once at the bottom.
+struct ScrollStitcherTests {
+    /// The app relies on manual mode (no simulated scrolling, no
+    /// Accessibility permission) and a generous height cap.
+    @Test func defaultConfigUsesManualModeAndHeightCap() {
+        let config = ScrollCaptureConfig(
+            captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+            displayID: 1
+        )
+        guard case .manual = config.mode else {
+            Issue.record("scrolling capture must default to manual mode")
+            return
+        }
+        #expect(config.maxHeight == 30_000)
+    }
+
+    @Test func initialFrameBecomesMergedImage() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))
+        #expect(stitcher.totalHeight == 100)
+        #expect(stitcher.mergedImage?.height == 100)
+    }
+
+    @Test func stitchAppendsOnlyNewRows() throws {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+
+        // Second frame starts 50 rows further down, so only its bottom 50 rows
+        // (global rows 100–149) are new content.
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 50),
+            detectedOffset: 50
+        )
+        guard case .stitched(let offset) = result else {
+            Issue.record("expected .stitched, got \(result)")
+            return
+        }
+        #expect(offset == 50)
+        #expect(stitcher.totalHeight == 150)
+
+        let merged = try #require(stitcher.mergedImage)
+        #expect(merged.height == 150)
+        #expect(abs(red(merged, row: 0) - 0) < 0.01)
+        #expect(abs(red(merged, row: 99) - 99.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 100) - 100.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 149) - 149.0 / 255.0) < 0.01)
+    }
+
+    @Test func zeroOffsetIsNoChange() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 100),
+            detectedOffset: 0
+        )
+        guard case .noChange = result else {
+            Issue.record("expected .noChange, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func negativeOffsetIsReversed() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 90),
+            detectedOffset: -10
+        )
+        guard case .reversedScroll = result else {
+            Issue.record("expected .reversedScroll, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func offsetAtContentHeightFailsAlignment() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 100),
+            detectedOffset: 100
+        )
+        guard case .alignmentFailed = result else {
+            Issue.record("expected .alignmentFailed, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func firstStitchWithoutInitialFrameSeedsIt() {
+        let stitcher = ScrollStitcher()
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100),
+            detectedOffset: 30
+        )
+        guard case .stitched(let offset) = result else {
+            Issue.record("expected .stitched, got \(result)")
+            return
+        }
+        #expect(offset == 0)
+        #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func footerIsExcludedFromBodyAndAppendedOnce() throws {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+        stitcher.setFooterHeight(20)
+
+        // The body is now rows 0–79. A 20-row scroll appends rows 110–129.
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 50),
+            detectedOffset: 20
+        )
+        guard case .stitched = result else {
+            Issue.record("expected .stitched, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 120)
+
+        // mergedImage = body (rows 0–79 + 110–129) followed by the last
+        // frame's footer (rows 130–149), added exactly once.
+        let merged = try #require(stitcher.mergedImage)
+        #expect(merged.height == 120)
+        #expect(abs(red(merged, row: 79) - 79.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 80) - 110.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 99) - 129.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 100) - 130.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 119) - 149.0 / 255.0) < 0.01)
+    }
+
+    @Test func footerTallerThanBodyIsIgnored() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))
+        stitcher.setFooterHeight(200)
+        #expect(stitcher.mergedImage?.height == 100)
+    }
+
+    private func red(_ image: CGImage, row: Int) -> CGFloat {
+        TestSupport.color(of: image, x: 0, y: row)?.redComponent ?? -1
+    }
+}
+
+/// Sticky header/footer detection by comparing pixel rows of consecutive frames.
+struct HeaderDetectorTests {
+    @Test func detectsIdenticalTopRows() {
+        let (first, second) = makeFrames(matchingTop: 10)
+        #expect(HeaderDetector.detectHeaderHeight(frame1: first, frame2: second) == 10)
+    }
+
+    @Test func detectsIdenticalBottomRows() {
+        let (first, second) = makeFrames(matchingBottom: 10)
+        #expect(HeaderDetector.detectFooterHeight(frame1: first, frame2: second) == 10)
+    }
+
+    @Test func identicalFramesMatchFullScanRange() {
+        let frame = TestSupport.makeRowIndexedImage(height: 100)
+        // The scan is capped at 20% of the image height.
+        #expect(HeaderDetector.detectHeaderHeight(frame1: frame, frame2: frame) == 20)
+        #expect(HeaderDetector.detectFooterHeight(frame1: frame, frame2: frame) == 20)
+    }
+
+    @Test func differentFramesDetectNothing() {
+        let (first, second) = makeFrames()
+        #expect(HeaderDetector.detectHeaderHeight(frame1: first, frame2: second) == 0)
+        #expect(HeaderDetector.detectFooterHeight(frame1: first, frame2: second) == 0)
+    }
+
+    @Test func tinyOrNarrowFramesDetectNothing() {
+        let tiny = TestSupport.makeRowIndexedImage(height: 3)
+        #expect(HeaderDetector.detectHeaderHeight(frame1: tiny, frame2: tiny) == 0)
+
+        let narrow = TestSupport.makeRowIndexedImage(width: 16, height: 100)
+        #expect(HeaderDetector.detectHeaderHeight(frame1: narrow, frame2: narrow) == 0)
+    }
+
+    @Test func toleranceAbsorbsSubPixelDifferences() {
+        let base = (0..<100).map { UInt8($0) }
+        var withinTolerance = base.map { UInt8((Int($0) + 100) % 256) }
+        for row in 0..<10 {
+            withinTolerance[row] = UInt8((Int(base[row]) + 2) % 256)
+        }
+        #expect(
+            HeaderDetector.detectHeaderHeight(
+                frame1: TestSupport.makeRowImage(rowValues: base),
+                frame2: TestSupport.makeRowImage(rowValues: withinTolerance)
+            ) == 10)
+
+        var beyondTolerance = base.map { UInt8((Int($0) + 100) % 256) }
+        for row in 0..<10 {
+            beyondTolerance[row] = UInt8((Int(base[row]) + 3) % 256)
+        }
+        #expect(
+            HeaderDetector.detectHeaderHeight(
+                frame1: TestSupport.makeRowImage(rowValues: base),
+                frame2: TestSupport.makeRowImage(rowValues: beyondTolerance)
+            ) == 0)
+    }
+
+    @Test func scrollingAreaExcludesFixedRows() {
+        let frame = TestSupport.makeRowIndexedImage(height: 100)
+        let regions = ScrollCaptureController.FixedRegions(header: 10, footer: 20)
+        #expect(
+            regions.scrollingArea(in: frame) == CGRect(x: 0, y: 10, width: 32, height: 70))
+        #expect(
+            ScrollCaptureController.FixedRegions(header: 60, footer: 50)
+                .scrollingArea(in: frame) == nil)
+    }
+
+    /// `matchingTop`/`matchingBottom` rows keep the first frame's value; every
+    /// other row shifts by 100 so it can never match by accident.
+    private func makeFrames(
+        matchingTop: Int = 0,
+        matchingBottom: Int = 0
+    ) -> (CGImage, CGImage) {
+        let base = (0..<100).map { UInt8($0) }
+        var second = base.map { UInt8((Int($0) + 100) % 256) }
+        for row in 0..<matchingTop {
+            second[row] = base[row]
+        }
+        for offset in 0..<matchingBottom {
+            second[99 - offset] = base[99 - offset]
+        }
+        return (
+            TestSupport.makeRowImage(rowValues: base),
+            TestSupport.makeRowImage(rowValues: second)
+        )
+    }
+}

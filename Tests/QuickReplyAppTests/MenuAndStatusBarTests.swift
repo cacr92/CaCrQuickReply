@@ -38,6 +38,31 @@ struct MenuAndStatusBarTests {
         #expect(NSApp.windowsMenu === NSApp.mainMenu?.items[2].submenu)
     }
 
+    @Test func mainMenuIncludesScreenshotCommandsWhenProvided() {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:)),
+            captureArea: #selector(NSApplication.terminate(_:)),
+            captureScrolling: #selector(NSApplication.terminate(_:))
+        )
+
+        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+        #expect(titles.contains("截图…"))
+        #expect(titles.contains("长截图…"))
+    }
+
     @Test func statusBarMenuUsesTriggerDescriptionAndWiresActions() {
         _ = NSApplication.shared
         let controller = StatusBarController()
@@ -45,6 +70,8 @@ struct MenuAndStatusBarTests {
 
         var events: [String] = []
         controller.onToggle = { events.append("toggle") }
+        controller.onCaptureArea = { events.append("capture") }
+        controller.onCaptureScrolling = { events.append("scrolling") }
         controller.onManage = { events.append("manage") }
         controller.onSettings = { events.append("settings") }
         controller.onOpenDataFolder = { events.append("folder") }
@@ -54,13 +81,14 @@ struct MenuAndStatusBarTests {
         let titles = menu.items.map(\.title)
         #expect(
             titles == [
-                "搜索浮层（测试）", "", "管理短语…", "设置…", "", "打开数据文件夹", "关于 QuickReply", "", "退出 QuickReply",
+                "搜索浮层（测试）", "", "截图…", "长截图…", "", "管理短语…", "设置…", "", "打开数据文件夹",
+                "关于 QuickReply", "", "退出 QuickReply",
             ])
 
-        for index in [0, 2, 3, 5, 6] {
+        for index in [0, 2, 3, 5, 6, 8, 9] {
             invoke(menu.item(at: index))
         }
-        #expect(events == ["toggle", "manage", "settings", "folder", "about"])
+        #expect(events == ["toggle", "capture", "scrolling", "manage", "settings", "folder", "about"])
     }
 
     @Test func statusBarPrimaryClickInvokesToggle() {

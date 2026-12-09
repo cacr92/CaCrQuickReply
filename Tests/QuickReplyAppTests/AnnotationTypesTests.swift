@@ -1,0 +1,141 @@
+import AppKit
+import CoreGraphics
+import Testing
+
+@testable import QuickReply
+
+struct AnnotationTypesTests {
+    // MARK: - Colors
+
+    @Test func colorParsesPresetsCaseInsensitively() {
+        #expect(AnnotationColor(rawValue: "red") == .red)
+        #expect(AnnotationColor(rawValue: " RED ")?.rawValue == "red")
+        #expect(AnnotationColor(rawValue: "#FF0000")?.rawValue == "#FF0000")
+        #expect(AnnotationColor(rawValue: "ff8800")?.rawValue == "#FF8800")
+    }
+
+    @Test func colorRejectsInvalidValues() {
+        #expect(AnnotationColor(rawValue: "") == nil)
+        #expect(AnnotationColor(rawValue: "#FFF") == nil)
+        #expect(AnnotationColor(rawValue: "gggggg") == nil)
+        #expect(AnnotationColor(rawValue: "reddish") == nil)
+    }
+
+    @Test func colorConvertsToCGColorAndBack() {
+        let color = AnnotationColor(rawValue: "#00FF00")
+        let cg = color?.cgColor
+        #expect(cg?.components?.count ?? 0 >= 3)
+        #expect(cg?.components?[0] == 0)
+        #expect(cg?.components?[1] == 1)
+        #expect(cg?.components?[2] == 0)
+
+        let fromColor = AnnotationColor(nsColor: NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1))
+        #expect(fromColor.rawValue == "#00FF00")
+    }
+
+    @Test func colorDisplayNameAndHex() {
+        #expect(AnnotationColor.red.displayName == "Red")
+        #expect(AnnotationColor(rawValue: "#00FF00")?.displayName == "#00FF00")
+        #expect(AnnotationColor.red.hexRGB.hasPrefix("#"))
+        #expect(AnnotationColor.red.hexRGB.count == 7)
+    }
+
+    @Test func colorRoundTripsThroughCodable() throws {
+        let data = try JSONEncoder().encode(AnnotationColor.purple)
+        let decoded = try JSONDecoder().decode(AnnotationColor.self, from: data)
+        #expect(decoded == .purple)
+    }
+
+    // MARK: - Identity and styles
+
+    @Test func objectIDsAreUnique() {
+        #expect(ObjectID() != ObjectID())
+    }
+
+    @Test func styleEnumsRoundTripRawValues() {
+        for pattern in StrokePattern.allCases {
+            #expect(StrokePattern(rawValue: pattern.rawValue) == pattern)
+        }
+        for head in ArrowHeadStyle.allCases {
+            #expect(ArrowHeadStyle(rawValue: head.rawValue) == head)
+        }
+        for mode in RedactionMode.allCases {
+            #expect(RedactionMode(rawValue: mode.rawValue) == mode)
+            #expect(!mode.label.isEmpty)
+        }
+    }
+
+    @Test func annotationToolCoversEditorTools() {
+        let tools = Set(AnnotationTool.allCases)
+        #expect(tools.contains(.select))
+        #expect(tools.contains(.rectangle))
+        #expect(tools.contains(.ellipse))
+        #expect(tools.contains(.arrow))
+        #expect(tools.contains(.line))
+        #expect(tools.contains(.freehand))
+        #expect(tools.contains(.text))
+        #expect(tools.contains(.pixelate))
+        #expect(tools.contains(.spotlight))
+        #expect(tools.contains(.highlighter))
+    }
+
+    // MARK: - Geometry helpers
+
+    @Test func distanceToSegmentHandlesInsideAndOutside() {
+        let start = CGPoint(x: 0, y: 0)
+        let end = CGPoint(x: 100, y: 0)
+
+        #expect(AnnotationGeometry.distanceToSegment(point: CGPoint(x: 50, y: 0), start: start, end: end) == 0)
+        #expect(AnnotationGeometry.distanceToSegment(point: CGPoint(x: 50, y: 10), start: start, end: end) == 10)
+        // Beyond the end, distance is measured to the endpoint.
+        #expect(AnnotationGeometry.distanceToSegment(point: CGPoint(x: 130, y: 0), start: start, end: end) == 30)
+        // Degenerate segment falls back to point distance.
+        #expect(
+            AnnotationGeometry.distanceToSegment(point: CGPoint(x: 3, y: 4), start: start, end: start) == 5)
+    }
+
+    @Test func quadraticCurveHitsBothEnds() {
+        let start = CGPoint(x: 0, y: 0)
+        let control = CGPoint(x: 50, y: 100)
+        let end = CGPoint(x: 100, y: 0)
+
+        #expect(AnnotationGeometry.quadraticPoint(t: 0, start: start, control: control, end: end) == start)
+        #expect(AnnotationGeometry.quadraticPoint(t: 1, start: start, control: control, end: end) == end)
+
+        let distance = AnnotationGeometry.distanceToQuadraticCurve(
+            point: CGPoint(x: 50, y: 0), start: start, control: control, end: end)
+        #expect(distance > 0)
+    }
+
+    @Test func curveEndAnglePointsAlongTheCurve() {
+        let right = AnnotationGeometry.curveEndAngle(
+            start: CGPoint(x: 0, y: 0), control: nil, end: CGPoint(x: 100, y: 0))
+        #expect(abs(right) < 0.001)
+
+        let left = AnnotationGeometry.curveEndAngle(
+            start: CGPoint(x: 100, y: 0), control: nil, end: CGPoint(x: 0, y: 0))
+        #expect(abs(abs(left) - .pi) < 0.001)
+    }
+
+    @Test func bezierSmoothingHandlesEmptySingleAndMultiPointPaths() {
+        #expect(BezierSmoothing.smoothPath(from: []).isEmpty)
+
+        let single = BezierSmoothing.smoothPath(from: [CGPoint(x: 5, y: 5)])
+        #expect(single.currentPoint == CGPoint(x: 5, y: 5))
+
+        let line = BezierSmoothing.smoothPath(
+            from: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10)])
+        #expect(line.boundingBox == CGRect(x: 0, y: 0, width: 10, height: 10))
+
+        let curve = BezierSmoothing.smoothPath(
+            from: [
+                CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10),
+                CGPoint(x: 20, y: 0), CGPoint(x: 30, y: 10),
+            ])
+        #expect(!curve.isEmpty)
+        // CGRect.contains excludes max edges, so compare the bounds directly.
+        #expect(curve.boundingBox.minX <= 0)
+        #expect(curve.boundingBox.maxX >= 30)
+        #expect(curve.boundingBox.maxY >= 10)
+    }
+}

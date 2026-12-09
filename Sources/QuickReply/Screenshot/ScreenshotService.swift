@@ -1,0 +1,121 @@
+import AppKit
+import CoreGraphics
+
+/// A confirmed region selection in the display's local top-left point space —
+/// exactly the space `SCStreamConfiguration.sourceRect` expects.
+struct ScreenshotSelection: Equatable {
+    let rect: CGRect
+    let displayID: CGDirectDisplayID
+    let scale: CGFloat
+    let screenFrame: CGRect
+    let screenVisibleFrame: CGRect
+
+    var pixelSize: CGSize {
+        CGSize(
+            width: (rect.width * scale).rounded(),
+            height: (rect.height * scale).rounded()
+        )
+    }
+}
+
+/// Pure geometry shared by the capture overlay and the annotation canvas.
+enum ScreenshotGeometry {
+    /// Fits the image into `bounds` without upscaling, centered.
+    static func imageRect(imageSize: CGSize, in bounds: CGRect) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0,
+            bounds.width > 0, bounds.height > 0
+        else { return .zero }
+        let scale = min(
+            bounds.width / imageSize.width,
+            bounds.height / imageSize.height,
+            1
+        )
+        let size = CGSize(
+            width: imageSize.width * scale,
+            height: imageSize.height * scale
+        )
+        return CGRect(
+            x: bounds.midX - size.width / 2,
+            y: bounds.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    static func imagePoint(
+        fromView point: CGPoint,
+        imageRect: CGRect,
+        imageSize: CGSize
+    ) -> CGPoint {
+        guard imageRect.width > 0, imageRect.height > 0 else { return .zero }
+        return CGPoint(
+            x: (point.x - imageRect.minX) * imageSize.width / imageRect.width,
+            y: (point.y - imageRect.minY) * imageSize.height / imageRect.height
+        )
+    }
+
+    static func viewRect(
+        fromImage rect: CGRect,
+        imageRect: CGRect,
+        imageSize: CGSize
+    ) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0 else { return .zero }
+        return CGRect(
+            x: imageRect.minX + rect.minX * imageRect.width / imageSize.width,
+            y: imageRect.minY + rect.minY * imageRect.height / imageSize.height,
+            width: rect.width * imageRect.width / imageSize.width,
+            height: rect.height * imageRect.height / imageSize.height
+        )
+    }
+}
+
+enum ScreenshotService {
+    static func hasScreenRecordingPermission() -> Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    @discardableResult
+    static func requestScreenRecordingPermission() -> Bool {
+        CGRequestScreenCaptureAccess()
+    }
+
+    static func capture(_ selection: ScreenshotSelection) async throws -> CGImage {
+        try await ScreenCaptureService.captureArea(
+            rect: selection.rect,
+            displayID: selection.displayID
+        )
+    }
+
+    @discardableResult
+    static func copyToPasteboard(
+        _ image: CGImage,
+        pasteboard: NSPasteboard = .general
+    ) -> Bool {
+        guard let data = pngData(from: image) else { return false }
+        let item = NSPasteboardItem()
+        guard item.setData(data, forType: .png) else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
+    }
+
+    static func save(_ image: CGImage, to url: URL) throws {
+        guard let data = pngData(from: image) else {
+            throw ScreenshotError.encodingFailed
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
+    private static func pngData(from image: CGImage) -> Data? {
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+}
+
+enum ScreenshotError: LocalizedError {
+    case encodingFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .encodingFailed: return "无法编码截图。"
+        }
+    }
+}

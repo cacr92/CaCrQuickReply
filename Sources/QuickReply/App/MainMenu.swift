@@ -8,7 +8,9 @@ enum MainMenu {
         openManager: Selector,
         openSettings: Selector,
         showAbout: Selector,
-        checkForUpdates: Selector? = nil
+        checkForUpdates: Selector? = nil,
+        captureArea: Selector? = nil,
+        captureScrolling: Selector? = nil
     ) {
         let mainMenu = NSMenu()
 
@@ -19,7 +21,9 @@ enum MainMenu {
             openManager: openManager,
             openSettings: openSettings,
             showAbout: showAbout,
-            checkForUpdates: checkForUpdates
+            checkForUpdates: checkForUpdates,
+            captureArea: captureArea,
+            captureScrolling: captureScrolling
         )
 
         let editMenuItem = NSMenuItem()
@@ -40,7 +44,9 @@ enum MainMenu {
         openManager: Selector,
         openSettings: Selector,
         showAbout: Selector,
-        checkForUpdates: Selector?
+        checkForUpdates: Selector?,
+        captureArea: Selector?,
+        captureScrolling: Selector?
     ) -> NSMenu {
         let menu = NSMenu()
 
@@ -61,6 +67,20 @@ enum MainMenu {
         menu.addItem(servicesItem)
 
         menu.addItem(.separator())
+
+        if let captureArea {
+            let capture = NSMenuItem(title: "截图…", action: captureArea, keyEquivalent: "")
+            capture.target = target
+            menu.addItem(capture)
+        }
+        if let captureScrolling {
+            let scrolling = NSMenuItem(title: "长截图…", action: captureScrolling, keyEquivalent: "")
+            scrolling.target = target
+            menu.addItem(scrolling)
+        }
+        if captureArea != nil || captureScrolling != nil {
+            menu.addItem(.separator())
+        }
 
         let manager = NSMenuItem(title: "管理短语…", action: openManager, keyEquivalent: "")
         manager.target = target

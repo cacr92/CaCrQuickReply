@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "QuickReply",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("15.0")],
     dependencies: [
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),

@@ -85,7 +85,7 @@ swift format --in-place --recursive Sources Tests UITests
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，未授权时 `CGRequestScreenCaptureAccess()` 并引导去系统设置（授权后需重启应用），不得静默失败。
 7. 长截图固定用 `ScrollMode.manual`：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
-8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。
+8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即截该窗口）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器）、选区就绪后按 **L** 进入长截图。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。
 
 ## 代码约定
 
@@ -153,7 +153,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
 | 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
-| 截图（选区几何/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/设置入口） |
+| 截图（选区几何/窗口推荐/快捷标注栏/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏） |
 
 ## 自动更新与 CI 发布
 

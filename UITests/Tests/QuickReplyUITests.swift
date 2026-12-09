@@ -461,6 +461,74 @@ final class QuickReplyUITests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
     }
 
+    /// Screen Recording is a TCC boundary the test build cannot grant itself:
+    /// without it the entry must guide the user; with it the overlay must open
+    /// and right-click must cancel (Esc is no longer the only way out).
+    func testScreenshotEntryOpensOverlayOrGuidesForPermission() {
+        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        let guide = app.dialogs.firstMatch
+        // Asking TCC can block the app's main thread for a while before either
+        // the overlay or our guide shows, so poll instead of a single wait.
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, !overlay.exists, !guide.exists {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertTrue(
+            overlay.exists || guide.exists,
+            "screenshot entry should open the overlay or the permission guide")
+
+        if guide.exists {
+            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            return
+        }
+
+        // Right-click anywhere on the overlay cancels the capture.
+        overlay.rightClick()
+        XCTAssertFalse(
+            overlay.waitForExistence(timeout: 3), "right click should cancel the capture overlay")
+    }
+
+    /// Dragging out a region must reveal the quick bar, and its copy button
+    /// must put the PNG on the clipboard without a key press.
+    func testScreenshotSelectionShowsQuickBarAndCopies() throws {
+        let saved = snapshotPasteboard()
+        defer { restorePasteboard(saved) }
+
+        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        let guide = app.dialogs.firstMatch
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, !overlay.exists, !guide.exists {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        if guide.exists {
+            // Same TCC boundary as the entry test: assert the guide, not silence.
+            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            return
+        }
+        XCTAssertTrue(overlay.exists, "screenshot overlay should open with permission granted")
+
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+            .press(forDuration: 0.2, thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+
+        let copy = app.buttons["copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "quick bar should appear under the selection")
+        XCTAssertTrue(app.buttons["text"].exists, "quick bar should offer a text tool")
+        copy.click()
+
+        let pngType = NSPasteboard.PasteboardType.png
+        let pasteboardDeadline = Date().addingTimeInterval(10)
+        while Date() < pasteboardDeadline, NSPasteboard.general.data(forType: pngType) == nil {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertNotNil(NSPasteboard.general.data(forType: pngType), "copy button should put a PNG on the pasteboard")
+        XCTAssertFalse(overlay.exists, "copying should dismiss the overlay")
+    }
+
     /// Sparkle's update window is a system boundary; the entry is the automatable part.
     func testStatusMenuListsCheckForUpdatesEntry() {
         XCTAssertTrue(

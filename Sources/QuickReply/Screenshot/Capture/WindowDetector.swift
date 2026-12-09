@@ -1,0 +1,138 @@
+import AppKit
+import CoreGraphics
+import ScreenCaptureKit
+
+/// A window the capture overlay can suggest under the pointer.
+/// `frame` is in CG global display space (top-left origin).
+struct DetectedWindow: Equatable, Sendable {
+    let id: CGWindowID
+    let frame: CGRect
+    let title: String?
+    let appName: String?
+}
+
+/// Window list used for "click a window to capture it", adapted from
+/// snapper's WindowSelectorController (MIT).
+enum WindowDetector {
+    /// The primary display's height anchors the AppKit <-> CG y flip.
+    static var primaryMaxY: CGFloat {
+        NSScreen.screens.first?.frame.maxY ?? 0
+    }
+
+    /// Normal and floating app windows (layers 0 up to, not including, the
+    /// Dock level) of a usable size, excluding our own overlay windows.
+    static func isSelectable(layer: Int, size: CGSize, ownerPID: pid_t?, ownPID: pid_t) -> Bool {
+        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
+        guard layer >= 0, layer < dockLevel else { return false }
+        guard size.width > 50, size.height > 50 else { return false }
+        return ownerPID != ownPID
+    }
+
+    /// Stable-sorts front to back; windows missing from `zOrder` go last.
+    static func sortedFrontToBack<T>(
+        _ items: [T],
+        id: (T) -> CGWindowID,
+        zOrder: [CGWindowID]
+    ) -> [T] {
+        var rank: [CGWindowID: Int] = [:]
+        for (index, windowID) in zOrder.enumerated() where rank[windowID] == nil {
+            rank[windowID] = index
+        }
+        return items.enumerated()
+            .sorted { lhs, rhs in
+                let lhsRank = rank[id(lhs.element)] ?? Int.max
+                let rhsRank = rank[id(rhs.element)] ?? Int.max
+                if lhsRank != rhsRank { return lhsRank < rhsRank }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    /// `windows` must be sorted front to back.
+    static func hitTest(_ windows: [DetectedWindow], at point: CGPoint) -> DetectedWindow? {
+        windows.first { $0.frame.contains(point) }
+    }
+
+    /// CG global (top-left origin) -> AppKit global (bottom-left origin).
+    static func cgToAppKit(_ rect: CGRect) -> CGRect {
+        CGRect(
+            x: rect.minX,
+            y: primaryMaxY - rect.maxY,
+            width: rect.width,
+            height: rect.height
+        )
+    }
+
+    /// AppKit global (bottom-left origin) -> CG global (top-left origin).
+    static func appKitToCG(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x, y: primaryMaxY - point.y)
+    }
+
+    /// CG global rect -> the overlay view's local flipped space.
+    static func localRect(cgRect: CGRect, screenFrame: CGRect) -> CGRect {
+        let appKit = cgToAppKit(cgRect)
+        return CGRect(
+            x: appKit.minX - screenFrame.minX,
+            y: screenFrame.maxY - appKit.maxY,
+            width: appKit.width,
+            height: appKit.height
+        )
+    }
+
+    static func windows() async -> [DetectedWindow] {
+        guard
+            let content = try? await SCShareableContent.excludingDesktopWindows(
+                true, onScreenWindowsOnly: true)
+        else { return [] }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = content.windows.compactMap { window -> DetectedWindow? in
+            guard
+                isSelectable(
+                    layer: window.windowLayer,
+                    size: window.frame.size,
+                    ownerPID: window.owningApplication?.processID,
+                    ownPID: ownPID
+                )
+            else { return nil }
+            return DetectedWindow(
+                id: window.windowID,
+                frame: window.frame,
+                title: window.title,
+                appName: window.owningApplication?.applicationName
+            )
+        }
+        return sortedFrontToBack(candidates, id: \.id, zOrder: frontToBackWindowIDs())
+    }
+
+    /// On-screen window IDs, front to back. SCShareableContent does not
+    /// guarantee z-order; CGWindowList does.
+    static func frontToBackWindowIDs() -> [CGWindowID] {
+        guard
+            let info = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+            ) as? [[String: Any]]
+        else { return [] }
+        return info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
+    }
+}
+
+/// Places the quick annotation bar under the selection, flipping above when
+/// the screen bottom is too close.
+enum CaptureQuickBarPlacement {
+    static func frame(barSize: CGSize, selection: CGRect, bounds: CGRect) -> CGRect {
+        let gap: CGFloat = 8
+        let margin: CGFloat = 4
+        var x = selection.midX - barSize.width / 2
+        x = min(max(x, bounds.minX + margin), bounds.maxX - barSize.width - margin)
+
+        var y = selection.maxY + gap
+        if y + barSize.height > bounds.maxY - margin {
+            y = selection.minY - barSize.height - gap
+        }
+        if y < bounds.minY + margin {
+            y = min(selection.maxY - barSize.height - gap, bounds.maxY - barSize.height - margin)
+        }
+        return CGRect(x: x, y: y, width: barSize.width, height: barSize.height)
+    }
+}

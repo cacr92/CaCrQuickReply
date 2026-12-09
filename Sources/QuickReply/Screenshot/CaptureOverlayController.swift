@@ -7,17 +7,49 @@ extension NSScreen {
     }
 }
 
-/// Dims every display and lets the user drag out a capture region. The
-/// confirmed rect is in the target display's local top-left point space.
+/// What the overlay hands back to `ScreenshotCoordinator`.
+enum CaptureOverlayResult {
+    /// Plain region capture; the editor opens with the image.
+    case selection(ScreenshotSelection)
+    /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
+    case quickCopy(ScreenshotSelection, [any AnnotationObject])
+    /// Same as quickCopy, but hands the flattened image to the full editor.
+    case edit(ScreenshotSelection, [any AnnotationObject])
+    /// The same region goes through manual scroll stitching.
+    case scrollCapture(ScreenshotSelection)
+}
+
+/// Keyboard shortcuts of the overlay, kept pure so the mapping is testable.
+enum CaptureOverlayKey {
+    enum Action {
+        case cancel
+        case confirm
+        case scrollCapture
+    }
+
+    static func action(forKeyCode keyCode: UInt16) -> Action? {
+        switch keyCode {
+        case 53: return .cancel  // Escape
+        case 36, 76: return .confirm  // Return / keypad Enter
+        case 37: return .scrollCapture  // L
+        default: return nil
+        }
+    }
+}
+
+/// Dims every display and lets the user drag out a capture region, click a
+/// highlighted window, or annotate the selection from a floating bar.
+/// The confirmed rect is in the target display's local top-left point space.
 @MainActor
 final class CaptureOverlayController {
     /// Sole strong owner of the overlay windows; releasing the array releases
     /// them and AppKit takes them off screen on dealloc.
     private var windows: [CaptureOverlayWindow] = []
-    private var completion: ((ScreenshotSelection?) -> Void)?
+    private var views: [CaptureOverlayView] = []
+    private var completion: ((CaptureOverlayResult?) -> Void)?
     private var finished = false
 
-    func start(completion: @escaping (ScreenshotSelection?) -> Void) {
+    func start(completion: @escaping (CaptureOverlayResult?) -> Void) {
         guard windows.isEmpty else { return }
         self.completion = completion
         finished = false
@@ -25,25 +57,40 @@ final class CaptureOverlayController {
         for screen in NSScreen.screens {
             guard let displayID = screen.displayID else { continue }
             let window = CaptureOverlayWindow(screen: screen)
-            let view = CaptureOverlayView(screen: screen)
-            view.onConfirm = { [weak self] rect in
-                self?.finish(
-                    selection: ScreenshotSelection(
-                        rect: rect,
-                        displayID: displayID,
-                        scale: screen.backingScaleFactor,
-                        screenFrame: screen.frame,
-                        screenVisibleFrame: screen.visibleFrame
-                    )
+            window.setAccessibilityIdentifier("captureOverlay")
+            let view = CaptureOverlayView(screenFrame: screen.frame, scale: screen.backingScaleFactor)
+
+            func selection(_ rect: CGRect) -> ScreenshotSelection {
+                ScreenshotSelection(
+                    rect: rect,
+                    displayID: displayID,
+                    scale: screen.backingScaleFactor,
+                    screenFrame: screen.frame,
+                    screenVisibleFrame: screen.visibleFrame
                 )
             }
-            view.onCancel = { [weak self] in self?.finish(selection: nil) }
+
+            view.onConfirm = { [weak self] rect in
+                self?.finish(.selection(selection(rect)))
+            }
+            view.onQuickCopy = { [weak self] rect, objects in
+                self?.finish(.quickCopy(selection(rect), objects))
+            }
+            view.onEdit = { [weak self] rect, objects in
+                self?.finish(.edit(selection(rect), objects))
+            }
+            view.onScrollCapture = { [weak self] rect in
+                self?.finish(.scrollCapture(selection(rect)))
+            }
+            view.onCancel = { [weak self] in self?.finish(nil) }
+
             window.contentView = view
             windows.append(window)
+            views.append(view)
         }
 
         guard !windows.isEmpty else {
-            finish(selection: nil)
+            finish(nil)
             return
         }
 
@@ -59,18 +106,28 @@ final class CaptureOverlayController {
         if let view = active.contentView {
             active.makeFirstResponder(view)
         }
+
+        // Window suggestions arrive asynchronously; the overlay stays usable
+        // with plain drag selection until then.
+        Task { [weak self] in
+            let detected = await WindowDetector.windows()
+            guard let self, !self.finished, !detected.isEmpty else { return }
+            for view in self.views {
+                view.detectedWindows = detected
+            }
+        }
     }
 
     /// Escape path shared with the overlay view; safe to call at any time.
     func cancel() {
-        finish(selection: nil)
+        finish(nil)
     }
 
-    private func finish(selection: ScreenshotSelection?) {
+    private func finish(_ result: CaptureOverlayResult?) {
         guard !finished else { return }
         finished = true
         close()
-        completion?(selection)
+        completion?(result)
         completion = nil
     }
 
@@ -80,6 +137,7 @@ final class CaptureOverlayController {
             window.contentView = nil
         }
         windows.removeAll()
+        views.removeAll()
     }
 }
 
@@ -106,25 +164,61 @@ private final class CaptureOverlayWindow: NSWindow {
 }
 
 @MainActor
-private final class CaptureOverlayView: NSView {
+final class CaptureOverlayView: NSView {
     var onConfirm: ((CGRect) -> Void)?
+    var onQuickCopy: ((CGRect, [any AnnotationObject]) -> Void)?
+    var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
+    var onScrollCapture: ((CGRect) -> Void)?
     var onCancel: (() -> Void)?
 
-    private let screen: NSScreen
+    /// Windows under the pointer, in CG global space, front to back.
+    var detectedWindows: [DetectedWindow] = [] {
+        didSet { updateHover(at: localPointerPoint()) }
+    }
+
+    private let screenFrame: CGRect
+    private let scale: CGFloat
+    private let quickBarModel = CaptureQuickBarModel()
+    private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
+
     private enum DragMode {
         case creating
         case moving
         case resizing(CaptureSelectionResizeHandle)
+        case annotating
     }
 
     private var dragMode: DragMode?
     private var dragStart: CGPoint?
     private var selectionAtDragStart: CGRect = .zero
+    private var didDrag = false
     private var selection: CGRect = .zero
+    private var hoverRect: CGRect?
+    private var draft: (any AnnotationObject)?
+    private var annotations: [any AnnotationObject] = []
 
-    init(screen: NSScreen) {
-        self.screen = screen
-        super.init(frame: NSRect(origin: .zero, size: screen.frame.size))
+    init(screenFrame: CGRect, scale: CGFloat) {
+        self.screenFrame = screenFrame
+        self.scale = scale
+        super.init(frame: NSRect(origin: .zero, size: screenFrame.size))
+        setAccessibilityIdentifier("captureOverlay")
+        addSubview(quickBar)
+        quickBar.isHidden = true
+        quickBar.onCopy = { [weak self] in self?.copyWithAnnotations() }
+        quickBar.onClose = { [weak self] in self?.onCancel?() }
+        quickBar.onEdit = { [weak self] in self?.openEditor() }
+        quickBar.onUndo = { [weak self] in
+            guard let self else { return }
+            if !self.annotations.isEmpty { self.annotations.removeLast() }
+            self.quickBarModel.canUndo = !self.annotations.isEmpty
+            self.quickBar.refresh()
+            self.needsDisplay = true
+        }
+        quickBar.onToolSelected = { [weak self] tool in
+            guard let self else { return }
+            self.quickBarModel.select(tool)
+            self.needsDisplay = true
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -138,11 +232,22 @@ private final class CaptureOverlayView: NSView {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
+    // MARK: - Drawing
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
         ctx.fill(bounds)
+
+        if selection.isEmpty, let hoverRect {
+            ctx.setBlendMode(.clear)
+            ctx.fill(hoverRect)
+            ctx.setBlendMode(.normal)
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            ctx.setLineWidth(2)
+            ctx.stroke(hoverRect.insetBy(dx: 1, dy: 1))
+        }
 
         guard selection.width > 0, selection.height > 0 else { return }
 
@@ -155,8 +260,28 @@ private final class CaptureOverlayView: NSView {
         ctx.setLineWidth(1)
         ctx.stroke(selection.insetBy(dx: 0.5, dy: 0.5))
 
+        drawAnnotations(in: ctx)
         drawHandles(in: ctx)
         drawInfoLabel(in: ctx)
+    }
+
+    private func drawAnnotations(in ctx: CGContext) {
+        guard !annotations.isEmpty || draft != nil else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: selection.minX, y: selection.minY)
+        ctx.scaleBy(x: 1 / scale, y: 1 / scale)
+        let canvas = CGRect(
+            origin: .zero,
+            size: CGSize(width: selection.width * scale, height: selection.height * scale)
+        )
+        // Pixelation needs the source pixels, which only exist after capture;
+        // the preview shows the placeholder grid instead.
+        SpotlightObject.renderDim(for: annotations, canvas: canvas, in: ctx)
+        for object in annotations {
+            object.render(in: ctx)
+        }
+        draft?.render(in: ctx)
+        ctx.restoreGState()
     }
 
     private func drawHandles(in ctx: CGContext) {
@@ -181,18 +306,18 @@ private final class CaptureOverlayView: NSView {
     }
 
     private func drawInfoLabel(in ctx: CGContext) {
-        let scale = screen.backingScaleFactor
         let pixelSize =
             "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
-        let text = "\(pixelSize) · ↵ 确认 · esc 取消"
+        let text = "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
         ]
         let textSize = (text as NSString).size(withAttributes: attributes)
-        var origin = CGPoint(x: selection.minX, y: selection.maxY + 8)
-        if origin.y + textSize.height + 6 > bounds.maxY {
-            origin.y = selection.maxY - textSize.height - 8
+        // The quick bar owns the space under the selection, so the label sits above it.
+        var origin = CGPoint(x: selection.minX, y: selection.minY - textSize.height - 8)
+        if origin.y < bounds.minY {
+            origin.y = selection.minY + 4
         }
         if origin.x + textSize.width + 12 > bounds.maxX {
             origin.x = bounds.maxX - textSize.width - 12
@@ -207,6 +332,37 @@ private final class CaptureOverlayView: NSView {
         ctx.fill(background)
         (text as NSString).draw(at: origin, withAttributes: attributes)
     }
+
+    // MARK: - Hover
+
+    private func updateHover(at point: CGPoint) {
+        guard dragMode == nil, selection.isEmpty, !detectedWindows.isEmpty else {
+            if hoverRect != nil {
+                hoverRect = nil
+                needsDisplay = true
+            }
+            return
+        }
+        let rect = WindowDetector.hitTest(
+            detectedWindows, at: WindowDetector.appKitToCG(globalPoint(for: point))
+        ).map { WindowDetector.localRect(cgRect: $0.frame, screenFrame: screenFrame) }
+        if rect != hoverRect {
+            hoverRect = rect
+            needsDisplay = true
+        }
+    }
+
+    private func globalPoint(for viewPoint: CGPoint) -> CGPoint {
+        CGPoint(x: screenFrame.minX + viewPoint.x, y: screenFrame.maxY - viewPoint.y)
+    }
+
+    /// Pointer in this view's coordinates, correct on any display.
+    private func localPointerPoint() -> CGPoint {
+        guard let window else { return convert(NSEvent.mouseLocation, from: nil) }
+        return convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+    }
+
+    // MARK: - Interaction
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -224,6 +380,8 @@ private final class CaptureOverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        updateHover(at: point)
+
         guard selection.width >= 8, selection.height >= 8,
             let target = CaptureSelectionGeometry.hitTarget(
                 at: point, selectionRect: selection, hitSlop: 6)
@@ -257,6 +415,33 @@ private final class CaptureOverlayView: NSView {
             return
         }
 
+        // A drawing tool turns drags inside the selection into annotations.
+        if let tool = quickBarModel.activeTool?.annotationTool,
+            selection.width >= 8, selection.height >= 8, selection.contains(point)
+        {
+            if tool == .text {
+                promptForText(at: point)
+                return
+            }
+            dragMode = .annotating
+            dragStart = point
+            draft = quickBarModel.makeObject(from: pixelPoint(point), to: pixelPoint(point))
+            needsDisplay = true
+            return
+        }
+
+        // A window suggested under the pointer becomes the selection; a plain
+        // click then captures it without dragging.
+        if let hoverRect, selection.isEmpty {
+            selection = hoverRect
+            dragMode = .creating
+            dragStart = point
+            didDrag = false
+            selectionAtDragStart = selection
+            needsDisplay = true
+            return
+        }
+
         if selection.width >= 8, selection.height >= 8,
             let target = CaptureSelectionGeometry.hitTarget(
                 at: point, selectionRect: selection, hitSlop: 6)
@@ -269,14 +454,19 @@ private final class CaptureOverlayView: NSView {
         } else {
             dragMode = .creating
             selection = .zero
+            annotations.removeAll()
+            syncUndoState()
+            quickBar.isHidden = true
         }
         dragStart = point
+        didDrag = false
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let dragMode, let dragStart else { return }
         let current = convert(event.locationInWindow, from: nil)
+        didDrag = true
 
         switch dragMode {
         case .creating:
@@ -296,6 +486,7 @@ private final class CaptureOverlayView: NSView {
                     minSize: CGSize(width: 1, height: 1)
                 )
             }
+            annotations.removeAll()
         case .moving:
             selection = CaptureSelectionGeometry.move(
                 selectionAtDragStart,
@@ -313,28 +504,130 @@ private final class CaptureOverlayView: NSView {
                 in: bounds,
                 minSize: CGSize(width: 8, height: 8)
             )
+        case .annotating:
+            draft = quickBarModel.makeObject(from: pixelPoint(dragStart), to: pixelPoint(current))
+        }
+        // Keep the bar glued to the selection while it moves or resizes.
+        if !quickBar.isHidden, selection.width >= 8, selection.height >= 8 {
+            layoutQuickBar()
         }
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        dragMode = nil
-        dragStart = nil
+        defer {
+            dragMode = nil
+            dragStart = nil
+            didDrag = false
+        }
+
+        if case .annotating = dragMode {
+            if let draft, draft.bounds.width >= 1 || draft.bounds.height >= 1 {
+                annotations.append(draft)
+                syncUndoState()
+            }
+            draft = nil
+            needsDisplay = true
+            return
+        }
+
+        guard selection.width >= 8, selection.height >= 8 else {
+            quickBar.isHidden = true
+            return
+        }
+
+        // Click (not drag) on the suggested window captures it directly.
+        if !didDrag, case .creating = dragMode {
+            onConfirm?(selection)
+            return
+        }
+
+        layoutQuickBar()
+        quickBar.isHidden = false
+        needsDisplay = true
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onCancel?()
     }
 
     override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 53:  // Escape
+        switch CaptureOverlayKey.action(forKeyCode: event.keyCode) {
+        case .cancel:
             onCancel?()
-        case 36, 76:  // Return / keypad Enter
-            confirmIfValid()
-        default:
+        case .confirm:
+            guard selection.width >= 8, selection.height >= 8 else { return }
+            // Return copies when there is something annotated, matching the
+            // pre-quick-bar behaviour; the bar's copy button does the same.
+            if annotations.isEmpty {
+                onConfirm?(selection)
+            } else {
+                copyWithAnnotations()
+            }
+        case .scrollCapture:
+            guard selection.width >= 8, selection.height >= 8 else { return }
+            onScrollCapture?(selection)
+        case nil:
             super.keyDown(with: event)
         }
     }
 
-    private func confirmIfValid() {
+    // MARK: - Quick bar
+
+    private func layoutQuickBar() {
+        let size = quickBar.fittingSize
+        quickBar.frame = CaptureQuickBarPlacement.frame(
+            barSize: size, selection: selection, bounds: bounds)
+        syncUndoState()
+    }
+
+    private func syncUndoState() {
+        quickBarModel.canUndo = !annotations.isEmpty
+        quickBar.refresh()
+    }
+
+    private func copyWithAnnotations() {
         guard selection.width >= 8, selection.height >= 8 else { return }
-        onConfirm?(selection)
+        onQuickCopy?(selection, annotations)
+    }
+
+    private func openEditor() {
+        guard selection.width >= 8, selection.height >= 8 else { return }
+        onEdit?(selection, annotations)
+    }
+
+    /// View point -> pixel coordinates of the captured image.
+    private func pixelPoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: (point.x - selection.minX) * scale,
+            y: (point.y - selection.minY) * scale
+        )
+    }
+
+    private func promptForText(at point: CGPoint) {
+        let alert = NSAlert()
+        alert.messageText = "添加文字"
+        alert.informativeText = "输入要标注的文字"
+        alert.addButton(withTitle: "添加")
+        alert.addButton(withTitle: "取消")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        // The overlay lives at screen-saver level; a normal-level alert would
+        // open behind it and look like a hang.
+        alert.window.level = .screenSaver
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        annotations.append(
+            TextObject(
+                text: text,
+                origin: pixelPoint(point),
+                fontSize: 28 * scale,
+                style: quickBarModel.style
+            )
+        )
+        syncUndoState()
+        needsDisplay = true
     }
 }

@@ -15,36 +15,71 @@ final class ScreenshotCoordinator {
 
     func captureArea() {
         guard ensurePermission() else { return }
-        presentSelection { [weak self] selection in
-            guard let self, let selection else { return }
-            Task { @MainActor in
-                do {
-                    let image = try await ScreenshotService.capture(selection)
-                    self.showEditor(image: image)
-                } catch {
-                    self.presentCaptureError(error)
+        presentSelection { [weak self] result in
+            guard let self, let result else { return }
+            switch result {
+            case .selection(let selection):
+                self.capture(selection) { image in self.showEditor(image: image) }
+            case .quickCopy(let selection, let objects):
+                self.capture(selection) { image in
+                    guard let flattened = Self.flatten(image, objects) else {
+                        self.presentCaptureError(ScreenshotError.encodingFailed)
+                        return
+                    }
+                    guard ScreenshotService.copyToPasteboard(flattened) else {
+                        self.presentCaptureError(ScreenshotError.encodingFailed)
+                        return
+                    }
                 }
+            case .edit(let selection, let objects):
+                self.capture(selection) { image in
+                    self.showEditor(image: Self.flatten(image, objects) ?? image)
+                }
+            case .scrollCapture(let selection):
+                self.startScrolling(selection: selection)
             }
         }
     }
 
     func captureScrolling() {
         guard ensurePermission() else { return }
-        presentSelection { [weak self] selection in
-            guard let self, let selection else { return }
-            self.startScrolling(selection: selection)
+        presentSelection { [weak self] result in
+            guard let self, let result else { return }
+            // A scrolling capture ignores quick-bar annotations; the region is what matters.
+            switch result {
+            case .selection(let selection), .scrollCapture(let selection),
+                .quickCopy(let selection, _), .edit(let selection, _):
+                self.startScrolling(selection: selection)
+            }
         }
     }
 
     private func presentSelection(
-        completion: @escaping (ScreenshotSelection?) -> Void
+        completion: @escaping (CaptureOverlayResult?) -> Void
     ) {
         let overlay = CaptureOverlayController()
         self.overlay = overlay
-        overlay.start { [weak self] selection in
+        overlay.start { [weak self] result in
             self?.overlay = nil
-            completion(selection)
+            completion(result)
         }
+    }
+
+    private func capture(_ selection: ScreenshotSelection, then handle: @escaping (CGImage) -> Void) {
+        Task { @MainActor in
+            do {
+                let image = try await ScreenshotService.capture(selection)
+                handle(image)
+            } catch {
+                presentCaptureError(error)
+            }
+        }
+    }
+
+    /// Burns the quick-bar annotations into the captured pixels.
+    private static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
+        guard !objects.isEmpty else { return image }
+        return AnnotationRenderer.render(sourceImage: image, objects: objects, expandsCanvas: true)
     }
 
     private func startScrolling(selection: ScreenshotSelection) {

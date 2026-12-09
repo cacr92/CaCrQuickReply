@@ -127,6 +127,17 @@ struct MemoryTests {
         #expect(weakOverlay == nil)
     }
 
+    @Test func captureQuickBarViewDeallocates() {
+        _ = NSApplication.shared
+        weak var weakBar: CaptureQuickBarView?
+        autoreleasepool {
+            let bar = CaptureQuickBarView(model: CaptureQuickBarModel())
+            weakBar = bar
+            bar.onCopy = { [weak bar] in _ = bar }
+        }
+        #expect(weakBar == nil)
+    }
+
     @Test func annotationEditorControllerDeallocates() {
         _ = NSApplication.shared
         weak var weakEditor: AnnotationEditorController?

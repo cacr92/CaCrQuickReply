@@ -43,6 +43,27 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
     }
 
+    @Test func externalClipboardChangeWinsOverScheduledRestore() {
+        let (service, pasteboard, _, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        #expect(pasteboard.string(forType: .string) == "短语内容")
+
+        // A screenshot copy replaces the phrase before the restore fires.
+        let screenshot = Data("png-payload".utf8)
+        let item = NSPasteboardItem()
+        item.setData(screenshot, forType: .png)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        scheduler.advance(by: .seconds(1))
+
+        // The screenshot survives; the stale backup is not restored over it.
+        #expect(pasteboard.data(forType: .png) == screenshot)
+        #expect(pasteboard.string(forType: .string) == nil)
+    }
+
     @Test func fillWithEnterPostsReturnAfterCommandV() {
         let (service, pasteboard, spy, scheduler) = makeHarness()
         pasteboard.clearContents()

@@ -64,6 +64,9 @@ final class PasteService {
         }
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
+        // Remember our write so a later external change (screenshot copy, etc.)
+        // wins over the scheduled restore instead of being clobbered.
+        let writtenChangeCount = pasteboard.changeCount
 
         postKey(9, .maskCommand)  // ⌘V
 
@@ -77,6 +80,8 @@ final class PasteService {
         if let backup {
             let pasteboard = pasteboard
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(totalDelay))) {
+                // Someone else replaced the clipboard while we waited; keep it.
+                guard pasteboard.changeCount == writtenChangeCount else { return }
                 backup.restore(to: pasteboard)
             }
         }

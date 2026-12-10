@@ -67,6 +67,8 @@ jobs:
             exit 1
           fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          # Remember the runner's original search list for the cleanup step.
+          security list-keychains -d user | tr -d '"' > "$RUNNER_TEMP/original-keychains.txt"
           security create-keychain -p actions "$KEYCHAIN"
           security set-keychain-settings -lut 3600 "$KEYCHAIN"
           security unlock-keychain -p actions "$KEYCHAIN"
@@ -113,3 +115,15 @@ jobs:
             dist/appcast.xml \
             --title "CaCrQuickReply $VERSION" \
             --generate-notes
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          if [ -f "$RUNNER_TEMP/original-keychains.txt" ]; then
+            ORIGINAL=$(cat "$RUNNER_TEMP/original-keychains.txt")
+            if [ -n "$ORIGINAL" ]; then
+              security list-keychains -d user -s $ORIGINAL
+            fi
+            rm -f "$RUNNER_TEMP/original-keychains.txt"
+          fi

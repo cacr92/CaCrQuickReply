@@ -266,6 +266,31 @@ struct ManagerViewModelTests {
         #expect(viewModel.filter == .ungrouped)
     }
 
+    @Test func deletingGroupRefreshesDraftBeforeNextKeystroke() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", group: "工作")
+        viewModel.selectionChanged(to: phrase.id)
+
+        viewModel.deleteGroup("工作")
+        #expect(viewModel.editing?.group == nil)
+
+        // A stale draft would write the old group back on the next edit.
+        viewModel.contentBinding.wrappedValue = "changed"
+        #expect(store.phrase(id: phrase.id)?.group == nil)
+    }
+
+    @Test func mergingGroupsRefreshesDraftBeforeNextKeystroke() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", content: "old", group: "客服")
+        viewModel.selectionChanged(to: phrase.id)
+
+        viewModel.mergeGroups(["客服"], into: "工作")
+        #expect(viewModel.editing?.group == "工作")
+
+        viewModel.contentBinding.wrappedValue = "changed"
+        #expect(store.phrase(id: phrase.id)?.group == "工作")
+    }
+
     @Test func groupSuggestionsOfferDefaultsAndPersistNewGroup() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

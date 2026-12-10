@@ -406,6 +406,9 @@ final class ManagerViewModel: ObservableObject {
         if case .group(let current) = filter, current == group {
             filter = .ungrouped
         }
+        // The draft still holds the old group; without this refresh the next
+        // keystroke would write it back and resurrect the deleted group.
+        if let id = editing?.id { editing = store.phrase(id: id) }
         statusMessage = "已移除分组「\(group)」，短语已移到未分组"
     }
 
@@ -414,6 +417,7 @@ final class ManagerViewModel: ObservableObject {
         if case .group(let current) = filter, groups.contains(current) {
             filter = .group(target)
         }
+        if let id = editing?.id { editing = store.phrase(id: id) }
         statusMessage = "已合并到「\(target)」"
     }
 

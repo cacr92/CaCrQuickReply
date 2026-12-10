@@ -4,21 +4,7 @@ import CoreGraphics
 import Foundation
 
 public enum AnnotationTool: String, CaseIterable, Sendable {
-    case select, arrow, line, rectangle, ellipse, text, freehand, pixelate, counter, highlighter, spotlight
-}
-
-public enum RedactionMode: Int, Codable, CaseIterable, Sendable {
-    case pixelate
-    case blur
-    case solid
-
-    public var label: String {
-        switch self {
-        case .pixelate: "Pixelate"
-        case .blur: "Blur"
-        case .solid: "Solid"
-        }
-    }
+    case select, arrow, line, rectangle, ellipse, text, freehand, pixelate, highlighter, spotlight
 }
 
 public struct ObjectID: Hashable, Sendable {

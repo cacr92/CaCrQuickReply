@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreImage
 // Adapted from Capso (MIT) — https://github.com/lzhgus/Capso
 import Foundation
 

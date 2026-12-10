@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreImage
 // Adapted from Capso (MIT) — https://github.com/lzhgus/Capso
 import Foundation
 
@@ -8,21 +7,18 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     public var style: StrokeStyle
     public var rect: CGRect
     public var blockSize: CGFloat = 12
-    public var mode: RedactionMode
 
     /// Redaction is expensive and the canvas redraws on every drag tick.
     private var cachedSource: CGImage?
     private var cachedCropRect = CGRect.zero
     private var cachedBlockSize: CGFloat = 0
-    private var cachedMode: RedactionMode = .pixelate
     private var cachedRedacted: CGImage?
     private(set) var redactionBuildCount = 0
 
-    public init(rect: CGRect, blockSize: CGFloat = 12, mode: RedactionMode = .pixelate) {
+    public init(rect: CGRect, blockSize: CGFloat = 12) {
         self.rect = rect
         self.style = StrokeStyle()
         self.blockSize = blockSize
-        self.mode = mode
     }
 
     public var bounds: CGRect { rect }
@@ -33,30 +29,23 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
 
     public func render(in ctx: CGContext) {
         ctx.saveGState()
-        switch mode {
-        case .solid:
-            ctx.setAlpha(style.opacity)
-            ctx.setFillColor(style.color.cgColor)
-            ctx.fill(rect)
-        case .pixelate, .blur:
-            ctx.setFillColor(CGColor(gray: 0.5, alpha: 0.3))
-            ctx.fill(rect)
-            ctx.setStrokeColor(CGColor(gray: 0.5, alpha: 0.2))
-            ctx.setLineWidth(0.5)
-            var x = rect.minX
-            while x <= rect.maxX {
-                ctx.move(to: CGPoint(x: x, y: rect.minY))
-                ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
-                x += blockSize
-            }
-            var y = rect.minY
-            while y <= rect.maxY {
-                ctx.move(to: CGPoint(x: rect.minX, y: y))
-                ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
-                y += blockSize
-            }
-            ctx.strokePath()
+        ctx.setFillColor(CGColor(gray: 0.5, alpha: 0.3))
+        ctx.fill(rect)
+        ctx.setStrokeColor(CGColor(gray: 0.5, alpha: 0.2))
+        ctx.setLineWidth(0.5)
+        var x = rect.minX
+        while x <= rect.maxX {
+            ctx.move(to: CGPoint(x: x, y: rect.minY))
+            ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
+            x += blockSize
         }
+        var y = rect.minY
+        while y <= rect.maxY {
+            ctx.move(to: CGPoint(x: rect.minX, y: y))
+            ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
+            y += blockSize
+        }
+        ctx.strokePath()
         ctx.restoreGState()
     }
 
@@ -65,11 +54,6 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     /// The CGContext is assumed to be in a flipped coordinate system (isFlipped NSView).
     public func renderWithSource(in ctx: CGContext, sourceImage: CGImage) {
         guard rect.width > 0, rect.height > 0 else { return }
-
-        if mode == .solid {
-            render(in: ctx)
-            return
-        }
 
         // Redaction bounds already use source-image pixel coordinates with a top-left origin.
         let cropRect = CGRect(
@@ -89,19 +73,18 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
 
         let redacted: CGImage
         if cachedSource === sourceImage, cachedCropRect == cropRect,
-            cachedBlockSize == blockSize, cachedMode == mode,
+            cachedBlockSize == blockSize,
             let cached = cachedRedacted
         {
             redacted = cached
         } else {
             guard
                 let cropped = sourceImage.cropping(to: cropRect),
-                let made = Self.makeRedactedImage(from: cropped, blockSize: blockSize, mode: mode)
+                let made = Self.makePixelatedImage(from: cropped, blockSize: blockSize)
             else { return }
             cachedSource = sourceImage
             cachedCropRect = cropRect
             cachedBlockSize = blockSize
-            cachedMode = mode
             cachedRedacted = made
             redactionBuildCount += 1
             redacted = made
@@ -110,26 +93,9 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         draw(redacted, in: cropRect, context: ctx)
     }
 
-    private static func makeRedactedImage(
-        from image: CGImage,
-        blockSize: CGFloat,
-        mode: RedactionMode
-    ) -> CGImage? {
-        switch mode {
-        case .pixelate:
-            makePixelatedImage(from: image, blockSize: blockSize)
-        case .blur:
-            // Pixelating first leaves only block averages, so the blur can't be undone to reveal text.
-            makePixelatedImage(from: image, blockSize: blockSize)
-                .flatMap { makeBlurredImage(from: $0, radius: max(4, blockSize * 0.9)) }
-        case .solid:
-            nil
-        }
-    }
-
     private func draw(_ image: CGImage, in rect: CGRect, context ctx: CGContext) {
         ctx.saveGState()
-        ctx.interpolationQuality = mode == .pixelate ? .none : .high
+        ctx.interpolationQuality = .none
         ctx.translateBy(x: rect.minX, y: rect.maxY)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(image, in: CGRect(origin: .zero, size: rect.size))
@@ -191,27 +157,13 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         return outputContext.makeImage()
     }
 
-    private static func makeBlurredImage(from image: CGImage, radius: CGFloat) -> CGImage? {
-        let ciImage = CIImage(cgImage: image)
-        let filter = CIFilter(name: "CIGaussianBlur")
-        filter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-        filter?.setValue(radius, forKey: kCIInputRadiusKey)
-        guard let outputImage = filter?.outputImage?.cropped(to: ciImage.extent) else { return nil }
-        return CIContext().createCGImage(
-            outputImage,
-            from: ciImage.extent,
-            format: .RGBA8,
-            colorSpace: image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-        )
-    }
-
     public func move(by delta: CGSize) {
         rect.origin.x += delta.width
         rect.origin.y += delta.height
     }
 
     public func copy() -> any AnnotationObject {
-        let copy = PixelateObject(rect: rect, blockSize: blockSize, mode: mode)
+        let copy = PixelateObject(rect: rect, blockSize: blockSize)
         copy.style = style
         return copy
     }

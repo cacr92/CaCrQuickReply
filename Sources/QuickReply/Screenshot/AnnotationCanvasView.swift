@@ -341,7 +341,7 @@ final class AnnotationCanvasView: NSView {
         case .freehand:
             return FreehandObject(points: [start, end], style: currentStyle)
         case .pixelate:
-            return PixelateObject(rect: rect, blockSize: 12, mode: .pixelate)
+            return PixelateObject(rect: rect, blockSize: 12)
         case .spotlight:
             return SpotlightObject(rect: rect, style: currentStyle)
         case .highlighter:
@@ -351,7 +351,7 @@ final class AnnotationCanvasView: NSView {
             style.filled = true
             style.lineWidth = 12
             return RectangleObject(rect: rect, style: style)
-        case .select, .text, .counter:
+        case .select, .text:
             return nil
         }
     }

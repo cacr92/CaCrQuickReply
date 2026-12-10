@@ -59,10 +59,6 @@ struct AnnotationTypesTests {
         for head in ArrowHeadStyle.allCases {
             #expect(ArrowHeadStyle(rawValue: head.rawValue) == head)
         }
-        for mode in RedactionMode.allCases {
-            #expect(RedactionMode(rawValue: mode.rawValue) == mode)
-            #expect(!mode.label.isEmpty)
-        }
     }
 
     @Test func annotationToolCoversEditorTools() {

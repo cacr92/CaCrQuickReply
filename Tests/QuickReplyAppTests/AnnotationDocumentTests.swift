@@ -226,21 +226,6 @@ struct AnnotationObjectTests {
         #expect(freehand.hitTest(point: CGPoint(x: 5, y: 5), threshold: 4))
     }
 
-    @Test func counterHitTestCoversCircleAndArrow() {
-        let counter = CounterObject(
-            center: CGPoint(x: 50, y: 50), number: 1, radius: 20,
-            style: StrokeStyle(lineWidth: 2))
-        #expect(counter.hitTest(point: CGPoint(x: 50, y: 50), threshold: 4))
-        #expect(!counter.hitTest(point: CGPoint(x: 50, y: 90), threshold: 4))
-        #expect(!counter.hasArrow)
-
-        let withArrow = CounterObject(
-            center: CGPoint(x: 50, y: 50), tip: CGPoint(x: 50, y: 120), number: 2,
-            radius: 20, style: StrokeStyle(lineWidth: 2))
-        #expect(withArrow.hasArrow)
-        #expect(withArrow.hitTest(point: CGPoint(x: 50, y: 100), threshold: 4))
-    }
-
     @Test func textHitTestUsesBox() {
         let text = TextObject(
             text: "Hi",
@@ -274,7 +259,6 @@ struct AnnotationObjectTests {
             TextObject(
                 text: "Hi", origin: CGPoint(x: 10, y: 10),
                 boxSize: CGSize(width: 20, height: 20), fontSize: 12),
-            CounterObject(center: CGPoint(x: 20, y: 20), number: 1, radius: 10),
         ]
         for object in objects {
             let before = object.bounds

@@ -92,7 +92,7 @@ final class CaptureQuickBarModel {
         case .arrow:
             return ArrowObject(start: start, end: end, style: style)
         case .pixelate:
-            return PixelateObject(rect: rect, blockSize: 12, mode: .pixelate)
+            return PixelateObject(rect: rect, blockSize: 12)
         case .highlighter:
             var highlight = style
             highlight.color = .yellow
@@ -100,7 +100,7 @@ final class CaptureQuickBarModel {
             highlight.filled = true
             highlight.lineWidth = 12
             return RectangleObject(rect: rect, style: highlight)
-        case .text, .select, .line, .ellipse, .freehand, .counter, .spotlight:
+        case .text, .select, .line, .ellipse, .freehand, .spotlight:
             return nil
         }
     }

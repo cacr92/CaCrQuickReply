@@ -143,6 +143,17 @@ struct PasteServiceTests {
     }
 
     /// The preflight can lag behind the grant; a granted request must paste.
+    @Test func blockedFillReportsFailure() {
+        let (service, _, spy, _) = makeHarness(access: false) { false }
+        service.onPasteBlocked = {}
+
+        let didPaste = service.fill(
+            "不会填入", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(spy.keys.isEmpty)
+    }
+
     @Test func grantedRequestAfterDeniedPreflightStillFills() {
         let (service, pasteboard, spy, _) = makeHarness(access: false) { true }
         var blocked = false

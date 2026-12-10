@@ -40,6 +40,7 @@ final class PasteService {
         self.scheduler = scheduler
     }
 
+    @discardableResult
     func fill(
         _ text: String,
         rtfData: Data? = nil,
@@ -47,12 +48,12 @@ final class PasteService {
         pressEnter: Bool,
         restoreClipboard: Bool,
         restoreDelay: TimeInterval
-    ) {
+    ) -> Bool {
         // Preflight can report false even though the grant is in place, so a
         // granted request must let the fill continue instead of showing the guide.
         if !checkAccess(), !requestAccess() {
             onPasteBlocked?()
-            return
+            return false
         }
         onWillWritePasteboard?()
 
@@ -93,6 +94,7 @@ final class PasteService {
                 backup.restore(to: pasteboard)
             }
         }
+        return true
     }
 
     static func postKeyToSystem(_ keyCode: CGKeyCode, _ flags: CGEventFlags) {

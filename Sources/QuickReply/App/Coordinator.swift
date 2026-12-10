@@ -291,7 +291,7 @@ final class Coordinator: NSObject {
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self else { return }
-            self.paste.fill(
+            let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
@@ -299,7 +299,7 @@ final class Coordinator: NSObject {
                 restoreClipboard: self.settings.restoreClipboard,
                 restoreDelay: self.settings.restoreDelay
             )
-            if let touchId {
+            if didPaste, let touchId {
                 self.store.touch(id: touchId)
             }
         }

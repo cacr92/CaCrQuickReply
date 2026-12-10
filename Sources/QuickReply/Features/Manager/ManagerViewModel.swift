@@ -443,6 +443,9 @@ final class ManagerViewModel: ObservableObject {
         }
         guard merged != stored else { return }
         store.update(merged)
+        // Keep the draft in sync with the cleared attachments so the warning
+        // does not outlive the payload it describes.
+        editing = merged
     }
 
     // MARK: - Import / Export (callers own the file dialogs)

@@ -397,6 +397,8 @@ struct ManagerViewModelTests {
 
         #expect(store.phrase(id: id)?.content == "改过的纯文本")
         #expect(store.phrase(id: id)?.rtfData == nil)
+        #expect(viewModel.editing?.rtfData == nil)
+        #expect(viewModel.editing?.hasAttachments == false)
     }
 
     @Test func createPhraseFromPasteboardRejectsEmptyClipboard() throws {

@@ -5,7 +5,7 @@ import SwiftUI
 struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel
     @FocusState private var searchFocused: Bool
-    @State private var hoveredEntryID: String?
+    @State private var hoveredIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -49,7 +49,7 @@ struct PeekView: View {
         )
         .onAppear { focusSearch() }
         .onReceive(NotificationCenter.default.publisher(for: .peekDidShow)) { _ in
-            hoveredEntryID = nil
+            hoveredIndex = nil
             focusSearch()
         }
         .onChange(of: viewModel.filter) { _, _ in focusSearch() }
@@ -167,15 +167,17 @@ struct PeekView: View {
                     if entries.isEmpty {
                         emptyState
                     } else {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                        // Entries are positional; never use clipboard text as a
+                        // SwiftUI identity or it is hashed on every render.
+                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                             row(entry, selected: index == viewModel.selectionIndex, index: index)
-                                .id(entry.id)
+                                .id(index)
                                 .onTapGesture { viewModel.activate(index) }
                                 .onHover { hovering in
                                     if hovering {
-                                        hoveredEntryID = entry.id
-                                    } else if hoveredEntryID == entry.id {
-                                        hoveredEntryID = nil
+                                        hoveredIndex = index
+                                    } else if hoveredIndex == index {
+                                        hoveredIndex = nil
                                     }
                                 }
                                 .contextMenu { contextMenu(for: entry) }
@@ -189,18 +191,18 @@ struct PeekView: View {
                 let current = viewModel.entries
                 if current.indices.contains(newValue) {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
-                        proxy.scrollTo(current[newValue].id, anchor: .center)
+                        proxy.scrollTo(newValue, anchor: .center)
                     }
                 }
             }
             .onChange(of: viewModel.searchText) { _, _ in
-                if let first = viewModel.entries.first {
-                    proxy.scrollTo(first.id, anchor: .top)
+                if !viewModel.entries.isEmpty {
+                    proxy.scrollTo(0, anchor: .top)
                 }
             }
             .onChange(of: viewModel.filter) { _, _ in
-                if let first = viewModel.entries.first {
-                    proxy.scrollTo(first.id, anchor: .top)
+                if !viewModel.entries.isEmpty {
+                    proxy.scrollTo(0, anchor: .top)
                 }
             }
         }
@@ -295,7 +297,7 @@ struct PeekView: View {
     // MARK: - Rows
 
     private func row(_ entry: PeekEntry, selected: Bool, index: Int) -> some View {
-        let hovered = hoveredEntryID == entry.id
+        let hovered = hoveredIndex == index
         return HStack(alignment: .center, spacing: 9) {
             switch entry {
             case .phrase(let phrase):

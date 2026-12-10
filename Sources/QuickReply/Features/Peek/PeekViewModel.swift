@@ -12,17 +12,9 @@ enum PeekFilter: Hashable {
     case group(String)
 }
 
-enum PeekEntry: Identifiable {
+enum PeekEntry {
     case phrase(Phrase)
     case clipboard(String)
-
-    var id: String {
-        switch self {
-        case .phrase(let phrase): return "p-\(phrase.id.uuidString)"
-        // ClipboardHistory dedupes, so the text itself is a stable unique key.
-        case .clipboard(let text): return "c-\(text)"
-        }
-    }
 
     var phraseValue: Phrase? {
         if case .phrase(let phrase) = self { return phrase }
@@ -110,7 +102,9 @@ final class PeekViewModel: ObservableObject {
         if filter == .clipboard {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return history.items
-                .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+                // Non-localized case-insensitive range avoids a locale-aware
+                // scan of every (possibly huge) clipboard item per keystroke.
+                .filter { query.isEmpty || $0.range(of: query, options: .caseInsensitive) != nil }
                 .map { .clipboard($0) }
         }
 

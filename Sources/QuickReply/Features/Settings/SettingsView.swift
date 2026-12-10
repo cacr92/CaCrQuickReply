@@ -122,15 +122,13 @@ struct SettingsView: View {
                         .foregroundStyle(permissionGranted ? Color.green : Color.orange)
                     Text(permissionGranted ? "辅助功能权限：已授权" : "辅助功能权限：未授权")
                     Spacer()
-                    Button("重新检测") { refreshPermission() }
-                    if !permissionGranted {
-                        Button("请求权限") { refreshPermission() }
-                    }
+                    Button("检查权限") { refreshPermission() }
+                        .accessibilityIdentifier("accessibilityPermissionButton")
                     Button("打开系统设置") {
                         openAccessibilitySettings()
                     }
                 }
-                Text("填入功能通过模拟 ⌘V 实现，需要辅助功能权限。授权后回到这里点“重新检测”即可生效。")
+                Text("填入功能通过模拟 ⌘V 实现，需要辅助功能权限。授权后回到这里点“检查权限”即可生效。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

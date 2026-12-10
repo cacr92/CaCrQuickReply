@@ -637,6 +637,19 @@ final class QuickReplyUITests: XCTestCase {
         dismissStatusMenu()
     }
 
+    /// Permission state is environment-dependent, but the settings page must
+    /// expose one unambiguous check/request action instead of two identical ones.
+    func testSettingsShowsSinglePermissionAction() {
+        openSettings()
+        let window = app.windows["CaCrQuickReply 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            window.buttons["accessibilityPermissionButton"].waitForExistence(timeout: 3),
+            "settings should expose one accessibility permission action")
+        XCTAssertFalse(window.buttons["请求权限"].exists)
+        XCTAssertFalse(window.buttons["重新检测"].exists)
+    }
+
     /// The screenshot hotkey must stay user-configurable from Settings.
     func testSettingsShowsScreenshotShortcutRecorder() {
         openSettings()

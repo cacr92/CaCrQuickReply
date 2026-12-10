@@ -49,7 +49,11 @@ final class ScreenshotCoordinator {
                 }
             case .edit(let selection, let objects):
                 self.capture(selection) { image in
-                    self.showEditor(image: Self.flatten(image, objects) ?? image)
+                    guard let flattened = Self.flatten(image, objects) else {
+                        self.presentCaptureError(ScreenshotError.encodingFailed)
+                        return
+                    }
+                    self.showEditor(image: flattened)
                 }
             case .scrollCapture(let selection):
                 self.startScrolling(selection: selection)

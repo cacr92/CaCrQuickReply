@@ -35,3 +35,19 @@ struct SearchHighlightTests {
         #expect(SearchHighlight.ranges(of: "x", in: "").isEmpty)
     }
 }
+
+@Suite("TextPreview")
+struct TextPreviewTests {
+    @Test func longTextIsBoundedAndSingleLine() {
+        let text = String(repeating: "a", count: 300) + "\n尾部"
+        let preview = TextPreview.singleLine(text)
+        #expect(preview.count == 221)
+        #expect(!preview.contains("\n"))
+        #expect(preview.hasSuffix("…"))
+    }
+
+    @Test func shortTextIsUnchanged() {
+        #expect(TextPreview.singleLine("第一行\n第二行") == "第一行 第二行")
+        #expect(TextPreview.singleLine(String(repeating: "a", count: 220)).count == 220)
+    }
+}

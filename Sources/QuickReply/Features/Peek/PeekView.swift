@@ -343,9 +343,11 @@ struct PeekView: View {
     private func phraseContent(_ phrase: Phrase, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text.highlighted(phrase.displayTitle, query: viewModel.searchText)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
+                Text.highlighted(
+                    TextPreview.singleLine(phrase.displayTitle), query: viewModel.searchText
+                )
+                .font(.body.weight(.medium))
+                .lineLimit(1)
                 if phrase.imageData != nil {
                     Image(systemName: "photo")
                         .font(.caption2)
@@ -383,7 +385,7 @@ struct PeekView: View {
             }
             if showsContentLine(phrase) {
                 Text.highlighted(
-                    phrase.displayContent.replacingOccurrences(of: "\n", with: " "),
+                    TextPreview.singleLine(phrase.displayContent),
                     query: viewModel.searchText
                 )
                 .font(.subheadline)
@@ -417,7 +419,8 @@ struct PeekView: View {
     private func helpText(for entry: PeekEntry) -> String {
         switch entry {
         case .phrase(let phrase):
-            return phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
+            let text = phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
+            return TextPreview.singleLine(text)
         case .clipboard(let text): return PeekViewModel.clipboardPreview(text)
         }
     }

@@ -46,32 +46,45 @@ public enum FuzzySearch {
     }
 
     public static func score(_ query: PreparedQuery, phrase: Phrase) -> Int? {
-        let title = phrase.title.lowercased()
-        let content = phrase.content.lowercased()
-        let group = (phrase.group ?? "").lowercased()
-
+        // Compare without lowercasing the whole content: a pasted document can
+        // be megabytes, and this runs for every phrase on every keystroke.
         var best = 0
-        if !title.isEmpty {
-            if title.hasPrefix(query.text) {
+        if !phrase.title.isEmpty {
+            if contains(phrase.title, query.text, anchored: true) {
                 best = max(best, 120)
-            } else if title.contains(query.text) {
+            } else if contains(phrase.title, query.text) {
                 best = max(best, 100)
             }
         }
-        if content.hasPrefix(query.text) {
+        if contains(phrase.content, query.text, anchored: true) {
             best = max(best, 90)
-        } else if content.contains(query.text) {
+        } else if contains(phrase.content, query.text) {
             best = max(best, 80)
         }
-        if !group.isEmpty && group.contains(query.text) { best = max(best, 40) }
+        if let group = phrase.group, !group.isEmpty, contains(group, query.text) {
+            best = max(best, 40)
+        }
 
         // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).
-        if query.isLatin && !query.compact.isEmpty {
-            let index = pinyinIndex(for: phrase.title + " " + phrase.content)
+        // Skip when a substring match already outranks anything pinyin can add.
+        if query.isLatin && !query.compact.isEmpty && best < 30 {
+            let index = pinyinIndex(for: pinyinSource(for: phrase))
             if isSubsequence(query.compact, of: index.full) { best = max(best, 30) }
             if isSubsequence(query.compact, of: index.initials) { best = max(best, 25) }
         }
         return best > 0 ? best : nil
+    }
+
+    private static func contains(_ text: String, _ query: String, anchored: Bool = false) -> Bool {
+        var options: String.CompareOptions = [.caseInsensitive]
+        if anchored { options.insert(.anchored) }
+        return text.range(of: query, options: options) != nil
+    }
+
+    /// Pinyin only needs a bounded prefix; transforming an entire pasted
+    /// document would dominate every search. Substring search still sees all.
+    private static func pinyinSource(for phrase: Phrase) -> String {
+        String(phrase.title.prefix(200)) + " " + String(phrase.content.prefix(200))
     }
 
     static func pinyinIndex(for text: String) -> (full: String, initials: String) {

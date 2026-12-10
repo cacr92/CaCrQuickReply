@@ -422,9 +422,11 @@ struct ManagerView: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text.highlighted(phrase.displayTitle, query: viewModel.searchText)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
+                    Text.highlighted(
+                        TextPreview.singleLine(phrase.displayTitle), query: viewModel.searchText
+                    )
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
                     if phrase.isFavorite {
                         Image(systemName: "star.fill")
                             .font(.caption2)
@@ -433,7 +435,7 @@ struct ManagerView: View {
                 }
                 if !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle {
                     Text.highlighted(
-                        phrase.displayContent.replacingOccurrences(of: "\n", with: " "),
+                        TextPreview.singleLine(phrase.displayContent),
                         query: viewModel.searchText
                     )
                     .font(.caption)

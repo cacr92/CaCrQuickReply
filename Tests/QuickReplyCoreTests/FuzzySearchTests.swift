@@ -63,4 +63,14 @@ struct FuzzySearchTests {
         let score = try #require(FuzzySearch.score(query: "gzhb", phrase: phrase))
         #expect(score == 30)  // initials are a subsequence of the full pinyin
     }
+
+    @Test func longContentStillMatchesBeyondThePinyinPrefix() {
+        let phrase = Phrase(content: String(repeating: "a", count: 5_000) + "needle")
+        #expect(FuzzySearch.score(query: "needle", phrase: phrase) != nil)
+    }
+
+    @Test func longTitleStillMatchesCaseInsensitively() {
+        let phrase = Phrase(title: String(repeating: "A", count: 5_000) + "Needle")
+        #expect(FuzzySearch.score(query: "needle", phrase: phrase) == 100)
+    }
 }

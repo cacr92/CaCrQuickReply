@@ -36,7 +36,7 @@ public enum ExcelImporter {
         case content
     }
 
-    private static let maxFileSize = 20 * 1024 * 1024
+    public static let maxFileSize = 20 * 1024 * 1024
 
     public static func parse(data: Data) throws -> ExcelImportResult {
         guard data.count <= maxFileSize else { throw ExcelImportError.tooLarge }

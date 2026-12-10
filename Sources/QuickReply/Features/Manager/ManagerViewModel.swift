@@ -487,9 +487,20 @@ final class ManagerViewModel: ObservableObject {
 
     @discardableResult
     func importFile(at url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard ext != "xls" else {
+            statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
+            return false
+        }
         do {
-            let data = try Data(contentsOf: url)
-            switch url.pathExtension.lowercased() {
+            // Check the size before reading; ExcelImporter's own cap runs too late.
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            if let size, size > ExcelImporter.maxFileSize {
+                statusMessage = "文件超过 \(ExcelImporter.maxFileSize / 1024 / 1024) MB，请拆分后重试"
+                return false
+            }
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            switch ext {
             case "json":
                 let added = try store.importJSON(data)
                 statusMessage = "已导入 \(added) 条短语"
@@ -497,9 +508,6 @@ final class ManagerViewModel: ObservableObject {
                 let result = try ExcelImporter.parse(data: data)
                 let summary = store.importUnique(result.phrases)
                 statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
-            case "xls":
-                statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
-                return false
             default:
                 let added = store.importLines(String(decoding: data, as: UTF8.self))
                 statusMessage = "已导入 \(added) 条短语"

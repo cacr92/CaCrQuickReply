@@ -611,6 +611,21 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage == "没有新增短语（5 条已存在）")
     }
 
+    @Test func importRejectsOversizedFileBeforeReading() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("oversized-\(UUID().uuidString).xlsx")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(ExcelImporter.maxFileSize + 1))
+        try handle.close()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let (viewModel, _) = try makeViewModel()
+
+        #expect(viewModel.importFile(at: url) == false)
+        #expect(viewModel.statusMessage.contains("超过 20 MB"))
+    }
+
     @Test func importRejectsLegacyXLS() throws {
         let (viewModel, store) = try makeViewModel()
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("old.xls")

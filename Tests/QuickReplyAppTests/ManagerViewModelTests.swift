@@ -515,6 +515,19 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == work.id)
     }
 
+    @Test func switchingFilterClearsBatchSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        let ungrouped = store.addNew(title: "a")
+        let work = store.addNew(title: "b", group: "工作")
+        viewModel.isBatchMode = true
+        viewModel.batchSelection = [ungrouped.id, work.id]
+
+        viewModel.switchFilter(.group("工作"))
+
+        #expect(viewModel.batchSelection.isEmpty)
+        #expect(viewModel.isBatchMode)
+    }
+
     @Test func cachedVisiblePhrasesRefreshWhenStoreChanges() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "A")

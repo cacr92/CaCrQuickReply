@@ -31,7 +31,13 @@ enum ManagerSort: String, CaseIterable, Identifiable {
 
 final class ManagerViewModel: ObservableObject {
     @Published var searchText = "" { didSet { visibleCache = nil } }
-    @Published var filter: ManagerFilter = .all { didSet { visibleCache = nil } }
+    @Published var filter: ManagerFilter = .all {
+        didSet {
+            visibleCache = nil
+            // Bulk actions must never reach rows the new filter hides.
+            batchSelection.removeAll()
+        }
+    }
     @Published var sort: ManagerSort = .manual { didSet { visibleCache = nil } }
     @Published var selectedId: UUID?
     @Published var editing: Phrase? {

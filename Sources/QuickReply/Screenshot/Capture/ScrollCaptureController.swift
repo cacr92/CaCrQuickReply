@@ -185,6 +185,15 @@ public final class ScrollCaptureController: @unchecked Sendable {
         return max(1, min(maxHeight, maxPixels / width))
     }
 
+    /// Never fall back to another display: stitching frames from the wrong
+    /// screen would produce a long image of content the user never selected.
+    static func displayID(
+        _ requested: CGDirectDisplayID,
+        from available: [CGDirectDisplayID]
+    ) -> CGDirectDisplayID? {
+        available.contains(requested) ? requested : nil
+    }
+
     // MARK: - Frame Capture
 
     private func captureFrame() async -> CGImage? {
@@ -194,9 +203,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     false, onScreenWindowsOnly: true
                 )
                 guard
-                    let display = content.displays.first(where: {
-                        $0.displayID == config.displayID
-                    }) ?? content.displays.first
+                    let selectedID = Self.displayID(
+                        config.displayID, from: content.displays.map(\.displayID)),
+                    let display = content.displays.first(where: { $0.displayID == selectedID })
                 else {
                     return nil
                 }

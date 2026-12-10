@@ -21,6 +21,12 @@ struct ScrollStitcherTests {
         #expect(config.maxPixelCount == 48_000_000)
     }
 
+    @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
+        #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
+        #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)
+        #expect(ScrollCaptureController.displayID(2, from: []) == nil)
+    }
+
     @Test func repeatedAlignmentFailuresAskForRebase() {
         var counter = AlignmentFailureCounter()
         #expect(counter.recordFailure() == false)

@@ -108,6 +108,9 @@ final class ScreenshotCoordinator {
     }
 
     private func ensurePermission() -> Bool {
+        // UI tests must never touch TCC: they get a synthetic capture and no
+        // permission alert, so an unattended run never waits on a system dialog.
+        if UITestMode.isActive() { return true }
         let granted = ScreenshotPermission.ensure(
             hasAccess: { ScreenshotService.hasScreenRecordingPermission() },
             requestAccess: { ScreenshotService.requestScreenRecordingPermission() }
@@ -140,7 +143,9 @@ final class ScreenshotCoordinator {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "好")
-        NSApp.activate()
+        // Plain `NSApp.activate()` does not activate a background accessory app
+        // on macOS 14+, which left the alert's mouse clicks ignored.
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         alert.runModal()
     }
 }

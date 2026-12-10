@@ -74,8 +74,14 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        NSApp.activate()
+        // `NSApp.activate()` no longer activates a background accessory app on
+        // macOS 14+: the window stays non-key, so its toolbar ignores the first
+        // click and Esc cannot close it. Bare activation is not enough here;
+        // `activateAllWindows` also raises other app windows, which is the
+        // price of a usable editor and only happens after a capture.
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         window.makeKeyAndOrderFront(nil)
+        window.makeKey()
         window.makeFirstResponder(canvas)
     }
 
@@ -94,6 +100,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func copyToPasteboard() {
+        canvas.commitTextEditing()
         guard let rendered = render() else {
             presentRenderError()
             return
@@ -103,6 +110,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func save() {
+        canvas.commitTextEditing()
         guard let rendered = render() else {
             presentRenderError()
             return

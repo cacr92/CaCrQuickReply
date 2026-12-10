@@ -100,10 +100,36 @@ enum ScreenshotService {
     }
 
     static func capture(_ selection: ScreenshotSelection) async throws -> CGImage {
-        try await ScreenCaptureService.captureArea(
+        // ScreenCaptureKit would raise the system screen-recording consent
+        // dialog on every unattended UI-test run. A synthetic frame keeps the
+        // whole overlay → copy/edit flow testable without TCC.
+        if UITestMode.isActive() { return try syntheticImage(size: selection.pixelSize) }
+        return try await ScreenCaptureService.captureArea(
             rect: selection.rect,
             displayID: selection.displayID
         )
+    }
+
+    private static func syntheticImage(size: CGSize) throws -> CGImage {
+        let width = max(1, Int(size.width.rounded()))
+        let height = max(1, Int(size.height.rounded()))
+        guard
+            let ctx = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { throw ScreenshotError.encodingFailed }
+        ctx.setFillColor(CGColor(gray: 0.82, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(gray: 0.55, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: max(1, height / 3)))
+        guard let image = ctx.makeImage() else { throw ScreenshotError.encodingFailed }
+        return image
     }
 
     @discardableResult

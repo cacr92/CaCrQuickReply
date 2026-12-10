@@ -133,7 +133,7 @@ swift format --in-place --recursive Sources Tests UITests
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，失败时调用 `CGRequestScreenCaptureAccess()` 并**以它的返回值为准**（已授权时直接返回 true、不弹框；preflight 可能滞后），仍拒绝再引导去系统设置（授权后需重启应用），不得静默失败。
 7. 长截图固定用 `ScrollMode.manual`：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
-8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即选中该窗口并显示快捷标注栏）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
+8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即选中该窗口并显示快捷标注栏）、文字标注在点击处**内联输入**（所见即所得，回车提交、Esc 取消，不弹输入框）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
 
 ## 代码约定
 
@@ -177,7 +177,7 @@ swift format --in-place --recursive Sources Tests UITests
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
 - **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/CaCrQuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
 - **XCUITest 层隔离规则**：只启动由 `UITests/project.yml` 构建的测试版 App（独立 bundle id `com.cacr92.quickreply.uitest`），`QUICKREPLY_SUPPORT_DIR` 必须指向一次性临时目录；不得启动/终止/替换正在运行的正式实例（bundle id 不同，LaunchServices 不会互相影响）；测试前快照真实剪贴板并在测试结束恢复；不得读写真实数据目录。
-- **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图需要给测试版 App 授予**屏幕录制**权限；未授权时 XCUITest 断言菜单入口与设置页快捷键录制器存在，授权后同一套用例必须全自动跑通真实截图/长截图/标注复制路径。**授权是一次性人工步骤，不是跳过测试的理由**。
+- **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图在 `UITestMode` 下完全不触碰 TCC：`ensurePermission` 直接放行、`WindowDetector` 跳过 `SCShareableContent`、`ScreenshotService.capture` 返回合成图，所以截图浮层/快捷栏/编辑器/标注复制的 XCUITest 无需**屏幕录制**权限即可全自动跑通，也不会弹出系统授权框（真实截图/长截图走单元测试与人工验证）。**授权是一次性人工步骤，不是跳过测试的理由**。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
 - 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。CI 仅在版本号变化（或手动触发）时运行 `./Scripts/check.sh --coverage`，普通推送只做版本比较。
@@ -219,7 +219,7 @@ swift format --in-place --recursive Sources Tests UITests
 - **TCC preflight 会滞后**：`CGPreflight…Access()` 可能在实际已授权时返回 false。必须以 `CGRequest…Access()` 的返回值为准（已授权时直接返回 true、不弹框）；忽略返回值会让用户每次都被要求重新授权（截图与填入都踩过）。`UITestMode` 下禁止发起真实 TCC 请求，测试断言引导路径。
 - **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「CaCrQuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
 - **应用级主题用 `NSApp.appearance`**：一个赋值覆盖所有窗口/面板，这是系统机制；不要逐窗口传 `NSAppearance` 另造主题管线。用户说「主题」默认指整个应用（曾只做截图主题被纠正）。`NSColor.cgColor` 会把动态色固化，layer 背景必须在 `viewDidChangeEffectiveAppearance` 或 `draw` 时重新解析。
-- **XCUITest 拖动浮层内自定义控件**：对无边框浮层里的自定义 AX 元素直接 `press(forDuration:thenDragTo:)` 会被当成 ScrollView 而失败（`Failed to swipe ... Descendants matching type ScrollView -> Group`）。用浮层 `coordinate(withNormalizedOffset:)` 按控件 frame 换算起点再拖。
+- **XCUITest 拖动浮层内自定义控件**：对无边框浮层里的自定义 AX 元素直接 `press(forDuration:thenDragTo:)` 会被当成 ScrollView 而失败（`Failed to swipe ... Descendants matching type ScrollView -> Group`）；macOS 27 上它甚至一个事件都不投递。用 `coordinate(withNormalizedOffset:)` 算好起点，改用 `click(forDuration:thenDragTo:)`（仓库里拖拽排序的写法）。
 - **SourceKit/LSP 诊断有索引延迟**：刚改完代码常报「no member / cannot convert」等假错误；以 `swift build`、`swift test` 的结果为准，不要为假诊断回退正确改动。
 - **难复现缺陷先建 feedback loop**：按 `diagnosing-bugs` 技能执行；改 UI/主题后按 `apple-design`、`swiftui-specialist` 的检查清单自查。
 

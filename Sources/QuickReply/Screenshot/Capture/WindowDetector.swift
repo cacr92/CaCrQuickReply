@@ -80,6 +80,9 @@ enum WindowDetector {
     }
 
     static func windows() async -> [DetectedWindow] {
+        // SCShareableContent raises the system screen-recording prompt when the
+        // grant is missing; UI tests run without TCC, so they skip suggestions.
+        guard !UITestMode.isActive() else { return [] }
         guard
             let content = try? await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: true)

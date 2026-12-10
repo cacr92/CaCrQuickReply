@@ -94,8 +94,8 @@ final class CaptureOverlayController {
             return
         }
 
-        // The overlay panels become key without activating the app, so the
-        // keyboard works even when a global hotkey starts the capture.
+        // The overlay panels become key by themselves, so Esc/Return work even
+        // when a global hotkey starts the capture while the app is inactive.
         for window in windows {
             window.orderFrontRegardless()
         }
@@ -189,7 +189,7 @@ final class CaptureOverlayView: NSView {
 
     private let screenFrame: CGRect
     private let scale: CGFloat
-    private let quickBarModel = CaptureQuickBarModel()
+    let quickBarModel = CaptureQuickBarModel()
     private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
 
     private enum DragMode {
@@ -205,9 +205,18 @@ final class CaptureOverlayView: NSView {
     private var selection: CGRect = .zero
     private var hoverRect: CGRect?
     private var draft: (any AnnotationObject)?
-    private var annotations: [any AnnotationObject] = []
+    private(set) var annotations: [any AnnotationObject] = []
     /// Region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
+
+    /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
+    private var textEditor: NSTextField?
+    private var textEditorViewOrigin: CGPoint = .zero
+    private var isFinishingText = false
+
+    var isEditingText: Bool { textEditor != nil }
+    /// Test seam: the inline field, so tests can type and commit without events.
+    var textEditorField: NSTextField? { textEditor }
 
     init(screenFrame: CGRect, scale: CGFloat) {
         self.screenFrame = screenFrame
@@ -216,11 +225,18 @@ final class CaptureOverlayView: NSView {
         setAccessibilityIdentifier("captureOverlay")
         addSubview(quickBar)
         quickBar.isHidden = true
-        quickBar.onCopy = { [weak self] in self?.copyWithAnnotations() }
+        quickBar.onCopy = { [weak self] in
+            self?.commitTextEditing()
+            self?.copyWithAnnotations()
+        }
         quickBar.onClose = { [weak self] in self?.onCancel?() }
-        quickBar.onEdit = { [weak self] in self?.openEditor() }
+        quickBar.onEdit = { [weak self] in
+            self?.commitTextEditing()
+            self?.openEditor()
+        }
         quickBar.onUndo = { [weak self] in
             guard let self else { return }
+            self.commitTextEditing()
             if !self.annotations.isEmpty { self.annotations.removeLast() }
             self.quickBarModel.canUndo = !self.annotations.isEmpty
             self.quickBar.refresh()
@@ -228,6 +244,7 @@ final class CaptureOverlayView: NSView {
         }
         quickBar.onToolSelected = { [weak self] tool in
             guard let self else { return }
+            self.commitTextEditing()
             self.quickBarModel.select(tool)
             self.repaintSelection()
         }
@@ -481,6 +498,7 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        commitTextEditing()
         let point = convert(event.locationInWindow, from: nil)
 
         // Double-click inside an existing selection confirms it.
@@ -496,7 +514,7 @@ final class CaptureOverlayView: NSView {
             selection.width >= 8, selection.height >= 8, selection.contains(point)
         {
             if tool == .text {
-                promptForText(at: point)
+                beginTextEditing(at: point)
                 return
             }
             dragMode = .annotating
@@ -622,6 +640,8 @@ final class CaptureOverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // The inline field owns Return/Esc while the user is typing.
+        guard !isEditingText else { return super.keyDown(with: event) }
         switch CaptureOverlayKey.action(forKeyCode: event.keyCode) {
         case .cancel:
             onCancel?()
@@ -676,31 +696,91 @@ final class CaptureOverlayView: NSView {
         )
     }
 
-    private func promptForText(at point: CGPoint) {
-        let alert = NSAlert()
-        alert.messageText = "添加文字"
-        alert.informativeText = "输入要标注的文字"
-        alert.addButton(withTitle: "添加")
-        alert.addButton(withTitle: "取消")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        // The overlay lives at screen-saver level; a normal-level alert would
-        // open behind it and look like a hang.
-        alert.window.level = .screenSaver
-        NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+    /// Shows an editable field at the clicked spot in the final style, so the
+    /// text is typed directly on the image. A modal alert at this window level
+    /// sat under the screen-saver overlay and ignored mouse clicks.
+    func beginTextEditing(at point: CGPoint) {
+        commitTextEditing()
+        guard selection.width >= 8, selection.height >= 8 else { return }
+
+        let fontSize = AnnotationCanvasView.textFontSize
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        let height = ceil(font.ascender - font.descender + font.leading)
+        let width = max(40, min(240, bounds.maxX - point.x))
+        let field = NSTextField(frame: CGRect(x: point.x, y: point.y, width: width, height: height))
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.textColor = quickBarModel.style.color.nsColor
+            .withAlphaComponent(quickBarModel.style.opacity)
+        field.delegate = self
+        field.setAccessibilityIdentifier("annotationTextEditor")
+        addSubview(field)
+
+        textEditor = field
+        textEditorViewOrigin = point
+        window?.makeFirstResponder(field)
+    }
+
+    /// Commits the inline text as an annotation; empty input is discarded.
+    func commitTextEditing() {
+        guard !isFinishingText, let field = textEditor else { return }
+        isFinishingText = true
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let origin = pixelPoint(textEditorViewOrigin)
+        textEditor = nil
+        window?.makeFirstResponder(self)
+        field.removeFromSuperview()
+        isFinishingText = false
+
+        guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
         annotations.append(
             TextObject(
                 text: text,
-                origin: pixelPoint(point),
-                fontSize: 28 * scale,
+                origin: origin,
+                fontSize: AnnotationCanvasView.textFontSize * scale,
                 style: quickBarModel.style
             )
         )
         syncUndoState()
         repaintSelection()
+    }
+
+    /// Drops the inline text, leaving the annotations untouched.
+    func cancelTextEditing() {
+        guard !isFinishingText, let field = textEditor else { return }
+        isFinishingText = true
+        textEditor = nil
+        window?.makeFirstResponder(self)
+        field.removeFromSuperview()
+        isFinishingText = false
+    }
+
+    /// Test seam: types into the inline field, as the field editor would.
+    func setTextEditingValue(_ text: String) {
+        textEditor?.stringValue = text
+    }
+}
+
+extension CaptureOverlayView: NSTextFieldDelegate {
+    func control(
+        _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
+    ) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commitTextEditing()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancelTextEditing()
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        commitTextEditing()
     }
 }

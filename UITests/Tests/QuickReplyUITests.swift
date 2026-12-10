@@ -349,6 +349,24 @@ final class QuickReplyUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// Opens the capture overlay from the status menu; UI-test mode stubs the
+    /// capture and permission gate, so no TCC dialog can block this.
+    private func openCaptureOverlay() -> XCUIElement {
+        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 10), "screenshot overlay should open")
+        return overlay
+    }
+
+    /// Drags out a region in the middle of the overlay so the quick bar shows.
+    /// `press(forDuration:thenDragTo:)` posts no events here (macOS 27); the
+    /// click-and-drag variant is the one that reaches the borderless overlay.
+    private func dragSelection(in overlay: XCUIElement) {
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)).click(
+            forDuration: 0.1,
+            thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    }
+
     /// A peek list row carrying `title` in its accessibility label.
     private func peekEntry(_ title: String) -> XCUIElement {
         app.descendants(matching: .any).matching(
@@ -461,8 +479,7 @@ final class QuickReplyUITests: XCTestCase {
         statusMenuItem("manageClicked", name: "manager").click()
     }
 
-    /// Screenshot capture itself needs Screen Recording TCC, which the UI-test
-    /// build cannot grant itself; the menu entry is the automatable boundary.
+    /// Both screenshot entries must be listed in the status menu.
     func testStatusMenuListsScreenshotEntries() {
         XCTAssertTrue(
             statusMenuItem("captureAreaClicked", name: "screenshot").exists,
@@ -475,31 +492,11 @@ final class QuickReplyUITests: XCTestCase {
         dismissStatusMenu()
     }
 
-    /// Screen Recording is a TCC boundary the test build cannot grant itself:
-    /// without it the entry must guide the user; with it the overlay must open
-    /// and right-click must cancel (Esc is no longer the only way out).
-    func testScreenshotEntryOpensOverlayOrGuidesForPermission() {
-        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+    /// The entry must open the overlay (UI-test mode stubs TCC and capture),
+    /// and right-click must cancel it (Esc is not the only way out).
+    func testScreenshotEntryOpensOverlayAndRightClickCancels() {
+        let overlay = openCaptureOverlay()
 
-        let overlay = app.descendants(matching: .any)["captureOverlay"]
-        let guide = app.dialogs.firstMatch
-        // Asking TCC can block the app's main thread for a while before either
-        // the overlay or our guide shows, so poll instead of a single wait.
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, !overlay.exists, !guide.exists {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        }
-        XCTAssertTrue(
-            overlay.exists || guide.exists,
-            "screenshot entry should open the overlay or the permission guide")
-
-        if guide.exists {
-            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
-            guide.buttons["稍后"].click()
-            return
-        }
-
-        // Right-click anywhere on the overlay cancels the capture.
         overlay.rightClick()
         XCTAssertFalse(
             overlay.waitForExistence(timeout: 3), "right click should cancel the capture overlay")
@@ -511,23 +508,8 @@ final class QuickReplyUITests: XCTestCase {
         let saved = snapshotPasteboard()
         defer { restorePasteboard(saved) }
 
-        statusMenuItem("captureAreaClicked", name: "screenshot").click()
-        let overlay = app.descendants(matching: .any)["captureOverlay"]
-        let guide = app.dialogs.firstMatch
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, !overlay.exists, !guide.exists {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        }
-        if guide.exists {
-            // Same TCC boundary as the entry test: assert the guide, not silence.
-            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
-            guide.buttons["稍后"].click()
-            return
-        }
-        XCTAssertTrue(overlay.exists, "screenshot overlay should open with permission granted")
-
-        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
-            .press(forDuration: 0.2, thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
 
         let copy = app.buttons["copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "quick bar should appear under the selection")
@@ -546,23 +528,8 @@ final class QuickReplyUITests: XCTestCase {
     /// The floating quick bar must be movable so it cannot block the region
     /// behind it while the selection is being adjusted.
     func testScreenshotQuickBarCanBeDragged() {
-        statusMenuItem("captureAreaClicked", name: "screenshot").click()
-        let overlay = app.descendants(matching: .any)["captureOverlay"]
-        let guide = app.dialogs.firstMatch
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, !overlay.exists, !guide.exists {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        }
-        if guide.exists {
-            // Same TCC boundary as the entry test: assert the guide, not silence.
-            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
-            guide.buttons["稍后"].click()
-            return
-        }
-        XCTAssertTrue(overlay.exists, "screenshot overlay should open with permission granted")
-
-        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
-            .press(forDuration: 0.2, thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
 
         let handle = app.descendants(matching: .any)["quickBarDragHandle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "quick bar should offer a drag handle")
@@ -574,11 +541,92 @@ final class QuickReplyUITests: XCTestCase {
             dx: (handle.frame.midX - overlayFrame.minX) / overlayFrame.width,
             dy: (handle.frame.midY - overlayFrame.minY) / overlayFrame.height)
         let start = overlay.coordinate(withNormalizedOffset: origin)
-        start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 120, dy: 50)))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 120, dy: 50)))
         XCTAssertNotEqual(
             handle.frame.origin, before.origin, "dragging the handle should move the quick bar")
 
         overlay.rightClick()
+    }
+
+    /// The quick bar's close button must dismiss the overlay, and UI-test mode
+    /// must never raise a screen-recording permission dialog.
+    func testScreenshotQuickBarCloseButtonCancels() {
+        let overlay = openCaptureOverlay()
+        // `dialogs` also matches the overlay's own AX Dialog, so check the guide.
+        XCTAssertFalse(app.staticTexts["需要“屏幕录制”权限"].exists, "UI tests must not raise a TCC dialog")
+
+        dragSelection(in: overlay)
+        let close = app.buttons["close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "quick bar should appear")
+        close.click()
+        XCTAssertFalse(overlay.waitForExistence(timeout: 3), "close must dismiss the overlay")
+    }
+
+    /// The text tool types directly on the image at the click point; the old
+    /// modal alert could not be clicked above the screen-level overlay.
+    func testScreenshotTextToolShowsInlineEditor() {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+
+        let text = app.buttons["text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.click()
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).click()
+
+        XCTAssertTrue(
+            app.textFields["annotationTextEditor"].waitForExistence(timeout: 5),
+            "the text tool should place an inline editor at the click point")
+        XCTAssertFalse(
+            app.staticTexts["需要“屏幕录制”权限"].exists, "text input must not open a modal dialog")
+
+        overlay.rightClick()
+        XCTAssertFalse(overlay.waitForExistence(timeout: 3))
+    }
+
+    /// The annotation editor must be usable right after capture: its toolbar
+    /// and close button must respond (a background app used to open it non-key).
+    func testScreenshotEditorOpensAndClosesFromItsToolbar() {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "quick bar should offer the editor")
+        edit.click()
+
+        let window = app.windows["CaCrQuickReply · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
+        let close = window.buttons["关闭"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "editor toolbar should offer close")
+        close.click()
+        XCTAssertFalse(window.waitForExistence(timeout: 3), "close must dismiss the editor")
+    }
+
+    /// A capture started by the global hotkey runs while the app is in the
+    /// background; its quick bar must still take clicks, and its close button
+    /// and Escape must dismiss the overlay.
+    func testScreenshotHotkeyOverlayCancelsFromQuickBarAndEscape() throws {
+        try XCTSkipUnless(
+            CGPreflightPostEventAccess(),
+            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 10), "the screenshot hotkey should open the overlay")
+        dragSelection(in: overlay)
+        let close = app.buttons["close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "quick bar should appear")
+        close.click()
+        XCTAssertFalse(
+            overlay.waitForExistence(timeout: 3),
+            "the quick bar's close button must dismiss a hotkey-started capture")
+
+        // Second round: Escape alone must cancel.
+        postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+        XCTAssertTrue(overlay.waitForExistence(timeout: 10))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(
+            overlay.waitForExistence(timeout: 3),
+            "Escape must dismiss a hotkey-started capture")
     }
 
     /// Sparkle's update window is a system boundary; the entry is the automatable part.

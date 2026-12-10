@@ -10,6 +10,7 @@ final class AnnotationCanvasView: NSView {
 
     var tool: AnnotationTool = .select {
         didSet {
+            commitTextEditing()
             draft = nil
             window?.invalidateCursorRects(for: self)
         }
@@ -26,6 +27,17 @@ final class AnnotationCanvasView: NSView {
     private var lastDragPoint: CGPoint?
     /// View region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
+
+    /// Inline text entry shown where the user clicked, so what they type is what
+    /// the annotation renders. A modal alert cannot appear above the screen-level
+    /// capture overlay and swallows mouse clicks.
+    private var textEditor: NSTextField?
+    private var textEditorImageOrigin: CGPoint = .zero
+    private var isFinishingText = false
+
+    var isEditingText: Bool { textEditor != nil }
+    /// Test seam: the inline field, so tests can type and commit without events.
+    var textEditorField: NSTextField? { textEditor }
 
     var imageSize: CGSize {
         CGSize(width: sourceImage.width, height: sourceImage.height)
@@ -136,6 +148,7 @@ final class AnnotationCanvasView: NSView {
     // MARK: - Interaction
 
     override func mouseDown(with event: NSEvent) {
+        commitTextEditing()
         window?.makeFirstResponder(self)
         let point = imagePoint(for: event)
 
@@ -151,7 +164,7 @@ final class AnnotationCanvasView: NSView {
             }
             repaint(image: document.selectedObject?.bounds ?? .zero)
         case .text:
-            promptForText(at: point)
+            beginTextEditing(at: point)
         default:
             dragStart = point
             draft = makeObject(from: point, to: point)
@@ -182,6 +195,12 @@ final class AnnotationCanvasView: NSView {
         }
     }
 
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        // The field is placed in view space; commit before the image rescales.
+        commitTextEditing()
+    }
+
     override func mouseUp(with event: NSEvent) {
         if let draft, isMeaningful(draft) {
             document.addObject(draft)
@@ -197,7 +216,9 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command),
+        // While typing, ⌘C/⌘S/⌘Z belong to the text editor, not the canvas.
+        guard !isEditingText,
+            event.modifierFlags.contains(.command),
             let key = event.charactersIgnoringModifiers?.lowercased()
         else {
             return super.performKeyEquivalent(with: event)
@@ -291,22 +312,93 @@ final class AnnotationCanvasView: NSView {
         return bounds.width >= 1 || bounds.height >= 1
     }
 
-    private func promptForText(at point: CGPoint) {
-        let alert = NSAlert()
-        alert.messageText = "添加文字"
-        alert.informativeText = "输入要标注的文字"
-        alert.addButton(withTitle: "添加")
-        alert.addButton(withTitle: "取消")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+    /// Text annotations are drawn at this size in image pixels (see `TextObject`).
+    static let textFontSize: CGFloat = 28
+
+    /// Shows an editable text field at the clicked spot, in the final style, so
+    /// the user types directly on the image instead of into a modal dialog.
+    func beginTextEditing(at point: CGPoint) {
+        commitTextEditing()
+        let rect = imageRect
+        guard rect.width > 0, rect.height > 0 else { return }
+
+        let displayScale = rect.width / imageSize.width
+        let fontSize = Self.textFontSize * displayScale
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        let origin = CGPoint(
+            x: rect.minX + point.x * displayScale,
+            y: rect.minY + point.y * displayScale
+        )
+        let height = ceil(font.ascender - font.descender + font.leading)
+        let width = max(40, min(240, rect.maxX - origin.x))
+        let field = NSTextField(frame: CGRect(x: origin.x, y: origin.y, width: width, height: height))
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.textColor = currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity)
+        field.delegate = self
+        field.setAccessibilityIdentifier("annotationTextEditor")
+        addSubview(field)
+
+        textEditor = field
+        textEditorImageOrigin = point
+        window?.makeFirstResponder(field)
+    }
+
+    /// Commits the inline text as an annotation; empty input is discarded.
+    func commitTextEditing() {
+        guard !isFinishingText, let field = textEditor else { return }
+        isFinishingText = true
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let origin = textEditorImageOrigin
+        textEditor = nil
+        window?.makeFirstResponder(self)
+        field.removeFromSuperview()
+        isFinishingText = false
+
         guard !text.isEmpty else { return }
         document.addObject(
-            TextObject(text: text, origin: point, fontSize: 28, style: currentStyle)
+            TextObject(text: text, origin: origin, fontSize: Self.textFontSize, style: currentStyle)
         )
         onDocumentChanged?()
         needsDisplay = true
+    }
+
+    /// Drops the inline text, leaving the document untouched.
+    func cancelTextEditing() {
+        guard !isFinishingText, let field = textEditor else { return }
+        isFinishingText = true
+        textEditor = nil
+        window?.makeFirstResponder(self)
+        field.removeFromSuperview()
+        isFinishingText = false
+    }
+
+    /// Test seam: types into the inline field, as the field editor would.
+    func setTextEditingValue(_ text: String) {
+        textEditor?.stringValue = text
+    }
+}
+
+extension AnnotationCanvasView: NSTextFieldDelegate {
+    func control(
+        _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
+    ) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commitTextEditing()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancelTextEditing()
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        commitTextEditing()
     }
 }

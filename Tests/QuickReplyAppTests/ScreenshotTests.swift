@@ -165,6 +165,53 @@ struct ScreenshotTests {
         #expect(canvas.makeObject(from: start, to: end) == nil)
     }
 
+    @Test func canvasTextToolEditsInlineAndCommitsAtTheClickPoint() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        canvas.tool = .text
+
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        let field = try #require(canvas.textEditorField)
+        #expect(canvas.isEditingText)
+        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize)
+        #expect(field.textColor == canvas.currentStyle.color.nsColor)
+
+        canvas.setTextEditingValue("所见即所得")
+        // Return commits through the field's delegate, exactly as typing does.
+        let handled = canvas.control(
+            field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        #expect(handled)
+
+        #expect(!canvas.isEditingText)
+        #expect(canvas.textEditorField == nil)
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(text.text == "所见即所得")
+        #expect(text.origin == CGPoint(x: 20, y: 30))
+        #expect(text.fontSize == AnnotationCanvasView.textFontSize)
+    }
+
+    @Test func canvasEscapeCancelsInlineText() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        canvas.tool = .text
+
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        let field = try #require(canvas.textEditorField)
+        canvas.setTextEditingValue("discard")
+        let handled = canvas.control(
+            field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+        #expect(handled)
+
+        #expect(!canvas.isEditingText)
+        #expect(canvas.document.objects.isEmpty)
+    }
+
     @Test func canvasRendersOffscreen() {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

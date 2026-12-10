@@ -169,8 +169,69 @@ struct CaptureOverlayTests {
         let model = CaptureQuickBarModel()
         #expect(model.makeObject(from: .zero, to: CGPoint(x: 10, y: 10)) == nil)
         model.select(.text)
-        // Text needs a prompt, not a drag.
+        // Text is placed by the inline editor, not a drag.
         #expect(model.makeObject(from: .zero, to: CGPoint(x: 10, y: 10)) == nil)
+    }
+
+    // MARK: - Inline text
+
+    @Test func textToolEditsInlineAndCommitsAtTheClickPoint() throws {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.text)
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        let field = try #require(overlay.textEditorField)
+        #expect(overlay.isEditingText)
+        // What the field shows must match the final render: same size and colour.
+        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize)
+        #expect(field.textColor == overlay.quickBarModel.style.color.nsColor)
+
+        overlay.setTextEditingValue("  标注  ")
+        overlay.commitTextEditing()
+
+        #expect(!overlay.isEditingText)
+        #expect(overlay.textEditorField == nil)
+        let text = try #require(overlay.annotations.first as? TextObject)
+        #expect(text.text == "标注")
+        // The overlay is 2x; (200,150) in view space is (200,100) in pixels.
+        #expect(text.origin == CGPoint(x: 200, y: 100))
+        #expect(text.fontSize == AnnotationCanvasView.textFontSize * 2)
+        window.contentView = nil
+    }
+
+    @Test func escapeCancelsInlineTextWithoutAddingAnAnnotation() {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        overlay.setTextEditingValue("discard")
+        overlay.cancelTextEditing()
+
+        #expect(!overlay.isEditingText)
+        #expect(overlay.annotations.isEmpty)
+        window.contentView = nil
+    }
+
+    @Test func emptyInlineTextIsDiscarded() {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        overlay.setTextEditingValue("   ")
+        overlay.commitTextEditing()
+
+        #expect(overlay.annotations.isEmpty)
+        window.contentView = nil
     }
 
     // MARK: - Quick bar view

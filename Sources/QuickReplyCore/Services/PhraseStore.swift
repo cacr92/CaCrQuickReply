@@ -15,6 +15,9 @@ public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
     /// Set when the data file could not be decoded and a `.corrupt` copy was kept.
     public private(set) var recoveryNotice: String?
+    /// Set when the latest write failed; phrases stay in memory but are not
+    /// durable, so the UI must not claim a successful save.
+    @Published public private(set) var saveError: String?
 
     public let fileURL: URL
     /// Last day a backup was attempted; `save()` runs on every keystroke, so
@@ -369,36 +372,54 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
-    public func save() {
+    @discardableResult
+    public func save() -> Bool {
         do {
             let data = try Self.encoder.encode(phrases)
             try data.write(to: fileURL, options: .atomic)
+            saveError = nil
             createDailyBackupIfNeeded()
+            return true
         } catch {
+            saveError = "保存失败：\(error.localizedDescription)"
             NSLog("PhraseStore save failed: \(error)")
+            return false
         }
     }
 
     private func createDailyBackupIfNeeded() {
         let day = Calendar.current.startOfDay(for: Date())
         guard lastBackupDay != day else { return }
-        lastBackupDay = day
-        createDailyBackup()
+        // Only remember the day once the snapshot really exists; otherwise a
+        // transient failure would suppress backups until tomorrow.
+        if createDailyBackup() {
+            lastBackupDay = day
+        }
     }
 
     /// Keeps one snapshot per day, retaining the newest `keep` files.
-    public func createDailyBackup(now: Date = Date(), keep: Int = 7) {
+    /// Returns false when the snapshot could not be written.
+    @discardableResult
+    public func createDailyBackup(now: Date = Date(), keep: Int = 7) -> Bool {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else { return }
+        guard fm.fileExists(atPath: fileURL.path) else { return true }
         let directory = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return false
+        }
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
         if !fm.fileExists(atPath: destination.path) {
-            try? fm.copyItem(at: fileURL, to: destination)
+            do {
+                try fm.copyItem(at: fileURL, to: destination)
+            } catch {
+                return false
+            }
         }
 
         let files =
@@ -408,5 +429,6 @@ public final class PhraseStore: ObservableObject {
         for stale in files.dropLast(max(0, keep)) {
             try? fm.removeItem(at: stale)
         }
+        return true
     }
 }

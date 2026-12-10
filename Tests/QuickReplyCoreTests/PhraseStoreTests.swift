@@ -200,6 +200,39 @@ struct PhraseStoreTests {
         #expect(store.sortedPhrases().map(\.id) == [a.id, b.id])
     }
 
+    @Test func saveFailureIsReported() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phrase-store-readonly-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+
+        let store = PhraseStore(fileURL: file)
+        #expect(store.save() == false)
+        #expect(store.saveError != nil)
+    }
+
+    @Test func dailyBackupFailureCanBeRetried() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phrase-backup-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: file)
+        let backups = directory.appendingPathComponent("Backups")
+        try Data("blocked".utf8).write(to: backups)
+
+        let store = PhraseStore(fileURL: file)
+        #expect(store.createDailyBackup() == false)
+
+        try FileManager.default.removeItem(at: backups)
+        #expect(store.createDailyBackup() == true)
+        #expect(FileManager.default.fileExists(atPath: backups.path))
+    }
+
     @Test func groupRenameMergeAndDelete() throws {
         let store = try makeStore()
         let a = store.addNew(title: "a", group: "工作")

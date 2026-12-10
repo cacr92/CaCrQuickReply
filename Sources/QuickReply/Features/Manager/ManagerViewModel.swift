@@ -66,6 +66,10 @@ final class ManagerViewModel: ObservableObject {
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
+        store.$saveError
+            .compactMap { $0 }
+            .sink { [weak self] error in self?.dataWarning = error }
+            .store(in: &cancellables)
     }
 
     var groups: [String] { store.groups }
@@ -196,8 +200,11 @@ final class ManagerViewModel: ObservableObject {
     /// so this only rewrites the file and confirms.
     func save() {
         commitDraft()
-        store.save()
-        statusMessage = "已保存"
+        if store.save() {
+            statusMessage = "已保存"
+        } else {
+            statusMessage = store.saveError ?? "保存失败"
+        }
     }
 
     func newPhrase() {

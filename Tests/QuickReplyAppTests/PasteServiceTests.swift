@@ -143,6 +143,12 @@ struct PasteServiceTests {
     }
 
     /// The preflight can lag behind the grant; a granted request must paste.
+    @Test func pasteKeyCodeComesFromTheActiveKeyboardLayout() {
+        let code = PasteService.keyCode(for: "v")
+        #expect(code != nil)
+        #expect((code ?? 128) < 128)
+    }
+
     @Test func accessibilityStatusUsesTheAuthoritativeRequest() {
         var requested = false
         #expect(

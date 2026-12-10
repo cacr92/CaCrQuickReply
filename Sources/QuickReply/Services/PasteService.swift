@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CombineSchedulers
 import CoreGraphics
 import QuickReplyCore
@@ -77,7 +78,7 @@ final class PasteService {
         // wins over the scheduled restore instead of being clobbered.
         let writtenChangeCount = pasteboard.changeCount
 
-        postKey(9, .maskCommand)  // ⌘V
+        postKey(Self.keyCode(for: "v") ?? 9, .maskCommand)  // ⌘V
 
         var totalDelay = max(restoreDelay, 0.15)
         if pressEnter {
@@ -95,6 +96,43 @@ final class PasteService {
             }
         }
         return true
+    }
+
+    /// Virtual key codes are layout-dependent: code 9 is only V on a US
+    /// layout. Resolve the character through the active keyboard layout, with
+    /// the ANSI code as a last-resort fallback.
+    static func keyCode(for character: Character) -> CGKeyCode? {
+        guard
+            let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+            let layoutPointer = TISGetInputSourceProperty(
+                source, kTISPropertyUnicodeKeyLayoutData)
+        else { return nil }
+        let layoutData = unsafeBitCast(layoutPointer, to: CFData.self)
+        guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
+        let layout = UnsafePointer<UCKeyboardLayout>(OpaquePointer(bytes))
+        let target = String(character).lowercased()
+
+        for code in 0..<128 {
+            var deadKeyState: UInt32 = 0
+            var characters = [UniChar](repeating: 0, count: 4)
+            var length = 0
+            let status = UCKeyTranslate(
+                layout,
+                UInt16(code),
+                UInt16(kUCKeyActionDisplay),
+                0,
+                UInt32(LMGetKbdType()),
+                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                &deadKeyState,
+                characters.count,
+                &length,
+                &characters
+            )
+            guard status == noErr, length > 0 else { continue }
+            let typed = String(utf16CodeUnits: characters, count: length).lowercased()
+            if typed == target { return CGKeyCode(code) }
+        }
+        return nil
     }
 
     static func postKeyToSystem(_ keyCode: CGKeyCode, _ flags: CGEventFlags) {

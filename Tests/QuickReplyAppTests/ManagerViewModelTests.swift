@@ -464,6 +464,27 @@ struct ManagerViewModelTests {
         #expect(viewModel.dataWarning == nil)
     }
 
+    @Test func successfulSaveClearsPreviousSaveError() throws {
+        let dir = try TestSupport.makeTempDirectory()
+        let url = dir.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: url)
+        let store = PhraseStore(fileURL: url)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        }
+
+        viewModel.newPhrase()
+        #expect(viewModel.dataWarning != nil)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        #expect(store.save())
+        #expect(viewModel.dataWarning == nil)
+    }
+
     @Test func moveWithinFilterWritesBackToGlobalOrder() throws {
         let (viewModel, store) = try makeViewModel()
         let a = store.addNew(title: "a", group: "工作")

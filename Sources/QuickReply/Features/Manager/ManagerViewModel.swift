@@ -46,6 +46,7 @@ final class ManagerViewModel: ObservableObject {
     }
     @Published var statusMessage = ""
     @Published var dataWarning: String?
+    private var recoveryNotice: String?
     @Published var isBatchMode = false {
         didSet {
             if !isBatchMode { batchSelection.removeAll() }
@@ -64,7 +65,8 @@ final class ManagerViewModel: ObservableObject {
     init(store: PhraseStore, settings: SettingsStore) {
         self.store = store
         self.settings = settings
-        dataWarning = store.recoveryNotice
+        recoveryNotice = store.recoveryNotice
+        dataWarning = recoveryNotice
         // Keep the list in sync with store mutations (drag reorder, delete, …).
         store.objectWillChange
             .sink { [weak self] _ in
@@ -73,8 +75,12 @@ final class ManagerViewModel: ObservableObject {
             }
             .store(in: &cancellables)
         store.$saveError
-            .compactMap { $0 }
-            .sink { [weak self] error in self?.dataWarning = error }
+            .sink { [weak self] error in
+                guard let self else { return }
+                // A successful save clears the transient error; the data
+                // recovery notice stays until the user dismisses it.
+                self.dataWarning = error ?? self.recoveryNotice
+            }
             .store(in: &cancellables)
     }
 
@@ -429,6 +435,7 @@ final class ManagerViewModel: ObservableObject {
 
     func dismissDataWarning() {
         dataWarning = nil
+        recoveryNotice = nil
     }
 
     private var currentGroupName: String? {

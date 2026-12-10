@@ -265,10 +265,10 @@ public final class PhraseStore: ObservableObject {
         for index in global.indices where visibleSet.contains(global[index]) {
             if let next = iterator.next() { global[index] = next }
         }
+        var indexByID: [UUID: Int] = [:]
+        for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
         for (order, id) in global.enumerated() {
-            if let index = phrases.firstIndex(where: { $0.id == id }) {
-                phrases[index].sortOrder = order
-            }
+            if let index = indexByID[id] { phrases[index].sortOrder = order }
         }
         save()
     }

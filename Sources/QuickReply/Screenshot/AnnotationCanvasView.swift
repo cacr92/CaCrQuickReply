@@ -154,7 +154,7 @@ final class AnnotationCanvasView: NSView {
 
         switch tool {
         case .select:
-            if let hit = document.objectAt(point: point) {
+            if let hit = document.objectAt(point: point, threshold: hitThreshold) {
                 document.selectObject(id: hit.id)
                 draggedObjectID = hit.id
                 lastDragPoint = point
@@ -216,6 +216,18 @@ final class AnnotationCanvasView: NSView {
         lastDragPoint = nil
         dragUndoStarted = false
         dragStart = nil
+    }
+
+    /// Keep the hit target at least 8 screen points wide even when a large
+    /// image is displayed scaled down.
+    private var hitThreshold: CGFloat {
+        let scale = imageRect.width / imageSize.width
+        return Self.hitThreshold(displayScale: scale)
+    }
+
+    static func hitThreshold(displayScale: CGFloat) -> CGFloat {
+        guard displayScale > 0 else { return 8 }
+        return max(8, 8 / displayScale)
     }
 
     private var spotlightDimActive: Bool {

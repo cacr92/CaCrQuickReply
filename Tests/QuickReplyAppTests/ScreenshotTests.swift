@@ -407,6 +407,34 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 20, y: 20))
     }
 
+    @Test func scaledDownCanvasKeepsAnEightPointHitTarget() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 1000, height: 100))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        canvas.document.addObject(
+            RectangleObject(
+                rect: CGRect(x: 100, y: 20, width: 600, height: 60),
+                style: StrokeStyle(lineWidth: 2)))
+        canvas.tool = .select
+
+        // The image is shown at 0.4×; 15 image px above the bottom edge is
+        // still within an 8-point screen hit target.
+        let imageRect = canvas.imageRect
+        let scale = imageRect.width / 1000
+        let point = CGPoint(x: imageRect.minX + 300 * scale, y: imageRect.minY + 35 * scale)
+        canvas.mouseDown(
+            with: mouseEvent(window, .leftMouseDown, canvas.convert(point, to: nil)))
+
+        #expect(canvas.document.selectedObjectID != nil)
+        #expect(AnnotationCanvasView.hitThreshold(displayScale: 0.4) == 20)
+        window.contentView = nil
+    }
+
     @Test func canvasIgnoresTinyDraftObjects() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.tool = .rectangle

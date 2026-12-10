@@ -57,6 +57,27 @@ struct ScreenshotTests {
         #expect(selection.pixelSize == CGSize(width: 200, height: 100))
     }
 
+    @Test func modalAlertRestoresThePreviousApplication() {
+        _ = NSApplication.shared
+        let previous = NSRunningApplication.current
+        var restored: NSRunningApplication?
+        var didRun = false
+
+        ModalAlertPresenter.present(
+            NSAlert(),
+            frontmost: { previous },
+            activate: { restored = $0 },
+            run: { _ in
+                didRun = true
+                return .alertSecondButtonReturn
+            }
+        )
+
+        #expect(didRun)
+        #expect(restored === previous)
+    }
+
+    // MARK: - Flow reentrancy
     // MARK: - Flow reentrancy
 
     @Test func secondCaptureIsBlockedWhileAFlowIsActive() {

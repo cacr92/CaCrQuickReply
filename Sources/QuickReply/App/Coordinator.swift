@@ -528,8 +528,14 @@ final class Coordinator: NSObject {
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         alert.buttons.last?.keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        let response = alert.runModal()
+        var response: NSApplication.ModalResponse = .abort
+        ModalAlertPresenter.present(
+            alert,
+            run: { alert in
+                NSApp.activate()
+                response = alert.runModal()
+                return response
+            })
         if response == .alertFirstButtonReturn,
             let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         {

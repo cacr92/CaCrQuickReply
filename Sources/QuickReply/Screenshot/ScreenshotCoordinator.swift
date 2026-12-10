@@ -160,7 +160,25 @@ final class ScreenshotCoordinator {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "好")
-        NSApp.activate()
-        alert.runModal()
+        ModalAlertPresenter.present(alert)
+    }
+}
+
+/// Runs an app-modal alert and hands focus back to the app that had it, so a
+/// screenshot error or permission guide does not leave this menu-bar app active.
+@MainActor
+enum ModalAlertPresenter {
+    static func present(
+        _ alert: NSAlert,
+        frontmost: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        activate: (NSRunningApplication?) -> Void = { $0?.activate() },
+        run: (NSAlert) -> NSApplication.ModalResponse = {
+            NSApp.activate()
+            return $0.runModal()
+        }
+    ) {
+        let previousApp = frontmost()
+        _ = run(alert)
+        activate(previousApp)
     }
 }

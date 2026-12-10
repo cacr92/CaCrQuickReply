@@ -1,6 +1,48 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// Keeps the toolbar's key equivalents out of the way while inline text is
+/// being edited: Esc must cancel the edit rather than close the whole editor.
+@MainActor
+private final class AnnotationEditorWindow: NSWindow {
+    weak var canvas: AnnotationCanvasView?
+
+    init(
+        canvas: AnnotationCanvasView,
+        contentRect: NSRect,
+        styleMask: NSWindow.StyleMask,
+        backing: NSWindow.BackingStoreType,
+        defer flag: Bool
+    ) {
+        self.canvas = canvas
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let canvas, canvas.isEditingText else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, flags.isEmpty {
+            canvas.cancelTextEditing()
+            return true
+        }
+        if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+            switch key {
+            case "c":
+                // Let the field editor / Edit menu copy the selected text.
+                return false
+            case "s":
+                // Saving would commit the edit and close over the user's typing.
+                return true
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 /// Hosts the annotation canvas in a normal window with a compact toolbar.
 /// Copying renders the annotated image and writes it to the pasteboard.
 @MainActor
@@ -40,7 +82,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             width: min(max(pointSize.width, 800), 1280),
             height: min(max(pointSize.height + 44, 400), 900)
         )
-        window = NSWindow(
+        window = AnnotationEditorWindow(
+            canvas: canvas,
             contentRect: NSRect(origin: .zero, size: contentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,

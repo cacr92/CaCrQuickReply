@@ -338,6 +338,42 @@ struct ScreenshotTests {
         editor.close()
     }
 
+    /// Window-level key equivalents must not steal Esc/⌘C/⌘S from the inline
+    /// text field; the previous tests invoked the delegate directly and missed it.
+    @Test func editorKeepsInlineTextWhenKeyboardShortcutsArePressed() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 200, height: 120))
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        editor.canvas.tool = .text
+
+        editor.canvas.beginTextEditing(at: CGPoint(x: 10, y: 10))
+        editor.canvas.setTextEditingValue("discard me")
+        #expect(editor.canvas.isEditingText)
+
+        let escape = keyEvent(editor.window, characters: "\u{1b}", keyCode: 53)
+        #expect(editor.window.performKeyEquivalent(with: escape))
+        #expect(!editor.canvas.isEditingText)
+        #expect(editor.canvas.document.objects.isEmpty)
+        #expect(editor.window.contentView != nil, "Esc must cancel text, not close the editor")
+
+        editor.canvas.beginTextEditing(at: CGPoint(x: 10, y: 10))
+        editor.canvas.setTextEditingValue("keep me")
+
+        let copy = keyEvent(editor.window, characters: "c", keyCode: 8, modifiers: [.command])
+        #expect(!editor.window.performKeyEquivalent(with: copy))
+        #expect(editor.canvas.isEditingText)
+        #expect(editor.window.contentView != nil)
+
+        let save = keyEvent(editor.window, characters: "s", keyCode: 1, modifiers: [.command])
+        #expect(editor.window.performKeyEquivalent(with: save))
+        #expect(editor.canvas.isEditingText)
+        #expect(editor.window.contentView != nil)
+
+        editor.canvas.cancelTextEditing()
+        editor.close()
+    }
+
     @Test func editorCopyAndSaveRequireCommandModifier() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(

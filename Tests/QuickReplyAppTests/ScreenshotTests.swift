@@ -407,6 +407,14 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 20, y: 20))
     }
 
+    @Test func textFontSizeFollowsTheDisplayScale() {
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 0.5) == 56)
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 1) == 28)
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 2) == 14)
+        // Before layout the scale is unknown; keep the old default.
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 0) == 28)
+    }
+
     @Test func scaledDownCanvasKeepsAnEightPointHitTarget() throws {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

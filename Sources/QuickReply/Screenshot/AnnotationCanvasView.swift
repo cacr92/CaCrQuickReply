@@ -230,6 +230,13 @@ final class AnnotationCanvasView: NSView {
         return max(8, 8 / displayScale)
     }
 
+    /// 28 screen points converted to image pixels at the current display scale,
+    /// so text keeps the same visual size as the quick-bar prompt.
+    static func textFontSize(displayScale: CGFloat) -> CGFloat {
+        guard displayScale > 0 else { return 28 }
+        return 28 / displayScale
+    }
+
     private var spotlightDimActive: Bool {
         draft is SpotlightObject || document.objects.contains { $0 is SpotlightObject }
     }
@@ -345,8 +352,14 @@ final class AnnotationCanvasView: NSView {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let displayScale = imageSize.width > 0 ? imageRect.width / imageSize.width : 0
         document.addObject(
-            TextObject(text: text, origin: point, fontSize: 28, style: currentStyle)
+            TextObject(
+                text: text,
+                origin: point,
+                fontSize: Self.textFontSize(displayScale: displayScale),
+                style: currentStyle
+            )
         )
         onDocumentChanged?()
         needsDisplay = true

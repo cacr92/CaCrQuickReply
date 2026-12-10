@@ -67,6 +67,13 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// modal alert while still asserting the editor stays open.
     var copyAction: (CGImage) -> Bool = { ScreenshotService.copyToPasteboard($0) }
     var onCopyFailure: (() -> Void)?
+    /// Test seams for the focus hand-back path.
+    var frontmostApplication: () -> NSRunningApplication? = {
+        NSWorkspace.shared.frontmostApplication
+    }
+    var activateApplication: (NSRunningApplication?) -> Void = { $0?.activate() }
+    /// The app that was frontmost before the editor activated; restored on close.
+    var previousApplication: NSRunningApplication?
     private var undoButton: NSButton?
     private var redoButton: NSButton?
 
@@ -121,6 +128,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        previousApplication = frontmostApplication()
         // `NSApp.activate()` no longer activates a background accessory app on
         // macOS 14+: the window stays non-key, so its toolbar ignores the first
         // click and Esc cannot close it. Bare activation is not enough here;
@@ -186,6 +194,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window.contentView = nil
         onClose?()
+        // Closing the editor must hand focus back; otherwise the next ⌘V goes
+        // to this windowless menu-bar app instead of the original target.
+        activateApplication(previousApplication)
+        previousApplication = nil
     }
 
     // MARK: - Toolbar

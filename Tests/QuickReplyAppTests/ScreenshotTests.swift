@@ -394,6 +394,22 @@ struct ScreenshotTests {
         editor.close()
     }
 
+    @Test func editorRestoresPreviousApplicationOnClose() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        let previous = NSRunningApplication.current
+        var restored: NSRunningApplication?
+        editor.previousApplication = previous
+        editor.activateApplication = { restored = $0 }
+
+        editor.windowWillClose(
+            Notification(name: NSWindow.willCloseNotification, object: editor.window))
+
+        #expect(restored === previous)
+        #expect(editor.previousApplication == nil)
+    }
+
     @Test func editorCopyAndSaveRequireCommandModifier() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(

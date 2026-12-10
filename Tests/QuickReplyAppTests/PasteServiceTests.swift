@@ -10,7 +10,8 @@ import Testing
 struct PasteServiceTests {
     private func makeHarness(
         access: Bool = true,
-        onRequestAccess: @escaping () -> Bool = { false }
+        onRequestAccess: @escaping () -> Bool = { false },
+        write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
@@ -21,6 +22,7 @@ struct PasteServiceTests {
             checkAccess: { access },
             requestAccess: onRequestAccess,
             postKey: { key, flags in spy.record(key, flags) },
+            write: write,
             scheduler: scheduler.eraseToAnyScheduler()
         )
         return (service, pasteboard, spy, scheduler)
@@ -41,6 +43,19 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "短语内容")
         scheduler.advance(by: .milliseconds(20))
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    @Test func writeFailureWithoutRestoreKeepsTheOriginalClipboard() {
+        let (service, pasteboard, spy, _) = makeHarness(write: { _, _ in false })
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+        #expect(spy.keys.isEmpty)
     }
 
     @Test func externalClipboardChangeWinsOverScheduledRestore() {

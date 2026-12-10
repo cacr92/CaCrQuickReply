@@ -15,6 +15,7 @@ final class PasteService {
     private let checkAccess: () -> Bool
     private let requestAccess: () -> Bool
     private let postKey: (CGKeyCode, CGEventFlags) -> Void
+    private let write: (NSPasteboard, [NSPasteboardItem]) -> Bool
     private let scheduler: AnySchedulerOf<DispatchQueue>
 
     var hasPostEventAccess: Bool { checkAccess() }
@@ -33,12 +34,14 @@ final class PasteService {
             return CGRequestPostEventAccess()
         },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
+        write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
         scheduler: AnySchedulerOf<DispatchQueue> = .main
     ) {
         self.pasteboard = pasteboard
         self.checkAccess = checkAccess
         self.requestAccess = requestAccess
         self.postKey = postKey
+        self.write = write
         self.scheduler = scheduler
     }
 
@@ -59,7 +62,10 @@ final class PasteService {
         }
         onWillWritePasteboard?()
 
-        let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
+        // Capture even when the user disabled automatic restore: a failed write
+        // must still put the original clipboard back instead of leaving it empty.
+        let rollback = PasteboardBackup.capture(from: pasteboard)
+        let backup = restoreClipboard ? rollback : nil
 
         let item = NSPasteboardItem()
         var itemBuilt = true
@@ -79,9 +85,9 @@ final class PasteService {
             return false
         }
         pasteboard.clearContents()
-        guard pasteboard.writeObjects([item]) else {
+        guard write(pasteboard, [item]) else {
             // Put the user's clipboard back rather than leaving it cleared.
-            backup?.restore(to: pasteboard)
+            rollback.restore(to: pasteboard)
             onPasteFailed?()
             return false
         }

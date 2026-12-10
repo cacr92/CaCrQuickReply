@@ -128,26 +128,6 @@ struct AnnotationDocumentTests {
         #expect(document.objects[0].bounds.origin == CGPoint(x: 10, y: 10))
     }
 
-    @Test func setCropRectIsUndoable() {
-        let document = makeDocument()
-        document.setCropRect(CGRect(x: 10, y: 10, width: 50, height: 50))
-        #expect(document.cropRect == CGRect(x: 10, y: 10, width: 50, height: 50))
-
-        document.undo()
-        #expect(document.cropRect == nil)
-    }
-
-    @Test func replaceImageResetsCropAndPushesUndo() {
-        let document = makeDocument()
-        document.setCropRect(CGRect(x: 10, y: 10, width: 50, height: 50))
-
-        document.replaceImage(size: CGSize(width: 80, height: 40))
-
-        #expect(document.imageSize == CGSize(width: 80, height: 40))
-        #expect(document.cropRect == nil)
-        #expect(document.canUndo)
-    }
-
     @Test func updateImageSizePreservingObjectsShiftsObjects() {
         let document = makeDocument()
         let object = makeRectangle(CGRect(x: 10, y: 10, width: 20, height: 20))
@@ -162,16 +142,6 @@ struct AnnotationDocumentTests {
         #expect(document.objects[0].bounds.origin == CGPoint(x: 15, y: 15))
     }
 
-    @Test func hasUnsavedChangesTracksContent() {
-        let document = makeDocument()
-        #expect(!document.hasUnsavedChanges)
-
-        document.addObject(makeRectangle())
-        #expect(document.hasUnsavedChanges)
-
-        document.undo()
-        #expect(!document.hasUnsavedChanges)
-    }
 }
 
 @MainActor

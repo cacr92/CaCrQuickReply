@@ -149,7 +149,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         AnnotationRenderer.render(
             sourceImage: canvas.sourceImage,
             objects: canvas.document.objects,
-            cropRect: canvas.document.cropRect,
             expandsCanvas: true
         )
     }

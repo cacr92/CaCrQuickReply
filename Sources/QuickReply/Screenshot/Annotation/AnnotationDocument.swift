@@ -9,27 +9,17 @@ public final class AnnotationDocument {
     public private(set) var imageSize: CGSize
     public private(set) var objects: [any AnnotationObject] = []
     public private(set) var selectedObjectID: ObjectID?
-    public private(set) var cropRect: CGRect?
 
     private var undoStack: [Snapshot] = []
     private var redoStack: [Snapshot] = []
 
     private struct Snapshot {
         let objects: [any AnnotationObject]
-        let cropRect: CGRect?
         let imageSize: CGSize
     }
 
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
-
-    /// Whether the document has anything a user would be upset to lose.
-    /// `canUndo` is included (not just `objects`/`cropRect`) so that
-    /// destructive edits which don't leave visible objects behind — e.g. a
-    /// rotate/flip via `replaceImage` — still count as unsaved work.
-    public var hasUnsavedChanges: Bool {
-        !objects.isEmpty || cropRect != nil || canUndo
-    }
 
     public init(imageSize: CGSize) {
         self.imageSize = imageSize
@@ -92,27 +82,10 @@ public final class AnnotationDocument {
         pushUndo()
     }
 
-    public func setCropRect(_ rect: CGRect?) {
-        pushUndo()
-        cropRect = rect
-    }
-
-    /// Called after the crop editor replaces the working image (e.g. after
-    /// rotate + commit). Updates `imageSize`, clears any stored crop rect
-    /// (coordinates are no longer meaningful), and pushes an undo snapshot.
-    /// Callers are expected to avoid calling this when `objects` is non-empty
-    /// — the annotations' coordinates would be invalidated.
-    public func replaceImage(size: CGSize) {
-        pushUndo()
-        imageSize = size
-        cropRect = nil
-    }
-
     /// Updates the backing image size while keeping annotation coordinates meaningful.
     /// Used when the visible canvas grows or shifts around already-created objects.
     public func updateImageSizePreservingObjects(size: CGSize, objectOffset: CGSize = .zero) {
         imageSize = size
-        cropRect = nil
         if objectOffset != .zero {
             for object in objects {
                 object.move(by: objectOffset)
@@ -121,12 +94,11 @@ public final class AnnotationDocument {
     }
 
     private func currentSnapshot() -> Snapshot {
-        Snapshot(objects: objects.map { $0.copy() }, cropRect: cropRect, imageSize: imageSize)
+        Snapshot(objects: objects.map { $0.copy() }, imageSize: imageSize)
     }
 
     private func apply(_ snapshot: Snapshot) {
         objects = snapshot.objects
-        cropRect = snapshot.cropRect
         imageSize = snapshot.imageSize
         selectedObjectID = nil
     }

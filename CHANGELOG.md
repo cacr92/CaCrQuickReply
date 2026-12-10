@@ -45,3 +45,4 @@
 - 修复非 UTF-8 编码的 txt/csv 导入被强制按 UTF-8 解码、非法字节替换为 � 后仍提示成功的问题：先按 UTF-8 解码，带 BOM 的 UTF-16 作为回退，其他编码直接中止并提示另存为 UTF-8；新增 GBK 内容拒绝与 UTF-16 BOM 导入的回归测试。
 - 修复 Excel 导入只校验压缩包 20 MB、未限制解压后体积的问题：解析前用依赖图中的 ZIPFoundation 读取中央目录声明的大小，解压总量超过 64 MB 直接拒绝，避免异常 xlsx 在 CoreXLSX 解析时展开成 GB 级 XML；错误提示同步说明两个上限；新增小型压缩包声明体积超限的回归测试。
 - 修复 `PhraseStore.defaultFileURL` 对 Application Support 目录取首个结果时强制解包、目录列表为空会直接崩溃的问题：改用 `homeDirectoryForCurrentUser/Library/Application Support` 作为回退路径，其余目录覆盖逻辑不变。
+- 清理标注文档中未接入界面的死代码：删除 `hasUnsavedChanges`、`setCropRect`、`replaceImage` 以及仅供它们使用的 `cropRect` 状态与对应测试；标注编辑器渲染不再传入永远为 `nil` 的裁剪矩形，`AnnotationRenderer` 自身的裁剪能力与测试保持不变。

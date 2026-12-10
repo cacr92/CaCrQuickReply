@@ -50,10 +50,11 @@ xcodebuild build-for-testing \
 # launch the app ("does not have a process ID"); pin it to the fresh build.
 "$LSREGISTER" -f "$APP"
 
-# macOS 27 + Xcode 27 has a transient XCUITest launch wedge; a bounded rerun is
-# the documented workaround (see AGENTS.md), not a retry of real test failures.
-for attempt in 1 2; do
-    if xcodebuild test-without-building \
+# macOS 27 + Xcode 27 has a transient XCUITest launch wedge; only that case is
+# retried. Real test failures must fail immediately, not be masked by a rerun.
+LOG="${TMPDIR:-/tmp}/quickreply-uitest.log"
+run_ui_tests() {
+    xcodebuild test-without-building \
         -project UITests/QuickReplyUITest.xcodeproj \
         -scheme QuickReplyUITest \
         -destination 'platform=macOS' \
@@ -61,13 +62,22 @@ for attempt in 1 2; do
         -test-timeouts-enabled YES \
         -default-test-execution-time-allowance 120 \
         ${ONLY_TESTING[@]+"${ONLY_TESTING[@]}"} \
-        -quiet; then
+        -quiet 2>&1 | tee "$LOG"
+    return "${PIPESTATUS[0]}"
+}
+
+LAUNCH_WEDGE='Failed to launch|does not have a process ID|test runner failed to launch|Failed to start test runner|timed out while waiting for'
+
+for attempt in 1 2; do
+    if run_ui_tests; then
         exit 0
     fi
-    if [ "$attempt" -eq 1 ]; then
-        echo "UI 测试失败，检测到启动卡死时自动重试一次…" >&2
+    if [ "$attempt" -eq 1 ] && grep -Eqi "$LAUNCH_WEDGE" "$LOG"; then
+        echo "检测到 XCUITest 启动卡死，自动重试一次…" >&2
         "$LSREGISTER" -u "$APP" 2>/dev/null || true
         "$LSREGISTER" -f "$APP"
+        continue
     fi
+    exit 1
 done
 exit 1

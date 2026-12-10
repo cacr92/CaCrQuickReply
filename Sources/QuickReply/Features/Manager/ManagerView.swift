@@ -361,6 +361,7 @@ struct ManagerView: View {
         List(selection: $viewModel.selectedId) {
             ForEach(viewModel.visiblePhrases) { phrase in
                 phraseRow(phrase)
+                    .moveDisabled(!viewModel.canReorder)
                     .tag(phrase.id)
                     .contextMenu {
                         Button(phrase.isFavorite ? "取消收藏" : "收藏") {

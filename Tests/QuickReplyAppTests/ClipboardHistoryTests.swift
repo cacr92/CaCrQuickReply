@@ -24,6 +24,27 @@ struct ClipboardHistoryTests {
         #expect(history.items == ["B", "A"])
     }
 
+    @Test func skipsOversizedEntriesButKeepsTheLimit() {
+        let pasteboard = makePasteboard()
+        let history = ClipboardHistory(pasteboard: pasteboard)
+
+        pasteboard.clearContents()
+        pasteboard.setString(
+            String(repeating: "a", count: ClipboardHistory.maxItemBytes + 1),
+            forType: .string
+        )
+        history.refresh()
+        #expect(history.items.isEmpty)
+
+        pasteboard.clearContents()
+        pasteboard.setString(
+            String(repeating: "b", count: ClipboardHistory.maxItemBytes),
+            forType: .string
+        )
+        history.refresh()
+        #expect(history.items.count == 1)
+    }
+
     @Test func dedupesExistingEntries() {
         let pasteboard = makePasteboard()
         let history = ClipboardHistory(pasteboard: pasteboard)

@@ -18,6 +18,8 @@ final class ClipboardHistory: ObservableObject {
     private var lastChangeCount: Int
     private var suppressUntil = Date.distantPast
     private let maxItems = 50
+    /// One huge log/export must not occupy the history for the rest of the session.
+    static let maxItemBytes = 1_000_000
 
     init(pasteboard: NSPasteboard = .general) {
         self.pasteboard = pasteboard
@@ -69,6 +71,7 @@ final class ClipboardHistory: ObservableObject {
         else { return }
         guard let string = pasteboard.string(forType: .string),
             !string.isEmpty,
+            string.utf8.count <= Self.maxItemBytes,
             string != items.first
         else { return }
         items.removeAll { $0 == string }

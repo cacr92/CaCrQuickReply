@@ -246,6 +246,23 @@ struct ScreenshotTests {
         #expect(outside.blueComponent < 0.6)
     }
 
+    @Test func copyFailureKeepsEditorOpen() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        var closed = false
+        var reportedFailure = false
+        editor.onClose = { closed = true }
+        editor.copyAction = { _ in false }
+        editor.onCopyFailure = { reportedFailure = true }
+
+        editor.copyToPasteboard()
+
+        #expect(reportedFailure)
+        #expect(!closed, "a failed clipboard write must not close the editor")
+        editor.close()
+    }
+
     @Test func editorCopyAndSaveRequireCommandModifier() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(

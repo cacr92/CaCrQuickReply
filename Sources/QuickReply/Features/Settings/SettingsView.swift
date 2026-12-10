@@ -157,7 +157,7 @@ struct SettingsView: View {
                         "github.com/cacr92/CaCrQuickReply",
                         destination: URL(string: "https://github.com/cacr92/CaCrQuickReply")!)
                 }
-                Text("CaCrQuickReply — 快捷短语，一点即填")
+                Text("\(AppInfo.displayName) — 快捷短语，一点即填")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -194,7 +194,7 @@ struct SettingsView: View {
                     .interpolation(.high)
                     .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("CaCrQuickReply")
+                    Text(AppInfo.displayName)
                         .font(.title2.weight(.semibold))
                     Text("常用短语，一点即填")
                         .font(.subheadline)

@@ -24,10 +24,10 @@ struct MenuAndStatusBarTests {
         )
 
         let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
-        #expect(titles.contains("关于 CaCrQuickReply"))
+        #expect(titles.contains("关于 \(AppInfo.displayName)"))
         #expect(titles.contains("管理短语…"))
         #expect(titles.contains("设置…"))
-        #expect(titles.contains("退出 CaCrQuickReply"))
+        #expect(titles.contains("退出 \(AppInfo.displayName)"))
         #expect(titles.contains("撤销"))
         #expect(titles.contains("剪切"))
         #expect(titles.contains("拷贝"))
@@ -105,7 +105,7 @@ struct MenuAndStatusBarTests {
         #expect(
             titles == [
                 "搜索浮层（测试）", "", "截图…", "长截图…", "", "管理短语…", "设置…", "", "打开数据文件夹",
-                "关于 CaCrQuickReply", "", "退出 CaCrQuickReply",
+                "关于 \(AppInfo.displayName)", "", "退出 \(AppInfo.displayName)",
             ])
 
         for index in [0, 2, 3, 5, 6, 8, 9] {

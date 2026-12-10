@@ -24,13 +24,13 @@ final class StatusBarController: NSObject {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "CaCrQuickReply")
+            let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: AppInfo.displayName)
             image?.isTemplate = true
             button.image = image
             button.target = self
             button.action = #selector(buttonClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "CaCrQuickReply：左键搜索短语，右键更多"
+            button.toolTip = "\(AppInfo.displayName)：左键搜索短语，右键更多"
         }
     }
 
@@ -73,13 +73,13 @@ final class StatusBarController: NSObject {
         menu.addItem(menuItem("设置…", #selector(settingsClicked), symbol: "gearshape"))
         menu.addItem(.separator())
         menu.addItem(menuItem("打开数据文件夹", #selector(openDataFolderClicked), symbol: "folder"))
-        menu.addItem(menuItem("关于 CaCrQuickReply", #selector(aboutClicked), symbol: "info.circle"))
+        menu.addItem(menuItem("关于 \(AppInfo.displayName)", #selector(aboutClicked), symbol: "info.circle"))
         if onCheckForUpdates != nil {
             menu.addItem(
                 menuItem("检查更新…", #selector(checkForUpdatesClicked), symbol: "arrow.triangle.2.circlepath"))
         }
         menu.addItem(.separator())
-        menu.addItem(menuItem("退出 CaCrQuickReply", #selector(quitClicked), symbol: "power"))
+        menu.addItem(menuItem("退出 \(AppInfo.displayName)", #selector(quitClicked), symbol: "power"))
         return menu
     }
 

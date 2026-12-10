@@ -390,7 +390,7 @@ final class Coordinator: NSObject {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "CaCrQuickReply · 短语管理"
+            window.title = "\(AppInfo.displayName) · 短语管理"
             window.contentView = NSHostingView(rootView: ManagerView(viewModel: managerVM))
             window.center()
             window.isReleasedWhenClosed = false
@@ -416,7 +416,7 @@ final class Coordinator: NSObject {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "CaCrQuickReply 设置"
+            window.title = "\(AppInfo.displayName) 设置"
             window.contentView = NSHostingView(rootView: view)
             window.center()
             window.isReleasedWhenClosed = false
@@ -514,7 +514,7 @@ final class Coordinator: NSObject {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "CaCrQuickReply",
+            .applicationName: AppInfo.displayName,
             .applicationVersion: version,
             .credits: NSAttributedString(
                 string: "快捷短语，一点即填\nhttps://github.com/cacr92/CaCrQuickReply",

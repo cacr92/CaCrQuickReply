@@ -50,7 +50,7 @@ enum MainMenu {
     ) -> NSMenu {
         let menu = NSMenu()
 
-        let about = NSMenuItem(title: "关于 CaCrQuickReply", action: showAbout, keyEquivalent: "")
+        let about = NSMenuItem(title: "关于 \(AppInfo.displayName)", action: showAbout, keyEquivalent: "")
         about.target = target
         menu.addItem(about)
 
@@ -92,7 +92,7 @@ enum MainMenu {
 
         menu.addItem(.separator())
         menu.addItem(
-            withTitle: "隐藏 CaCrQuickReply", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+            withTitle: "隐藏 \(AppInfo.displayName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = NSMenuItem(
             title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
@@ -102,7 +102,7 @@ enum MainMenu {
 
         menu.addItem(.separator())
         menu.addItem(
-            withTitle: "退出 CaCrQuickReply", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: "退出 \(AppInfo.displayName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
     }
 

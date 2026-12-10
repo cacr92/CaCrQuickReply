@@ -42,7 +42,7 @@ struct ManagerView: View {
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("CaCrQuickReply")
+                    Text(AppInfo.displayName)
                         .font(.headline)
                     Text("快捷短语")
                         .font(.caption2)
@@ -843,7 +843,8 @@ struct ManagerView: View {
     private func chooseExportFile(phrases: [Phrase]?) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = phrases == nil ? "CaCrQuickReply 短语.json" : "CaCrQuickReply 筛选短语.json"
+        panel.nameFieldStringValue =
+            phrases == nil ? "\(AppInfo.displayName) 短语.json" : "\(AppInfo.displayName) 筛选短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         viewModel.exportFile(to: url, phrases: phrases)
     }

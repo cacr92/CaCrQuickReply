@@ -79,6 +79,19 @@ enum WindowDetector {
         )
     }
 
+    /// A hovered window clipped to this overlay, so a window straddling or
+    /// hanging off the display never produces an off-screen capture rect.
+    static func clippedLocalRect(
+        cgRect: CGRect,
+        screenFrame: CGRect,
+        bounds: CGRect
+    ) -> CGRect? {
+        let clipped = localRect(cgRect: cgRect, screenFrame: screenFrame)
+            .intersection(bounds)
+        guard !clipped.isNull, clipped.width >= 2, clipped.height >= 2 else { return nil }
+        return clipped
+    }
+
     static func windows() async -> [DetectedWindow] {
         // SCShareableContent raises the system screen-recording prompt when the
         // grant is missing; UI tests run without TCC, so they skip suggestions.

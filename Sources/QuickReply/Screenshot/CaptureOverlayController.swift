@@ -445,7 +445,10 @@ final class CaptureOverlayView: NSView {
         }
         let rect = WindowDetector.hitTest(
             detectedWindows, at: WindowDetector.appKitToCG(globalPoint(for: point))
-        ).map { WindowDetector.localRect(cgRect: $0.frame, screenFrame: screenFrame) }
+        ).flatMap {
+            WindowDetector.clippedLocalRect(
+                cgRect: $0.frame, screenFrame: screenFrame, bounds: bounds)
+        }
         if rect != hoverRect {
             hoverRect = rect
             repaintHover()

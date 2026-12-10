@@ -69,6 +69,36 @@ struct CaptureOverlayTests {
         #expect(local == CGRect(x: 40, y: 100, width: 500, height: 400))
     }
 
+    @Test func clippedLocalRectKeepsHoverInsideTheOverlay() {
+        let screenFrame = CGRect(x: -1440, y: 0, width: 1440, height: WindowDetector.primaryMaxY)
+        let bounds = CGRect(origin: .zero, size: screenFrame.size)
+
+        // The window starts at local x=1340 and extends 200 points off-screen.
+        let clipped = WindowDetector.clippedLocalRect(
+            cgRect: CGRect(x: -100, y: 100, width: 300, height: 400),
+            screenFrame: screenFrame,
+            bounds: bounds
+        )
+        #expect(clipped == CGRect(x: 1340, y: 100, width: 100, height: 400))
+
+        // A window wholly outside this display is not selectable.
+        #expect(
+            WindowDetector.clippedLocalRect(
+                cgRect: CGRect(x: 100, y: 100, width: 300, height: 400),
+                screenFrame: screenFrame,
+                bounds: bounds
+            ) == nil)
+
+        // A sliver thinner than two points is treated as no hover.
+        #expect(
+            WindowDetector.clippedLocalRect(
+                cgRect: CGRect(x: -1, y: 100, width: 300, height: 400),
+                screenFrame: screenFrame,
+                bounds: bounds
+            ) == nil)
+    }
+
+    // MARK: - Keyboard
     // MARK: - Keyboard
 
     @Test func keyMapMatchesEscapeReturnAndL() {

@@ -225,6 +225,13 @@ final class ManagerViewModel: ObservableObject {
         return phrase.id
     }
 
+    private static func plainText(fromRTF data: Data?) -> String {
+        guard let data,
+            let attributed = NSAttributedString(rtf: data, documentAttributes: nil)
+        else { return "" }
+        return attributed.string
+    }
+
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
     func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
@@ -232,12 +239,15 @@ final class ManagerViewModel: ObservableObject {
         let text = pasteboard.string(forType: .string) ?? ""
         let rtf = pasteboard.data(forType: .rtf)
         let image = NSImage(pasteboard: pasteboard)?.tiffRepresentation
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
+        // Some apps publish RTF without a plain-string companion; keep a
+        // readable fallback so the phrase is not blank in lists and plain apps.
+        let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text
+        guard !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
         else { return nil }
 
         var phrase = store.addNew(
             title: "",
-            content: text,
+            content: plainText,
             group: currentGroupName,
             pressEnterAfter: settings.pressEnterByDefault
         )

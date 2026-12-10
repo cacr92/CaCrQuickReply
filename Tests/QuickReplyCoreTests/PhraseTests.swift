@@ -48,6 +48,13 @@ struct PhraseTests {
         #expect(phrase.rtfData == nil)
     }
 
+    @Test func richTextOnlyPhraseUsesReadablePlaceholders() {
+        let phrase = Phrase(content: "", rtfData: Data("rtf".utf8))
+        #expect(phrase.displayTitle == "（富文本短语）")
+        #expect(phrase.displayContent == "（富文本）")
+        #expect(phrase.hasAttachments)
+    }
+
     @Test func imagePhraseUsesReadablePlaceholders() {
         let phrase = Phrase(content: "", imageData: Data([1, 2, 3]))
         #expect(phrase.displayTitle == "（图片短语）")

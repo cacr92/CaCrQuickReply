@@ -364,6 +364,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == id)
     }
 
+    @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let rtf = Data(
+            #"{\rtf1\ansi\ansicpg1252 {\fonttbl\f0\fswiss Helvetica;}\f0\fs24 Rich text}"#.utf8)
+        let item = NSPasteboardItem()
+        item.setData(rtf, forType: .rtf)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+
+        #expect(store.phrase(id: id)?.content == "Rich text")
+        #expect(store.phrase(id: id)?.rtfData == rtf)
+    }
+
     @Test func editingContentDropsStoredAttachments() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

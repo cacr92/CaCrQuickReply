@@ -176,6 +176,22 @@ struct PasteServiceTests {
         #expect(spy.keys == [9])
     }
 
+    @Test func richTextOnlyPhraseOmitsEmptyPlainText() {
+        let (service, pasteboard, _, _) = makeHarness()
+        let rtf = Data("rtf-payload".utf8)
+
+        service.fill(
+            "",
+            rtfData: rtf,
+            pressEnter: false,
+            restoreClipboard: false,
+            restoreDelay: 0.25
+        )
+
+        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(pasteboard.data(forType: .rtf) == rtf)
+    }
+
     @Test func imageOnlyPhraseOmitsEmptyPlainText() {
         let (service, pasteboard, _, _) = makeHarness()
 

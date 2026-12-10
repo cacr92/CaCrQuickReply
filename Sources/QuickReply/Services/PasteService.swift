@@ -59,8 +59,9 @@ final class PasteService {
         let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
 
         let item = NSPasteboardItem()
-        // An image-only phrase must not put an empty string in front of the image.
-        if !(text.isEmpty && imageData != nil) {
+        // Attachment-only phrases must not put an empty string in front of the
+        // payload, or apps that ignore RTF/image paste nothing.
+        if !text.isEmpty || (rtfData == nil && imageData == nil) {
             item.setString(text, forType: .string)
         }
         if let rtfData {

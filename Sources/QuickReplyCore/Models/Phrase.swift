@@ -52,7 +52,11 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable {
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        if content.isEmpty { return imageData != nil ? "（图片短语）" : "（空短语）" }
+        if content.isEmpty {
+            if imageData != nil { return "（图片短语）" }
+            if rtfData != nil { return "（富文本短语）" }
+            return "（空短语）"
+        }
         let oneLine = content.replacingOccurrences(of: "\n", with: " ")
         let prefix = String(oneLine.prefix(20))
         return prefix.isEmpty ? "（空短语）" : prefix
@@ -62,7 +66,10 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable {
 
     /// Text to show in list rows; image-only phrases get a readable placeholder.
     public var displayContent: String {
-        if content.isEmpty, imageData != nil { return "（图片）" }
+        if content.isEmpty {
+            if imageData != nil { return "（图片）" }
+            if rtfData != nil { return "（富文本）" }
+        }
         return content
     }
 }

@@ -193,11 +193,16 @@ final class CaptureOverlayView: NSView {
     private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
 
     private enum DragMode {
+        /// A suggested window was clicked; only a real drag turns this into a
+        /// free selection, so pointer jitter keeps the window.
+        case pendingWindow
         case creating
         case moving
         case resizing(CaptureSelectionResizeHandle)
         case annotating
     }
+
+    private static let windowDragThreshold: CGFloat = 3
 
     private var dragMode: DragMode?
     private var dragStart: CGPoint?
@@ -511,7 +516,7 @@ final class CaptureOverlayView: NSView {
         if let hoverRect, selection.isEmpty {
             selection = hoverRect
             quickBar.resetPositioning()
-            dragMode = .creating
+            dragMode = .pendingWindow
             dragStart = point
             selectionAtDragStart = selection
             repaintSelection()
@@ -544,6 +549,17 @@ final class CaptureOverlayView: NSView {
         let current = convert(event.locationInWindow, from: nil)
 
         switch dragMode {
+        case .pendingWindow:
+            let distance = hypot(current.x - dragStart.x, current.y - dragStart.y)
+            guard distance > Self.windowDragThreshold else { return }
+            self.dragMode = .creating
+            selection = CaptureSelectionGeometry.rect(
+                from: dragStart,
+                to: current,
+                in: bounds,
+                minSize: CGSize(width: 1, height: 1)
+            )
+            annotations.removeAll()
         case .creating:
             if event.modifierFlags.contains(.shift) {
                 selection = CaptureSelectionGeometry.rect(

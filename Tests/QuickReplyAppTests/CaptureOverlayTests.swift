@@ -300,6 +300,37 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func suggestedWindowSurvivesSmallPointerJitter() throws {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.detectedWindows = [
+            DetectedWindow(
+                id: 1,
+                frame: CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY),
+                title: nil,
+                appName: nil
+            )
+        ]
+        let start = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: start, in: overlay))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+        // A 1-2 pt hand tremor must not replace the suggested window with a
+        // tiny free selection.
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 302, y: 301), in: overlay))
+        overlay.mouseUp(
+            with: mouseEvent(.leftMouseUp, at: CGPoint(x: 302, y: 301), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        #expect(!bar.isHidden, "pointer jitter must keep the suggested window selected")
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(copied?.0 == overlay.bounds)
+        window.contentView = nil
+    }
+
     @Test func draggingTheQuickBarMovesItAndPinsIt() throws {
         let (window, overlay) = makeOverlay()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))

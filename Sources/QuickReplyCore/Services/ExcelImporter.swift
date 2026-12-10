@@ -1,5 +1,6 @@
 import CoreXLSX
 import Foundation
+import ZIPFoundation
 
 public struct ExcelImportResult: Equatable {
     public let phrases: [Phrase]
@@ -19,7 +20,7 @@ public enum ExcelImportError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .tooLarge: return "Excel 文件过大（超过 20 MB）"
+        case .tooLarge: return "Excel 文件过大（压缩包超过 20 MB 或解压后超过 64 MB）"
         case .unreadable: return "无法读取 Excel 文件，请确认它是 .xlsx 格式"
         case .noWorksheet: return "Excel 中没有可读取的工作表"
         case .empty: return "Excel 中没有可导入的短语"
@@ -37,9 +38,29 @@ public enum ExcelImporter {
     }
 
     public static let maxFileSize = 20 * 1024 * 1024
+    /// A 20 MB zip can expand to gigabytes of XML; cap the declared sizes
+    /// before CoreXLSX decompresses every entry into memory.
+    public static let maxUncompressedSize = 64 * 1024 * 1024
 
-    public static func parse(data: Data) throws -> ExcelImportResult {
+    public static func parse(
+        data: Data,
+        maxUncompressedSize: Int = ExcelImporter.maxUncompressedSize
+    ) throws -> ExcelImportResult {
         guard data.count <= maxFileSize else { throw ExcelImportError.tooLarge }
+
+        let archive: Archive
+        do {
+            archive = try Archive(data: data, accessMode: .read)
+        } catch {
+            throw ExcelImportError.unreadable
+        }
+        var expanded: UInt64 = 0
+        for entry in archive {
+            expanded += entry.uncompressedSize
+            guard expanded <= UInt64(maxUncompressedSize) else {
+                throw ExcelImportError.tooLarge
+            }
+        }
 
         let file: XLSXFile
         do {

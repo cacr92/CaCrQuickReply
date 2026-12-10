@@ -1,6 +1,7 @@
 import Foundation
 import QuickReplyCore
 import Testing
+import ZIPFoundation
 
 struct ExcelImporterTests {
     private func fixture(_ name: String) throws -> Data {
@@ -47,6 +48,24 @@ struct ExcelImporterTests {
         let data = Data(count: 20 * 1024 * 1024 + 1)
         #expect(throws: ExcelImportError.tooLarge) {
             try ExcelImporter.parse(data: data)
+        }
+    }
+
+    @Test func rejectsArchiveThatExpandsBeyondTheLimit() throws {
+        let payload = Data(repeating: 7, count: 100)
+        let archive = try Archive(data: Data(), accessMode: .create)
+        try archive.addEntry(
+            with: "xl/worksheets/sheet1.xml",
+            type: .file,
+            uncompressedSize: Int64(payload.count),
+            compressionMethod: .deflate
+        ) { position, size in
+            payload.subdata(in: Int(position)..<(Int(position) + size))
+        }
+        let data = try #require(archive.data)
+
+        #expect(throws: ExcelImportError.tooLarge) {
+            try ExcelImporter.parse(data: data, maxUncompressedSize: 50)
         }
     }
 

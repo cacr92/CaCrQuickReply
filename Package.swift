@@ -9,13 +9,18 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
+        // Already in the graph through CoreXLSX; used to bound zip expansion.
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21"),
         .package(url: "https://github.com/pointfreeco/combine-schedulers", from: "1.0.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
     ],
     targets: [
         .target(
             name: "QuickReplyCore",
-            dependencies: ["CoreXLSX"],
+            dependencies: [
+                "CoreXLSX",
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+            ],
             path: "Sources/QuickReplyCore"
         ),
         .executableTarget(
@@ -34,7 +39,10 @@ let package = Package(
         ),
         .testTarget(
             name: "QuickReplyCoreTests",
-            dependencies: ["QuickReplyCore"],
+            dependencies: [
+                "QuickReplyCore",
+                .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+            ],
             path: "Tests/QuickReplyCoreTests",
             resources: [.copy("Fixtures")]
         ),

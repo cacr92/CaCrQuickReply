@@ -18,6 +18,55 @@ struct ScrollStitcherTests {
             return
         }
         #expect(config.maxHeight == 30_000)
+        #expect(config.maxPixelCount == 48_000_000)
+    }
+
+    @Test func stopFlipsTheCancellationFlag() {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                displayID: 1
+            ))
+        #expect(!controller.isCancelled)
+        controller.stop()
+        #expect(controller.isCancelled)
+    }
+
+    @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
+        #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
+        #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)
+        #expect(ScrollCaptureController.displayID(2, from: []) == nil)
+    }
+
+    @Test func repeatedAlignmentFailuresAskForRebase() {
+        var counter = AlignmentFailureCounter()
+        #expect(counter.recordFailure() == false)
+        #expect(counter.recordFailure() == false)
+        #expect(counter.recordFailure() == true)
+        // The counter restarts after a rebase.
+        #expect(counter.recordFailure() == false)
+        counter.recordSuccess()
+        #expect(counter.recordFailure() == false)
+    }
+
+    @Test func pixelBudgetCapsWideCaptures() {
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 2_880, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 16_666
+        )
+        // Narrow captures still use the row cap.
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 1_000, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 30_000
+        )
+        // A single frame wider than the budget must not produce a zero limit.
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 60_000_000, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 1
+        )
     }
 
     @Test func initialFrameBecomesMergedImage() {

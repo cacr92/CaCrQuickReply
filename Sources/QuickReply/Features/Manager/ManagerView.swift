@@ -677,7 +677,7 @@ struct ManagerView: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .focused($contentFocused)
-            if phrase.content.isEmpty && phrase.imageData == nil {
+            if phrase.content.isEmpty && phrase.imageData == nil && phrase.rtfData == nil {
                 Text("在这里输入短语内容…")
                     .font(.body)
                     .foregroundStyle(.tertiary)

@@ -125,7 +125,9 @@ final class ScrollCaptureHUDController {
                 y: visible.maxY - panel.frame.height - 24
             )
         )
-        panel.orderFrontRegardless()
+        // The nonactivating panel must be key for the Return shortcut to fire;
+        // this does not activate the app or take focus from the target window.
+        panel.makeKeyAndOrderFront(nil)
         self.panel = panel
     }
 

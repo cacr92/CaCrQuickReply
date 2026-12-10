@@ -261,6 +261,20 @@ struct PeekViewModelTests {
         #expect(viewModel.selectionIndex == 0)
     }
 
+    @Test func groupFilterMatchesWhitespacePaddedGroups() throws {
+        let store = try TestSupport.makeStore()
+        let phrase = store.addNew(title: "A", content: "aaa", group: "  工作  ")
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+
+        viewModel.filter = .group("工作")
+
+        #expect(
+            viewModel.entries.contains {
+                if case .phrase(let entry) = $0 { return entry.id == phrase.id }
+                return false
+            })
+    }
+
     @Test func ungroupedFilterAndCount() throws {
         let store = try TestSupport.makeStore()
         let grouped = store.addNew(title: "分组", group: "工作")

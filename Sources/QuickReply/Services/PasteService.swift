@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CombineSchedulers
 import CoreGraphics
 import QuickReplyCore
@@ -7,6 +8,7 @@ import QuickReplyCore
 /// clipboard with the text and simulating ⌘V, then restoring the clipboard.
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
+    var onPasteFailed: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -40,6 +42,7 @@ final class PasteService {
         self.scheduler = scheduler
     }
 
+    @discardableResult
     func fill(
         _ text: String,
         rtfData: Data? = nil,
@@ -47,35 +50,46 @@ final class PasteService {
         pressEnter: Bool,
         restoreClipboard: Bool,
         restoreDelay: TimeInterval
-    ) {
+    ) -> Bool {
         // Preflight can report false even though the grant is in place, so a
         // granted request must let the fill continue instead of showing the guide.
-        if !checkAccess(), !requestAccess() {
+        if !AccessibilityPermission.ensure(hasAccess: checkAccess, requestAccess: requestAccess) {
             onPasteBlocked?()
-            return
+            return false
         }
         onWillWritePasteboard?()
 
         let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
 
         let item = NSPasteboardItem()
-        // An image-only phrase must not put an empty string in front of the image.
-        if !(text.isEmpty && imageData != nil) {
-            item.setString(text, forType: .string)
+        var itemBuilt = true
+        // Attachment-only phrases must not put an empty string in front of the
+        // payload, or apps that ignore RTF/image paste nothing.
+        if !text.isEmpty || (rtfData == nil && imageData == nil) {
+            itemBuilt = item.setString(text, forType: .string) && itemBuilt
         }
         if let rtfData {
-            item.setData(rtfData, forType: .rtf)
+            itemBuilt = item.setData(rtfData, forType: .rtf) && itemBuilt
         }
         if let imageData {
-            item.setData(imageData, forType: .tiff)
+            itemBuilt = item.setData(imageData, forType: .tiff) && itemBuilt
+        }
+        guard itemBuilt else {
+            onPasteFailed?()
+            return false
         }
         pasteboard.clearContents()
-        pasteboard.writeObjects([item])
+        guard pasteboard.writeObjects([item]) else {
+            // Put the user's clipboard back rather than leaving it cleared.
+            backup?.restore(to: pasteboard)
+            onPasteFailed?()
+            return false
+        }
         // Remember our write so a later external change (screenshot copy, etc.)
         // wins over the scheduled restore instead of being clobbered.
         let writtenChangeCount = pasteboard.changeCount
 
-        postKey(9, .maskCommand)  // ⌘V
+        postKey(Self.keyCode(for: "v") ?? 9, .maskCommand)  // ⌘V
 
         var totalDelay = max(restoreDelay, 0.15)
         if pressEnter {
@@ -92,6 +106,44 @@ final class PasteService {
                 backup.restore(to: pasteboard)
             }
         }
+        return true
+    }
+
+    /// Virtual key codes are layout-dependent: code 9 is only V on a US
+    /// layout. Resolve the character through the active keyboard layout, with
+    /// the ANSI code as a last-resort fallback.
+    static func keyCode(for character: Character) -> CGKeyCode? {
+        guard
+            let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+            let layoutPointer = TISGetInputSourceProperty(
+                source, kTISPropertyUnicodeKeyLayoutData)
+        else { return nil }
+        let layoutData = unsafeBitCast(layoutPointer, to: CFData.self)
+        guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
+        let layout = UnsafePointer<UCKeyboardLayout>(OpaquePointer(bytes))
+        let target = String(character).lowercased()
+
+        for code in 0..<128 {
+            var deadKeyState: UInt32 = 0
+            var characters = [UniChar](repeating: 0, count: 4)
+            var length = 0
+            let status = UCKeyTranslate(
+                layout,
+                UInt16(code),
+                UInt16(kUCKeyActionDisplay),
+                0,
+                UInt32(LMGetKbdType()),
+                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                &deadKeyState,
+                characters.count,
+                &length,
+                &characters
+            )
+            guard status == noErr, length > 0 else { continue }
+            let typed = String(utf16CodeUnits: characters, count: length).lowercased()
+            if typed == target { return CGKeyCode(code) }
+        }
+        return nil
     }
 
     static func postKeyToSystem(_ keyCode: CGKeyCode, _ flags: CGEventFlags) {
@@ -102,5 +154,13 @@ final class PasteService {
         up?.flags = flags
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
+    }
+}
+
+/// `CGPreflightPostEventAccess()` can report false while the grant is already
+/// in place, so the request's answer is authoritative for explicit checks.
+enum AccessibilityPermission {
+    static func ensure(hasAccess: () -> Bool, requestAccess: () -> Bool) -> Bool {
+        hasAccess() || requestAccess()
     }
 }

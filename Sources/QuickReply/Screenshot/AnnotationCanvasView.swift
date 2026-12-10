@@ -25,8 +25,12 @@ final class AnnotationCanvasView: NSView {
     private var dragStart: CGPoint?
     private var draggedObjectID: ObjectID?
     private var lastDragPoint: CGPoint?
+    private var dragUndoStarted = false
     /// View region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
+    /// A spotlight dims the whole canvas, so entering/leaving that state
+    /// cannot be handled by the incremental dirty-rect path.
+    private var lastSpotlightDimActive = false
 
     /// Inline text entry shown where the user clicked, so what they type is what
     /// the annotation renders. A modal alert cannot appear above the screen-level
@@ -132,6 +136,15 @@ final class AnnotationCanvasView: NSView {
     /// frame's), so dragging an annotation does not redraw the whole image.
     /// An empty rect just clears what was painted last frame.
     private func repaint(image imageSpaceRect: CGRect, padding: CGFloat = 12) {
+        let dimActive = spotlightDimActive
+        if Self.needsFullRepaint(wasSpotlightDimActive: lastSpotlightDimActive, isActive: dimActive) {
+            lastSpotlightDimActive = dimActive
+            lastPaintedRect = .zero
+            needsDisplay = true
+            return
+        }
+        lastSpotlightDimActive = dimActive
+
         let viewRect: CGRect
         if imageSpaceRect.isNull || imageSpaceRect.isEmpty {
             viewRect = .zero
@@ -154,11 +167,11 @@ final class AnnotationCanvasView: NSView {
 
         switch tool {
         case .select:
-            if let hit = document.objectAt(point: point) {
+            if let hit = document.objectAt(point: point, threshold: hitThreshold) {
                 document.selectObject(id: hit.id)
-                document.beginDrag()
                 draggedObjectID = hit.id
                 lastDragPoint = point
+                dragUndoStarted = false
             } else {
                 document.clearSelection()
             }
@@ -176,6 +189,13 @@ final class AnnotationCanvasView: NSView {
         let point = imagePoint(for: event)
 
         if let draggedObjectID, let lastDragPoint {
+            if !dragUndoStarted {
+                // Push the snapshot only once a real drag starts, so a plain
+                // click does not add an invisible undo step.
+                document.beginDrag()
+                dragUndoStarted = true
+                onDocumentChanged?()
+            }
             document.moveObject(
                 id: draggedObjectID,
                 by: CGSize(
@@ -205,14 +225,43 @@ final class AnnotationCanvasView: NSView {
         if let draft, isMeaningful(draft) {
             document.addObject(draft)
             onDocumentChanged?()
+            self.draft = nil
             repaint(image: draft.bounds)
         } else {
+            self.draft = nil
             repaint(image: .zero)
         }
-        draft = nil
         draggedObjectID = nil
         lastDragPoint = nil
+        dragUndoStarted = false
         dragStart = nil
+    }
+
+    /// Keep the hit target at least 8 screen points wide even when a large
+    /// image is displayed scaled down.
+    private var hitThreshold: CGFloat {
+        let scale = imageRect.width / imageSize.width
+        return Self.hitThreshold(displayScale: scale)
+    }
+
+    static func hitThreshold(displayScale: CGFloat) -> CGFloat {
+        guard displayScale > 0 else { return 8 }
+        return max(8, 8 / displayScale)
+    }
+
+    /// 28 screen points converted to image pixels at the current display scale,
+    /// so text keeps the same visual size as the quick-bar prompt.
+    static func textFontSize(displayScale: CGFloat) -> CGFloat {
+        guard displayScale > 0 else { return 28 }
+        return 28 / displayScale
+    }
+
+    private var spotlightDimActive: Bool {
+        draft is SpotlightObject || document.objects.contains { $0 is SpotlightObject }
+    }
+
+    static func needsFullRepaint(wasSpotlightDimActive: Bool, isActive: Bool) -> Bool {
+        wasSpotlightDimActive != isActive
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -312,9 +361,6 @@ final class AnnotationCanvasView: NSView {
         return bounds.width >= 1 || bounds.height >= 1
     }
 
-    /// Text annotations are drawn at this size in image pixels (see `TextObject`).
-    static let textFontSize: CGFloat = 28
-
     /// Shows an editable text field at the clicked spot, in the final style, so
     /// the user types directly on the image instead of into a modal dialog.
     func beginTextEditing(at point: CGPoint) {
@@ -323,8 +369,8 @@ final class AnnotationCanvasView: NSView {
         guard rect.width > 0, rect.height > 0 else { return }
 
         let displayScale = rect.width / imageSize.width
-        let fontSize = Self.textFontSize * displayScale
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        let font = NSFont.systemFont(
+            ofSize: Self.textFontSize(displayScale: displayScale) * displayScale, weight: .medium)
         let origin = CGPoint(
             x: rect.minX + point.x * displayScale,
             y: rect.minY + point.y * displayScale
@@ -359,8 +405,14 @@ final class AnnotationCanvasView: NSView {
         isFinishingText = false
 
         guard !text.isEmpty else { return }
+        let displayScale = imageSize.width > 0 ? imageRect.width / imageSize.width : 0
         document.addObject(
-            TextObject(text: text, origin: origin, fontSize: Self.textFontSize, style: currentStyle)
+            TextObject(
+                text: text,
+                origin: origin,
+                fontSize: Self.textFontSize(displayScale: displayScale),
+                style: currentStyle
+            )
         )
         onDocumentChanged?()
         needsDisplay = true

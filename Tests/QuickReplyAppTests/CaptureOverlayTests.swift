@@ -187,7 +187,7 @@ struct CaptureOverlayTests {
         let field = try #require(overlay.textEditorField)
         #expect(overlay.isEditingText)
         // What the field shows must match the final render: same size and colour.
-        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize)
+        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize(displayScale: 1))
         #expect(field.textColor == overlay.quickBarModel.style.color.nsColor)
 
         overlay.setTextEditingValue("  标注  ")
@@ -199,7 +199,7 @@ struct CaptureOverlayTests {
         #expect(text.text == "标注")
         // The overlay is 2x; (200,150) in view space is (200,100) in pixels.
         #expect(text.origin == CGPoint(x: 200, y: 100))
-        #expect(text.fontSize == AnnotationCanvasView.textFontSize * 2)
+        #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 0.5))
         window.contentView = nil
     }
 
@@ -317,6 +317,33 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func doubleClickKeepsQuickBarAnnotations() throws {
+        let (window, overlay) = makeOverlay()
+        var confirmed: CGRect?
+        var edited: (CGRect, [any AnnotationObject])?
+        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { edited = ($0, $1) }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let rectangle = try #require(findButton("rectangle", in: bar))
+        rectangle.performClick(nil)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+
+        overlay.mouseDown(
+            with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
+
+        #expect(confirmed == nil, "double-click must not drop the drawn annotations")
+        #expect(edited?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(edited?.1.count == 1)
+        window.contentView = nil
+    }
+
     @Test func rightClickCancelsTheCapture() {
         let (window, overlay) = makeOverlay()
         var cancelled = false
@@ -358,6 +385,37 @@ struct CaptureOverlayTests {
         let copy = try #require(findButton("copy", in: bar))
         copy.performClick(nil)
         #expect(copied?.0 == overlay.bounds, "copy should hand back the suggested window rect")
+        window.contentView = nil
+    }
+
+    @Test func suggestedWindowSurvivesSmallPointerJitter() throws {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.detectedWindows = [
+            DetectedWindow(
+                id: 1,
+                frame: CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY),
+                title: nil,
+                appName: nil
+            )
+        ]
+        let start = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: start, in: overlay))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+        // A 1-2 pt hand tremor must not replace the suggested window with a
+        // tiny free selection.
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 302, y: 301), in: overlay))
+        overlay.mouseUp(
+            with: mouseEvent(.leftMouseUp, at: CGPoint(x: 302, y: 301), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        #expect(!bar.isHidden, "pointer jitter must keep the suggested window selected")
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(copied?.0 == overlay.bounds)
         window.contentView = nil
     }
 

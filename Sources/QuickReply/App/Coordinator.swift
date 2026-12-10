@@ -168,6 +168,7 @@ final class Coordinator: NSObject {
         panel.onEscape = { [weak self] in self?.dismissPeek() }
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
+        paste.onPasteFailed = { [weak self] in self?.showPasteFailureGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
     }
 
@@ -291,7 +292,7 @@ final class Coordinator: NSObject {
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self else { return }
-            self.paste.fill(
+            let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
@@ -299,7 +300,7 @@ final class Coordinator: NSObject {
                 restoreClipboard: self.settings.restoreClipboard,
                 restoreDelay: self.settings.restoreDelay
             )
-            if let touchId {
+            if didPaste, let touchId {
                 self.store.touch(id: touchId)
             }
         }
@@ -442,7 +443,9 @@ final class Coordinator: NSObject {
         guard let command = QuickReplyURL.parse(url) else { return }
         switch command {
         case .fill(let id):
-            guard let phrase = store.phrase(id: id) else { return }
+            // The URL scheme is reachable from any app or web page; only fill
+            // when the user explicitly opted into URL automation.
+            guard settings.allowURLFill, let phrase = store.phrase(id: id) else { return }
             fillPhrase(phrase, pressEnterOverride: nil)
         case .search(let query):
             if panel.isVisible { panel.hide() }
@@ -467,7 +470,7 @@ final class Coordinator: NSObject {
             backing: .buffered,
             defer: false
         )
-        window.title = "欢迎使用 CaCrQuickReply"
+        window.title = "欢迎使用 \(AppInfo.displayName)"
         window.contentView = NSHostingView(rootView: view)
         window.center()
         window.isReleasedWhenClosed = false
@@ -518,6 +521,14 @@ final class Coordinator: NSObject {
         previousApp?.activate()
     }
 
+    private func showPasteFailureGuide() {
+        let alert = NSAlert()
+        alert.messageText = "填入失败"
+        alert.informativeText = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
+    }
+
     private func showScreenRecordingGuide() {
         let alert = NSAlert()
         alert.messageText = "需要“屏幕录制”权限"
@@ -526,8 +537,14 @@ final class Coordinator: NSObject {
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         alert.buttons.last?.keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        let response = alert.runModal()
+        var response: NSApplication.ModalResponse = .abort
+        ModalAlertPresenter.present(
+            alert,
+            run: { alert in
+                NSApp.activate()
+                response = alert.runModal()
+                return response
+            })
         if response == .alertFirstButtonReturn,
             let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         {

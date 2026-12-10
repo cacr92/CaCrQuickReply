@@ -20,9 +20,14 @@ struct EndToEndTests {
         let settings: SettingsStore
         let history: ClipboardHistory
         let pasteboard: NSPasteboard
+        let paste: PasteService
         let coordinator: Coordinator
 
-        init(restoreClipboard: Bool = true, restoreDelay: TimeInterval = 0.25) throws {
+        init(
+            restoreClipboard: Bool = true,
+            restoreDelay: TimeInterval = 0.25,
+            access: Bool = true
+        ) throws {
             _ = NSApplication.shared
             store = try TestSupport.makeStore()
             settings = TestSupport.makeSettings()
@@ -32,9 +37,9 @@ struct EndToEndTests {
                 name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
             history = ClipboardHistory(pasteboard: pasteboard)
             let spy = self.spy
-            let paste = PasteService(
+            paste = PasteService(
                 pasteboard: pasteboard,
-                checkAccess: { true },
+                checkAccess: { access },
                 requestAccess: { false },
                 postKey: { key, flags in spy.record(key, flags) },
                 scheduler: scheduler.eraseToAnyScheduler()
@@ -48,6 +53,36 @@ struct EndToEndTests {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
         }
+    }
+
+    @Test func urlFillRequiresExplicitOptIn() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(title: "URL", content: "URL 填入")
+        let url = URL(string: "quickreply://fill?id=\(phrase.id.uuidString)")!
+
+        harness.coordinator.handle(url: url)
+        harness.scheduler.advance(by: .milliseconds(200))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.pasteboard.string(forType: .string) == nil)
+
+        harness.settings.allowURLFill = true
+        harness.coordinator.handle(url: url)
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.spy.keys == [9])
+        #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
+    }
+
+    @Test func blockedPasteDoesNotCountUsage() throws {
+        let harness = try Harness(access: false)
+        let phrase = harness.store.addNew(title: "A", content: "内容")
+        harness.paste.onPasteBlocked = {}
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+        #expect(harness.store.phrase(id: phrase.id)?.lastUsedAt == nil)
     }
 
     // MARK: - Peek → fill pipeline

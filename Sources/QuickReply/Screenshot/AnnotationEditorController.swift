@@ -21,6 +21,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     let window: NSWindow
     let canvas: AnnotationCanvasView
     var onClose: (() -> Void)?
+    /// Seams for the clipboard failure path; tests replace them to avoid a
+    /// modal alert while still asserting the editor stays open.
+    var copyAction: (CGImage) -> Bool = { ScreenshotService.copyToPasteboard($0) }
+    var onCopyFailure: (() -> Void)?
     private var undoButton: NSButton?
     private var redoButton: NSButton?
 
@@ -105,7 +109,14 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             presentRenderError()
             return
         }
-        ScreenshotService.copyToPasteboard(rendered)
+        guard copyAction(rendered) else {
+            if let onCopyFailure {
+                onCopyFailure()
+            } else {
+                presentCopyError()
+            }
+            return
+        }
         close()
     }
 
@@ -241,6 +252,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
         button.keyEquivalent = keyEquivalent
+        if !keyEquivalent.isEmpty {
+            // NSButton defaults to no modifier, so bare c/s would steal typing.
+            button.keyEquivalentModifierMask = keyEquivalent == "\u{1b}" ? [] : [.command]
+        }
         return button
     }
 
@@ -283,6 +298,14 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "保存失败"
         alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    private func presentCopyError() {
+        let alert = NSAlert()
+        alert.messageText = "复制失败"
+        alert.informativeText = "无法把截图写入剪贴板，请重试或改用保存。"
         alert.addButton(withTitle: "好")
         alert.runModal()
     }

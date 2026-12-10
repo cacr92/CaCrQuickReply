@@ -18,7 +18,7 @@ struct OnboardingView: View {
                         Color.accentColor.opacity(0.12),
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
-                Text("欢迎使用 CaCrQuickReply")
+                Text("欢迎使用 \(AppInfo.displayName)")
                     .font(.title2.weight(.semibold))
                 Text("常用短语常驻菜单栏，选中即填入当前输入框。")
                     .font(.callout)
@@ -39,14 +39,22 @@ struct OnboardingView: View {
                     title: "授权辅助功能",
                     detail: accessibilityGranted
                         ? "已授权，可以直接把短语填入其他应用。"
-                        : "填入通过模拟 ⌘V 实现，需要在系统设置中勾选 CaCrQuickReply。"
+                        : "填入通过模拟 ⌘V 实现，需要在系统设置中勾选 \(AppInfo.displayName)。"
                 ) {
                     HStack(spacing: 8) {
                         if !accessibilityGranted {
                             Button("打开系统设置") { openAccessibilitySettings() }
                                 .controlSize(.small)
-                            Button("重新检测") { accessibilityGranted = CGPreflightPostEventAccess() }
-                                .controlSize(.small)
+                            Button("重新检测") {
+                                accessibilityGranted = AccessibilityPermission.ensure(
+                                    hasAccess: { CGPreflightPostEventAccess() },
+                                    requestAccess: {
+                                        guard !UITestMode.isActive() else { return false }
+                                        return CGRequestPostEventAccess()
+                                    }
+                                )
+                            }
+                            .controlSize(.small)
                         } else {
                             Label("已授权", systemImage: "checkmark.circle.fill")
                                 .font(.caption)

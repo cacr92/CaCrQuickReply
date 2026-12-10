@@ -15,6 +15,9 @@ public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
     /// Set when the data file could not be decoded and a `.corrupt` copy was kept.
     public private(set) var recoveryNotice: String?
+    /// Set when the latest write failed; phrases stay in memory but are not
+    /// durable, so the UI must not claim a successful save.
+    @Published public private(set) var saveError: String?
 
     public let fileURL: URL
     /// Last day a backup was attempted; `save()` runs on every keystroke, so
@@ -80,6 +83,7 @@ public final class PhraseStore: ObservableObject {
 
     public func add(_ phrase: Phrase) {
         var phrase = phrase
+        phrase.group = Self.normalizedGroup(phrase.group)
         if phrase.sortOrder == 0 {
             phrase.sortOrder = (phrases.map(\.sortOrder).max() ?? 0) + 1
         }
@@ -94,7 +98,12 @@ public final class PhraseStore: ObservableObject {
         group: String? = nil,
         pressEnterAfter: Bool = false
     ) -> Phrase {
-        var phrase = Phrase(title: title, content: content, group: group, pressEnterAfter: pressEnterAfter)
+        var phrase = Phrase(
+            title: title,
+            content: content,
+            group: Self.normalizedGroup(group),
+            pressEnterAfter: pressEnterAfter
+        )
         phrase.sortOrder = (phrases.map(\.sortOrder).max() ?? 0) + 1
         phrases.append(phrase)
         save()
@@ -103,6 +112,8 @@ public final class PhraseStore: ObservableObject {
 
     public func update(_ phrase: Phrase) {
         guard let index = phrases.firstIndex(where: { $0.id == phrase.id }) else { return }
+        var phrase = phrase
+        phrase.group = Self.normalizedGroup(phrase.group)
         phrases[index] = phrase
         save()
     }
@@ -138,7 +149,7 @@ public final class PhraseStore: ObservableObject {
 
     public func setGroup(ids: Set<UUID>, group: String?) {
         guard !ids.isEmpty else { return }
-        let target = normalizedGroup(group)
+        let target = Self.normalizedGroup(group)
         var changed = false
         for index in phrases.indices where ids.contains(phrases[index].id) {
             phrases[index].group = target
@@ -149,9 +160,10 @@ public final class PhraseStore: ObservableObject {
 
     /// Renames a group in place; an empty target removes the group.
     public func renameGroup(_ old: String, to new: String) {
-        let target = normalizedGroup(new)
+        let target = Self.normalizedGroup(new)
         var changed = false
-        for index in phrases.indices where normalizedGroup(phrases[index].group) == old {
+        let source = Self.normalizedGroup(old)
+        for index in phrases.indices where Self.normalizedGroup(phrases[index].group) == source {
             phrases[index].group = target
             changed = true
         }
@@ -164,10 +176,11 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func mergeGroups(_ groups: [String], into target: String) {
-        guard let destination = normalizedGroup(target), !destination.isEmpty else { return }
+        guard let destination = Self.normalizedGroup(target), !destination.isEmpty else { return }
+        let sources = Set(groups.compactMap(Self.normalizedGroup))
         var changed = false
         for index in phrases.indices {
-            guard let current = normalizedGroup(phrases[index].group), groups.contains(current) else {
+            guard let current = Self.normalizedGroup(phrases[index].group), sources.contains(current) else {
                 continue
             }
             phrases[index].group = destination
@@ -176,7 +189,7 @@ public final class PhraseStore: ObservableObject {
         if changed { save() }
     }
 
-    private func normalizedGroup(_ group: String?) -> String? {
+    public static func normalizedGroup(_ group: String?) -> String? {
         let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -256,6 +269,7 @@ public final class PhraseStore: ObservableObject {
         for var phrase in imported where !existing.contains(phrase.id) {
             maxOrder += 1
             phrase.sortOrder = maxOrder
+            phrase.group = Self.normalizedGroup(phrase.group)
             phrases.append(phrase)
             existing.insert(phrase.id)
             added += 1
@@ -298,6 +312,7 @@ public final class PhraseStore: ObservableObject {
             keys.insert(key)
             maxOrder += 1
             phrase.sortOrder = maxOrder
+            phrase.group = Self.normalizedGroup(phrase.group)
             phrases.append(phrase)
             added += 1
         }
@@ -307,7 +322,7 @@ public final class PhraseStore: ObservableObject {
 
     private static func identityKey(_ phrase: Phrase) -> String {
         let title = phrase.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let group = (phrase.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = Self.normalizedGroup(phrase.group) ?? ""
         return "\(title)\u{1F}\(phrase.content)\u{1F}\(group)"
     }
 
@@ -357,36 +372,54 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
-    public func save() {
+    @discardableResult
+    public func save() -> Bool {
         do {
             let data = try Self.encoder.encode(phrases)
             try data.write(to: fileURL, options: .atomic)
+            saveError = nil
             createDailyBackupIfNeeded()
+            return true
         } catch {
+            saveError = "保存失败：\(error.localizedDescription)"
             NSLog("PhraseStore save failed: \(error)")
+            return false
         }
     }
 
     private func createDailyBackupIfNeeded() {
         let day = Calendar.current.startOfDay(for: Date())
         guard lastBackupDay != day else { return }
-        lastBackupDay = day
-        createDailyBackup()
+        // Only remember the day once the snapshot really exists; otherwise a
+        // transient failure would suppress backups until tomorrow.
+        if createDailyBackup() {
+            lastBackupDay = day
+        }
     }
 
     /// Keeps one snapshot per day, retaining the newest `keep` files.
-    public func createDailyBackup(now: Date = Date(), keep: Int = 7) {
+    /// Returns false when the snapshot could not be written.
+    @discardableResult
+    public func createDailyBackup(now: Date = Date(), keep: Int = 7) -> Bool {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else { return }
+        guard fm.fileExists(atPath: fileURL.path) else { return true }
         let directory = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            return false
+        }
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
         if !fm.fileExists(atPath: destination.path) {
-            try? fm.copyItem(at: fileURL, to: destination)
+            do {
+                try fm.copyItem(at: fileURL, to: destination)
+            } catch {
+                return false
+            }
         }
 
         let files =
@@ -396,5 +429,6 @@ public final class PhraseStore: ObservableObject {
         for stale in files.dropLast(max(0, keep)) {
             try? fm.removeItem(at: stale)
         }
+        return true
     }
 }

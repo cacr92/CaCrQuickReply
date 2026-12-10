@@ -9,17 +9,22 @@ public struct ScrollCaptureConfig: Sendable {
     public let displayID: CGDirectDisplayID
     public let mode: ScrollMode
     public let maxHeight: Int
+    /// Upper bound on merged RGBA pixels. A 6K-wide capture at 30k rows would
+    /// otherwise need >700 MB for the body and as much again to composite it.
+    public let maxPixelCount: Int
 
     public init(
         captureRect: CGRect,
         displayID: CGDirectDisplayID,
         mode: ScrollMode = .manual,
-        maxHeight: Int = 30_000
+        maxHeight: Int = 30_000,
+        maxPixelCount: Int = 48_000_000
     ) {
         self.captureRect = captureRect
         self.displayID = displayID
         self.mode = mode
         self.maxHeight = maxHeight
+        self.maxPixelCount = maxPixelCount
     }
 }
 
@@ -34,10 +39,29 @@ public struct ScrollCaptureProgress: Sendable {
     public let frameCount: Int
 }
 
+/// Counts consecutive frames that could not be aligned.
+struct AlignmentFailureCounter {
+    static let limit = 3
+    private(set) var count = 0
+
+    mutating func recordSuccess() {
+        count = 0
+    }
+
+    /// Returns true once the caller should rebase onto the newest frame.
+    mutating func recordFailure() -> Bool {
+        count += 1
+        guard count >= Self.limit else { return false }
+        count = 0
+        return true
+    }
+}
+
 public final class ScrollCaptureController: @unchecked Sendable {
     private let config: ScrollCaptureConfig
     private let stitcher = ScrollStitcher()
-    private var isCancelled = false
+    private let cancellationLock = NSLock()
+    private var cancelled = false
     private var frameCount = 0
 
     /// A/B frame model. `shotA` is the last frame that was stitched.
@@ -47,6 +71,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// Cached ScreenCaptureKit objects (created once, reused)
     private var cachedFilter: SCContentFilter?
     private var cachedStreamConfig: SCStreamConfiguration?
+
+    private var alignmentFailures = AlignmentFailureCounter()
 
     public var currentMergedImage: CGImage? { stitcher.mergedImage }
 
@@ -65,7 +91,17 @@ public final class ScrollCaptureController: @unchecked Sendable {
     }
 
     public func stop() {
-        isCancelled = true
+        cancellationLock.lock()
+        cancelled = true
+        cancellationLock.unlock()
+    }
+
+    /// `stop()` runs on the main actor while the capture loop runs detached,
+    /// so the flag needs a lock rather than a plain Bool.
+    var isCancelled: Bool {
+        cancellationLock.lock()
+        defer { cancellationLock.unlock() }
+        return cancelled
     }
 
     // MARK: - Capture Loop
@@ -80,18 +116,23 @@ public final class ScrollCaptureController: @unchecked Sendable {
         stitcher.setInitialFrame(firstFrame)
         shotA = firstFrame
         frameCount = 1
+        let heightLimit = Self.heightLimit(
+            width: firstFrame.width,
+            maxHeight: config.maxHeight,
+            maxPixels: config.maxPixelCount
+        )
 
         onProgress(
             ScrollCaptureProgress(
                 currentHeight: stitcher.totalHeight,
-                maxHeight: config.maxHeight,
+                maxHeight: heightLimit,
                 frameCount: frameCount
             ))
 
         // Main capture loop — runs until user clicks Done (isCancelled)
         // or max height is reached. No auto-stop on pause/jitter.
         while !isCancelled {
-            if stitcher.totalHeight >= config.maxHeight { break }
+            if stitcher.totalHeight >= heightLimit { break }
 
             try? await Task.sleep(for: .milliseconds(150))
             guard !isCancelled else { break }
@@ -107,29 +148,61 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
+            let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
+            guard let offset = Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions),
+                offset >= 3,
+                offset < shotB.height - regions.footer
+            else {
+                rebaseIfStalled(to: shotB)
+                continue
+            }
+
             if fixedRegions == nil {
-                let regions = FixedRegions.detect(frame1: shotA!, frame2: shotB)
                 fixedRegions = regions
                 stitcher.setFooterHeight(regions.footer)
             }
 
-            guard let offset = fixedRegions.flatMap({ Self.verticalOffset(from: shotA!, to: shotB, ignoring: $0) }),
-                offset >= 3
-            else { continue }
-
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
+                alignmentFailures.recordSuccess()
                 shotA = shotB
                 frameCount += 1
                 onProgress(
                     ScrollCaptureProgress(
                         currentHeight: stitcher.totalHeight,
-                        maxHeight: config.maxHeight,
+                        maxHeight: heightLimit,
                         frameCount: frameCount
                     ))
+            } else {
+                rebaseIfStalled(to: shotB)
             }
         }
 
         return stitcher.mergedImage
+    }
+
+    /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision
+    /// and the stitcher both keep failing against a stale baseline. After a
+    /// few misses, adopt the newest frame so capture resumes instead of
+    /// stalling until the user clicks 完成.
+    private func rebaseIfStalled(to frame: CGImage) {
+        guard alignmentFailures.recordFailure() else { return }
+        shotA = frame
+        fixedRegions = nil
+    }
+
+    /// Rows the stitched image may reach without exceeding the pixel budget.
+    static func heightLimit(width: Int, maxHeight: Int, maxPixels: Int) -> Int {
+        guard width > 0 else { return maxHeight }
+        return max(1, min(maxHeight, maxPixels / width))
+    }
+
+    /// Never fall back to another display: stitching frames from the wrong
+    /// screen would produce a long image of content the user never selected.
+    static func displayID(
+        _ requested: CGDirectDisplayID,
+        from available: [CGDirectDisplayID]
+    ) -> CGDirectDisplayID? {
+        available.contains(requested) ? requested : nil
     }
 
     // MARK: - Frame Capture
@@ -141,9 +214,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     false, onScreenWindowsOnly: true
                 )
                 guard
-                    let display = content.displays.first(where: {
-                        $0.displayID == config.displayID
-                    }) ?? content.displays.first
+                    let selectedID = Self.displayID(
+                        config.displayID, from: content.displays.map(\.displayID)),
+                    let display = content.displays.first(where: { $0.displayID == selectedID })
                 else {
                     return nil
                 }

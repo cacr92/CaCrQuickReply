@@ -12,9 +12,25 @@ final class ScreenshotCoordinator {
     private var overlay: CaptureOverlayController?
     private var editor: AnnotationEditorController?
     private var hud: ScrollCaptureHUDController?
+    private var isCapturing = false
+
+    /// A second menu/hotkey press must not replace the active overlay, editor
+    /// or scrolling session and leak the one already on screen.
+    private var isBusy: Bool {
+        Self.isBusy(
+            overlay: overlay != nil,
+            editor: editor != nil,
+            hud: hud != nil,
+            capturing: isCapturing
+        )
+    }
+
+    static func isBusy(overlay: Bool, editor: Bool, hud: Bool, capturing: Bool) -> Bool {
+        overlay || editor || hud || capturing
+    }
 
     func captureArea() {
-        guard ensurePermission() else { return }
+        guard !isBusy, ensurePermission() else { return }
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
@@ -33,7 +49,11 @@ final class ScreenshotCoordinator {
                 }
             case .edit(let selection, let objects):
                 self.capture(selection) { image in
-                    self.showEditor(image: Self.flatten(image, objects) ?? image)
+                    guard let flattened = Self.flatten(image, objects) else {
+                        self.presentCaptureError(ScreenshotError.encodingFailed)
+                        return
+                    }
+                    self.showEditor(image: flattened)
                 }
             case .scrollCapture(let selection):
                 self.startScrolling(selection: selection)
@@ -42,7 +62,7 @@ final class ScreenshotCoordinator {
     }
 
     func captureScrolling() {
-        guard ensurePermission() else { return }
+        guard !isBusy, ensurePermission() else { return }
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
@@ -66,7 +86,9 @@ final class ScreenshotCoordinator {
     }
 
     private func capture(_ selection: ScreenshotSelection, then handle: @escaping (CGImage) -> Void) {
+        isCapturing = true
         Task { @MainActor in
+            defer { isCapturing = false }
             do {
                 let image = try await ScreenshotService.capture(selection)
                 handle(image)
@@ -76,10 +98,12 @@ final class ScreenshotCoordinator {
         }
     }
 
-    /// Burns the quick-bar annotations into the captured pixels.
-    private static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
+    /// Burns the quick-bar annotations into the captured pixels. The output
+    /// stays the exact selection size; annotations that stick out are clipped
+    /// instead of growing transparent margins.
+    static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
         guard !objects.isEmpty else { return image }
-        return AnnotationRenderer.render(sourceImage: image, objects: objects, expandsCanvas: true)
+        return AnnotationRenderer.render(sourceImage: image, objects: objects)
     }
 
     private func startScrolling(selection: ScreenshotSelection) {
@@ -143,9 +167,25 @@ final class ScreenshotCoordinator {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "好")
-        // Plain `NSApp.activate()` does not activate a background accessory app
-        // on macOS 14+, which left the alert's mouse clicks ignored.
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        alert.runModal()
+        ModalAlertPresenter.present(alert)
+    }
+}
+
+/// Runs an app-modal alert and hands focus back to the app that had it, so a
+/// screenshot error or permission guide does not leave this menu-bar app active.
+@MainActor
+enum ModalAlertPresenter {
+    static func present(
+        _ alert: NSAlert,
+        frontmost: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        activate: (NSRunningApplication?) -> Void = { $0?.activate() },
+        run: (NSAlert) -> NSApplication.ModalResponse = {
+            NSApp.activate()
+            return $0.runModal()
+        }
+    ) {
+        let previousApp = frontmost()
+        _ = run(alert)
+        activate(previousApp)
     }
 }

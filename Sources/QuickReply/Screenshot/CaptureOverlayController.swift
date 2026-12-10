@@ -193,11 +193,16 @@ final class CaptureOverlayView: NSView {
     private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
 
     private enum DragMode {
+        /// A suggested window was clicked; only a real drag turns this into a
+        /// free selection, so pointer jitter keeps the window.
+        case pendingWindow
         case creating
         case moving
         case resizing(CaptureSelectionResizeHandle)
         case annotating
     }
+
+    private static let windowDragThreshold: CGFloat = 3
 
     private var dragMode: DragMode?
     private var dragStart: CGPoint?
@@ -320,6 +325,8 @@ final class CaptureOverlayView: NSView {
             origin: .zero,
             size: CGSize(width: selection.width * scale, height: selection.height * scale)
         )
+        // Match the exported image: annotations never paint outside the capture.
+        ctx.clip(to: canvas)
         // Pixelation needs the source pixels, which only exist after capture;
         // the preview shows the placeholder grid instead.
         SpotlightObject.renderDim(for: annotations, canvas: canvas, in: ctx)
@@ -505,7 +512,13 @@ final class CaptureOverlayView: NSView {
         if event.clickCount >= 2, selection.width >= 8, selection.height >= 8,
             selection.contains(point)
         {
-            onConfirm?(selection)
+            // Quick-bar drawings must reach the editor with the selection;
+            // the plain confirm path would capture the untouched pixels.
+            if annotations.isEmpty {
+                onConfirm?(selection)
+            } else {
+                openEditor()
+            }
             return
         }
 
@@ -529,7 +542,7 @@ final class CaptureOverlayView: NSView {
         if let hoverRect, selection.isEmpty {
             selection = hoverRect
             quickBar.resetPositioning()
-            dragMode = .creating
+            dragMode = .pendingWindow
             dragStart = point
             selectionAtDragStart = selection
             repaintSelection()
@@ -562,6 +575,17 @@ final class CaptureOverlayView: NSView {
         let current = convert(event.locationInWindow, from: nil)
 
         switch dragMode {
+        case .pendingWindow:
+            let distance = hypot(current.x - dragStart.x, current.y - dragStart.y)
+            guard distance > Self.windowDragThreshold else { return }
+            self.dragMode = .creating
+            selection = CaptureSelectionGeometry.rect(
+                from: dragStart,
+                to: current,
+                in: bounds,
+                minSize: CGSize(width: 1, height: 1)
+            )
+            annotations.removeAll()
         case .creating:
             if event.modifierFlags.contains(.shift) {
                 selection = CaptureSelectionGeometry.rect(
@@ -703,8 +727,10 @@ final class CaptureOverlayView: NSView {
         commitTextEditing()
         guard selection.width >= 8, selection.height >= 8 else { return }
 
-        let fontSize = AnnotationCanvasView.textFontSize
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        // The annotation is stored in image pixels; the inline field lives in
+        // view points, one `scale`-th of a pixel per point.
+        let fontSize = AnnotationCanvasView.textFontSize(displayScale: 1 / scale)
+        let font = NSFont.systemFont(ofSize: fontSize / scale, weight: .medium)
         let height = ceil(font.ascender - font.descender + font.leading)
         let width = max(40, min(240, bounds.maxX - point.x))
         let field = NSTextField(frame: CGRect(x: point.x, y: point.y, width: width, height: height))
@@ -740,7 +766,7 @@ final class CaptureOverlayView: NSView {
             TextObject(
                 text: text,
                 origin: origin,
-                fontSize: AnnotationCanvasView.textFontSize * scale,
+                fontSize: AnnotationCanvasView.textFontSize(displayScale: 1 / scale),
                 style: quickBarModel.style
             )
         )

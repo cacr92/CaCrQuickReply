@@ -66,6 +66,10 @@ final class ManagerViewModel: ObservableObject {
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
+        store.$saveError
+            .compactMap { $0 }
+            .sink { [weak self] error in self?.dataWarning = error }
+            .store(in: &cancellables)
     }
 
     var groups: [String] { store.groups }
@@ -101,7 +105,8 @@ final class ManagerViewModel: ObservableObject {
                 ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         case .group(let group):
-            result = store.sortedPhrases().filter { ($0.group ?? "") == group }
+            let target = PhraseStore.normalizedGroup(group)
+            result = store.sortedPhrases().filter { PhraseStore.normalizedGroup($0.group) == target }
         }
 
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -153,7 +158,8 @@ final class ManagerViewModel: ObservableObject {
         case .ungrouped:
             return ungroupedCount
         case .group(let group):
-            return store.phrases.filter { ($0.group ?? "") == group }.count
+            let target = PhraseStore.normalizedGroup(group)
+            return store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }.count
         }
     }
 
@@ -194,8 +200,11 @@ final class ManagerViewModel: ObservableObject {
     /// so this only rewrites the file and confirms.
     func save() {
         commitDraft()
-        store.save()
-        statusMessage = "已保存"
+        if store.save() {
+            statusMessage = "已保存"
+        } else {
+            statusMessage = store.saveError ?? "保存失败"
+        }
     }
 
     func newPhrase() {
@@ -225,6 +234,13 @@ final class ManagerViewModel: ObservableObject {
         return phrase.id
     }
 
+    private static func plainText(fromRTF data: Data?) -> String {
+        guard let data,
+            let attributed = NSAttributedString(rtf: data, documentAttributes: nil)
+        else { return "" }
+        return attributed.string
+    }
+
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
     func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
@@ -232,12 +248,15 @@ final class ManagerViewModel: ObservableObject {
         let text = pasteboard.string(forType: .string) ?? ""
         let rtf = pasteboard.data(forType: .rtf)
         let image = NSImage(pasteboard: pasteboard)?.tiffRepresentation
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
+        // Some apps publish RTF without a plain-string companion; keep a
+        // readable fallback so the phrase is not blank in lists and plain apps.
+        let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text
+        guard !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
         else { return nil }
 
         var phrase = store.addNew(
             title: "",
-            content: text,
+            content: plainText,
             group: currentGroupName,
             pressEnterAfter: settings.pressEnterByDefault
         )
@@ -424,6 +443,9 @@ final class ManagerViewModel: ObservableObject {
         }
         guard merged != stored else { return }
         store.update(merged)
+        // Keep the draft in sync with the cleared attachments so the warning
+        // does not outlive the payload it describes.
+        editing = merged
     }
 
     // MARK: - Import / Export (callers own the file dialogs)

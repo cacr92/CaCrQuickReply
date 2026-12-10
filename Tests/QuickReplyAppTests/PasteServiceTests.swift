@@ -143,6 +143,47 @@ struct PasteServiceTests {
     }
 
     /// The preflight can lag behind the grant; a granted request must paste.
+    @Test func pasteKeyCodeComesFromTheActiveKeyboardLayout() {
+        let code = PasteService.keyCode(for: "v")
+        #expect(code != nil)
+        #expect((code ?? 128) < 128)
+    }
+
+    @Test func accessibilityStatusUsesTheAuthoritativeRequest() {
+        var requested = false
+        #expect(
+            AccessibilityPermission.ensure(
+                hasAccess: { false },
+                requestAccess: {
+                    requested = true
+                    return true
+                }
+            ))
+        #expect(requested)
+
+        requested = false
+        #expect(
+            AccessibilityPermission.ensure(
+                hasAccess: { true },
+                requestAccess: {
+                    requested = true
+                    return false
+                }
+            ))
+        #expect(!requested)
+    }
+
+    @Test func blockedFillReportsFailure() {
+        let (service, _, spy, _) = makeHarness(access: false) { false }
+        service.onPasteBlocked = {}
+
+        let didPaste = service.fill(
+            "不会填入", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(spy.keys.isEmpty)
+    }
+
     @Test func grantedRequestAfterDeniedPreflightStillFills() {
         let (service, pasteboard, spy, _) = makeHarness(access: false) { true }
         var blocked = false
@@ -174,6 +215,22 @@ struct PasteServiceTests {
         #expect(pasteboard.data(forType: .rtf) == rtf)
         #expect(pasteboard.data(forType: .tiff) == tiff)
         #expect(spy.keys == [9])
+    }
+
+    @Test func richTextOnlyPhraseOmitsEmptyPlainText() {
+        let (service, pasteboard, _, _) = makeHarness()
+        let rtf = Data("rtf-payload".utf8)
+
+        service.fill(
+            "",
+            rtfData: rtf,
+            pressEnter: false,
+            restoreClipboard: false,
+            restoreDelay: 0.25
+        )
+
+        #expect(pasteboard.string(forType: .string) == nil)
+        #expect(pasteboard.data(forType: .rtf) == rtf)
     }
 
     @Test func imageOnlyPhraseOmitsEmptyPlainText() {

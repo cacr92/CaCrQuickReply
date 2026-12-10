@@ -57,7 +57,51 @@ struct ScreenshotTests {
         #expect(selection.pixelSize == CGSize(width: 200, height: 100))
     }
 
+    @Test func modalAlertRestoresThePreviousApplication() {
+        _ = NSApplication.shared
+        let previous = NSRunningApplication.current
+        var restored: NSRunningApplication?
+        var didRun = false
+
+        ModalAlertPresenter.present(
+            NSAlert(),
+            frontmost: { previous },
+            activate: { restored = $0 },
+            run: { _ in
+                didRun = true
+                return .alertSecondButtonReturn
+            }
+        )
+
+        #expect(didRun)
+        #expect(restored === previous)
+    }
+
+    // MARK: - Flow reentrancy
+    // MARK: - Flow reentrancy
+
+    @Test func secondCaptureIsBlockedWhileAFlowIsActive() {
+        #expect(!ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: true, editor: false, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: true, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: true, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: true))
+    }
+
     // MARK: - Output
+
+    @Test func flattenClipsQuickBarAnnotationsToTheSelection() throws {
+        let image = TestSupport.makeImage(width: 200, height: 100)
+        let rectangle = RectangleObject(
+            rect: CGRect(x: -20, y: -20, width: 50, height: 50),
+            style: StrokeStyle(lineWidth: 2)
+        )
+
+        let flattened = try #require(ScreenshotCoordinator.flatten(image, [rectangle]))
+
+        #expect(flattened.width == 200)
+        #expect(flattened.height == 100)
+    }
 
     @Test func copyToPasteboardWritesPNG() {
         let pasteboard = NSPasteboard(
@@ -176,7 +220,7 @@ struct ScreenshotTests {
         canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
         let field = try #require(canvas.textEditorField)
         #expect(canvas.isEditingText)
-        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize)
+        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize(displayScale: 1))
         #expect(field.textColor == canvas.currentStyle.color.nsColor)
 
         canvas.setTextEditingValue("所见即所得")
@@ -190,7 +234,7 @@ struct ScreenshotTests {
         let text = try #require(canvas.document.objects.first as? TextObject)
         #expect(text.text == "所见即所得")
         #expect(text.origin == CGPoint(x: 20, y: 30))
-        #expect(text.fontSize == AnnotationCanvasView.textFontSize)
+        #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 1))
     }
 
     @Test func canvasEscapeCancelsInlineText() throws {
@@ -245,6 +289,13 @@ struct ScreenshotTests {
     /// The canvas must dim outside spotlights while drawing the document —
     /// `SpotlightObject.render` is intentionally empty, so skipping
     /// `renderDim` would make the preview silently differ from the export.
+    @Test func spotlightTransitionsForceAFullCanvasRepaint() {
+        #expect(!AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: false, isActive: false))
+        #expect(AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: true, isActive: false))
+        #expect(AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: false, isActive: true))
+        #expect(!AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: true, isActive: true))
+    }
+
     @Test func canvasSpotlightDimsOutsideItsRect() throws {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(
@@ -268,6 +319,38 @@ struct ScreenshotTests {
             rep.colorAt(x: Int(110 * scale), y: Int(100 * scale))?.usingColorSpace(.deviceRGB))
         #expect(inside.blueComponent > 0.9)
         #expect(outside.blueComponent < 0.6)
+    }
+
+    @Test func copyFailureKeepsEditorOpen() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        var closed = false
+        var reportedFailure = false
+        editor.onClose = { closed = true }
+        editor.copyAction = { _ in false }
+        editor.onCopyFailure = { reportedFailure = true }
+
+        editor.copyToPasteboard()
+
+        #expect(reportedFailure)
+        #expect(!closed, "a failed clipboard write must not close the editor")
+        editor.close()
+    }
+
+    @Test func editorCopyAndSaveRequireCommandModifier() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        let toolbar = try #require(editor.window.contentView?.subviews.first)
+
+        let copy = try #require(button(titled: "复制", in: toolbar))
+        let save = try #require(button(titled: "保存", in: toolbar))
+        #expect(copy.keyEquivalent == "c")
+        #expect(copy.keyEquivalentModifierMask == [.command])
+        #expect(save.keyEquivalent == "s")
+        #expect(save.keyEquivalentModifierMask == [.command])
+        editor.close()
     }
 
     /// The toolbar must fit the minimum window width without clipping.
@@ -363,6 +446,71 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.count == 1)
     }
 
+    @Test func clickingAnObjectDoesNotPushAnUndoStep() {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+        canvas.tool = .select
+
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+        canvas.document.undo()
+
+        #expect(canvas.document.objects.isEmpty, "a click must not swallow the add's undo step")
+    }
+
+    @Test func draggingAnObjectPushesOneUndoStepAndRefreshesToolbar() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+        canvas.tool = .select
+        var changes = 0
+        canvas.onDocumentChanged = { changes += 1 }
+
+        drag(canvas, window, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 40, y: 40))
+
+        let moved = try #require(canvas.document.objects.first)
+        #expect(moved.bounds.origin == CGPoint(x: 40, y: 40))
+        #expect(changes == 1, "the first drag movement should enable the Undo button")
+        canvas.document.undo()
+        #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 20, y: 20))
+    }
+
+    @Test func textFontSizeFollowsTheDisplayScale() {
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 0.5) == 56)
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 1) == 28)
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 2) == 14)
+        // Before layout the scale is unknown; keep the old default.
+        #expect(AnnotationCanvasView.textFontSize(displayScale: 0) == 28)
+    }
+
+    @Test func scaledDownCanvasKeepsAnEightPointHitTarget() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 1000, height: 100))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        canvas.document.addObject(
+            RectangleObject(
+                rect: CGRect(x: 100, y: 20, width: 600, height: 60),
+                style: StrokeStyle(lineWidth: 2)))
+        canvas.tool = .select
+
+        // The image is shown at 0.4×; 15 image px above the bottom edge is
+        // still within an 8-point screen hit target.
+        let imageRect = canvas.imageRect
+        let scale = imageRect.width / 1000
+        let point = CGPoint(x: imageRect.minX + 300 * scale, y: imageRect.minY + 35 * scale)
+        canvas.mouseDown(
+            with: mouseEvent(window, .leftMouseDown, canvas.convert(point, to: nil)))
+
+        #expect(canvas.document.selectedObjectID != nil)
+        #expect(AnnotationCanvasView.hitThreshold(displayScale: 0.4) == 20)
+        window.contentView = nil
+    }
+
     @Test func canvasIgnoresTinyDraftObjects() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.tool = .rectangle
@@ -402,6 +550,16 @@ struct ScreenshotTests {
 
     /// 200×120 image centered in a 400×300 canvas: image point (x, y) maps to
     /// view point (x + 100, y + 90).
+    private func button(titled title: String, in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.title == title {
+            return button
+        }
+        for subview in view.subviews {
+            if let found = button(titled: title, in: subview) { return found }
+        }
+        return nil
+    }
+
     private func makeCanvasWindow() -> (AnnotationCanvasView, NSWindow) {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

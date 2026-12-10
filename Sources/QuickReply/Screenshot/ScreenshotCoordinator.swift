@@ -14,6 +14,12 @@ final class ScreenshotCoordinator {
     private var hud: ScrollCaptureHUDController?
     private var isCapturing = false
 
+    /// Test seams: replace the capture and timeout to exercise the bounded wait.
+    var captureImage: @Sendable (ScreenshotSelection) async throws -> CGImage = {
+        try await ScreenshotService.capture($0)
+    }
+    var captureTimeout: TimeInterval = 15
+
     /// A second menu/hotkey press must not replace the active overlay, editor
     /// or scrolling session and leak the one already on screen.
     private var isBusy: Bool {
@@ -87,13 +93,43 @@ final class ScreenshotCoordinator {
 
     private func capture(_ selection: ScreenshotSelection, then handle: @escaping (CGImage) -> Void) {
         isCapturing = true
+        let operation = captureImage
+        let timeout = captureTimeout
         Task { @MainActor in
             defer { isCapturing = false }
             do {
-                let image = try await ScreenshotService.capture(selection)
+                let image = try await Self.captureWithTimeout(timeout) {
+                    try await operation(selection)
+                }
                 handle(image)
             } catch {
                 presentCaptureError(error)
+            }
+        }
+    }
+
+    /// ScreenCaptureKit can hang without returning; a bounded wait keeps the
+    /// UI responsive and releases `isCapturing`. The aborted task is left to
+    /// finish on its own because the system API offers no cancellation.
+    nonisolated static func captureWithTimeout(
+        _ seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> CGImage
+    ) async throws -> CGImage {
+        try await withCheckedThrowingContinuation { continuation in
+            let lock = NSLock()
+            var finished = false
+            func finish(_ result: Result<CGImage, Error>) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !finished else { return }
+                finished = true
+                continuation.resume(with: result)
+            }
+            Task {
+                do { finish(.success(try await operation())) } catch { finish(.failure(error)) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                finish(.failure(ScreenshotError.timedOut))
             }
         }
     }

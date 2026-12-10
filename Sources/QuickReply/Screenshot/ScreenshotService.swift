@@ -171,10 +171,12 @@ enum ScreenshotPermission {
 
 enum ScreenshotError: LocalizedError {
     case encodingFailed
+    case timedOut
 
     var errorDescription: String? {
         switch self {
         case .encodingFailed: return "无法编码截图。"
+        case .timedOut: return "截图超时，请重试。"
         }
     }
 }

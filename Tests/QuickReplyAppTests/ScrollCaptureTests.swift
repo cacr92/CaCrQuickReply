@@ -38,6 +38,18 @@ struct ScrollStitcherTests {
         #expect(ScrollCaptureController.displayID(2, from: []) == nil)
     }
 
+    @Test func repeatedCaptureFailuresStopTheLoop() {
+        var counter = CaptureFailureCounter()
+        for _ in 1..<CaptureFailureCounter.limit {
+            #expect(counter.recordFailure() == false)
+        }
+        #expect(counter.recordFailure() == true)
+        // The counter restarts after aborting.
+        #expect(counter.recordFailure() == false)
+        counter.recordSuccess()
+        #expect(counter.recordFailure() == false)
+    }
+
     @Test func repeatedAlignmentFailuresAskForRebase() {
         var counter = AlignmentFailureCounter()
         #expect(counter.recordFailure() == false)

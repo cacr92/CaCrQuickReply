@@ -7,6 +7,26 @@ import Testing
 /// rendering. Capture itself needs TCC and is covered by the UI-test layer.
 @MainActor
 struct ScreenshotTests {
+    @Test func captureWithTimeoutReturnsTheImage() async throws {
+        let image = TestSupport.makeRowIndexedImage(height: 1)
+        let result = try await ScreenshotCoordinator.captureWithTimeout(1) { image }
+        #expect(result.width == image.width)
+    }
+
+    @Test func captureWithTimeoutFailsInsteadOfHanging() async {
+        let started = Date()
+        do {
+            _ = try await ScreenshotCoordinator.captureWithTimeout(0.05) {
+                try await Task.sleep(for: .milliseconds(500))
+                return TestSupport.makeRowIndexedImage(height: 1)
+            }
+            Issue.record("expected the bounded wait to time out")
+        } catch {
+            #expect(Date().timeIntervalSince(started) < 0.5)
+            #expect(error is ScreenshotError)
+        }
+    }
+
     // MARK: - Geometry
 
     @Test func imageRectFitsAndCentersWithoutUpscaling() {

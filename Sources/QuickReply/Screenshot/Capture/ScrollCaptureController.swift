@@ -39,6 +39,25 @@ public struct ScrollCaptureProgress: Sendable {
     public let frameCount: Int
 }
 
+/// Counts consecutive capture errors so a broken ScreenCaptureKit stream
+/// stops the loop instead of spinning forever with no user feedback.
+struct CaptureFailureCounter {
+    static let limit = 10
+    private(set) var count = 0
+
+    mutating func recordSuccess() {
+        count = 0
+    }
+
+    /// Returns true once the caller should abort the scrolling capture.
+    mutating func recordFailure() -> Bool {
+        count += 1
+        guard count >= Self.limit else { return false }
+        count = 0
+        return true
+    }
+}
+
 /// Counts consecutive frames that could not be aligned.
 struct AlignmentFailureCounter {
     static let limit = 3
@@ -73,6 +92,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private var cachedStreamConfig: SCStreamConfiguration?
 
     private var alignmentFailures = AlignmentFailureCounter()
+    private var captureFailures = CaptureFailureCounter()
 
     public var currentMergedImage: CGImage? { stitcher.mergedImage }
 
@@ -137,7 +157,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
             try? await Task.sleep(for: .milliseconds(150))
             guard !isCancelled else { break }
 
-            guard let shotB = await captureFrame() else { continue }
+            guard let shotB = await captureFrame() else {
+                // A persistent capture failure would otherwise loop silently.
+                if captureFailures.recordFailure() { return nil }
+                continue
+            }
+            captureFailures.recordSuccess()
 
             // Skip if identical (user not scrolling)
             if let dataA = shotA?.dataProvider?.data,

@@ -26,6 +26,7 @@ public final class ScrollStitcher: @unchecked Sendable {
     private var segments: [CGImage] = []
     private var lastFrame: CGImage?
     private var footerHeight = 0
+    private var appliedFooterHeight: Int?
     private var bodyHeight = 0
     private(set) var totalHeight: Int = 0
 
@@ -51,18 +52,22 @@ public final class ScrollStitcher: @unchecked Sendable {
         segments = [frame]
         lastFrame = frame
         footerHeight = 0
+        appliedFooterHeight = nil
         bodyHeight = frame.height
         totalHeight = frame.height
     }
 
     /// Excludes the bottom `height` rows of every frame from the stitched body.
-    /// Called once, right after the initial frame and before any stitch.
+    /// Called once, right after the initial frame and before any stitch; kept
+    /// idempotent because a rebase may re-detect the fixed regions.
     func setFooterHeight(_ height: Int) {
-        guard height > 0, height < bodyHeight, let first = segments.first,
+        guard appliedFooterHeight == nil, height > 0, height < bodyHeight,
+            let first = segments.first,
             let trimmed = first.cropping(
                 to: CGRect(x: 0, y: 0, width: first.width, height: first.height - height))
         else { return }
         footerHeight = height
+        appliedFooterHeight = height
         segments[0] = trimmed
         bodyHeight -= height
         totalHeight = bodyHeight + footerHeight

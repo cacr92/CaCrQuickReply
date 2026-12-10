@@ -184,6 +184,23 @@ struct ScrollStitcherTests {
         #expect(abs(red(merged, row: 119) - 149.0 / 255.0) < 0.01)
     }
 
+    @Test func footerHeightIsAppliedOnlyOnce() throws {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+        stitcher.setFooterHeight(20)
+        #expect(stitcher.totalHeight == 100)
+
+        // A rebase re-detects the fixed regions and calls this again; the body
+        // must not lose another footer's worth of rows.
+        stitcher.setFooterHeight(20)
+        #expect(stitcher.totalHeight == 100)
+
+        let merged = try #require(stitcher.mergedImage)
+        #expect(merged.height == 100)
+        #expect(abs(red(merged, row: 79) - 79.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 80) - 80.0 / 255.0) < 0.01)
+    }
+
     @Test func footerTallerThanBodyIsIgnored() {
         let stitcher = ScrollStitcher()
         stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100))

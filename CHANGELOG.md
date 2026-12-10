@@ -50,3 +50,4 @@
 - 修复 CI/发布工作流把持有签名证书与 Sparkle 私钥的 job 依赖可变 major tag（`@v4`）的问题：`actions/checkout` 固定到完整 commit SHA `11d5960a326750d5838078e36cf38b85af677262`，并新增 Dependabot 的 github-actions 每周更新配置，后续升级走可审查的 PR；工作流与配置均通过 YAML 解析校验。
 - 修复发布工作流创建并导入签名证书后不清理临时 keychain、也不恢复原搜索列表的问题：导入前记录 runner 原有的 `security list-keychains`，新增 `if: always()` 清理步骤删除 `signing.keychain-db` 并还原搜索列表，失败或取消时同样执行，避免自托管 runner 残留证书、后续构建受污染；工作流通过 YAML 解析校验。
 - 修复 `Scripts/setup-signing.sh` 把 p12 口令硬编码在脚本中、经 `-passout pass:...`/`-P` 进入终端历史与进程列表、私钥文件名也包含口令片段的问题：每次运行用 `openssl rand` 生成随机口令，仅通过环境变量传给 openssl，p12 导入后立即删除并 `unset`；密钥文件改名为 `signing.key`/`signing.crt` 并设为 600；脚本通过 `bash -n` 与 openssl 环境变量口令的导出/读取往返验证。
+- 修复依赖版本在 SwiftPM 与 `UITests/project.yml` 两处声明、升级时容易只改一处导致 UI 测试版与正式构建版本不一致的问题：`Scripts/ui-test.sh` 在生成 Xcode 工程前读取 `Package.resolved`，逐一校验 `project.yml` 中每个包的 `exactVersion`，不一致立即失败并提示；`project.yml` 补上 QuickReplyCore 已直接使用的 ZIPFoundation 0.9.21；AGENTS.md 的依赖清单同步；校验通过且重新生成工程后的 XCUITest 真机通过。

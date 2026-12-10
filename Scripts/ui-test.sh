@@ -29,6 +29,19 @@ if [ -z "$XCODEGEN" ]; then
     fi
 fi
 
+# SwiftPM and XcodeGen declare dependency versions separately. Fail fast when an
+# upgrade updated only one of them, instead of testing against different versions.
+ruby -rjson -ryaml -e '
+  resolved = JSON.parse(File.read("Package.resolved")).fetch("pins")
+    .to_h { |pin| [pin["identity"], pin["state"]["version"]] }
+  YAML.load_file("UITests/project.yml").fetch("packages").each do |name, spec|
+    identity = File.basename(spec.fetch("url")).sub(/\.git\z/, "").downcase
+    pinned = resolved[identity]
+    next if pinned == spec["exactVersion"]
+    abort "依赖版本不一致：UITests/project.yml 的 #{name} 是 #{spec["exactVersion"]}，Package.resolved 是 #{pinned || "缺失"}；请同步后再运行 UI 测试。"
+  end
+' || exit 1
+
 # Generate beside the spec: Xcode resolves a local package path relative to the
 # .xcodeproj, so ".." must mean the repo root. The .xcodeproj itself is gitignored.
 "$XCODEGEN" generate --spec UITests/project.yml

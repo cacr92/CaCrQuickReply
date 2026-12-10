@@ -91,7 +91,12 @@ final class ManagerViewModel: ObservableObject {
 
     var ungroupedCount: Int { count(for: .ungrouped) }
 
-    var canReorder: Bool { sort == .manual }
+    var canReorder: Bool {
+        // Search results are relevance-ordered; dragging them would write that
+        // order into the global sortOrder. Manual drags only apply when the
+        // visible list is actually in sortOrder.
+        sort == .manual && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var canUndoDelete: Bool { deleted != nil }
     var undoDeleteTitle: String { deleted?.phrase.displayTitle ?? "" }

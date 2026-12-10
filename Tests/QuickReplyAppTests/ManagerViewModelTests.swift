@@ -512,6 +512,23 @@ struct ManagerViewModelTests {
         #expect(store.sortedPhrases().map(\.id) == [c.id, b.id, a.id])
     }
 
+    @Test func searchDisablesManualReordering() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a", content: "zzz")
+        let b = store.addNew(title: "b", content: "aaa")
+        viewModel.searchText = "a"
+
+        #expect(!viewModel.canReorder)
+        let visibleBefore = viewModel.visiblePhrases.map(\.id)
+        let storeBefore = store.sortedPhrases().map(\.id)
+
+        viewModel.move(fromOffsets: IndexSet(integer: 0), toOffset: 2)
+
+        #expect(viewModel.visiblePhrases.map(\.id) == visibleBefore)
+        #expect(store.sortedPhrases().map(\.id) == storeBefore)
+        #expect(storeBefore == [a.id, b.id])
+    }
+
     @Test func searchSupportsPinyin() throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "问候", content: "您好，请问有什么可以帮您？")

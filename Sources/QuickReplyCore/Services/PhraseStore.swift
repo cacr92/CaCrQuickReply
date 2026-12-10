@@ -18,6 +18,9 @@ public final class PhraseStore: ObservableObject {
     /// Set when the latest write failed; phrases stay in memory but are not
     /// durable, so the UI must not claim a successful save.
     @Published public private(set) var saveError: String?
+    /// Set when an unreadable data file could not be moved aside. Writes stay
+    /// blocked so a failed backup never overwrites the only copy.
+    public private(set) var isReadOnly = false
 
     public let fileURL: URL
     /// Last day a backup was attempted; `save()` runs on every keystroke, so
@@ -353,10 +356,19 @@ public final class PhraseStore: ObservableObject {
         } catch {
             // Keep the unreadable file for manual recovery, then start fresh.
             let backup = fileURL.appendingPathExtension("corrupt")
-            try? fm.removeItem(at: backup)
-            try? fm.moveItem(at: fileURL, to: backup)
-            recoveryNotice =
-                "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
+            do {
+                try? fm.removeItem(at: backup)
+                try fm.moveItem(at: fileURL, to: backup)
+                recoveryNotice =
+                    "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
+            } catch {
+                // Never seed over the source when its only backup failed.
+                isReadOnly = true
+                saveError = "数据文件无法读取，且备份失败：\(error.localizedDescription)"
+                recoveryNotice =
+                    "数据文件无法读取，且无法备份原文件；为保护数据已停止写入，请先手动备份 \(fileURL.path)。"
+                return
+            }
             seed()
         }
     }
@@ -374,6 +386,10 @@ public final class PhraseStore: ObservableObject {
 
     @discardableResult
     public func save() -> Bool {
+        guard !isReadOnly else {
+            saveError = "数据文件处于只读保护状态，未写入。"
+            return false
+        }
         do {
             let data = try Self.encoder.encode(phrases)
             try data.write(to: fileURL, options: .atomic)

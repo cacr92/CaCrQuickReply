@@ -137,6 +137,33 @@ struct PhraseStoreTests {
         #expect(store.recoveryNotice?.contains("phrases.json.corrupt") == true)
     }
 
+    @Test func failedCorruptBackupBlocksWritesInsteadOfOverwriting() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phrase-corrupt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let url = directory.appendingPathComponent("phrases.json")
+        let original = Data("definitely not json {".utf8)
+        try original.write(to: url)
+        // A read-only directory makes both removing the old backup and moving
+        // the corrupt file fail, so the store must refuse to write anything.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: directory.path)
+
+        let store = PhraseStore(fileURL: url)
+
+        #expect(store.phrases.isEmpty)
+        #expect(store.isReadOnly)
+        #expect(store.recoveryNotice?.contains("已停止写入") == true)
+        #expect(store.saveError?.contains("备份失败") == true)
+        #expect(store.save() == false)
+        #expect(try Data(contentsOf: url) == original)
+    }
+
     @Test func addAssignsNextOrderButKeepsExplicitOrder() throws {
         let store = try makeStore()
         store.addNew(title: "a")

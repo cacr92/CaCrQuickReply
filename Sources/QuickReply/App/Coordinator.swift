@@ -470,7 +470,7 @@ final class Coordinator: NSObject {
             backing: .buffered,
             defer: false
         )
-        window.title = "欢迎使用 CaCrQuickReply"
+        window.title = "欢迎使用 \(AppInfo.displayName)"
         window.contentView = NSHostingView(rootView: view)
         window.center()
         window.isReleasedWhenClosed = false

@@ -32,3 +32,4 @@
 - 清理未接入界面的死代码与无用的脱敏能力：删除从未出现在工具栏的计数标注对象（`CounterObject`）、无调用方的文字缩放几何（`TextResizeGeometry`），以及马赛克对象中永远不会被选中的模糊/纯色模式（`RedactionMode` 精简为唯一实现并移除 `mode` 参数与 CoreImage 依赖），标注行为不变，测试同步更新。
 - 修复 XCUITest 脚本对任意失败都整轮重跑、真实用例失败可能被第二次运行掩盖的问题：`Scripts/ui-test.sh` 现在只在输出匹配启动卡死（无法启动测试运行器、无进程 ID、启动超时）时重试一次，其余失败立即以非零退出并保留完整日志；已用假 `xcodebuild` 验证真实失败只执行一次、卡死场景才重试。
 - 修正文档声称“Swift 5.9+ 即可构建”、实际依赖（combine-schedulers 1.2.2、KeyboardShortcuts 2.4）的清单要求 Swift 6.4 工具链、旧工具链会直接解析失败的问题：README 徽章与要求、AGENTS.md 技术栈说明、`Package.swift` 顶部注释统一标注需 Swift 6.4+（Xcode 27 或对应命令行工具），根包仍保持 tools-version 5.9 / Swift 5 语言模式。
+- 修复区域截图失败时用可能滞后的 `CGPreflightScreenCaptureAccess()` 判定权限、把普通截图失败误报为“未获得屏幕录制权限”的问题：改为按 ScreenCaptureKit 返回的 `SCStreamError -3801` 分类权限错误，其他错误保留系统描述；`SCShareableContent` 与截图调用统一走同一分类逻辑；新增系统错误码分类回归测试。

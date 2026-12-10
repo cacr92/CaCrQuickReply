@@ -22,34 +22,47 @@ enum ScreenCaptureService {
         rect: CGRect,
         displayID: CGDirectDisplayID
     ) async throws -> CGImage {
-        let content = try await SCShareableContent.excludingDesktopWindows(
-            false, onScreenWindowsOnly: false
-        )
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-            throw ScreenCaptureError.noDisplay
-        }
-
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-        let config = SCStreamConfiguration()
-        config.captureResolution = .best
-        config.showsCursor = false
-        config.sourceRect = rect
-        // Use the display's real point-to-pixel scale; hardcoding 2x blurs
-        // non-Retina displays and under-samples @3x ones.
-        let scale = CGFloat(filter.pointPixelScale)
-        config.width = max(1, Int((rect.width * scale).rounded()))
-        config.height = max(1, Int((rect.height * scale).rounded()))
-
         do {
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                false, onScreenWindowsOnly: false
+            )
+            guard let display = content.displays.first(where: { $0.displayID == displayID })
+            else {
+                throw ScreenCaptureError.noDisplay
+            }
+
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let config = SCStreamConfiguration()
+            config.captureResolution = .best
+            config.showsCursor = false
+            config.sourceRect = rect
+            // Use the display's real point-to-pixel scale; hardcoding 2x blurs
+            // non-Retina displays and under-samples @3x ones.
+            let scale = CGFloat(filter.pointPixelScale)
+            config.width = max(1, Int((rect.width * scale).rounded()))
+            config.height = max(1, Int((rect.height * scale).rounded()))
+
             return try await SCScreenshotManager.captureImage(
                 contentFilter: filter,
                 configuration: config
             )
         } catch {
-            if !CGPreflightScreenCaptureAccess() {
-                throw ScreenCaptureError.permissionDenied
-            }
-            throw ScreenCaptureError.failed(error.localizedDescription)
+            throw classify(error)
         }
+    }
+
+    /// Permission is reported by ScreenCaptureKit itself (`-3801`). A preflight
+    /// check here would mislabel ordinary failures whenever it lags behind.
+    static func classify(_ error: Error) -> Error {
+        if let captureError = error as? ScreenCaptureError {
+            return captureError
+        }
+        let nsError = error as NSError
+        if nsError.domain == SCStreamErrorDomain,
+            nsError.code == SCStreamError.Code.userDeclined.rawValue
+        {
+            return ScreenCaptureError.permissionDenied
+        }
+        return ScreenCaptureError.failed(nsError.localizedDescription)
     }
 }

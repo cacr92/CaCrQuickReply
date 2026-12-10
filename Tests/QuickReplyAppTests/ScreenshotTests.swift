@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import Testing
 
 @testable import QuickReply
@@ -160,6 +161,24 @@ struct ScreenshotTests {
         #expect(ScreenCaptureError.permissionDenied.errorDescription == "未获得“屏幕录制”权限。")
         #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
         #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
+    }
+
+    @Test func captureErrorsClassifyBySystemCodeNotPreflight() {
+        let declined = NSError(
+            domain: SCStreamErrorDomain,
+            code: SCStreamError.Code.userDeclined.rawValue
+        )
+        let classified = ScreenCaptureService.classify(declined)
+        #expect((classified as? ScreenCaptureError)?.errorDescription == "未获得“屏幕录制”权限。")
+
+        // A stale preflight must not turn an ordinary failure into a permission error.
+        let other = NSError(domain: "com.example.capture", code: -1)
+        let ordinary = ScreenCaptureService.classify(other)
+        #expect(
+            (ordinary as? ScreenCaptureError)?.errorDescription?.hasPrefix("系统截图失败：") == true)
+
+        let preserved = ScreenCaptureService.classify(ScreenCaptureError.noDisplay)
+        #expect((preserved as? ScreenCaptureError)?.errorDescription == "没有找到可截图的显示器。")
     }
 
     // MARK: - Permission

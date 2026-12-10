@@ -60,7 +60,8 @@ struct AlignmentFailureCounter {
 public final class ScrollCaptureController: @unchecked Sendable {
     private let config: ScrollCaptureConfig
     private let stitcher = ScrollStitcher()
-    private var isCancelled = false
+    private let cancellationLock = NSLock()
+    private var cancelled = false
     private var frameCount = 0
 
     /// A/B frame model. `shotA` is the last frame that was stitched.
@@ -90,7 +91,17 @@ public final class ScrollCaptureController: @unchecked Sendable {
     }
 
     public func stop() {
-        isCancelled = true
+        cancellationLock.lock()
+        cancelled = true
+        cancellationLock.unlock()
+    }
+
+    /// `stop()` runs on the main actor while the capture loop runs detached,
+    /// so the flag needs a lock rather than a plain Bool.
+    var isCancelled: Bool {
+        cancellationLock.lock()
+        defer { cancellationLock.unlock() }
+        return cancelled
     }
 
     // MARK: - Capture Loop

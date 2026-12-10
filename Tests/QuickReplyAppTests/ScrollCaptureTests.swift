@@ -21,6 +21,17 @@ struct ScrollStitcherTests {
         #expect(config.maxPixelCount == 48_000_000)
     }
 
+    @Test func stopFlipsTheCancellationFlag() {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                displayID: 1
+            ))
+        #expect(!controller.isCancelled)
+        controller.stop()
+        #expect(controller.isCancelled)
+    }
+
     @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
         #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
         #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)

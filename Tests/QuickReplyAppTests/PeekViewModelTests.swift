@@ -44,6 +44,18 @@ struct PeekViewModelTests {
         #expect(viewModel.entries.count == 2)
     }
 
+    @Test func escapeActionClearsSearchThenFilterThenCloses() throws {
+        let store = try TestSupport.makeStore()
+        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
+        #expect(viewModel.escapeAction == .close)
+
+        viewModel.filter = .favorites
+        #expect(viewModel.escapeAction == .clearFilter)
+
+        viewModel.searchText = "x"
+        #expect(viewModel.escapeAction == .clearSearch)
+    }
+
     @Test func searchesChinesePinyinAndLatin() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "问候", content: "您好，请问有什么可以帮您？")

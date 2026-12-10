@@ -467,7 +467,7 @@ struct PeekView: View {
             hint("↵", "填入")
             hint("⌘↵", "不回车")
             hint("⌘1-9", "快捷")
-            hint("esc", "关闭")
+            hint("esc", escapeHintLabel)
             Spacer()
             Text("\(viewModel.entries.count) 条")
                 .font(.caption2.weight(.medium))
@@ -476,6 +476,14 @@ struct PeekView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
+    }
+
+    private var escapeHintLabel: String {
+        switch viewModel.escapeAction {
+        case .clearSearch: return "清空搜索"
+        case .clearFilter: return "清除筛选"
+        case .close: return "关闭"
+        }
     }
 
     private func hint(_ key: String, _ label: String) -> some View {

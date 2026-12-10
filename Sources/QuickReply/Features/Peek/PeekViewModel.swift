@@ -35,6 +35,19 @@ final class PeekViewModel: ObservableObject {
     @Published var filter: PeekFilter = .all { didSet { selectionIndex = 0 } }
     @Published var selectionIndex = 0
 
+    enum EscapeAction: Equatable {
+        case clearSearch
+        case clearFilter
+        case close
+    }
+
+    /// Esc clears the search first, then the filter, and only then closes.
+    var escapeAction: EscapeAction {
+        if !searchText.isEmpty { return .clearSearch }
+        if filter != .all { return .clearFilter }
+        return .close
+    }
+
     let store: PhraseStore
     let history: ClipboardHistory
 

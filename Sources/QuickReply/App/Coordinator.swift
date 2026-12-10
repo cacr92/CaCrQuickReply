@@ -234,12 +234,10 @@ final class Coordinator: NSObject {
 
     /// Esc clears the search first, then the filter, and only then closes.
     private func dismissPeek() {
-        if !peekVM.searchText.isEmpty {
-            peekVM.searchText = ""
-        } else if peekVM.filter != .all {
-            peekVM.filter = .all
-        } else {
-            panel.hide()
+        switch peekVM.escapeAction {
+        case .clearSearch: peekVM.searchText = ""
+        case .clearFilter: peekVM.filter = .all
+        case .close: panel.hide()
         }
     }
 

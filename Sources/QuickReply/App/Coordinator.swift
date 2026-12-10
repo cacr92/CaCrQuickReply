@@ -526,7 +526,6 @@ final class Coordinator: NSObject {
     // MARK: - Permissions
 
     private func showPermissionGuide() {
-        let previousApp = NSWorkspace.shared.frontmostApplication
         let alert = NSAlert()
         alert.messageText = "需要“辅助功能”权限"
         alert.informativeText =
@@ -535,14 +534,20 @@ final class Coordinator: NSObject {
         alert.addButton(withTitle: "稍后")
         // Esc cancels the prompt; AppKit assigns no shortcut to a second button.
         alert.buttons.last?.keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        let response = alert.runModal()
+        var response: NSApplication.ModalResponse = .abort
+        ModalAlertPresenter.present(
+            alert,
+            run: { alert in
+                NSApp.activate()
+                response = alert.runModal()
+                return response
+            })
+        // Restore focus before opening Settings, so the settings window wins.
         if response == .alertFirstButtonReturn,
             let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         {
             NSWorkspace.shared.open(url)
         }
-        previousApp?.activate()
     }
 
     private func showPasteFailureGuide() {

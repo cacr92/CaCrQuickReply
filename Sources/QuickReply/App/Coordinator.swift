@@ -121,7 +121,7 @@ final class Coordinator: NSObject {
             .sink { [weak self] phrases in
                 // Use the emitted value: @Published fires in willSet, before
                 // `store.phrases` reflects the change.
-                self?.registerPhraseShortcuts(phrases)
+                self?.reconcilePhraseShortcuts(phrases)
                 self?.updateQuickPhrases(phrases)
             }
             .store(in: &cancellables)
@@ -172,8 +172,27 @@ final class Coordinator: NSObject {
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
     }
 
-    /// Registers one handler per phrase; deleted phrases resolve to nil at fire
-    /// time, so handlers never need to be torn down.
+    /// Deleted phrases must release both their handler and their system hotkey;
+    /// the stored shortcut itself stays so undo can re-register it.
+    private func reconcilePhraseShortcuts(_ phrases: [Phrase]) {
+        for id in Self.removedShortcutIDs(
+            registered: registeredPhraseShortcuts, phrases: phrases)
+        {
+            KeyboardShortcuts.removeHandler(for: .phrase(id))
+            KeyboardShortcuts.disable(.phrase(id))
+            registeredPhraseShortcuts.remove(id)
+        }
+        registerPhraseShortcuts(phrases)
+    }
+
+    nonisolated static func removedShortcutIDs(
+        registered: Set<UUID>,
+        phrases: [Phrase]
+    ) -> Set<UUID> {
+        registered.subtracting(phrases.map(\.id))
+    }
+
+    /// Registers one handler per phrase; the list sink reconciles removals.
     private func registerPhraseShortcuts(_ phrases: [Phrase]) {
         for phrase in phrases where registeredPhraseShortcuts.insert(phrase.id).inserted {
             let id = phrase.id

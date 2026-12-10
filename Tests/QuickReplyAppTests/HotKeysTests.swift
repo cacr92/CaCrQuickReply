@@ -1,5 +1,6 @@
 import Foundation
 import KeyboardShortcuts
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
@@ -77,5 +78,15 @@ struct HotKeysTests {
             setShortcut: { shortcut = $0 }
         )
         #expect(shortcut == custom)
+    }
+
+    @Test func reconcilesDeletedPhraseShortcuts() {
+        let kept = Phrase(title: "保留", content: "a")
+        let deleted = Phrase(title: "删除", content: "b")
+        let stale = Coordinator.removedShortcutIDs(
+            registered: [kept.id, deleted.id],
+            phrases: [kept]
+        )
+        #expect(stale == [deleted.id])
     }
 }

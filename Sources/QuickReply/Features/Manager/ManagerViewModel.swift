@@ -206,6 +206,7 @@ final class ManagerViewModel: ObservableObject {
 
     func commitDraft() {
         persistDraftIfNeeded()
+        store.flushPendingSave()
     }
 
     /// Explicit save for the toolbar button; edits already persist on change,
@@ -459,7 +460,7 @@ final class ManagerViewModel: ObservableObject {
             merged.imageData = nil
         }
         guard merged != stored else { return }
-        store.update(merged)
+        store.update(merged, persist: false)
         // Keep the draft in sync with the cleared attachments so the warning
         // does not outlive the payload it describes.
         editing = merged

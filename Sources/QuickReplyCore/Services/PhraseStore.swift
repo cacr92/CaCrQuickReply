@@ -1,4 +1,5 @@
 import Combine
+import Dispatch
 import Foundation
 
 public struct ImportSummary: Equatable {
@@ -23,13 +24,20 @@ public final class PhraseStore: ObservableObject {
     public private(set) var isReadOnly = false
 
     public let fileURL: URL
-    /// Last day a backup was attempted; `save()` runs on every keystroke, so
-    /// avoid a directory scan per edit.
+    /// Last day a backup was attempted; draft edits still save often, so avoid a
+    /// directory scan per edit.
     private var lastBackupDay: Date?
+    /// Coalesces high-frequency draft writes; other mutations save immediately.
+    private var pendingSave: DispatchWorkItem?
+    public static let draftSaveDelay: TimeInterval = 0.3
 
     public init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         load()
+    }
+
+    deinit {
+        pendingSave?.cancel()
     }
 
     public static func defaultFileURL(
@@ -113,12 +121,36 @@ public final class PhraseStore: ObservableObject {
         return phrase
     }
 
-    public func update(_ phrase: Phrase) {
+    public func update(_ phrase: Phrase, persist: Bool = true) {
         guard let index = phrases.firstIndex(where: { $0.id == phrase.id }) else { return }
         var phrase = phrase
         phrase.group = Self.normalizedGroup(phrase.group)
         phrases[index] = phrase
-        save()
+        if persist {
+            save()
+        } else {
+            scheduleSave()
+        }
+    }
+
+    /// Defers a draft write so typing does not re-encode the whole store per
+    /// keystroke; callers flush on commit, window close or app termination.
+    public func scheduleSave(after delay: TimeInterval = PhraseStore.draftSaveDelay) {
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingSave = nil
+            _ = self.save()
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    public func flushPendingSave() {
+        guard pendingSave != nil else { return }
+        pendingSave?.cancel()
+        pendingSave = nil
+        _ = save()
     }
 
     public func delete(id: UUID) {

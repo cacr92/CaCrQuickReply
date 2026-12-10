@@ -15,6 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        coordinator?.flushPendingWrites()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         coordinator?.handle(urls: urls)
     }

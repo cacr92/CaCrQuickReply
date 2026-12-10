@@ -300,6 +300,11 @@ final class Coordinator: NSObject {
         }
     }
 
+    /// Flushes a debounced draft write before the process exits.
+    func flushPendingWrites() {
+        store.flushPendingSave()
+    }
+
     private func performPaste(
         text: String,
         rtfData: Data? = nil,

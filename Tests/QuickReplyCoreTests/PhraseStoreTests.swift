@@ -36,6 +36,20 @@ struct PhraseStoreTests {
         #expect(store.phrases.isEmpty)
     }
 
+    @Test func deferredDraftUpdateWritesOnlyWhenFlushed() throws {
+        let store = try makeStore()
+        var phrase = store.addNew(title: "a", content: "old")
+        phrase.content = "new"
+
+        store.update(phrase, persist: false)
+        // The in-memory edit is visible but the file still holds the old value.
+        #expect(store.phrase(id: phrase.id)?.content == "new")
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "old")
+
+        store.flushPendingSave()
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "new")
+    }
+
     @Test func importUniqueSkipsDuplicates() throws {
         let store = try makeStore()
         store.addNew(title: "A", content: "one")

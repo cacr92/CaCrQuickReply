@@ -176,6 +176,18 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == copyId)
     }
 
+    @Test func draftEditsAreCoalescedUntilCommit() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", content: "old")
+        viewModel.selectionChanged(to: phrase.id)
+
+        viewModel.contentBinding.wrappedValue = "new"
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "old")
+
+        viewModel.commitDraft()
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "new")
+    }
+
     @Test func saveWritesTheDraftToDisk() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

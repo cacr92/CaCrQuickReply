@@ -9,17 +9,22 @@ public struct ScrollCaptureConfig: Sendable {
     public let displayID: CGDirectDisplayID
     public let mode: ScrollMode
     public let maxHeight: Int
+    /// Upper bound on merged RGBA pixels. A 6K-wide capture at 30k rows would
+    /// otherwise need >700 MB for the body and as much again to composite it.
+    public let maxPixelCount: Int
 
     public init(
         captureRect: CGRect,
         displayID: CGDirectDisplayID,
         mode: ScrollMode = .manual,
-        maxHeight: Int = 30_000
+        maxHeight: Int = 30_000,
+        maxPixelCount: Int = 48_000_000
     ) {
         self.captureRect = captureRect
         self.displayID = displayID
         self.mode = mode
         self.maxHeight = maxHeight
+        self.maxPixelCount = maxPixelCount
     }
 }
 
@@ -80,18 +85,23 @@ public final class ScrollCaptureController: @unchecked Sendable {
         stitcher.setInitialFrame(firstFrame)
         shotA = firstFrame
         frameCount = 1
+        let heightLimit = Self.heightLimit(
+            width: firstFrame.width,
+            maxHeight: config.maxHeight,
+            maxPixels: config.maxPixelCount
+        )
 
         onProgress(
             ScrollCaptureProgress(
                 currentHeight: stitcher.totalHeight,
-                maxHeight: config.maxHeight,
+                maxHeight: heightLimit,
                 frameCount: frameCount
             ))
 
         // Main capture loop — runs until user clicks Done (isCancelled)
         // or max height is reached. No auto-stop on pause/jitter.
         while !isCancelled {
-            if stitcher.totalHeight >= config.maxHeight { break }
+            if stitcher.totalHeight >= heightLimit { break }
 
             try? await Task.sleep(for: .milliseconds(150))
             guard !isCancelled else { break }
@@ -123,13 +133,19 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 onProgress(
                     ScrollCaptureProgress(
                         currentHeight: stitcher.totalHeight,
-                        maxHeight: config.maxHeight,
+                        maxHeight: heightLimit,
                         frameCount: frameCount
                     ))
             }
         }
 
         return stitcher.mergedImage
+    }
+
+    /// Rows the stitched image may reach without exceeding the pixel budget.
+    static func heightLimit(width: Int, maxHeight: Int, maxPixels: Int) -> Int {
+        guard width > 0 else { return maxHeight }
+        return max(1, min(maxHeight, maxPixels / width))
     }
 
     // MARK: - Frame Capture

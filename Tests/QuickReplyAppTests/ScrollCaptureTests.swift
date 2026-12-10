@@ -18,6 +18,27 @@ struct ScrollStitcherTests {
             return
         }
         #expect(config.maxHeight == 30_000)
+        #expect(config.maxPixelCount == 48_000_000)
+    }
+
+    @Test func pixelBudgetCapsWideCaptures() {
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 2_880, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 16_666
+        )
+        // Narrow captures still use the row cap.
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 1_000, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 30_000
+        )
+        // A single frame wider than the budget must not produce a zero limit.
+        #expect(
+            ScrollCaptureController.heightLimit(
+                width: 60_000_000, maxHeight: 30_000, maxPixels: 48_000_000
+            ) == 1
+        )
     }
 
     @Test func initialFrameBecomesMergedImage() {

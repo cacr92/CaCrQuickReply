@@ -223,13 +223,21 @@ final class CaptureQuickBarView: NSView {
         dragStartPoint = nil
     }
 
+    /// Drag math uses the superview's space: the bar itself moves while
+    /// dragging, so local coordinates would subtract the distance already
+    /// applied and the bar would lag behind the pointer.
+    private func dragPoint(for event: NSEvent) -> CGPoint {
+        superview?.convert(event.locationInWindow, from: nil)
+            ?? convert(event.locationInWindow, from: nil)
+    }
+
     // Dragging the bar's padding moves it; buttons keep their own clicks.
     override func mouseDown(with event: NSEvent) {
-        beginDrag(at: convert(event.locationInWindow, from: nil))
+        beginDrag(at: dragPoint(for: event))
     }
 
     override func mouseDragged(with event: NSEvent) {
-        updateDrag(to: convert(event.locationInWindow, from: nil))
+        updateDrag(to: dragPoint(for: event))
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -290,14 +298,20 @@ final class CaptureQuickBarDragHandle: NSView {
         }
     }
 
+    private func barDragPoint(for event: NSEvent) -> CGPoint? {
+        guard let bar else { return nil }
+        return bar.superview?.convert(event.locationInWindow, from: nil)
+            ?? bar.convert(event.locationInWindow, from: nil)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard let bar else { return }
-        bar.beginDrag(at: bar.convert(event.locationInWindow, from: nil))
+        guard let point = barDragPoint(for: event) else { return }
+        bar?.beginDrag(at: point)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let bar else { return }
-        bar.updateDrag(to: bar.convert(event.locationInWindow, from: nil))
+        guard let point = barDragPoint(for: event) else { return }
+        bar?.updateDrag(to: point)
     }
 
     override func mouseUp(with event: NSEvent) {

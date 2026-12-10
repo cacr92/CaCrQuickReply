@@ -129,6 +129,21 @@ struct ScreenshotTests {
         #expect(pasteboard.data(forType: .png) != nil)
     }
 
+    @Test func copyFailureRestoresPreviousClipboard() {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("keep", forType: .string)
+        let image = TestSupport.makeImage()
+
+        let copied = ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
+            false
+        }
+
+        #expect(!copied)
+        #expect(pasteboard.string(forType: .string) == "keep")
+    }
+
     @Test func saveWritesPNGFile() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("quickreply-\(UUID().uuidString).png")

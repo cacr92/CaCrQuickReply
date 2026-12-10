@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import QuickReplyCore
 
 /// A confirmed region selection in the display's local top-left point space —
 /// exactly the space `SCStreamConfiguration.sourceRect` expects.
@@ -135,13 +136,18 @@ enum ScreenshotService {
     @discardableResult
     static func copyToPasteboard(
         _ image: CGImage,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) -> Bool {
         guard let data = pngData(from: image) else { return false }
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { return false }
+        // Clearing first would lose the user's clipboard if the write fails.
+        let backup = PasteboardBackup.capture(from: pasteboard)
         pasteboard.clearContents()
-        return pasteboard.writeObjects([item])
+        if write(pasteboard, [item]) { return true }
+        backup.restore(to: pasteboard)
+        return false
     }
 
     static func save(_ image: CGImage, to url: URL) throws {

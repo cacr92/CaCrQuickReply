@@ -21,6 +21,17 @@ struct ScrollStitcherTests {
         #expect(config.maxPixelCount == 48_000_000)
     }
 
+    @Test func repeatedAlignmentFailuresAskForRebase() {
+        var counter = AlignmentFailureCounter()
+        #expect(counter.recordFailure() == false)
+        #expect(counter.recordFailure() == false)
+        #expect(counter.recordFailure() == true)
+        // The counter restarts after a rebase.
+        #expect(counter.recordFailure() == false)
+        counter.recordSuccess()
+        #expect(counter.recordFailure() == false)
+    }
+
     @Test func pixelBudgetCapsWideCaptures() {
         #expect(
             ScrollCaptureController.heightLimit(

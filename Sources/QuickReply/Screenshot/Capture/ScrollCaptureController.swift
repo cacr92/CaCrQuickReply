@@ -39,6 +39,24 @@ public struct ScrollCaptureProgress: Sendable {
     public let frameCount: Int
 }
 
+/// Counts consecutive frames that could not be aligned.
+struct AlignmentFailureCounter {
+    static let limit = 3
+    private(set) var count = 0
+
+    mutating func recordSuccess() {
+        count = 0
+    }
+
+    /// Returns true once the caller should rebase onto the newest frame.
+    mutating func recordFailure() -> Bool {
+        count += 1
+        guard count >= Self.limit else { return false }
+        count = 0
+        return true
+    }
+}
+
 public final class ScrollCaptureController: @unchecked Sendable {
     private let config: ScrollCaptureConfig
     private let stitcher = ScrollStitcher()
@@ -52,6 +70,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// Cached ScreenCaptureKit objects (created once, reused)
     private var cachedFilter: SCContentFilter?
     private var cachedStreamConfig: SCStreamConfiguration?
+
+    private var alignmentFailures = AlignmentFailureCounter()
 
     public var currentMergedImage: CGImage? { stitcher.mergedImage }
 
@@ -117,17 +137,22 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
+            let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
+            guard let offset = Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions),
+                offset >= 3,
+                offset < shotB.height - regions.footer
+            else {
+                rebaseIfStalled(to: shotB)
+                continue
+            }
+
             if fixedRegions == nil {
-                let regions = FixedRegions.detect(frame1: shotA!, frame2: shotB)
                 fixedRegions = regions
                 stitcher.setFooterHeight(regions.footer)
             }
 
-            guard let offset = fixedRegions.flatMap({ Self.verticalOffset(from: shotA!, to: shotB, ignoring: $0) }),
-                offset >= 3
-            else { continue }
-
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
+                alignmentFailures.recordSuccess()
                 shotA = shotB
                 frameCount += 1
                 onProgress(
@@ -136,10 +161,22 @@ public final class ScrollCaptureController: @unchecked Sendable {
                         maxHeight: heightLimit,
                         frameCount: frameCount
                     ))
+            } else {
+                rebaseIfStalled(to: shotB)
             }
         }
 
         return stitcher.mergedImage
+    }
+
+    /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision
+    /// and the stitcher both keep failing against a stale baseline. After a
+    /// few misses, adopt the newest frame so capture resumes instead of
+    /// stalling until the user clicks 完成.
+    private func rebaseIfStalled(to frame: CGImage) {
+        guard alignmentFailures.recordFailure() else { return }
+        shotA = frame
+        fixedRegions = nil
     }
 
     /// Rows the stitched image may reach without exceeding the pixel budget.

@@ -146,7 +146,7 @@ enum ScreenshotService {
         let backup = PasteboardBackup.capture(from: pasteboard)
         pasteboard.clearContents()
         if write(pasteboard, [item]) { return true }
-        backup.restore(to: pasteboard)
+        backup?.restore(to: pasteboard)
         return false
     }
 

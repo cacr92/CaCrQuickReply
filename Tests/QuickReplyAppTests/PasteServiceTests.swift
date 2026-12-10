@@ -1,5 +1,6 @@
 import AppKit
 import CombineSchedulers
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
@@ -11,7 +12,10 @@ struct PasteServiceTests {
     private func makeHarness(
         access: Bool = true,
         onRequestAccess: @escaping () -> Bool = { false },
-        write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
+        write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
+        captureBackup: @escaping (NSPasteboard) -> PasteboardBackup? = {
+            PasteboardBackup.capture(from: $0)
+        }
     ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
@@ -23,6 +27,7 @@ struct PasteServiceTests {
             requestAccess: onRequestAccess,
             postKey: { key, flags in spy.record(key, flags) },
             write: write,
+            captureBackup: captureBackup,
             scheduler: scheduler.eraseToAnyScheduler()
         )
         return (service, pasteboard, spy, scheduler)
@@ -56,6 +61,24 @@ struct PasteServiceTests {
         #expect(!didPaste)
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
         #expect(spy.keys.isEmpty)
+    }
+
+    @Test func oversizedClipboardSkipsRestoreAndNotifies() {
+        let (service, pasteboard, spy, scheduler) = makeHarness(captureBackup: { _ in nil })
+        var skipped = false
+        service.onRestoreSkipped = { skipped = true }
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+
+        #expect(didPaste)
+        #expect(skipped)
+        #expect(spy.keys == [9])
+        scheduler.advance(by: .seconds(1))
+        // The phrase stays on the clipboard; no partial snapshot is restored.
+        #expect(pasteboard.string(forType: .string) == "新内容")
     }
 
     @Test func externalClipboardChangeWinsOverScheduledRestore() {

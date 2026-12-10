@@ -169,6 +169,12 @@ final class Coordinator: NSObject {
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onPasteFailed = { [weak self] in self?.showPasteFailureGuide() }
+        paste.onRestoreSkipped = { [weak self] in
+            // Let ⌘V land and focus return before showing a modal notice.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.showOversizedClipboardNotice()
+            }
+        }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
     }
 
@@ -552,6 +558,15 @@ final class Coordinator: NSObject {
         let alert = NSAlert()
         alert.messageText = "填入失败"
         alert.informativeText = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
+    }
+
+    private func showOversizedClipboardNotice() {
+        let alert = NSAlert()
+        alert.messageText = "剪贴板内容过大，未自动还原"
+        alert.informativeText =
+            "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，已填入短语，但为避免内存翻倍没有保留原内容。"
         alert.addButton(withTitle: "好")
         ModalAlertPresenter.present(alert)
     }

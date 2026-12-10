@@ -9,6 +9,8 @@ import QuickReplyCore
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
     var onPasteFailed: (() -> Void)?
+    /// The clipboard was too large to snapshot, so it will not be restored.
+    var onRestoreSkipped: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -16,6 +18,7 @@ final class PasteService {
     private let requestAccess: () -> Bool
     private let postKey: (CGKeyCode, CGEventFlags) -> Void
     private let write: (NSPasteboard, [NSPasteboardItem]) -> Bool
+    private let captureBackup: (NSPasteboard) -> PasteboardBackup?
     private let scheduler: AnySchedulerOf<DispatchQueue>
 
     var hasPostEventAccess: Bool { checkAccess() }
@@ -35,6 +38,9 @@ final class PasteService {
         },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
+        captureBackup: @escaping (NSPasteboard) -> PasteboardBackup? = {
+            PasteboardBackup.capture(from: $0)
+        },
         scheduler: AnySchedulerOf<DispatchQueue> = .main
     ) {
         self.pasteboard = pasteboard
@@ -42,6 +48,7 @@ final class PasteService {
         self.requestAccess = requestAccess
         self.postKey = postKey
         self.write = write
+        self.captureBackup = captureBackup
         self.scheduler = scheduler
     }
 
@@ -64,8 +71,10 @@ final class PasteService {
 
         // Capture even when the user disabled automatic restore: a failed write
         // must still put the original clipboard back instead of leaving it empty.
-        let rollback = PasteboardBackup.capture(from: pasteboard)
+        // Oversized clipboards return nil; never restore a partial snapshot.
+        let rollback = captureBackup(pasteboard)
         let backup = restoreClipboard ? rollback : nil
+        if restoreClipboard && backup == nil { onRestoreSkipped?() }
 
         let item = NSPasteboardItem()
         var itemBuilt = true
@@ -87,7 +96,7 @@ final class PasteService {
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
             // Put the user's clipboard back rather than leaving it cleared.
-            rollback.restore(to: pasteboard)
+            rollback?.restore(to: pasteboard)
             onPasteFailed?()
             return false
         }

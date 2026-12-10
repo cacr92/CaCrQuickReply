@@ -15,19 +15,31 @@ public struct PasteboardBackup {
 
     public var isEmpty: Bool { items.isEmpty }
 
+    /// A clipboard larger than this is not snapshotted; callers skip restore
+    /// instead of doubling memory for an image/file copy.
+    public static let maxBytes = 16_000_000
+
     public init(items: [Item] = []) {
         self.items = items
     }
 
-    public static func capture(from pasteboard: NSPasteboard) -> PasteboardBackup {
-        let items = (pasteboard.pasteboardItems ?? []).map { item in
+    /// Returns nil when the clipboard exceeds `limit`; a partial snapshot is
+    /// never restored, because it would silently lose the omitted types.
+    public static func capture(
+        from pasteboard: NSPasteboard,
+        limit: Int = PasteboardBackup.maxBytes
+    ) -> PasteboardBackup? {
+        var items: [Item] = []
+        var total = 0
+        for item in pasteboard.pasteboardItems ?? [] {
             var values: [NSPasteboard.PasteboardType: Data] = [:]
             for type in item.types {
-                if let data = item.data(forType: type) {
-                    values[type] = data
-                }
+                guard let data = item.data(forType: type) else { continue }
+                total += data.count
+                guard total <= limit else { return nil }
+                values[type] = data
             }
-            return Item(values: values)
+            items.append(Item(values: values))
         }
         return PasteboardBackup(items: items)
     }

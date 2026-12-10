@@ -8,12 +8,12 @@ struct PasteboardBackupTests {
         NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
     }
 
-    @Test func captureAndRestore() {
+    @Test func captureAndRestore() throws {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()
         pasteboard.setString("原始内容", forType: .string)
 
-        let backup = PasteboardBackup.capture(from: pasteboard)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
         #expect(!backup.isEmpty)
 
         pasteboard.clearContents()
@@ -23,9 +23,9 @@ struct PasteboardBackupTests {
         #expect(pasteboard.string(forType: .string) == "原始内容")
     }
 
-    @Test func restoreEmptyBackupClearsPasteboard() {
+    @Test func restoreEmptyBackupClearsPasteboard() throws {
         let pasteboard = makePasteboard()
-        let backup = PasteboardBackup.capture(from: pasteboard)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
 
         pasteboard.clearContents()
         pasteboard.setString("临时", forType: .string)
@@ -44,7 +44,7 @@ struct PasteboardBackupTests {
         second.setString("second", forType: .string)
         pasteboard.writeObjects([first, second])
 
-        let backup = PasteboardBackup.capture(from: pasteboard)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
         pasteboard.clearContents()
         #expect(backup.restore(to: pasteboard))
 
@@ -52,5 +52,23 @@ struct PasteboardBackupTests {
         #expect(items.count == 2)
         #expect(items.map { $0.string(forType: .string) } == ["plain", "second"])
         #expect(items.first?.data(forType: .png) == Data([1, 2, 3]))
+    }
+
+    @Test func oversizedPasteboardIsNotSnapshotted() {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setData(Data(repeating: 1, count: 11), forType: .png)
+
+        #expect(PasteboardBackup.capture(from: pasteboard, limit: 10) == nil)
+    }
+
+    @Test func pasteboardExactlyAtTheLimitIsSnapshotted() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setData(Data(repeating: 1, count: 10), forType: .png)
+
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard, limit: 10))
+        #expect(backup.restore(to: pasteboard))
+        #expect(pasteboard.data(forType: .png)?.count == 10)
     }
 }

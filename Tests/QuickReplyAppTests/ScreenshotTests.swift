@@ -221,6 +221,13 @@ struct ScreenshotTests {
     /// The canvas must dim outside spotlights while drawing the document —
     /// `SpotlightObject.render` is intentionally empty, so skipping
     /// `renderDim` would make the preview silently differ from the export.
+    @Test func spotlightTransitionsForceAFullCanvasRepaint() {
+        #expect(!AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: false, isActive: false))
+        #expect(AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: true, isActive: false))
+        #expect(AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: false, isActive: true))
+        #expect(!AnnotationCanvasView.needsFullRepaint(wasSpotlightDimActive: true, isActive: true))
+    }
+
     @Test func canvasSpotlightDimsOutsideItsRect() throws {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

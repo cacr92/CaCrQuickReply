@@ -26,6 +26,9 @@ final class AnnotationCanvasView: NSView {
     private var lastDragPoint: CGPoint?
     /// View region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
+    /// A spotlight dims the whole canvas, so entering/leaving that state
+    /// cannot be handled by the incremental dirty-rect path.
+    private var lastSpotlightDimActive = false
 
     var imageSize: CGSize {
         CGSize(width: sourceImage.width, height: sourceImage.height)
@@ -120,6 +123,15 @@ final class AnnotationCanvasView: NSView {
     /// frame's), so dragging an annotation does not redraw the whole image.
     /// An empty rect just clears what was painted last frame.
     private func repaint(image imageSpaceRect: CGRect, padding: CGFloat = 12) {
+        let dimActive = spotlightDimActive
+        if Self.needsFullRepaint(wasSpotlightDimActive: lastSpotlightDimActive, isActive: dimActive) {
+            lastSpotlightDimActive = dimActive
+            lastPaintedRect = .zero
+            needsDisplay = true
+            return
+        }
+        lastSpotlightDimActive = dimActive
+
         let viewRect: CGRect
         if imageSpaceRect.isNull || imageSpaceRect.isEmpty {
             viewRect = .zero
@@ -186,14 +198,23 @@ final class AnnotationCanvasView: NSView {
         if let draft, isMeaningful(draft) {
             document.addObject(draft)
             onDocumentChanged?()
+            self.draft = nil
             repaint(image: draft.bounds)
         } else {
+            self.draft = nil
             repaint(image: .zero)
         }
-        draft = nil
         draggedObjectID = nil
         lastDragPoint = nil
         dragStart = nil
+    }
+
+    private var spotlightDimActive: Bool {
+        draft is SpotlightObject || document.objects.contains { $0 is SpotlightObject }
+    }
+
+    static func needsFullRepaint(wasSpotlightDimActive: Bool, isActive: Bool) -> Bool {
+        wasSpotlightDimActive != isActive
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

@@ -24,6 +24,8 @@ final class AnnotationCanvasView: NSView {
     private var dragStart: CGPoint?
     private var draggedObjectID: ObjectID?
     private var lastDragPoint: CGPoint?
+    /// View region painted last frame, so the next repaint can clear the old one.
+    private var lastPaintedRect: CGRect = .zero
 
     var imageSize: CGSize {
         CGSize(width: sourceImage.width, height: sourceImage.height)
@@ -54,13 +56,18 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // Repaint only the dirty region so dragging an annotation does not
+        // redraw the whole scaled source image every frame.
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to: dirtyRect)
+
         NSColor.controlBackgroundColor.setFill()
         bounds.fill()
 
         let rect = imageRect
-        guard !rect.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else {
-            return
-        }
+        guard !rect.isEmpty else { return }
 
         NSImage(cgImage: sourceImage, size: rect.size).draw(in: rect)
 
@@ -109,6 +116,23 @@ final class AnnotationCanvasView: NSView {
         }
     }
 
+    /// Repaints only the view region covered by an image-space rect (plus last
+    /// frame's), so dragging an annotation does not redraw the whole image.
+    /// An empty rect just clears what was painted last frame.
+    private func repaint(image imageSpaceRect: CGRect, padding: CGFloat = 12) {
+        let viewRect: CGRect
+        if imageSpaceRect.isNull || imageSpaceRect.isEmpty {
+            viewRect = .zero
+        } else {
+            viewRect = ScreenshotGeometry.viewRect(
+                fromImage: imageSpaceRect, imageRect: imageRect, imageSize: imageSize)
+        }
+        setNeedsDisplay(
+            ScreenshotGeometry.repaintRect(
+                previous: lastPaintedRect, next: viewRect, padding: padding, bounds: bounds))
+        lastPaintedRect = viewRect.isEmpty ? .zero : viewRect.insetBy(dx: -padding, dy: -padding)
+    }
+
     // MARK: - Interaction
 
     override func mouseDown(with event: NSEvent) {
@@ -125,13 +149,13 @@ final class AnnotationCanvasView: NSView {
             } else {
                 document.clearSelection()
             }
-            needsDisplay = true
+            repaint(image: document.selectedObject?.bounds ?? .zero)
         case .text:
             promptForText(at: point)
         default:
             dragStart = point
             draft = makeObject(from: point, to: point)
-            needsDisplay = true
+            repaint(image: draft?.bounds ?? .zero)
         }
     }
 
@@ -147,14 +171,14 @@ final class AnnotationCanvasView: NSView {
                 )
             )
             self.lastDragPoint = point
-            needsDisplay = true
+            repaint(image: document.selectedObject?.bounds ?? .zero)
         } else if let dragStart {
             if let freehand = draft as? FreehandObject {
                 freehand.addPoint(point)
             } else {
                 draft = makeObject(from: dragStart, to: point)
             }
-            needsDisplay = true
+            repaint(image: draft?.bounds ?? .zero)
         }
     }
 
@@ -162,12 +186,14 @@ final class AnnotationCanvasView: NSView {
         if let draft, isMeaningful(draft) {
             document.addObject(draft)
             onDocumentChanged?()
+            repaint(image: draft.bounds)
+        } else {
+            repaint(image: .zero)
         }
         draft = nil
         draggedObjectID = nil
         lastDragPoint = nil
         dragStart = nil
-        needsDisplay = true
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

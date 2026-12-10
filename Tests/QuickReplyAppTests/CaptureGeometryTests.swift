@@ -312,4 +312,34 @@ struct CaptureGeometryTests {
         )
         #expect(oversized == bounds)
     }
+
+    // MARK: - Repaint region
+
+    @Test func repaintRectUnionsPreviousAndPaddedNext() {
+        let previous = CGRect(x: 100, y: 100, width: 50, height: 50)
+        let next = CGRect(x: 300, y: 300, width: 40, height: 40)
+        let dirty = ScreenshotGeometry.repaintRect(
+            previous: previous, next: next, padding: 10, bounds: bounds)
+        #expect(dirty == CGRect(x: 100, y: 100, width: 250, height: 250))
+    }
+
+    @Test func repaintRectOnEmptyNextClearsPrevious() {
+        let previous = CGRect(x: 100, y: 100, width: 50, height: 50)
+        let dirty = ScreenshotGeometry.repaintRect(
+            previous: previous, next: .zero, padding: 10, bounds: bounds)
+        #expect(dirty == previous)
+    }
+
+    @Test func repaintRectPadsAndClipsNextToBounds() {
+        let next = CGRect(x: -5, y: 760, width: 100, height: 100)
+        let dirty = ScreenshotGeometry.repaintRect(
+            previous: .zero, next: next, padding: 10, bounds: bounds)
+        #expect(dirty == CGRect(x: 0, y: 750, width: 105, height: 50))
+    }
+
+    @Test func repaintRectWithNothingToPaintIsEmpty() {
+        let dirty = ScreenshotGeometry.repaintRect(
+            previous: .zero, next: .zero, padding: 10, bounds: bounds)
+        #expect(dirty == .zero)
+    }
 }

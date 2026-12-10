@@ -67,6 +67,24 @@ enum ScreenshotGeometry {
             height: rect.height * imageRect.height / imageSize.height
         )
     }
+
+    /// The union of the region painted last frame and the new one, expanded to
+    /// cover strokes/handles and clipped to the view. Interactive views use
+    /// this to repaint only what changed instead of their whole bounds.
+    static func repaintRect(
+        previous: CGRect,
+        next: CGRect,
+        padding: CGFloat,
+        bounds: CGRect
+    ) -> CGRect {
+        guard !next.isNull, !next.isEmpty else {
+            return previous.isEmpty ? .zero : previous.intersection(bounds)
+        }
+        let padded = next.insetBy(dx: -padding, dy: -padding)
+        // A `.zero` previous is empty; unioning it would pull the rect back to
+        // the origin and repaint far more than needed.
+        return (previous.isEmpty ? padded : padded.union(previous)).intersection(bounds)
+    }
 }
 
 enum ScreenshotService {

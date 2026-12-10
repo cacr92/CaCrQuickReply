@@ -15,44 +15,62 @@ public enum StitchResult: Sendable {
 ///
 /// Rows inside a sticky footer are never appended while scrolling; the most
 /// recent frame's footer is added once at the bottom of `mergedImage`.
+///
+/// Each new frame is reduced to just its new rows and kept as an independent
+/// segment; `mergedImage` composites the segments once. A stitch is therefore
+/// O(scrolled rows), instead of re-compositing the whole body every time — that
+/// made long captures quadratic and progressively laggier.
 public final class ScrollStitcher: @unchecked Sendable {
-    private var body: CGImage?
+    /// Body segments in top-to-bottom order, each an independent copy of only
+    /// its new rows.
+    private var segments: [CGImage] = []
     private var lastFrame: CGImage?
     private var footerHeight = 0
+    private var bodyHeight = 0
     private(set) var totalHeight: Int = 0
 
     public init() {}
 
     /// The stitched page including the sticky footer, if any.
     var mergedImage: CGImage? {
-        guard let body else { return nil }
-        guard footerHeight > 0, let lastFrame,
+        guard !segments.isEmpty else { return nil }
+        var images = segments
+        if footerHeight > 0, let lastFrame,
             let footer = lastFrame.cropping(
                 to: CGRect(
                     x: 0, y: lastFrame.height - footerHeight,
                     width: lastFrame.width, height: footerHeight
                 ))
-        else { return body }
-        return Self.stack(top: body, bottom: footer)
+        {
+            images.append(footer)
+        }
+        return Self.stack(images)
     }
 
     public func setInitialFrame(_ frame: CGImage) {
-        body = frame
+        segments = [frame]
         lastFrame = frame
         footerHeight = 0
+        bodyHeight = frame.height
         totalHeight = frame.height
     }
 
     /// Excludes the bottom `height` rows of every frame from the stitched body.
+    /// Called once, right after the initial frame and before any stitch.
     func setFooterHeight(_ height: Int) {
-        guard let body, height > 0, height < body.height else { return }
+        guard height > 0, height < bodyHeight, let first = segments.first,
+            let trimmed = first.cropping(
+                to: CGRect(x: 0, y: 0, width: first.width, height: first.height - height))
+        else { return }
         footerHeight = height
-        self.body = body.cropping(to: CGRect(x: 0, y: 0, width: body.width, height: body.height - height))
+        segments[0] = trimmed
+        bodyHeight -= height
+        totalHeight = bodyHeight + footerHeight
     }
 
     /// Stitch a new frame that is scrolled `detectedOffset` pixel rows further down.
     public func stitch(newFrame: CGImage, detectedOffset: Int) -> StitchResult {
-        guard let body else {
+        guard !segments.isEmpty else {
             setInitialFrame(newFrame)
             return .stitched(yOffset: 0)
         }
@@ -65,35 +83,61 @@ public final class ScrollStitcher: @unchecked Sendable {
                     x: 0, y: contentBottom - detectedOffset,
                     width: newFrame.width, height: detectedOffset
                 )),
-            let stacked = Self.stack(top: body, bottom: newRows)
+            let segment = Self.snapshot(newRows)
         else {
             return .alignmentFailed
         }
 
-        self.body = stacked
+        segments.append(segment)
         lastFrame = newFrame
-        totalHeight = stacked.height + footerHeight
+        bodyHeight += segment.height
+        totalHeight = bodyHeight + footerHeight
         return .stitched(yOffset: detectedOffset)
     }
 
-    private static func stack(top: CGImage, bottom: CGImage) -> CGImage? {
-        let width = top.width
-        let height = top.height + bottom.height
-        guard
+    /// Composites the segments (top to bottom) into one image. CGContext origin
+    /// is bottom-left, so the first segment is drawn at the top.
+    private static func stack(_ images: [CGImage]) -> CGImage? {
+        guard let first = images.first else { return nil }
+        let width = first.width
+        let height = images.reduce(0) { $0 + $1.height }
+        guard height > 0,
             let ctx = CGContext(
                 data: nil,
                 width: width,
                 height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
-                space: top.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                space: first.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
             )
         else { return nil }
 
-        // CGContext origin is bottom-left.
-        ctx.draw(top, in: CGRect(x: 0, y: bottom.height, width: width, height: top.height))
-        ctx.draw(bottom, in: CGRect(x: 0, y: 0, width: width, height: bottom.height))
+        var y = height
+        for image in images {
+            y -= image.height
+            ctx.draw(image, in: CGRect(x: 0, y: y, width: width, height: image.height))
+        }
+        return ctx.makeImage()
+    }
+
+    /// Renders `image` into its own buffer so a stitched frame can be released
+    /// instead of staying alive through a crop that references it.
+    private static func snapshot(_ image: CGImage) -> CGImage? {
+        guard image.width > 0, image.height > 0,
+            let ctx = CGContext(
+                data: nil,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
+            )
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return ctx.makeImage()
     }
 }

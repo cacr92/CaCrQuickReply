@@ -48,8 +48,10 @@ QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或�
 ## 环境与常用命令
 
 ```bash
+./Scripts/check.sh                             # 提交门槛：严格格式检查 + 构建 + 全部测试
+./Scripts/check.sh --coverage                  # 同上，并生成覆盖率（行覆盖 ≥65%，MIN_COVERAGE 可调）
 swift build                                    # 编译
-swift format lint --recursive Sources Tests UITests   # 格式 / 静态检查（提交前必须零输出）
+swift format lint --strict --recursive Sources Tests UITests   # 格式检查（提交前必须零输出）
 swift test                                     # 全部测试（提交前必须全绿）
 ./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + brew 安装的 XcodeGen）
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑本次改动相关的 XCUITest 用例（开发迭代用）
@@ -178,7 +180,8 @@ swift format --in-place --recursive Sources Tests UITests
 - **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图需要给测试版 App 授予**屏幕录制**权限；未授权时 XCUITest 断言菜单入口与设置页快捷键录制器存在，授权后同一套用例必须全自动跑通真实截图/长截图/标注复制路径。**授权是一次性人工步骤，不是跳过测试的理由**。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
-- 提交门槛：`swift format lint` 零告警 + `swift test` 全绿 + 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。
+- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。CI 仅在版本号变化（或手动触发）时运行 `./Scripts/check.sh --coverage`，普通推送只做版本比较。
+- 覆盖率下限：全量测试行覆盖率不得低于 65%（`./Scripts/check.sh --coverage` 强制）；新增或修改逻辑应补测试，而不是调低 `MIN_COVERAGE`。
 
 ### 功能 → 测试清单（新增功能时同步扩充）
 

@@ -1,0 +1,66 @@
+name: CI
+
+# CI is version-gated: pushes and pull requests run the gate only when
+# Resources/Info.plist's CFBundleShortVersionString differs from the latest
+# release tag, so ordinary pushes cost a single short job. Manual dispatches
+# always run. XCUITest stays local: it needs a GUI session and TCC permissions.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    outputs:
+      changed: ${{ steps.version.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare version with latest release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+          latest=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          if [ "v$version" = "$latest" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "版本未变化（$version），跳过 CI。"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "版本变化：${latest:-无历史版本} → v$version"
+          fi
+
+  test:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.changed == 'true'
+    # combine-schedulers 1.2.2 declares swift-tools-version 6.4, which the
+    # Xcode 16 toolchain on macos-15 cannot parse; xcode-27 ships Swift 6.4.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gate
+        run: ./Scripts/check.sh --coverage
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f .build/coverage.txt ]; then
+            {
+              echo "### 测试覆盖率"
+              echo '```'
+              tail -1 .build/coverage.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

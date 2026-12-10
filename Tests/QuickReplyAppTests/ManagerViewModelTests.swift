@@ -264,6 +264,19 @@ struct ManagerViewModelTests {
         #expect(!viewModel.canReorder)
     }
 
+    @Test func searchChangeClearsBatchSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        store.addNew(title: "b")
+        viewModel.isBatchMode = true
+        viewModel.toggleBatchSelection(a.id)
+        #expect(viewModel.batchSelection == [a.id])
+
+        viewModel.searchText = "b"
+
+        #expect(viewModel.batchSelection.isEmpty)
+    }
+
     @Test func groupRenameAndDeleteUpdateTheCurrentFilter() throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a", group: "工作")

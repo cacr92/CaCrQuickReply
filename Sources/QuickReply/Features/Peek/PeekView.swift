@@ -401,7 +401,7 @@ struct PeekView: View {
                 .frame(width: 14)
                 .accessibilityHidden(true)
             Text.highlighted(
-                text.replacingOccurrences(of: "\n", with: " "),
+                PeekViewModel.clipboardPreview(text),
                 query: viewModel.searchText
             )
             .font(.callout)
@@ -418,7 +418,7 @@ struct PeekView: View {
         switch entry {
         case .phrase(let phrase):
             return phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
-        case .clipboard(let text): return text
+        case .clipboard(let text): return PeekViewModel.clipboardPreview(text)
         }
     }
 

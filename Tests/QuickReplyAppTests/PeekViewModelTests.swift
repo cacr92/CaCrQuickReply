@@ -186,6 +186,31 @@ struct PeekViewModelTests {
         #expect(text == "复制来的文字")
     }
 
+    @Test func clipboardPreviewIsBoundedAndSingleLine() {
+        let text = String(repeating: "a", count: 300) + "\n尾部"
+        let preview = PeekViewModel.clipboardPreview(text)
+        #expect(preview.count == 221)
+        #expect(!preview.contains("\n"))
+        #expect(preview.hasSuffix("…"))
+    }
+
+    @Test func clipboardSearchUsesFullTextBeyondThePreview() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        let text = String(repeating: "a", count: 400) + "needle"
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        history.refresh()
+
+        let viewModel = PeekViewModel(store: try TestSupport.makeStore(), history: history)
+        viewModel.filter = .clipboard
+        viewModel.searchText = "NEEDLE"
+
+        #expect(viewModel.entries.count == 1)
+        #expect(!PeekViewModel.clipboardPreview(text).contains("needle"))
+    }
+
     @Test func resetClearsSearchFilterAndSelection() throws {
         let store = try TestSupport.makeStore()
         let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())

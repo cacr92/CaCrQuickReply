@@ -87,11 +87,19 @@ final class PeekViewModel: ObservableObject {
         return entries
     }
 
+    /// Clipboard entries can be arbitrarily large. Search still uses the full
+    /// text, but the row and its tooltip only build a bounded preview.
+    static func clipboardPreview(_ text: String, limit: Int = 220) -> String {
+        let prefix = text.prefix(limit)
+        let singleLine = String(prefix).replacingOccurrences(of: "\n", with: " ")
+        return prefix.endIndex == text.endIndex ? singleLine : singleLine + "…"
+    }
+
     private func makeEntries() -> [PeekEntry] {
         if filter == .clipboard {
-            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return history.items
-                .filter { query.isEmpty || $0.lowercased().contains(query) }
+                .filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
                 .map { .clipboard($0) }
         }
 

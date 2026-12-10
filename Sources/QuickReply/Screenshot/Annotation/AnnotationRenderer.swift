@@ -43,7 +43,7 @@ public enum AnnotationRenderer {
                 width: width, height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
+                space: sourceImage.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
             )
         else { return nil }

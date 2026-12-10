@@ -140,7 +140,7 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         let block = max(4, Int(blockSize.rounded()))
         let tinyWidth = max(1, image.width / block)
         let tinyHeight = max(1, image.height / block)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
 
         guard
@@ -197,7 +197,12 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         filter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
         filter?.setValue(radius, forKey: kCIInputRadiusKey)
         guard let outputImage = filter?.outputImage?.cropped(to: ciImage.extent) else { return nil }
-        return CIContext().createCGImage(outputImage, from: ciImage.extent)
+        return CIContext().createCGImage(
+            outputImage,
+            from: ciImage.extent,
+            format: .RGBA8,
+            colorSpace: image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        )
     }
 
     public func move(by delta: CGSize) {

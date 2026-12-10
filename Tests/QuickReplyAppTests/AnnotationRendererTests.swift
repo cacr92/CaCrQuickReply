@@ -95,6 +95,27 @@ struct AnnotationRendererTests {
         #expect(abs(first.redComponent - second.redComponent) < 0.01)
     }
 
+    @Test func renderPreservesSourceColorSpace() throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: 32,
+                height: 32,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let source = try #require(context.makeImage())
+
+        let rendered = try #require(AnnotationRenderer.render(sourceImage: source, objects: []))
+        let renderedSpace = try #require(rendered.colorSpace)
+        #expect(CFEqual(renderedSpace, space))
+    }
+
     @Test func pixelateReusesCachedRedactionAcrossRedraws() throws {
         let source = TestSupport.makeRowIndexedImage(width: 100, height: 100)
         let object = PixelateObject(

@@ -18,6 +18,20 @@ struct SettingsStoreTests {
         #expect(store.allowURLFill == false)
     }
 
+    @Test func restoreDelayIsClampedToTheSliderRange() {
+        let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(0.05, forKey: "restoreDelay")
+        let low = SettingsStore(defaults: defaults)
+        #expect(abs(low.restoreDelay - 0.15) < 0.0001)
+
+        defaults.set(1.5, forKey: "restoreDelay")
+        let high = SettingsStore(defaults: defaults)
+        #expect(abs(high.restoreDelay - 0.6) < 0.0001)
+    }
+
     @Test func persistsChanges() {
         let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

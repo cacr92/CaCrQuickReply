@@ -17,6 +17,10 @@ enum PanelPosition: String, CaseIterable, Identifiable {
 }
 
 final class SettingsStore: ObservableObject {
+    /// Shared by the settings slider and the stored-value migration so the UI
+    /// never offers a delay that PasteService silently raises.
+    static let restoreDelayRange: ClosedRange<Double> = 0.15...0.6
+
     @Published var pressEnterByDefault: Bool { didSet { persist() } }
     @Published var restoreClipboard: Bool { didSet { persist() } }
     @Published var restoreDelay: Double { didSet { persist() } }
@@ -35,7 +39,10 @@ final class SettingsStore: ObservableObject {
         self.defaults = defaults
         pressEnterByDefault = defaults.bool(forKey: "pressEnterByDefault")
         restoreClipboard = defaults.object(forKey: "restoreClipboard") as? Bool ?? true
-        restoreDelay = defaults.object(forKey: "restoreDelay") as? Double ?? 0.25
+        let storedRestoreDelay = defaults.object(forKey: "restoreDelay") as? Double ?? 0.25
+        restoreDelay = min(
+            max(storedRestoreDelay, Self.restoreDelayRange.lowerBound),
+            Self.restoreDelayRange.upperBound)
         hotKeyTrigger = defaults.string(forKey: "hotKeyTrigger").flatMap(HotKeyTrigger.init(rawValue:)) ?? .shortcut
         doubleTapModifier =
             defaults.string(forKey: "doubleTapModifier").flatMap(DoubleTapDetector.Modifier.init(rawValue:)) ?? .control

@@ -85,7 +85,7 @@ struct SettingsView: View {
                 if settings.restoreClipboard {
                     HStack {
                         Text("还原延迟")
-                        Slider(value: $settings.restoreDelay, in: 0.1...0.6)
+                        Slider(value: $settings.restoreDelay, in: SettingsStore.restoreDelayRange)
                         Text(String(format: "%.2fs", settings.restoreDelay))
                             .monospacedDigit()
                             .frame(width: 48, alignment: .trailing)

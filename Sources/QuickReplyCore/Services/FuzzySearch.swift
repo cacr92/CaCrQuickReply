@@ -21,38 +21,55 @@ public enum FuzzySearch {
         return cache
     }()
 
+    /// Query parsed once and reused for every phrase in a list.
+    public struct PreparedQuery: Sendable {
+        public let text: String
+        let isLatin: Bool
+        let compact: String
+    }
+
+    public static func prepare(_ rawQuery: String) -> PreparedQuery? {
+        let text = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !text.isEmpty else { return nil }
+        let isLatin = text.range(of: "^[a-z0-9 ]+$", options: .regularExpression) != nil
+        return PreparedQuery(
+            text: text,
+            isLatin: isLatin,
+            compact: isLatin ? text.replacingOccurrences(of: " ", with: "") : ""
+        )
+    }
+
     /// Returns nil when the phrase does not match, otherwise a score (higher = better).
     public static func score(query rawQuery: String, phrase: Phrase) -> Int? {
-        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return nil }
+        guard let query = prepare(rawQuery) else { return nil }
+        return score(query, phrase: phrase)
+    }
 
+    public static func score(_ query: PreparedQuery, phrase: Phrase) -> Int? {
         let title = phrase.title.lowercased()
         let content = phrase.content.lowercased()
         let group = (phrase.group ?? "").lowercased()
 
         var best = 0
         if !title.isEmpty {
-            if title.hasPrefix(query) {
+            if title.hasPrefix(query.text) {
                 best = max(best, 120)
-            } else if title.contains(query) {
+            } else if title.contains(query.text) {
                 best = max(best, 100)
             }
         }
-        if content.hasPrefix(query) {
+        if content.hasPrefix(query.text) {
             best = max(best, 90)
-        } else if content.contains(query) {
+        } else if content.contains(query.text) {
             best = max(best, 80)
         }
-        if !group.isEmpty && group.contains(query) { best = max(best, 40) }
+        if !group.isEmpty && group.contains(query.text) { best = max(best, 40) }
 
         // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).
-        if query.range(of: "^[a-z0-9 ]+$", options: .regularExpression) != nil {
+        if query.isLatin && !query.compact.isEmpty {
             let index = pinyinIndex(for: phrase.title + " " + phrase.content)
-            let compact = query.replacingOccurrences(of: " ", with: "")
-            if !compact.isEmpty {
-                if isSubsequence(compact, of: index.full) { best = max(best, 30) }
-                if isSubsequence(compact, of: index.initials) { best = max(best, 25) }
-            }
+            if isSubsequence(query.compact, of: index.full) { best = max(best, 30) }
+            if isSubsequence(query.compact, of: index.initials) { best = max(best, 25) }
         }
         return best > 0 ? best : nil
     }

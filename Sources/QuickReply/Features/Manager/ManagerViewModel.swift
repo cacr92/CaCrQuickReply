@@ -119,12 +119,11 @@ final class ManagerViewModel: ObservableObject {
             result = store.sortedPhrases().filter { PhraseStore.normalizedGroup($0.group) == target }
         }
 
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !query.isEmpty {
+        if let query = FuzzySearch.prepare(searchText) {
             return
                 result
                 .compactMap { phrase -> (Phrase, Int)? in
-                    guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
+                    guard let score = FuzzySearch.score(query, phrase: phrase) else { return nil }
                     return (phrase, score)
                 }
                 .sorted { a, b in

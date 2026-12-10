@@ -4,6 +4,13 @@ import Testing
 struct FuzzySearchTests {
     private let phrase = Phrase(title: "问候开场", content: "您好，请问有什么可以帮您？")
 
+    @Test func preparedQueryMatchesTheRawScore() throws {
+        let prepared = try #require(FuzzySearch.prepare("  NIHAO  "))
+        #expect(
+            FuzzySearch.score(prepared, phrase: phrase)
+                == FuzzySearch.score(query: "  NIHAO  ", phrase: phrase))
+    }
+
     @Test func chineseSubstring() {
         #expect(FuzzySearch.score(query: "您好", phrase: phrase) != nil)
         #expect(FuzzySearch.score(query: "不存在的词", phrase: phrase) == nil)

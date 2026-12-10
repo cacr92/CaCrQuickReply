@@ -131,12 +131,11 @@ final class PeekViewModel: ObservableObject {
             return a.createdAt < b.createdAt
         }
 
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !query.isEmpty {
+        if let query = FuzzySearch.prepare(searchText) {
             candidates =
                 candidates
                 .compactMap { phrase -> (Phrase, Int)? in
-                    guard let score = FuzzySearch.score(query: query, phrase: phrase) else { return nil }
+                    guard let score = FuzzySearch.score(query, phrase: phrase) else { return nil }
                     return (phrase, score)
                 }
                 .sorted { a, b in

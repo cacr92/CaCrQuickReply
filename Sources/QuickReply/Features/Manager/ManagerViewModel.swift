@@ -60,6 +60,7 @@ final class ManagerViewModel: ObservableObject {
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?
+    private var countsCache: [ManagerFilter: Int]?
     private var deleted: (phrase: Phrase, index: Int)?
 
     init(store: PhraseStore, settings: SettingsStore) {
@@ -71,6 +72,7 @@ final class ManagerViewModel: ObservableObject {
         store.objectWillChange
             .sink { [weak self] _ in
                 self?.visibleCache = nil
+                self?.countsCache = nil
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
@@ -87,11 +89,7 @@ final class ManagerViewModel: ObservableObject {
     var groups: [String] { store.groups }
     var groupSuggestions: [String] { store.groupSuggestions }
 
-    var ungroupedCount: Int {
-        store.phrases.filter {
-            ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }.count
-    }
+    var ungroupedCount: Int { count(for: .ungrouped) }
 
     var canReorder: Bool { sort == .manual }
 
@@ -162,17 +160,37 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func count(for filter: ManagerFilter) -> Int {
-        switch filter {
-        case .all:
-            return store.phrases.count
-        case .favorites:
-            return store.phrases.filter(\.isFavorite).count
-        case .ungrouped:
-            return ungroupedCount
-        case .group(let group):
-            let target = PhraseStore.normalizedGroup(group)
-            return store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }.count
+        let counts = countsCache ?? makeCounts()
+        countsCache = counts
+        if case .group(let group) = filter {
+            return counts[.group(PhraseStore.normalizedGroup(group) ?? group)] ?? 0
         }
+        return counts[filter] ?? 0
+    }
+
+    /// One pass over the store for every sidebar badge; the sidebar asks for
+    /// all of them on each render.
+    private func makeCounts() -> [ManagerFilter: Int] {
+        var favorites = 0
+        var ungrouped = 0
+        var groups: [String: Int] = [:]
+        for phrase in store.phrases {
+            if phrase.isFavorite { favorites += 1 }
+            if let group = PhraseStore.normalizedGroup(phrase.group) {
+                groups[group, default: 0] += 1
+            } else {
+                ungrouped += 1
+            }
+        }
+        var counts: [ManagerFilter: Int] = [
+            .all: store.phrases.count,
+            .favorites: favorites,
+            .ungrouped: ungrouped,
+        ]
+        for (group, count) in groups {
+            counts[.group(group)] = count
+        }
+        return counts
     }
 
     // MARK: - Selection & editing

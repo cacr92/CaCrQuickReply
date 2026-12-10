@@ -548,6 +548,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == work.id)
     }
 
+    @Test func sidebarCountsCoverAllFiltersAndRefresh() throws {
+        let (viewModel, store) = try makeViewModel()
+        let work = store.addNew(title: "a", group: "工作")
+        let loose = store.addNew(title: "b")
+        store.toggleFavorite(id: work.id)
+
+        #expect(viewModel.count(for: .all) == 2)
+        #expect(viewModel.count(for: .favorites) == 1)
+        #expect(viewModel.count(for: .ungrouped) == 1)
+        #expect(viewModel.count(for: .group(" 工作 ")) == 1)
+        #expect(viewModel.ungroupedCount == 1)
+
+        store.delete(id: loose.id)
+        #expect(viewModel.count(for: .all) == 1)
+        #expect(viewModel.count(for: .ungrouped) == 0)
+    }
+
     @Test func switchingFilterClearsBatchSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let ungrouped = store.addNew(title: "a")

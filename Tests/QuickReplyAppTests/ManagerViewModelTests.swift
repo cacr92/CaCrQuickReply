@@ -656,6 +656,25 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage.contains("超过 20 MB"))
     }
 
+    @Test func importRejectsUndecodableTextInsteadOfMojibake() throws {
+        let (viewModel, store) = try makeViewModel()
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("gbk.txt")
+        try Data([0xC4, 0xE3, 0xBA, 0xC3]).write(to: url)  // GBK "你好"
+
+        #expect(viewModel.importFile(at: url) == false)
+        #expect(store.phrases.isEmpty)
+        #expect(viewModel.statusMessage.contains("编码"))
+    }
+
+    @Test func importAcceptsUTF16TextWithBOM() throws {
+        let (viewModel, store) = try makeViewModel()
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("utf16.txt")
+        try "第一行\n第二行".write(to: url, atomically: true, encoding: .utf16)
+
+        #expect(viewModel.importFile(at: url))
+        #expect(store.phrases.map(\.content) == ["第一行", "第二行"])
+    }
+
     @Test func importRejectsLegacyXLS() throws {
         let (viewModel, store) = try makeViewModel()
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("old.xls")

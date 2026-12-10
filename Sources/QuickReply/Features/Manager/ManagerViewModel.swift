@@ -520,7 +520,11 @@ final class ManagerViewModel: ObservableObject {
                 let summary = store.importUnique(result.phrases)
                 statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
             default:
-                let added = store.importLines(String(decoding: data, as: UTF8.self))
+                guard let text = Self.decodeText(data) else {
+                    statusMessage = "无法识别文本编码，请将文件另存为 UTF-8 后重试"
+                    return false
+                }
+                let added = store.importLines(text)
                 statusMessage = "已导入 \(added) 条短语"
             }
             return true
@@ -542,6 +546,15 @@ final class ManagerViewModel: ObservableObject {
             statusMessage = "导出失败：\(error.localizedDescription)"
             return false
         }
+    }
+
+    /// UTF-8 first; a UTF-16 BOM is the only other encoding we can detect
+    /// reliably. Anything else is rejected instead of silently mojibaked.
+    static func decodeText(_ data: Data) -> String? {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let hasUTF16BOM = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        guard hasUTF16BOM else { return nil }
+        return String(data: data, encoding: .utf16)
     }
 
     private func importStatus(added: Int, skipped: Int) -> String {

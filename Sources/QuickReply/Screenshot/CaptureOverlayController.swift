@@ -508,7 +508,12 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // The click that finishes inline text is consumed. Otherwise it would
+        // start another empty label, or clear the selection and every
+        // annotation when it lands outside the selection.
+        let wasEditingText = isEditingText
         commitTextEditing()
+        guard !wasEditingText else { return }
         let point = convert(event.locationInWindow, from: nil)
 
         // Double-click inside an existing selection confirms it.

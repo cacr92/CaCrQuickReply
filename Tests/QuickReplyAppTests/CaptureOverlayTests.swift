@@ -233,6 +233,51 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// Finishing a label outside the selection must not clear the quick-bar
+    /// annotations with the same click.
+    @Test func clickOutsideWhileEditingTextKeepsTheCommittedAnnotation() throws {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.text)
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        overlay.setTextEditingValue("标注")
+
+        // The click that finishes the label is consumed; it must not start a
+        // new selection or clear the annotations that were already drawn.
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 50, y: 50), in: overlay))
+
+        #expect(!overlay.isEditingText)
+        #expect(overlay.annotations.count == 1)
+        let text = try #require(overlay.annotations.first as? TextObject)
+        #expect(text.text == "标注")
+        window.contentView = nil
+    }
+
+    /// Clicking inside the selection to finish text must not open a second,
+    /// empty inline editor on the same click.
+    @Test func clickInsideWhileEditingTextDoesNotOpenAnotherEditor() {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.text)
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        overlay.setTextEditingValue("标注")
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 250, y: 200), in: overlay))
+
+        #expect(!overlay.isEditingText)
+        #expect(overlay.textEditorField == nil)
+        #expect(overlay.annotations.count == 1)
+        window.contentView = nil
+    }
+
     @Test func escapeCancelsInlineTextWithoutAddingAnAnnotation() {
         let (window, overlay) = makeOverlay()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))

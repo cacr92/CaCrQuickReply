@@ -161,8 +161,12 @@ final class AnnotationCanvasView: NSView {
     // MARK: - Interaction
 
     override func mouseDown(with event: NSEvent) {
+        // The click that finishes an inline label is consumed: reusing it would
+        // commit the text and immediately open another empty editor.
+        let wasEditingText = isEditingText
         commitTextEditing()
         window?.makeFirstResponder(self)
+        guard !wasEditingText else { return }
         let point = imagePoint(for: event)
 
         switch tool {

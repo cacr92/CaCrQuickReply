@@ -289,6 +289,23 @@ struct ScreenshotTests {
         #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 1))
     }
 
+    /// The click that finishes a label must not immediately start the next one.
+    @Test func canvasClickFinishingTextDoesNotOpenAnotherEditor() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        canvas.setTextEditingValue("标注")
+
+        click(canvas, window, imagePoint: CGPoint(x: 120, y: 80))
+
+        #expect(!canvas.isEditingText)
+        #expect(canvas.textEditorField == nil)
+        #expect(canvas.document.objects.count == 1)
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(text.text == "标注")
+        window.contentView = nil
+    }
+
     @Test func canvasEscapeCancelsInlineText() throws {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

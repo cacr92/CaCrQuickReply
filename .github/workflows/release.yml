@@ -95,21 +95,21 @@ jobs:
 
           FEED="dist/feed"
           mkdir -p "$FEED"
-          cp "dist/QuickReply-$VERSION.zip" "$FEED/"
+          cp "dist/CaCrQuickReply-$VERSION.zip" "$FEED/"
           # Keep history: reuse the previous appcast so older entries stay in the feed.
           gh release download --pattern appcast.xml --dir "$FEED" || true
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$TOOLS/bin/generate_appcast" \
             --ed-key-file - \
-            --download-url-prefix "https://github.com/cacr92/QuickReply/releases/download/$TAG/" \
-            --link "https://github.com/cacr92/QuickReply" \
+            --download-url-prefix "https://github.com/cacr92/CaCrQuickReply/releases/download/$TAG/" \
+            --link "https://github.com/cacr92/CaCrQuickReply" \
             "$FEED"
           mv "$FEED/appcast.xml" dist/appcast.xml
 
       - name: Publish release
         run: |
           gh release create "$TAG" \
-            "dist/QuickReply-$VERSION.dmg" \
-            "dist/QuickReply-$VERSION.zip" \
+            "dist/CaCrQuickReply-$VERSION.dmg" \
+            "dist/CaCrQuickReply-$VERSION.zip" \
             dist/appcast.xml \
-            --title "QuickReply $VERSION" \
+            --title "CaCrQuickReply $VERSION" \
             --generate-notes

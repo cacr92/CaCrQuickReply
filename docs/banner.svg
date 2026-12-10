@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="QuickReply — Menu bar quick phrases for macOS">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="CaCrQuickReply — Menu bar quick phrases for macOS">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0F172A"/>
@@ -35,7 +35,7 @@
   </g>
 
   <!-- title -->
-  <text x="292" y="150" font-family="'SF Pro Display', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="76" font-weight="700" fill="#F8FAFC" letter-spacing="-1">QuickReply</text>
+  <text x="292" y="150" font-family="'SF Pro Display', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="76" font-weight="700" fill="#F8FAFC" letter-spacing="-1">CaCrQuickReply</text>
 
   <!-- subtitle -->
   <text x="294" y="196" font-family="'SF Pro Text', -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="28" fill="#94A3B8">Menu bar quick phrases for macOS · 一点即填</text>

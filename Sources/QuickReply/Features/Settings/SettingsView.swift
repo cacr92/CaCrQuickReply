@@ -65,7 +65,7 @@ struct SettingsView: View {
                         Text(position.label).tag(position)
                     }
                 }
-                Text("“鼠标指针附近”适合多显示器；内容较长时浮层底部会显示预览。")
+                Text("“鼠标指针附近”适合多显示器。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -154,10 +154,10 @@ struct SettingsView: View {
                 LabeledContent("版本", value: appVersion)
                 LabeledContent("项目主页") {
                     Link(
-                        "github.com/cacr92/QuickReply",
-                        destination: URL(string: "https://github.com/cacr92/QuickReply")!)
+                        "github.com/cacr92/CaCrQuickReply",
+                        destination: URL(string: "https://github.com/cacr92/CaCrQuickReply")!)
                 }
-                Text("QuickReply — 快捷短语，一点即填")
+                Text("CaCrQuickReply — 快捷短语，一点即填")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -182,7 +182,7 @@ struct SettingsView: View {
                     .interpolation(.high)
                     .frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("QuickReply")
+                    Text("CaCrQuickReply")
                         .font(.title2.weight(.semibold))
                     Text("常用短语，一点即填")
                         .font(.subheadline)

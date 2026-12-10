@@ -17,20 +17,6 @@ struct PeekView: View {
             filterBar
             Divider().opacity(0.6)
             resultList
-            if let preview = viewModel.selectedPreviewText {
-                Divider().opacity(0.6)
-                ScrollView {
-                    Text(preview)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                }
-                .frame(height: 64)
-                .background(Color.primary.opacity(0.025))
-            }
             Divider().opacity(0.6)
             footer
         }

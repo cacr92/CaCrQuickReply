@@ -7,9 +7,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.cacr92.quickreply.uitest</string>
     <key>CFBundleName</key>
-    <string>QuickReply UITest</string>
+    <string>CaCrQuickReply UITest</string>
     <key>CFBundleDisplayName</key>
-    <string>QuickReply UITest</string>
+    <string>CaCrQuickReply UITest</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -21,7 +21,7 @@
     <!-- Presence of SUFeedURL enables the "检查更新…" entries; automatic
          checks stay off so tests never touch the network. -->
     <key>SUFeedURL</key>
-    <string>https://github.com/cacr92/QuickReply/releases/latest/download/appcast.xml</string>
+    <string>https://github.com/cacr92/CaCrQuickReply/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>4VjXX25276Ga78YSk/oQdFJ7GX4tgE8nIjbFuB8CBDs=</string>
     <key>SUEnableAutomaticChecks</key>

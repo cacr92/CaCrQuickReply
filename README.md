@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="QuickReply — Menu bar quick phrases for macOS" width="100%">
+  <img src="docs/banner.svg" alt="CaCrQuickReply — Menu bar quick phrases for macOS" width="100%">
 </p>
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift 5.9+" src="https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white">
-  <img alt="License MIT" src="https://img.shields.io/badge/License-MIT-34D399?style=flat-square">
+  <img alt="License GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-Swift%20Testing-60A5FA?style=flat-square">
 </p>
 
@@ -18,7 +18,7 @@
 
 ## 简介
 
-QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话术、签名、模板……）。需要时唤起搜索浮层，选中即**填入当前焦点所在的输入框**——无论是微信、邮件客户端、浏览器还是任何 App，都不用来回复制粘贴。
+CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话术、签名、模板……）。需要时唤起搜索浮层，选中即**填入当前焦点所在的输入框**——无论是微信、邮件客户端、浏览器还是任何 App，都不用来回复制粘贴。
 
 - 纯原生：Swift + SwiftUI / AppKit，轻量、启动快、无 Electron 开销
 - 非激活式浮层：弹出时不抢走原 App 的输入焦点
@@ -31,7 +31,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 - 全局热键 **⌃⌥Space** 随处唤起，也可改为双击修饰键（见设置；避开 Finder 占用的 ⌘⌥Space）
 - 浮层可固定在菜单栏下方，或跟随鼠标指针（多显示器友好）
 - ↑↓ 选择、↵ 填入、esc 关闭；尊重输入法状态，中文输入中不误触
-- 结果内容较长时，浮层底部显示预览，回车前先确认全文
+- 结果内容较长时，鼠标悬停列表项即可查看完整内容
 - 可选「填入后自动回车」，一步完成发送（适合聊天工具）
 - 状态栏右键菜单的「常用短语」直接填入收藏与最近常用项
 
@@ -86,7 +86,7 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 - 跳过密码管理器等标记为隐藏 / 临时的内容；可在设置中暂停记录
 
 ### 系统集成
-- **服务菜单**：在任意 App 中选中文字 → 右键 → 服务 → 保存到 QuickReply，直接生成短语（若菜单里没有，先在「系统设置 → 键盘 → 键盘快捷键 → 服务」中勾选）
+- **服务菜单**：在任意 App 中选中文字 → 右键 → 服务 → 保存到 CaCrQuickReply，直接生成短语（若菜单里没有，先在「系统设置 → 键盘 → 键盘快捷键 → 服务」中勾选）
 - **URL Scheme**：供快捷指令、脚本或其他 App 调用
   - `quickreply://fill?id=<短语 UUID>` 直接填入指定短语
   - `quickreply://search?q=<关键词>` 打开浮层并带入搜索词（`q` 可省略）
@@ -109,30 +109,30 @@ QuickReply 常驻菜单栏，记录你的常用短语（问候语、地址、话
 
 | 场景 | 命令 | 产物 |
 | --- | --- | --- |
-| 开发版（功能测试） | `./build.sh debug` | `build/QuickReply.app`（debug 配置，断言开启，便于排查问题） |
-| 生产版（安装包） | `./Scripts/package.sh` | `dist/QuickReply-<版本>.dmg` + `QuickReply-<版本>.zip`（Sparkle 更新包） |
+| 开发版（功能测试） | `./build.sh debug` | `build/CaCrQuickReply.app`（debug 配置，断言开启，便于排查问题） |
+| 生产版（安装包） | `./Scripts/package.sh` | `dist/CaCrQuickReply-<版本>.dmg` + `CaCrQuickReply-<版本>.zip`（Sparkle 更新包） |
 
 ```bash
-git clone https://github.com/cacr92/QuickReply.git
-cd QuickReply
+git clone https://github.com/cacr92/CaCrQuickReply.git
+cd CaCrQuickReply
 
 # 开发版：编译 debug 配置并打包成可运行的 .app，用于功能测试
 ./build.sh debug
-open build/QuickReply.app
+open build/CaCrQuickReply.app
 
 # 生产版：编译 release 配置并生成 DMG 安装包
 ./Scripts/package.sh
-open dist   # 双击挂载 DMG，将 QuickReply 拖入“应用程序”
+open dist   # 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”
 ```
 
 启动后菜单栏出现气泡图标。**首次使用**：
 
-1. **左键**图标 → 搜索浮层；选中短语回车，第一次会提示授予 **辅助功能权限**（系统设置 → 隐私与安全性 → 辅助功能 → 勾选 QuickReply）。模拟 ⌘V 需要它，授权后立即生效。
+1. **左键**图标 → 搜索浮层；选中短语回车，第一次会提示授予 **辅助功能权限**（系统设置 → 隐私与安全性 → 辅助功能 → 勾选 CaCrQuickReply）。模拟 ⌘V 需要它，授权后立即生效。
 2. **右键**图标 → 管理短语 / 设置 / 退出。
 3. 在任意 App 的输入框里按 **⌃⌥Space** 试试。
-4. 右键菜单「截图…」首次使用会提示授予 **屏幕录制权限**（系统设置 → 隐私与安全性 → 屏幕录制），授权后重启 QuickReply 生效。
+4. 右键菜单「截图…」首次使用会提示授予 **屏幕录制权限**（系统设置 → 隐私与安全性 → 屏幕录制），授权后重启 CaCrQuickReply 生效。
 
-> 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/QuickReply.app` 并用固定自签名证书签名（首次构建前先运行一次 `./Scripts/setup-signing.sh` 创建证书）。
+> 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/CaCrQuickReply.app` 并用固定自签名证书签名（首次构建前先运行一次 `./Scripts/setup-signing.sh` 创建证书）。
 
 ## 使用说明
 
@@ -228,9 +228,9 @@ swift test                                     # 运行全部单元 / 集成 / �
 brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）
 ./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + XcodeGen）
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
-./build.sh debug                               # 开发版 .app（debug 配置）→ build/QuickReply.app
-./build.sh                                     # release 版 .app → build/QuickReply.app
-./Scripts/package.sh                           # 生产安装包 → dist/QuickReply-<版本>.dmg + .zip
+./build.sh debug                               # 开发版 .app（debug 配置）→ build/CaCrQuickReply.app
+./build.sh                                     # release 版 .app → build/CaCrQuickReply.app
+./Scripts/package.sh                           # 生产安装包 → dist/CaCrQuickReply-<版本>.dmg + .zip
 ```
 
 ### 测试
@@ -281,11 +281,11 @@ git commit -am "chore: 发布 1.1.0" && git push
 ## FAQ
 
 **点了短语没有反应？**
-多半是没给辅助功能权限。打开 系统设置 → 隐私与安全性 → 辅助功能，勾选 QuickReply。如果列表里没有它，先在设置窗口点「请求权限」按钮触发系统弹窗。
+多半是没给辅助功能权限。打开 系统设置 → 隐私与安全性 → 辅助功能，勾选 CaCrQuickReply。如果列表里没有它，先在设置窗口点「请求权限」按钮触发系统弹窗。
 
 **重新构建后填入失效了？**
-本项目使用固定的自签名证书签名，TCC 授权锚定证书，重建后仍然有效。若从旧版 ad-hoc 签名切换过来（或换了签名证书），先在终端执行 `tccutil reset All com.cacr92.quickreply` 清除旧记录，再打开 QuickReply 设置点「请求权限」重新授权一次即可；正式分发请使用 Developer ID 签名并公证。
-若系统里 QuickReply 开关已打开但仍提示未授权，同样是旧 cdhash 记录残留，按上面的 `tccutil reset` 流程处理。
+本项目使用固定的自签名证书签名，TCC 授权锚定证书，重建后仍然有效。若从旧版 ad-hoc 签名切换过来（或换了签名证书），先在终端执行 `tccutil reset All com.cacr92.quickreply` 清除旧记录，再打开 CaCrQuickReply 设置点「请求权限」重新授权一次即可；正式分发请使用 Developer ID 签名并公证。
+若系统里 CaCrQuickReply 开关已打开但仍提示未授权，同样是旧 cdhash 记录残留，按上面的 `tccutil reset` 流程处理。
 
 **⌥⌘Space 打不开浮层？**
 macOS 自带的“搜索这台 Mac”也占用 ⌥⌘Space，所以默认热键改成了 **⌃⌥Space**。若仍被别的软件占用，在 设置 → 全局快捷键 中换一个组合键。注意：KeyboardShortcuts 不检测冲突，换了之后若无反应，换一个更冷门的组合。
@@ -294,15 +294,15 @@ macOS 自带的“搜索这台 Mac”也占用 ⌥⌘Space，所以默认热键�
 开发期的自签名证书可能导致 SMAppService 注册失败，正式签名后正常。
 
 **截图提示没有「屏幕录制」权限？**
-打开 系统设置 → 隐私与安全性 → 屏幕录制，勾选 QuickReply，然后**重启应用**（系统只在启动时读取该权限）。若列表里没有 QuickReply，先在应用里触发一次「截图…」，让系统弹出授权提示后再勾选。
+打开 系统设置 → 隐私与安全性 → 屏幕录制，勾选 CaCrQuickReply，然后**重启应用**（系统只在启动时读取该权限）。若列表里没有 CaCrQuickReply，先在应用里触发一次「截图…」，让系统弹出授权提示后再勾选。
 
 **支持 Intel Mac 吗？**
 支持。通用二进制请在有 Intel 目标的环境下自行构建。
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE)
 
-截图与标注实现改编自 [Capso](https://github.com/lzhgus/Capso)（MIT），来源、修改说明与许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [CAPSO-LICENSE.txt](CAPSO-LICENSE.txt)。
+本项目整体以 GNU General Public License v3.0 发布。截图与标注实现改编自 [Capso](https://github.com/lzhgus/Capso)（MIT），其原始 MIT 许可与来源说明保留在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [CAPSO-LICENSE.txt](CAPSO-LICENSE.txt)；MIT 与 GPL-3.0 兼容，相关文件继续保留原有 MIT 声明。
 
-<p align="center"><sub>QuickReply — 把重复输入，压缩成一次点击。</sub></p>
+<p align="center"><sub>CaCrQuickReply — 把重复输入，压缩成一次点击。</sub></p>

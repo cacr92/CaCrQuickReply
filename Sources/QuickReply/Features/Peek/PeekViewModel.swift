@@ -150,25 +150,6 @@ final class PeekViewModel: ObservableObject {
         selectionIndex = min(max(selectionIndex + delta, 0), count - 1)
     }
 
-    var selectedEntry: PeekEntry? {
-        let entries = entries
-        guard entries.indices.contains(selectionIndex) else { return nil }
-        return entries[selectionIndex]
-    }
-
-    /// Long or multi-line content gets a scrollable preview under the list.
-    var selectedPreviewText: String? {
-        guard let entry = selectedEntry else { return nil }
-        let text: String
-        switch entry {
-        case .phrase(let phrase): text = phrase.displayContent
-        case .clipboard(let textValue): text = textValue
-        }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let needsPreview = trimmed.count > 80 || trimmed.contains("\n")
-        return needsPreview ? trimmed : nil
-    }
-
     func confirmSelection(pressEnterOverride: Bool? = nil) {
         let entries = entries
         guard entries.indices.contains(selectionIndex) else { return }

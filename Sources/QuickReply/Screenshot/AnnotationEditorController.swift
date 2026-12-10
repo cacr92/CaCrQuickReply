@@ -44,7 +44,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         )
         super.init()
 
-        window.title = "QuickReply · 截图标注"
+        window.title = "CaCrQuickReply · 截图标注"
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 800, height: 400)
         window.center()
@@ -109,7 +109,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "QuickReply-截图-\(Self.timestamp()).png"
+        panel.nameFieldStringValue = "CaCrQuickReply-截图-\(Self.timestamp()).png"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             do {

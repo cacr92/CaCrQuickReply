@@ -61,7 +61,7 @@ final class QuickReplyUITests: XCTestCase {
     func testManagerCreatesAndSavesPhraseToIsolatedStore() throws {
         openManager()
 
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5), "manager window should open")
 
         let before = try storedPhrases().count
@@ -79,7 +79,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testManagerRowClickSelectsPhrase() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let rows = window.outlines.element(boundBy: 1).outlineRows
@@ -95,7 +95,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testManagerDragReorderPersistsInGlobalOrder() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         // Dragging only starts in the active app; a click alone leaves this
@@ -129,7 +129,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testManagerFavoriteButtonUpdatesStore() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         // The seeded first phrase is a favorite, so the header offers "取消收藏".
@@ -147,7 +147,7 @@ final class QuickReplyUITests: XCTestCase {
     /// dropdown wiring and the new-group prompt path only.
     func testManagerGroupDropdownAddsNewGroup() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
@@ -176,7 +176,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testManagerDeleteUsesConfirmationAlert() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         window.staticTexts["稍后回复"].click()
@@ -198,7 +198,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testSettingsToggleSurvivesWindowReopen() throws {
         openSettings()
-        let window = app.windows["QuickReply 设置"]
+        let window = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let restoreToggle = window.switches["restoreClipboardToggle"]
@@ -210,7 +210,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.waitForExistence(timeout: 2))
 
         openSettings()
-        let reopened = app.windows["QuickReply 设置"]
+        let reopened = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedToggle = reopened.switches["restoreClipboardToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
@@ -219,7 +219,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testSettingsClipboardPauseTogglePersists() {
         openSettings()
-        let window = app.windows["QuickReply 设置"]
+        let window = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let pauseToggle = window.switches["clipboardHistoryPausedToggle"]
@@ -231,7 +231,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.waitForExistence(timeout: 2))
 
         openSettings()
-        let reopened = app.windows["QuickReply 设置"]
+        let reopened = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedToggle = reopened.switches["clipboardHistoryPausedToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
@@ -256,7 +256,7 @@ final class QuickReplyUITests: XCTestCase {
 
     func testManagerBatchFavoriteAndDelete() throws {
         openManager()
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let batch = app.buttons["batchModeButton"]
@@ -309,7 +309,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(saveItem.waitForExistence(timeout: 3))
         saveItem.click()
 
-        let window = app.windows["QuickReply · 短语管理"]
+        let window = app.windows["CaCrQuickReply · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         let contents = try storedPhrases().compactMap { $0["content"] as? String }
@@ -592,7 +592,7 @@ final class QuickReplyUITests: XCTestCase {
     /// The screenshot hotkey must stay user-configurable from Settings.
     func testSettingsShowsScreenshotShortcutRecorder() {
         openSettings()
-        let window = app.windows["QuickReply 设置"]
+        let window = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         XCTAssertTrue(
@@ -604,7 +604,7 @@ final class QuickReplyUITests: XCTestCase {
     /// The app theme picker must persist the chosen appearance.
     func testSettingsAppThemePersists() {
         openSettings()
-        let window = app.windows["QuickReply 设置"]
+        let window = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         let picker = window.popUpButtons["appThemePicker"]
@@ -619,7 +619,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.waitForExistence(timeout: 2))
 
         openSettings()
-        let reopened = app.windows["QuickReply 设置"]
+        let reopened = app.windows["CaCrQuickReply 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedPicker = reopened.popUpButtons["appThemePicker"]
         XCTAssertTrue(reopenedPicker.waitForExistence(timeout: 3))

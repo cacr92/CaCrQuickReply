@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="build/QuickReply.app"
+APP="build/CaCrQuickReply.app"
 DIST="dist"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
 
@@ -14,24 +14,24 @@ mkdir -p "$DIST"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
-ditto "$APP" "$STAGE/QuickReply.app"
+ditto "$APP" "$STAGE/CaCrQuickReply.app"
 ln -s /Applications "$STAGE/Applications"
 
-DMG="$DIST/QuickReply-$VERSION.dmg"
+DMG="$DIST/CaCrQuickReply-$VERSION.dmg"
 rm -f "$DMG"
 # diskutil is the current tool (hdiutil prints a deprecation warning); fall back
 # for macOS releases that predate `diskutil image create`.
-if diskutil image create from --format UDZO --volumeName "QuickReply" "$STAGE" "$DMG" >/dev/null 2>&1; then
+if diskutil image create from --format UDZO --volumeName "CaCrQuickReply" "$STAGE" "$DMG" >/dev/null 2>&1; then
     :
 else
-    hdiutil create -srcfolder "$STAGE" -volname "QuickReply" -format UDZO "$DMG" >/dev/null
+    hdiutil create -srcfolder "$STAGE" -volname "CaCrQuickReply" -format UDZO "$DMG" >/dev/null
 fi
 
 # Sparkle updates ship as a zip so the framework's symlinks and signature survive.
-ZIP="$DIST/QuickReply-$VERSION.zip"
+ZIP="$DIST/CaCrQuickReply-$VERSION.zip"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 echo "安装包: $DMG"
 echo "更新包: $ZIP"
-echo "安装: 双击挂载 DMG，将 QuickReply 拖入“应用程序”"
+echo "安装: 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”"

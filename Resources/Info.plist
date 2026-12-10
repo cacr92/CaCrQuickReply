@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>QuickReply</string>
+    <string>CaCrQuickReply</string>
     <key>CFBundleIdentifier</key>
     <string>com.cacr92.quickreply</string>
     <key>CFBundleName</key>
-    <string>QuickReply</string>
+    <string>CaCrQuickReply</string>
     <key>CFBundleDisplayName</key>
-    <string>QuickReply</string>
+    <string>CaCrQuickReply</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -23,7 +23,7 @@
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>SUFeedURL</key>
-    <string>https://github.com/cacr92/QuickReply/releases/latest/download/appcast.xml</string>
+    <string>https://github.com/cacr92/CaCrQuickReply/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>4VjXX25276Ga78YSk/oQdFJ7GX4tgE8nIjbFuB8CBDs=</string>
     <key>SUEnableAutomaticChecks</key>
@@ -35,7 +35,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>QuickReply</string>
+    <string>CaCrQuickReply</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -53,12 +53,12 @@
             <key>NSMenuItem</key>
             <dict>
                 <key>default</key>
-                <string>保存到 QuickReply</string>
+                <string>保存到 CaCrQuickReply</string>
             </dict>
             <key>NSMessage</key>
             <string>saveToQuickReply</string>
             <key>NSPortName</key>
-            <string>QuickReply</string>
+            <string>CaCrQuickReply</string>
             <key>NSSendTypes</key>
             <array>
                 <string>NSStringPboardType</string>

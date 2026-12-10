@@ -88,7 +88,7 @@ final class ScrollCaptureHUDController {
         content.spacing = 6
         content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
 
-        let title = NSTextField(labelWithString: "滚动页面，QuickReply 会自动拼接长图")
+        let title = NSTextField(labelWithString: "滚动页面，CaCrQuickReply 会自动拼接长图")
         title.font = .systemFont(ofSize: 13, weight: .medium)
         content.addArrangedSubview(title)
 

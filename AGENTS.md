@@ -1,10 +1,10 @@
-# QuickReply — 项目规则
+# CaCrQuickReply — 项目规则
 
 本文件是仓库**唯一的**代理规则文件（AGENTS.md 标准），面向 Codex 等所有编码代理。直接编辑本文件即可，无需与其他文件同步。
 
 ## 项目概述
 
-QuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或按全局热键（默认 ⌃⌥Space）唤起搜索浮层，把常用短语填入**当前焦点所在的输入框**；同时支持区域截图、长截图与截图标注。技术栈：Swift + SwiftUI/AppKit，SwiftPM（tools-version 5.9，Swift 5 语言模式），最低 macOS 15。无 Xcode 工程文件，全部通过命令行构建。
+CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标或按全局热键（默认 ⌃⌥Space）唤起搜索浮层，把常用短语填入**当前焦点所在的输入框**；同时支持区域截图、长截图与截图标注。技术栈：Swift + SwiftUI/AppKit，SwiftPM（tools-version 5.9，Swift 5 语言模式），最低 macOS 15。无 Xcode 工程文件，全部通过命令行构建。
 
 ## 第一原则：成熟方案优先，禁止重复造轮子
 
@@ -55,10 +55,10 @@ swift format lint --strict --recursive Sources Tests UITests   # 格式检查（
 swift test                                     # 全部测试（提交前必须全绿）
 ./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + brew 安装的 XcodeGen）
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑本次改动相关的 XCUITest 用例（开发迭代用）
-./build.sh debug                               # 开发版 .app（debug 配置，功能测试用）→ build/QuickReply.app
-./build.sh                                     # release 版 .app → build/QuickReply.app
+./build.sh debug                               # 开发版 .app（debug 配置，功能测试用）→ build/CaCrQuickReply.app
+./build.sh                                     # release 版 .app → build/CaCrQuickReply.app
 ./Scripts/package.sh                           # 生产安装包（release + DMG + Sparkle 更新 zip）→ dist/
-open build/QuickReply.app                      # 启动（菜单栏图标，无 Dock 图标）
+open build/CaCrQuickReply.app                      # 启动（菜单栏图标，无 Dock 图标）
 
 # 修改 Swift 代码后统一格式：
 swift format --in-place --recursive Sources Tests UITests
@@ -175,7 +175,7 @@ swift format --in-place --recursive Sources Tests UITests
 - **新增功能**：每个分支至少一个单元测试，外加一条集成或端到端用户路径；新增窗口视图必须补离屏渲染测试；每个用户可见交互入口（按钮、菜单、快捷键、拖拽、开关）必须补 XCUITest 路径。
 - **禁止零测试入库**：新增公开类型/方法必须有测试引用。系统/框架胶水（`NSAlert`、`NSOpenPanel`、`SMAppService`、`KeyboardShortcuts` 全局注册等）可例外，但必须先把可测逻辑下沉到 ViewModel/Service 再测，并由 XCUITest 覆盖真实弹窗/快捷键路径。
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
-- **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/QuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
+- **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/CaCrQuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
 - **XCUITest 层隔离规则**：只启动由 `UITests/project.yml` 构建的测试版 App（独立 bundle id `com.cacr92.quickreply.uitest`），`QUICKREPLY_SUPPORT_DIR` 必须指向一次性临时目录；不得启动/终止/替换正在运行的正式实例（bundle id 不同，LaunchServices 不会互相影响）；测试前快照真实剪贴板并在测试结束恢复；不得读写真实数据目录。
 - **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图需要给测试版 App 授予**屏幕录制**权限；未授权时 XCUITest 断言菜单入口与设置页快捷键录制器存在，授权后同一套用例必须全自动跑通真实截图/长截图/标注复制路径。**授权是一次性人工步骤，不是跳过测试的理由**。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
@@ -192,7 +192,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 模板变量（格式 / 默认值 / 记忆值）、拼音搜索、Excel 导入 | `TemplateEngineTests`、`FuzzySearchTests`、`ExcelImporterTests` |
 | 剪贴板备份、历史与隐私过滤 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
 | 管理界面（搜索/筛选/排序/收藏/复制/删除/保存/批量/富文本） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
-| 搜索浮层（筛选/选择/快捷填入/预览/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
+| 搜索浮层（筛选/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
 | 填入管线（模板/剪贴板/⌘V/回车/还原/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
 | 面板按键、窗口行为与浮层定位 | `PanelControllerTests` |
 | 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |
@@ -217,7 +217,7 @@ swift format --in-place --recursive Sources Tests UITests
 动相关代码前逐条对照：
 
 - **TCC preflight 会滞后**：`CGPreflight…Access()` 可能在实际已授权时返回 false。必须以 `CGRequest…Access()` 的返回值为准（已授权时直接返回 true、不弹框）；忽略返回值会让用户每次都被要求重新授权（截图与填入都踩过）。`UITestMode` 下禁止发起真实 TCC 请求，测试断言引导路径。
-- **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「QuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
+- **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「CaCrQuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
 - **应用级主题用 `NSApp.appearance`**：一个赋值覆盖所有窗口/面板，这是系统机制；不要逐窗口传 `NSAppearance` 另造主题管线。用户说「主题」默认指整个应用（曾只做截图主题被纠正）。`NSColor.cgColor` 会把动态色固化，layer 背景必须在 `viewDidChangeEffectiveAppearance` 或 `draw` 时重新解析。
 - **XCUITest 拖动浮层内自定义控件**：对无边框浮层里的自定义 AX 元素直接 `press(forDuration:thenDragTo:)` 会被当成 ScrollView 而失败（`Failed to swipe ... Descendants matching type ScrollView -> Group`）。用浮层 `coordinate(withNormalizedOffset:)` 按控件 frame 换算起点再拖。
 - **SourceKit/LSP 诊断有索引延迟**：刚改完代码常报「no member / cannot convert」等假错误；以 `swift build`、`swift test` 的结果为准，不要为假诊断回退正确改动。
@@ -225,7 +225,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 ## 提交与协作规则
 
-- 分支 `main`，远端 `origin` = https://github.com/cacr92/QuickReply，保持本地与远端一致。
+- 分支 `main`，远端 `origin` = https://github.com/cacr92/CaCrQuickReply，保持本地与远端一致。
 - 提交信息用中文、Conventional Commits 前缀：`feat:` `fix:` `refactor:` `test:` `docs:` `chore:`。
 - 不提交 `.build/`、`build/`、`dist/`、`.DS_Store`、任何密钥或本地配置。
 - 不要在未运行测试的情况下声称改动完成；涉及权限、热键、焦点行为的改动需在回复中注明「需人工验证」的部分。

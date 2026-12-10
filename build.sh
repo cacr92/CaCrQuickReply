@@ -5,10 +5,10 @@ cd "$(dirname "$0")"
 CONFIG="${1:-release}"
 swift build -c "$CONFIG"
 
-APP="build/QuickReply.app"
+APP="build/CaCrQuickReply.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp ".build/$CONFIG/QuickReply" "$APP/Contents/MacOS/QuickReply"
+cp ".build/$CONFIG/QuickReply" "$APP/Contents/MacOS/CaCrQuickReply"
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
 # Sparkle compares CFBundleVersion, so derive it from the display version
 # (1.2.3 → 1002003): bumping CFBundleShortVersionString is all a release needs.

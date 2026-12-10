@@ -307,20 +307,4 @@ struct PeekViewModelTests {
 
         #expect(created == ["剪贴板内容", "新短语"])
     }
-
-    @Test func previewAppearsOnlyForLongOrMultilineContent() throws {
-        let store = try TestSupport.makeStore()
-        store.addNew(title: "短", content: "简短内容")
-        store.addNew(title: "长", content: String(repeating: "长", count: 100))
-        store.addNew(title: "多行", content: "第一行\n第二行")
-        let viewModel = PeekViewModel(store: store, history: TestSupport.makeHistory())
-
-        #expect(viewModel.selectedPreviewText == nil)
-
-        viewModel.selectionIndex = 1
-        #expect(viewModel.selectedPreviewText?.count == 100)
-
-        viewModel.selectionIndex = 2
-        #expect(viewModel.selectedPreviewText?.contains("\n") == true)
-    }
 }

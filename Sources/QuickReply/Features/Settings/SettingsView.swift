@@ -70,6 +70,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("自动化") {
+                Toggle("允许通过 URL 填入短语", isOn: $settings.allowURLFill)
+                    .accessibilityIdentifier("allowURLFillToggle")
+                Text("关闭时只允许 URL 打开搜索浮层；开启后任何能打开本应用 URL 的程序都可向当前输入框填入指定短语。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("填入行为") {
                 Toggle("默认填入后按回车（一键发送）", isOn: $settings.pressEnterByDefault)
                 Toggle("填入后还原剪贴板", isOn: $settings.restoreClipboard)

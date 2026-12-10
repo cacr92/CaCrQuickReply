@@ -50,6 +50,23 @@ struct EndToEndTests {
         }
     }
 
+    @Test func urlFillRequiresExplicitOptIn() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(title: "URL", content: "URL 填入")
+        let url = URL(string: "quickreply://fill?id=\(phrase.id.uuidString)")!
+
+        harness.coordinator.handle(url: url)
+        harness.scheduler.advance(by: .milliseconds(200))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.pasteboard.string(forType: .string) == nil)
+
+        harness.settings.allowURLFill = true
+        harness.coordinator.handle(url: url)
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.spy.keys == [9])
+        #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
+    }
+
     // MARK: - Peek → fill pipeline
 
     @Test func enterFillsSelectedPhraseAndRestoresClipboard() throws {

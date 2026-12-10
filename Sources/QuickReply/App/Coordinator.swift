@@ -442,7 +442,9 @@ final class Coordinator: NSObject {
         guard let command = QuickReplyURL.parse(url) else { return }
         switch command {
         case .fill(let id):
-            guard let phrase = store.phrase(id: id) else { return }
+            // The URL scheme is reachable from any app or web page; only fill
+            // when the user explicitly opted into URL automation.
+            guard settings.allowURLFill, let phrase = store.phrase(id: id) else { return }
             fillPhrase(phrase, pressEnterOverride: nil)
         case .search(let query):
             if panel.isVisible { panel.hide() }

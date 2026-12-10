@@ -25,6 +25,9 @@ final class SettingsStore: ObservableObject {
     @Published var clipboardHistoryPaused: Bool { didSet { persist() } }
     @Published var panelPosition: PanelPosition { didSet { persist() } }
     @Published var appTheme: AppTheme { didSet { persist() } }
+    /// URL scheme fill is off by default: any process that knows a phrase UUID
+    /// could otherwise inject text into the frontmost app without consent.
+    @Published var allowURLFill: Bool { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -41,6 +44,7 @@ final class SettingsStore: ObservableObject {
             defaults.string(forKey: "panelPosition").flatMap(PanelPosition.init(rawValue:)) ?? .statusBar
         appTheme =
             defaults.string(forKey: "appTheme").flatMap(AppTheme.init(rawValue:)) ?? .system
+        allowURLFill = defaults.bool(forKey: "allowURLFill")
     }
 
     private func persist() {
@@ -52,5 +56,6 @@ final class SettingsStore: ObservableObject {
         defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")
         defaults.set(panelPosition.rawValue, forKey: "panelPosition")
         defaults.set(appTheme.rawValue, forKey: "appTheme")
+        defaults.set(allowURLFill, forKey: "allowURLFill")
     }
 }

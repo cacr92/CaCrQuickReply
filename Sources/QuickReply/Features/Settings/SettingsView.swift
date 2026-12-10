@@ -122,15 +122,9 @@ struct SettingsView: View {
                         .foregroundStyle(permissionGranted ? Color.green : Color.orange)
                     Text(permissionGranted ? "辅助功能权限：已授权" : "辅助功能权限：未授权")
                     Spacer()
-                    Button("重新检测") {
-                        permissionGranted = CGPreflightPostEventAccess()
-                    }
+                    Button("重新检测") { refreshPermission() }
                     if !permissionGranted {
-                        Button("请求权限") {
-                            // A UI-test run must never raise a real TCC dialog; the guide still shows.
-                            guard !UITestMode.isActive() else { return }
-                            permissionGranted = CGRequestPostEventAccess()
-                        }
+                        Button("请求权限") { refreshPermission() }
                     }
                     Button("打开系统设置") {
                         openAccessibilitySettings()
@@ -173,13 +167,25 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480, height: 620)
         .onAppear {
-            permissionGranted = CGPreflightPostEventAccess()
+            refreshPermission(requestIfNeeded: false)
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
         // Refresh after the user grants permission in System Settings and comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            permissionGranted = CGPreflightPostEventAccess()
+            refreshPermission(requestIfNeeded: false)
         }
+    }
+
+    /// A negative preflight may be stale; the user-triggered buttons ask the
+    /// system, whose answer is authoritative. Background refreshes stay quiet.
+    private func refreshPermission(requestIfNeeded: Bool = true) {
+        permissionGranted = AccessibilityPermission.ensure(
+            hasAccess: { CGPreflightPostEventAccess() },
+            requestAccess: {
+                guard requestIfNeeded, !UITestMode.isActive() else { return false }
+                return CGRequestPostEventAccess()
+            }
+        )
     }
 
     private var appHeader: some View {

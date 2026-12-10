@@ -51,7 +51,7 @@ final class PasteService {
     ) -> Bool {
         // Preflight can report false even though the grant is in place, so a
         // granted request must let the fill continue instead of showing the guide.
-        if !checkAccess(), !requestAccess() {
+        if !AccessibilityPermission.ensure(hasAccess: checkAccess, requestAccess: requestAccess) {
             onPasteBlocked?()
             return false
         }
@@ -105,5 +105,13 @@ final class PasteService {
         up?.flags = flags
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
+    }
+}
+
+/// `CGPreflightPostEventAccess()` can report false while the grant is already
+/// in place, so the request's answer is authoritative for explicit checks.
+enum AccessibilityPermission {
+    static func ensure(hasAccess: () -> Bool, requestAccess: () -> Bool) -> Bool {
+        hasAccess() || requestAccess()
     }
 }

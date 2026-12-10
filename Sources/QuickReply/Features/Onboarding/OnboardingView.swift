@@ -45,8 +45,16 @@ struct OnboardingView: View {
                         if !accessibilityGranted {
                             Button("打开系统设置") { openAccessibilitySettings() }
                                 .controlSize(.small)
-                            Button("重新检测") { accessibilityGranted = CGPreflightPostEventAccess() }
-                                .controlSize(.small)
+                            Button("重新检测") {
+                                accessibilityGranted = AccessibilityPermission.ensure(
+                                    hasAccess: { CGPreflightPostEventAccess() },
+                                    requestAccess: {
+                                        guard !UITestMode.isActive() else { return false }
+                                        return CGRequestPostEventAccess()
+                                    }
+                                )
+                            }
+                            .controlSize(.small)
                         } else {
                             Label("已授权", systemImage: "checkmark.circle.fill")
                                 .font(.caption)

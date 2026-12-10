@@ -143,6 +143,30 @@ struct PasteServiceTests {
     }
 
     /// The preflight can lag behind the grant; a granted request must paste.
+    @Test func accessibilityStatusUsesTheAuthoritativeRequest() {
+        var requested = false
+        #expect(
+            AccessibilityPermission.ensure(
+                hasAccess: { false },
+                requestAccess: {
+                    requested = true
+                    return true
+                }
+            ))
+        #expect(requested)
+
+        requested = false
+        #expect(
+            AccessibilityPermission.ensure(
+                hasAccess: { true },
+                requestAccess: {
+                    requested = true
+                    return false
+                }
+            ))
+        #expect(!requested)
+    }
+
     @Test func blockedFillReportsFailure() {
         let (service, _, spy, _) = makeHarness(access: false) { false }
         service.onPasteBlocked = {}

@@ -219,6 +219,20 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across reopen")
     }
 
+    /// UITestMode keeps the toggle local: it must never register the test app
+    /// as a real login item on the developer's machine.
+    func testLaunchAtLoginToggleStaysLocalInUITestMode() {
+        openSettings()
+        let window = app.windows["\(appDisplayName) 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let toggle = window.switches["launchAtLoginToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        let before = isOn(toggle)
+        toggle.click()
+        XCTAssertEqual(isOn(toggle), !before)
+    }
+
     func testSettingsClipboardPauseTogglePersists() {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]

@@ -46,3 +46,4 @@
 - 修复 Excel 导入只校验压缩包 20 MB、未限制解压后体积的问题：解析前用依赖图中的 ZIPFoundation 读取中央目录声明的大小，解压总量超过 64 MB 直接拒绝，避免异常 xlsx 在 CoreXLSX 解析时展开成 GB 级 XML；错误提示同步说明两个上限；新增小型压缩包声明体积超限的回归测试。
 - 修复 `PhraseStore.defaultFileURL` 对 Application Support 目录取首个结果时强制解包、目录列表为空会直接崩溃的问题：改用 `homeDirectoryForCurrentUser/Library/Application Support` 作为回退路径，其余目录覆盖逻辑不变。
 - 清理标注文档中未接入界面的死代码：删除 `hasUnsavedChanges`、`setCropRect`、`replaceImage` 以及仅供它们使用的 `cropRect` 状态与对应测试；标注编辑器渲染不再传入永远为 `nil` 的裁剪矩形，`AnnotationRenderer` 自身的裁剪能力与测试保持不变。
+- 修复“登录时自动启动”开关在 `SMAppService.register()` 后不回写实际状态、处于 `.requiresApproval` 时仍显示已开启的问题：每次注册/注销后按系统状态回写开关，待批准时提示去“系统设置 → 通用 → 登录项”允许；为开关补充 `accessibilityIdentifier`；`UITestMode` 下不再发起真实注册/注销，避免测试版 App 残留为系统登录项；新增对应 XCUITest 并已真机跑通。

@@ -95,8 +95,11 @@ struct SettingsView: View {
 
             Section("启动") {
                 Toggle("登录时自动启动", isOn: $launchAtLogin)
+                    .accessibilityIdentifier("launchAtLoginToggle")
                     .onChange(of: launchAtLogin) { _, enabled in
                         guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
+                        // UI tests must never register the test bundle as a real login item.
+                        guard !UITestMode.isActive() else { return }
                         launchError = nil
                         do {
                             if enabled {
@@ -105,8 +108,15 @@ struct SettingsView: View {
                                 try SMAppService.mainApp.unregister()
                             }
                         } catch {
-                            launchAtLogin = SMAppService.mainApp.status == .enabled
                             launchError = "设置失败：\(error.localizedDescription)"
+                        }
+                        // register() may leave the service awaiting user approval,
+                        // so the toggle must reflect the system's actual status.
+                        let status = SMAppService.mainApp.status
+                        launchAtLogin = status == .enabled
+                        if enabled, status == .requiresApproval {
+                            launchError =
+                                "需在“系统设置 → 通用 → 登录项”中允许 \(AppInfo.displayName) 登录时启动。"
                         }
                     }
                 if let launchError {

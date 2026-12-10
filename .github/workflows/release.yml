@@ -63,8 +63,8 @@ jobs:
           CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         run: |
           if [ -z "$CERT_P12" ]; then
-            echo "::warning::缺少 SIGNING_CERT_P12，回退 ad-hoc 签名；更新后辅助功能授权会失效。"
-            exit 0
+            echo "::error::缺少 SIGNING_CERT_P12，拒绝回退 ad-hoc 交付更新包。"
+            exit 1
           fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           security create-keychain -p actions "$KEYCHAIN"

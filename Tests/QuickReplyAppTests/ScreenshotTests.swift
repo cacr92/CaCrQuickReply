@@ -378,6 +378,35 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.count == 1)
     }
 
+    @Test func clickingAnObjectDoesNotPushAnUndoStep() {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+        canvas.tool = .select
+
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+        canvas.document.undo()
+
+        #expect(canvas.document.objects.isEmpty, "a click must not swallow the add's undo step")
+    }
+
+    @Test func draggingAnObjectPushesOneUndoStepAndRefreshesToolbar() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+        canvas.tool = .select
+        var changes = 0
+        canvas.onDocumentChanged = { changes += 1 }
+
+        drag(canvas, window, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 40, y: 40))
+
+        let moved = try #require(canvas.document.objects.first)
+        #expect(moved.bounds.origin == CGPoint(x: 40, y: 40))
+        #expect(changes == 1, "the first drag movement should enable the Undo button")
+        canvas.document.undo()
+        #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 20, y: 20))
+    }
+
     @Test func canvasIgnoresTinyDraftObjects() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.tool = .rectangle

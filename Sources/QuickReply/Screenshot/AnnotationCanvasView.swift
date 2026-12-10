@@ -24,6 +24,7 @@ final class AnnotationCanvasView: NSView {
     private var dragStart: CGPoint?
     private var draggedObjectID: ObjectID?
     private var lastDragPoint: CGPoint?
+    private var dragUndoStarted = false
     /// View region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
     /// A spotlight dims the whole canvas, so entering/leaving that state
@@ -155,9 +156,9 @@ final class AnnotationCanvasView: NSView {
         case .select:
             if let hit = document.objectAt(point: point) {
                 document.selectObject(id: hit.id)
-                document.beginDrag()
                 draggedObjectID = hit.id
                 lastDragPoint = point
+                dragUndoStarted = false
             } else {
                 document.clearSelection()
             }
@@ -175,6 +176,13 @@ final class AnnotationCanvasView: NSView {
         let point = imagePoint(for: event)
 
         if let draggedObjectID, let lastDragPoint {
+            if !dragUndoStarted {
+                // Push the snapshot only once a real drag starts, so a plain
+                // click does not add an invisible undo step.
+                document.beginDrag()
+                dragUndoStarted = true
+                onDocumentChanged?()
+            }
             document.moveObject(
                 id: draggedObjectID,
                 by: CGSize(
@@ -206,6 +214,7 @@ final class AnnotationCanvasView: NSView {
         }
         draggedObjectID = nil
         lastDragPoint = nil
+        dragUndoStarted = false
         dragStart = nil
     }
 

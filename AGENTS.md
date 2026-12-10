@@ -66,6 +66,52 @@ swift format --in-place --recursive Sources Tests UITests
 
 `Scripts/ui-test.sh` 的三个环境约束（不要删）：UI 测试构建产物放内置磁盘（外置卷上 dyld 偶发停顿会卡死启动）；测试前用 `lsregister -f` 把 App 固定到最新构建（同一 bundle id 的旧注册会让 testmanagerd 启动失败）；macOS 27 / Xcode 27 存在已知的 XCUITest 启动卡死，脚本做一次有界重试。
 
+## Skills（Swift/Apple 开发技能）
+
+开发 Swift/Apple 平台代码前，先按场景调用对应 Skill；不支持 Skill 工具的代理直接读取对应 `SKILL.md`。Skill 只提供方法与检查清单，与本文件或「第一原则」冲突时，一律以本文件为准。本机已启用 `swift-lsp@claude-plugins-official`（SourceKit-LSP），Swift 代码定位与诊断优先使用 LSP。
+
+### 已安装/内置、可直接调用
+
+| 场景 | Skill | 说明 |
+| --- | --- | --- |
+| macOS UI 设计评审、HIG 合规、深色模式、无障碍 | `apple-design` | Apple HIG（含 macOS 专页）审查与设计打磨；改窗口、浮层、设置页时使用 |
+| SwiftUI Liquid Glass | `swiftui-liquid-glass` | 原生 `glassEffect` / `GlassEffectContainer`；项目最低 macOS 15，只能在 `#available(macOS 26, *)` 下使用并提供回退。Web/CSS 的 `liquid-glass`、`liquid-glass-design` 不适用于原生 App |
+| 新功能/缺陷测试先行 | `tdd` | 红-绿-重构，与「先写失败测试」一致 |
+| 难 bug、性能回归 | `diagnosing-bugs` | 先建立可复现的 feedback loop，再定位根因 |
+| 代码评审 | `code-review`、`ponytail-review` | 前者按仓库标准 + 需求规格双轴审；后者侧重正确性、风险、性能与过度设计 |
+| 模块/接口设计 | `codebase-design` | 深模块、接口、seam 词汇 |
+| 提交前安全审查 | `security-review` | 审查待提交改动的安全问题 |
+| 发布说明 | `changelog-generator` | 从 git 提交生成用户可读更新说明 |
+
+### Apple 官方 Xcode 技能（已安装）
+
+已从 Xcode 27 官方插件导出目录安装到共享技能目录 `~/.agents/skills/`（`~/.claude/skills/` 中已建立链接；源目录由 `xcrun agent plugin path --plugin-format claude` 输出）。Xcode 升级后若导出目录变化，按该命令重新复制同步；也可在交互式终端执行 `claude plugin install xcode@claude-plugins-official` 改为插件方式启用（注意避免与用户级技能重复）。
+
+| 场景 | Skill | 说明 |
+| --- | --- | --- |
+| 写/改/评审 SwiftUI | `swiftui-specialist` | Apple 官方最佳实践：@State/@Observable、ForEach 身份、动画、本地化、软废弃 API |
+| 测试现代化 | `modernize-tests` | XCTest → Swift Testing；XCUITest 保持 XCTest（与项目分层一致） |
+| 性能/卡顿/内存 | `xctrace` | Apple 官方 Instruments/xctrace 指引 |
+| UI 无障碍审计 | `accessibility-voiceover-specialist`、`accessibility-dynamic-type-specialist`、`accessibility-sufficient-contrast-specialist` | 新增/修改可见 UI 时按需审计 |
+| 窗口尺寸与多窗口适配 | `app-resizability` | 可调整窗口、分屏、多窗口布局时使用 |
+| 新系统 API | `swiftui-whats-new-27` 等 | 仅作参考；不得据此提高最低部署版本，超出 macOS 15 的 API 必须 `#available` 门控并回退 |
+
+### 社区高质量技能（已全局安装）
+
+安装与更新使用 `npx skills`（本机已全局安装到共享目录 `~/.agents/skills/`，Claude Code、Codex 等代理共用）；使用前先读其 `SKILL.md`，不接受与项目规则冲突的建议。
+
+| 场景 | Skill | 安装量 | 说明 |
+| --- | --- | --- | --- |
+| Swift 语言、并发、ARC、性能 | `write-swift`（`emilkowalski/skills`） | 213K | 现代 Swift 写法；项目为 Swift 5 语言模式，只采用兼容部分 |
+| SwiftUI 全面评审 | `swiftui-pro`（`twostraws/swiftui-agent-skill`） | 41K | Paul Hudson；API、数据流、导航、性能、无障碍 |
+| SwiftUI（iOS/macOS） | `swiftui-expert-skill`（`avdlee/swiftui-agent-skill`） | 38K | Antoine van der Lee；含 macOS、Liquid Glass 与新 API |
+| Swift Testing | `swift-testing-pro`（`twostraws/swift-testing-agent-skill`） | 12K | 单元/集成测试优先参考 |
+| Swift 并发 | `swift-concurrency`（`avdlee/swift-concurrency-agent-skill`） | 18K | async/await、actor、数据竞争 |
+| SwiftUI 性能审计 | `swiftui-performance-audit`（`dimillian/skills`） | 11K | 性能热点审查 |
+| macOS HIG（菜单栏/窗口/快捷键） | `macos-design-guidelines`（`ehmo/platform-design-skills`） | 5.2K | 面向 SwiftUI/AppKit 的可执行 macOS 设计规则 |
+
+使用规则：同一场景优先使用 Apple 官方技能，社区技能作为补充评审；技能示例若与项目技术选型（Swift Testing、XCUITest、CombineSchedulers、最低 macOS 15、Swift 5 语言模式）或「第一原则」冲突，一律以本文件为准；不要因技能示例引入新依赖、升级部署版本或改写测试框架。
+
 ## 工程结构
 
 - `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、剪贴板备份（PasteboardBackup）。

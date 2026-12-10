@@ -95,6 +95,32 @@ struct AnnotationRendererTests {
         #expect(abs(first.redComponent - second.redComponent) < 0.01)
     }
 
+    @Test func pixelateReusesCachedRedactionAcrossRedraws() throws {
+        let source = TestSupport.makeRowIndexedImage(width: 100, height: 100)
+        let object = PixelateObject(
+            rect: CGRect(x: 0, y: 0, width: 50, height: 50),
+            blockSize: 10
+        )
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: 100,
+                height: 100,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+
+        object.renderWithSource(in: context, sourceImage: source)
+        object.renderWithSource(in: context, sourceImage: source)
+        #expect(object.redactionBuildCount == 1)
+
+        object.rect.origin.x += 10
+        object.renderWithSource(in: context, sourceImage: source)
+        #expect(object.redactionBuildCount == 2)
+    }
+
     @Test func renderAppliesObjectsInArrayOrder() throws {
         let red = RectangleObject(
             rect: CGRect(x: 10, y: 10, width: 30, height: 30),

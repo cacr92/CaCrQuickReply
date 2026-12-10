@@ -10,6 +10,14 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     public var blockSize: CGFloat = 12
     public var mode: RedactionMode
 
+    /// Redaction is expensive and the canvas redraws on every drag tick.
+    private var cachedSource: CGImage?
+    private var cachedCropRect = CGRect.zero
+    private var cachedBlockSize: CGFloat = 0
+    private var cachedMode: RedactionMode = .pixelate
+    private var cachedRedacted: CGImage?
+    private(set) var redactionBuildCount = 0
+
     public init(rect: CGRect, blockSize: CGFloat = 12, mode: RedactionMode = .pixelate) {
         self.rect = rect
         self.style = StrokeStyle()
@@ -77,10 +85,27 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
                 height: CGFloat(sourceImage.height)
             ))
 
-        guard !cropRect.isEmpty,
-            let cropped = sourceImage.cropping(to: cropRect),
-            let redacted = Self.makeRedactedImage(from: cropped, blockSize: blockSize, mode: mode)
-        else { return }
+        guard !cropRect.isEmpty else { return }
+
+        let redacted: CGImage
+        if cachedSource === sourceImage, cachedCropRect == cropRect,
+            cachedBlockSize == blockSize, cachedMode == mode,
+            let cached = cachedRedacted
+        {
+            redacted = cached
+        } else {
+            guard
+                let cropped = sourceImage.cropping(to: cropRect),
+                let made = Self.makeRedactedImage(from: cropped, blockSize: blockSize, mode: mode)
+            else { return }
+            cachedSource = sourceImage
+            cachedCropRect = cropRect
+            cachedBlockSize = blockSize
+            cachedMode = mode
+            cachedRedacted = made
+            redactionBuildCount += 1
+            redacted = made
+        }
 
         draw(redacted, in: cropRect, context: ctx)
     }

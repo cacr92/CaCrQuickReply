@@ -331,6 +331,26 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func textPromptRestoresPreviousApplicationAndOverlayFocus() throws {
+        let (window, overlay) = makeOverlay()
+        let current = NSRunningApplication.current
+        var restored: NSRunningApplication?
+        var promptCount = 0
+        overlay.frontmostApplication = { current }
+        overlay.activateApplication = { restored = $0 }
+        overlay.runTextPrompt = { _ in
+            promptCount += 1
+            return .alertSecondButtonReturn
+        }
+
+        overlay.promptForText(at: CGPoint(x: 100, y: 100))
+
+        #expect(promptCount == 1)
+        #expect(restored === current)
+        #expect(window.firstResponder === overlay)
+        window.contentView = nil
+    }
+
     @Test func draggingTheQuickBarMovesItAndPinsIt() throws {
         let (window, overlay) = makeOverlay()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))

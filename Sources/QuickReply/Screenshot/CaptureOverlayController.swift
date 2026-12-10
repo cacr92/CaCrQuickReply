@@ -182,6 +182,14 @@ final class CaptureOverlayView: NSView {
     var onScrollCapture: ((CGRect) -> Void)?
     var onCancel: (() -> Void)?
 
+    /// Seams for the focus-restoration path; tests replace them to avoid
+    /// running a real modal alert or activating another app.
+    var frontmostApplication: () -> NSRunningApplication? = {
+        NSWorkspace.shared.frontmostApplication
+    }
+    var activateApplication: (NSRunningApplication?) -> Void = { $0?.activate() }
+    var runTextPrompt: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
         didSet { updateHover(at: localPointerPoint()) }
@@ -692,7 +700,8 @@ final class CaptureOverlayView: NSView {
         )
     }
 
-    private func promptForText(at point: CGPoint) {
+    func promptForText(at point: CGPoint) {
+        let previousApp = frontmostApplication()
         let alert = NSAlert()
         alert.messageText = "添加文字"
         alert.informativeText = "输入要标注的文字"
@@ -705,7 +714,13 @@ final class CaptureOverlayView: NSView {
         // open behind it and look like a hang.
         alert.window.level = .screenSaver
         NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let response = runTextPrompt(alert)
+        // Hand focus back to the target app first; the nonactivating overlay
+        // can then become key again without stealing app activation.
+        activateApplication(previousApp)
+        window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(self)
+        guard response == .alertFirstButtonReturn else { return }
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         annotations.append(

@@ -233,6 +233,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
         button.keyEquivalent = keyEquivalent
+        if !keyEquivalent.isEmpty {
+            // NSButton defaults to no modifier, so bare c/s would steal typing.
+            button.keyEquivalentModifierMask = keyEquivalent == "\u{1b}" ? [] : [.command]
+        }
         return button
     }
 

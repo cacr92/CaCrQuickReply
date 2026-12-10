@@ -246,6 +246,21 @@ struct ScreenshotTests {
         #expect(outside.blueComponent < 0.6)
     }
 
+    @Test func editorCopyAndSaveRequireCommandModifier() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        let toolbar = try #require(editor.window.contentView?.subviews.first)
+
+        let copy = try #require(button(titled: "复制", in: toolbar))
+        let save = try #require(button(titled: "保存", in: toolbar))
+        #expect(copy.keyEquivalent == "c")
+        #expect(copy.keyEquivalentModifierMask == [.command])
+        #expect(save.keyEquivalent == "s")
+        #expect(save.keyEquivalentModifierMask == [.command])
+        editor.close()
+    }
+
     /// The toolbar must fit the minimum window width without clipping.
     @Test func editorToolbarFitsMinimumWindowWidth() throws {
         _ = NSApplication.shared
@@ -378,6 +393,16 @@ struct ScreenshotTests {
 
     /// 200×120 image centered in a 400×300 canvas: image point (x, y) maps to
     /// view point (x + 100, y + 90).
+    private func button(titled title: String, in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.title == title {
+            return button
+        }
+        for subview in view.subviews {
+            if let found = button(titled: title, in: subview) { return found }
+        }
+        return nil
+    }
+
     private func makeCanvasWindow() -> (AnnotationCanvasView, NSWindow) {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

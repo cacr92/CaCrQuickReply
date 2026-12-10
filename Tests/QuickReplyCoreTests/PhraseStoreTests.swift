@@ -74,6 +74,19 @@ struct PhraseStoreTests {
         #expect(store.phrases.first?.lastUsedAt != nil)
     }
 
+    @Test func touchDefersPersistenceUntilFlushed() throws {
+        let store = try makeStore()
+        let phrase = store.addNew(content: "x")
+        store.touch(id: phrase.id)
+
+        // The paste path updates memory immediately and writes on the debounce.
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.useCount == 0)
+        store.flushPendingSave()
+        let reloaded = try #require(PhraseStore(fileURL: store.fileURL).phrases.first)
+        #expect(reloaded.useCount == 1)
+        #expect(reloaded.lastUsedAt != nil)
+    }
+
     @Test func groupsAreDerivedFromPhrases() throws {
         let store = try makeStore()
         store.addNew(title: "a", group: "工作")

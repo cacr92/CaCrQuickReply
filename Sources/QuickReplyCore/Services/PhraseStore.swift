@@ -29,6 +29,12 @@ public final class PhraseStore: ObservableObject {
     private var lastBackupDay: Date?
     /// Coalesces high-frequency draft writes; other mutations save immediately.
     private var pendingSave: DispatchWorkItem?
+    /// Serializes scheduled writes with synchronous saves and keeps large
+    /// attachment encoding off the main thread.
+    private let writeQueue = DispatchQueue(
+        label: "com.cacr92.quickreply.phrase-store-writes", qos: .utility)
+    /// Invalidates completions from older scheduled snapshots.
+    private var writeGeneration = 0
     public static let draftSaveDelay: TimeInterval = 0.3
 
     public init(fileURL: URL? = nil) {
@@ -140,17 +146,61 @@ public final class PhraseStore: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingSave = nil
-            _ = self.save()
+            self.writeScheduledSnapshot()
         }
         pendingSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Flushes the pending debounce and waits for any in-flight background
+    /// write, so commit/termination still guarantees the file is current.
     public func flushPendingSave() {
-        guard pendingSave != nil else { return }
-        pendingSave?.cancel()
-        pendingSave = nil
-        _ = save()
+        if pendingSave != nil {
+            pendingSave?.cancel()
+            pendingSave = nil
+            writeScheduledSnapshot()
+        }
+        writeQueue.sync {}
+    }
+
+    /// Encodes and writes a snapshot on the serial queue. Kept off the main
+    /// thread because image/RTF attachments make the JSON large.
+    private func writeScheduledSnapshot() {
+        guard !isReadOnly else {
+            saveError = "数据文件处于只读保护状态，未写入。"
+            return
+        }
+        writeGeneration += 1
+        let generation = writeGeneration
+        let snapshot = phrases
+        let url = fileURL
+        writeQueue.async { [weak self] in
+            let failure = Self.write(snapshot, to: url)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.writeGeneration == generation else { return }
+                self.applyWriteResult(failure)
+            }
+        }
+    }
+
+    private func applyWriteResult(_ failure: String?) {
+        guard let failure else {
+            saveError = nil
+            createDailyBackupIfNeeded()
+            return
+        }
+        saveError = "保存失败：\(failure)"
+        NSLog("PhraseStore save failed: \(failure)")
+    }
+
+    private static func write(_ snapshot: [Phrase], to url: URL) -> String? {
+        do {
+            let data = try encoder.encode(snapshot)
+            try data.write(to: url, options: .atomic)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     public func delete(id: UUID) {
@@ -247,7 +297,9 @@ public final class PhraseStore: ObservableObject {
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         phrases[index].lastUsedAt = Date()
         phrases[index].useCount += 1
-        save()
+        // Usage metadata is not worth blocking the paste path on a full-store
+        // encode; it lands with the next debounce flush (or on termination).
+        scheduleSave()
     }
 
     // MARK: - Ordering
@@ -422,17 +474,21 @@ public final class PhraseStore: ObservableObject {
             saveError = "数据文件处于只读保护状态，未写入。"
             return false
         }
-        do {
-            let data = try Self.encoder.encode(phrases)
-            try data.write(to: fileURL, options: .atomic)
-            saveError = nil
-            createDailyBackupIfNeeded()
-            return true
-        } catch {
-            saveError = "保存失败：\(error.localizedDescription)"
-            NSLog("PhraseStore save failed: \(error)")
+        // A synchronous save supersedes any scheduled snapshot; serialize with
+        // in-flight writes so a stale snapshot cannot land after this one.
+        pendingSave?.cancel()
+        pendingSave = nil
+        writeGeneration += 1
+        let snapshot = phrases
+        let failure = writeQueue.sync { Self.write(snapshot, to: fileURL) }
+        if let failure {
+            saveError = "保存失败：\(failure)"
+            NSLog("PhraseStore save failed: \(failure)")
             return false
         }
+        saveError = nil
+        createDailyBackupIfNeeded()
+        return true
     }
 
     private func createDailyBackupIfNeeded() {

@@ -12,9 +12,25 @@ final class ScreenshotCoordinator {
     private var overlay: CaptureOverlayController?
     private var editor: AnnotationEditorController?
     private var hud: ScrollCaptureHUDController?
+    private var isCapturing = false
+
+    /// A second menu/hotkey press must not replace the active overlay, editor
+    /// or scrolling session and leak the one already on screen.
+    private var isBusy: Bool {
+        Self.isBusy(
+            overlay: overlay != nil,
+            editor: editor != nil,
+            hud: hud != nil,
+            capturing: isCapturing
+        )
+    }
+
+    static func isBusy(overlay: Bool, editor: Bool, hud: Bool, capturing: Bool) -> Bool {
+        overlay || editor || hud || capturing
+    }
 
     func captureArea() {
-        guard ensurePermission() else { return }
+        guard !isBusy, ensurePermission() else { return }
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
@@ -42,7 +58,7 @@ final class ScreenshotCoordinator {
     }
 
     func captureScrolling() {
-        guard ensurePermission() else { return }
+        guard !isBusy, ensurePermission() else { return }
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
@@ -66,7 +82,9 @@ final class ScreenshotCoordinator {
     }
 
     private func capture(_ selection: ScreenshotSelection, then handle: @escaping (CGImage) -> Void) {
+        isCapturing = true
         Task { @MainActor in
+            defer { isCapturing = false }
             do {
                 let image = try await ScreenshotService.capture(selection)
                 handle(image)

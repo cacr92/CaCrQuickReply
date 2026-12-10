@@ -57,6 +57,16 @@ struct ScreenshotTests {
         #expect(selection.pixelSize == CGSize(width: 200, height: 100))
     }
 
+    // MARK: - Flow reentrancy
+
+    @Test func secondCaptureIsBlockedWhileAFlowIsActive() {
+        #expect(!ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: true, editor: false, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: true, hud: false, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: true, capturing: false))
+        #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: true))
+    }
+
     // MARK: - Output
 
     @Test func copyToPasteboardWritesPNG() {

@@ -1,4 +1,6 @@
 // swift-tools-version: 5.9
+// Root package stays in Swift 5 language mode; dependency manifests
+// (combine-schedulers 1.2.2, KeyboardShortcuts 2.4) require a Swift 6.4 toolchain.
 import PackageDescription
 
 let package = Package(

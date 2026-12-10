@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple&logoColor=white">
-  <img alt="Swift 5.9+" src="https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white">
+  <img alt="Swift 6.4+" src="https://img.shields.io/badge/Swift-6.4%2B-F05138?style=flat-square&logo=swift&logoColor=white">
   <img alt="License GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-Swift%20Testing-60A5FA?style=flat-square">
 </p>
@@ -103,7 +103,7 @@ CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址�
 
 ## 快速开始
 
-**要求**：macOS 15 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 5.9+）。
+**要求**：macOS 15 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 6.4+）。
 
 ### 常用构建命令
 

@@ -69,6 +69,19 @@ struct ScreenshotTests {
 
     // MARK: - Output
 
+    @Test func flattenClipsQuickBarAnnotationsToTheSelection() throws {
+        let image = TestSupport.makeImage(width: 200, height: 100)
+        let rectangle = RectangleObject(
+            rect: CGRect(x: -20, y: -20, width: 50, height: 50),
+            style: StrokeStyle(lineWidth: 2)
+        )
+
+        let flattened = try #require(ScreenshotCoordinator.flatten(image, [rectangle]))
+
+        #expect(flattened.width == 200)
+        #expect(flattened.height == 100)
+    }
+
     @Test func copyToPasteboardWritesPNG() {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

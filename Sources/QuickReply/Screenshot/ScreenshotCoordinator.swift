@@ -94,10 +94,12 @@ final class ScreenshotCoordinator {
         }
     }
 
-    /// Burns the quick-bar annotations into the captured pixels.
-    private static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
+    /// Burns the quick-bar annotations into the captured pixels. The output
+    /// stays the exact selection size; annotations that stick out are clipped
+    /// instead of growing transparent margins.
+    static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
         guard !objects.isEmpty else { return image }
-        return AnnotationRenderer.render(sourceImage: image, objects: objects, expandsCanvas: true)
+        return AnnotationRenderer.render(sourceImage: image, objects: objects)
     }
 
     private func startScrolling(selection: ScreenshotSelection) {

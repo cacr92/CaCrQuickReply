@@ -316,6 +316,8 @@ final class CaptureOverlayView: NSView {
             origin: .zero,
             size: CGSize(width: selection.width * scale, height: selection.height * scale)
         )
+        // Match the exported image: annotations never paint outside the capture.
+        ctx.clip(to: canvas)
         // Pixelation needs the source pixels, which only exist after capture;
         // the preview shows the placeholder grid instead.
         SpotlightObject.renderDim(for: annotations, canvas: canvas, in: ctx)

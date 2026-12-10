@@ -206,6 +206,8 @@ final class CaptureOverlayView: NSView {
     private var hoverRect: CGRect?
     private var draft: (any AnnotationObject)?
     private var annotations: [any AnnotationObject] = []
+    /// Region painted last frame, so the next repaint can clear the old one.
+    private var lastPaintedRect: CGRect = .zero
 
     init(screenFrame: CGRect, scale: CGFloat) {
         self.screenFrame = screenFrame
@@ -222,12 +224,12 @@ final class CaptureOverlayView: NSView {
             if !self.annotations.isEmpty { self.annotations.removeLast() }
             self.quickBarModel.canUndo = !self.annotations.isEmpty
             self.quickBar.refresh()
-            self.needsDisplay = true
+            self.repaintSelection()
         }
         quickBar.onToolSelected = { [weak self] tool in
             guard let self else { return }
             self.quickBarModel.select(tool)
-            self.needsDisplay = true
+            self.repaintSelection()
         }
     }
 
@@ -250,6 +252,11 @@ final class CaptureOverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // The overlay covers whole displays; clip to the dirty region so a
+        // mouse move repaints only what changed instead of the full screen.
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(to: dirtyRect)
 
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
         ctx.fill(bounds)
@@ -327,16 +334,25 @@ final class CaptureOverlayView: NSView {
         }
     }
 
-    private func drawInfoLabel(in ctx: CGContext) {
+    /// The info label's geometry, shared by drawing and the repaint region so a
+    /// label that sticks out above the selection is cleared correctly.
+    private struct InfoLabel {
+        let text: NSString
+        let attributes: [NSAttributedString.Key: Any]
+        let textOrigin: CGPoint
+        let background: CGRect
+    }
+
+    private func infoLabel() -> InfoLabel {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         let pixelSize =
             "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
-        let text = "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消"
+        let text = "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,
         ]
-        let textSize = (text as NSString).size(withAttributes: attributes)
+        let textSize = text.size(withAttributes: attributes)
         // The quick bar owns the space under the selection, so the label sits above it.
         var origin = CGPoint(x: selection.minX, y: selection.minY - textSize.height - 8)
         if origin.y < bounds.minY {
@@ -351,12 +367,41 @@ final class CaptureOverlayView: NSView {
             width: textSize.width + 12,
             height: textSize.height + 6
         )
+        return InfoLabel(text: text, attributes: attributes, textOrigin: origin, background: background)
+    }
+
+    private func drawInfoLabel(in ctx: CGContext) {
+        let label = infoLabel()
+        let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         ctx.setFillColor(palette.infoBackground.cgColor)
-        ctx.fill(background)
+        ctx.fill(label.background)
         ctx.setStrokeColor(palette.barBorder.cgColor)
         ctx.setLineWidth(1)
-        ctx.stroke(background.insetBy(dx: 0.5, dy: 0.5))
-        (text as NSString).draw(at: origin, withAttributes: attributes)
+        ctx.stroke(label.background.insetBy(dx: 0.5, dy: 0.5))
+        label.text.draw(at: label.textOrigin, withAttributes: label.attributes)
+    }
+
+    /// Repaints only the affected region (plus last frame's), so hover and drag
+    /// never repaint the whole display-sized overlay.
+    private func repaint(_ rect: CGRect, padding: CGFloat = 8) {
+        setNeedsDisplay(
+            ScreenshotGeometry.repaintRect(
+                previous: lastPaintedRect, next: rect, padding: padding, bounds: bounds))
+        lastPaintedRect = rect.isEmpty ? .zero : rect.insetBy(dx: -padding, dy: -padding)
+    }
+
+    /// Repaints the selection with its handles, plus the info label which may
+    /// stick out above it.
+    private func repaintSelection() {
+        guard selection.width > 0, selection.height > 0 else {
+            repaint(.zero)
+            return
+        }
+        repaint(selection.union(infoLabel().background), padding: 12)
+    }
+
+    private func repaintHover() {
+        repaint(hoverRect ?? .zero, padding: 8)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -370,7 +415,7 @@ final class CaptureOverlayView: NSView {
         guard dragMode == nil, selection.isEmpty, !detectedWindows.isEmpty else {
             if hoverRect != nil {
                 hoverRect = nil
-                needsDisplay = true
+                repaintHover()
             }
             return
         }
@@ -379,7 +424,7 @@ final class CaptureOverlayView: NSView {
         ).map { WindowDetector.localRect(cgRect: $0.frame, screenFrame: screenFrame) }
         if rect != hoverRect {
             hoverRect = rect
-            needsDisplay = true
+            repaintHover()
         }
     }
 
@@ -457,7 +502,7 @@ final class CaptureOverlayView: NSView {
             dragMode = .annotating
             dragStart = point
             draft = quickBarModel.makeObject(from: pixelPoint(point), to: pixelPoint(point))
-            needsDisplay = true
+            repaintSelection()
             return
         }
 
@@ -469,7 +514,7 @@ final class CaptureOverlayView: NSView {
             dragMode = .creating
             dragStart = point
             selectionAtDragStart = selection
-            needsDisplay = true
+            repaintSelection()
             return
         }
 
@@ -491,7 +536,7 @@ final class CaptureOverlayView: NSView {
             quickBar.isHidden = true
         }
         dragStart = point
-        needsDisplay = true
+        repaintSelection()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -541,7 +586,7 @@ final class CaptureOverlayView: NSView {
         if !quickBar.isHidden, selection.width >= 8, selection.height >= 8 {
             layoutQuickBar()
         }
-        needsDisplay = true
+        repaintSelection()
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -556,7 +601,7 @@ final class CaptureOverlayView: NSView {
                 syncUndoState()
             }
             draft = nil
-            needsDisplay = true
+            repaintSelection()
             return
         }
 
@@ -569,7 +614,7 @@ final class CaptureOverlayView: NSView {
         // the quick bar appears instead of jumping into the annotation editor.
         layoutQuickBar()
         quickBar.isHidden = false
-        needsDisplay = true
+        repaintSelection()
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -656,6 +701,6 @@ final class CaptureOverlayView: NSView {
             )
         )
         syncUndoState()
-        needsDisplay = true
+        repaintSelection()
     }
 }

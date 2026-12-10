@@ -142,6 +142,31 @@ struct ScrollStitcherTests {
         #expect(stitcher.mergedImage?.height == 100)
     }
 
+    /// Many sequential stitches must stay contiguous and ordered now that each
+    /// frame is stored as its own segment instead of re-compositing the body.
+    @Test func manyStitchesKeepRowsInOrder() throws {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+
+        for step in 1...5 {
+            let result = stitcher.stitch(
+                newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: step * 30),
+                detectedOffset: 30
+            )
+            guard case .stitched = result else {
+                Issue.record("expected .stitched at step \(step), got \(result)")
+                return
+            }
+        }
+
+        #expect(stitcher.totalHeight == 250)
+        let merged = try #require(stitcher.mergedImage)
+        #expect(merged.height == 250)
+        for row in stride(from: 0, to: 250, by: 29) {
+            #expect(abs(red(merged, row: row) - CGFloat(row) / 255.0) < 0.01)
+        }
+    }
+
     private func red(_ image: CGImage, row: Int) -> CGFloat {
         TestSupport.color(of: image, x: 0, y: row)?.redComponent ?? -1
     }

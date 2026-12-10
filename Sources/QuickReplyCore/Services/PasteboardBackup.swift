@@ -32,16 +32,23 @@ public struct PasteboardBackup {
         return PasteboardBackup(items: items)
     }
 
-    public func restore(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
-        guard !items.isEmpty else { return }
-        let restored = items.map { item -> NSPasteboardItem in
+    /// Returns false when the snapshot could not be rebuilt or written.
+    @discardableResult
+    public func restore(to pasteboard: NSPasteboard) -> Bool {
+        guard !items.isEmpty else {
+            pasteboard.clearContents()
+            return true
+        }
+        let restored = items.compactMap { item -> NSPasteboardItem? in
             let pasteboardItem = NSPasteboardItem()
             for (type, data) in item.values {
-                pasteboardItem.setData(data, forType: type)
+                guard pasteboardItem.setData(data, forType: type) else { return nil }
             }
             return pasteboardItem
         }
-        pasteboard.writeObjects(restored)
+        // Build first: a failed rebuild must not destroy the current clipboard.
+        guard restored.count == items.count else { return false }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects(restored)
     }
 }

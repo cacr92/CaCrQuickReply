@@ -19,7 +19,7 @@ struct PasteboardBackupTests {
         pasteboard.clearContents()
         pasteboard.setString("临时内容", forType: .string)
 
-        backup.restore(to: pasteboard)
+        #expect(backup.restore(to: pasteboard))
         #expect(pasteboard.string(forType: .string) == "原始内容")
     }
 
@@ -30,7 +30,7 @@ struct PasteboardBackupTests {
         pasteboard.clearContents()
         pasteboard.setString("临时", forType: .string)
 
-        backup.restore(to: pasteboard)
+        #expect(backup.restore(to: pasteboard))
         #expect(pasteboard.string(forType: .string) == nil)
     }
 
@@ -46,7 +46,7 @@ struct PasteboardBackupTests {
 
         let backup = PasteboardBackup.capture(from: pasteboard)
         pasteboard.clearContents()
-        backup.restore(to: pasteboard)
+        #expect(backup.restore(to: pasteboard))
 
         let items = try #require(pasteboard.pasteboardItems)
         #expect(items.count == 2)

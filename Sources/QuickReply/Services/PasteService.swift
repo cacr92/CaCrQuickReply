@@ -8,6 +8,7 @@ import QuickReplyCore
 /// clipboard with the text and simulating ⌘V, then restoring the clipboard.
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
+    var onPasteFailed: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -61,19 +62,29 @@ final class PasteService {
         let backup = restoreClipboard ? PasteboardBackup.capture(from: pasteboard) : nil
 
         let item = NSPasteboardItem()
+        var itemBuilt = true
         // Attachment-only phrases must not put an empty string in front of the
         // payload, or apps that ignore RTF/image paste nothing.
         if !text.isEmpty || (rtfData == nil && imageData == nil) {
-            item.setString(text, forType: .string)
+            itemBuilt = item.setString(text, forType: .string) && itemBuilt
         }
         if let rtfData {
-            item.setData(rtfData, forType: .rtf)
+            itemBuilt = item.setData(rtfData, forType: .rtf) && itemBuilt
         }
         if let imageData {
-            item.setData(imageData, forType: .tiff)
+            itemBuilt = item.setData(imageData, forType: .tiff) && itemBuilt
+        }
+        guard itemBuilt else {
+            onPasteFailed?()
+            return false
         }
         pasteboard.clearContents()
-        pasteboard.writeObjects([item])
+        guard pasteboard.writeObjects([item]) else {
+            // Put the user's clipboard back rather than leaving it cleared.
+            backup?.restore(to: pasteboard)
+            onPasteFailed?()
+            return false
+        }
         // Remember our write so a later external change (screenshot copy, etc.)
         // wins over the scheduled restore instead of being clobbered.
         let writtenChangeCount = pasteboard.changeCount

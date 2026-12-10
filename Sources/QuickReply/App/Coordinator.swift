@@ -168,6 +168,7 @@ final class Coordinator: NSObject {
         panel.onEscape = { [weak self] in self?.dismissPeek() }
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
+        paste.onPasteFailed = { [weak self] in self?.showPasteFailureGuide() }
         paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
     }
 
@@ -518,6 +519,14 @@ final class Coordinator: NSObject {
             NSWorkspace.shared.open(url)
         }
         previousApp?.activate()
+    }
+
+    private func showPasteFailureGuide() {
+        let alert = NSAlert()
+        alert.messageText = "填入失败"
+        alert.informativeText = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
     }
 
     private func showScreenRecordingGuide() {

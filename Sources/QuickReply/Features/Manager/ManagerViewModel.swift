@@ -101,7 +101,8 @@ final class ManagerViewModel: ObservableObject {
                 ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         case .group(let group):
-            result = store.sortedPhrases().filter { ($0.group ?? "") == group }
+            let target = PhraseStore.normalizedGroup(group)
+            result = store.sortedPhrases().filter { PhraseStore.normalizedGroup($0.group) == target }
         }
 
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -153,7 +154,8 @@ final class ManagerViewModel: ObservableObject {
         case .ungrouped:
             return ungroupedCount
         case .group(let group):
-            return store.phrases.filter { ($0.group ?? "") == group }.count
+            let target = PhraseStore.normalizedGroup(group)
+            return store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }.count
         }
     }
 

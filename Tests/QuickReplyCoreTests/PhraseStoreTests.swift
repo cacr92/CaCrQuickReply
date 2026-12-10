@@ -184,6 +184,7 @@ struct PhraseStoreTests {
         store.addNew(title: "b", group: "   ")
 
         #expect(store.groups == ["工作"])
+        #expect(store.phrases.first?.group == "工作")
     }
 
     @Test func restoreReinsertsDeletedPhraseAtItsIndex() throws {

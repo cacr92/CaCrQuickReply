@@ -80,6 +80,7 @@ public final class PhraseStore: ObservableObject {
 
     public func add(_ phrase: Phrase) {
         var phrase = phrase
+        phrase.group = Self.normalizedGroup(phrase.group)
         if phrase.sortOrder == 0 {
             phrase.sortOrder = (phrases.map(\.sortOrder).max() ?? 0) + 1
         }
@@ -94,7 +95,12 @@ public final class PhraseStore: ObservableObject {
         group: String? = nil,
         pressEnterAfter: Bool = false
     ) -> Phrase {
-        var phrase = Phrase(title: title, content: content, group: group, pressEnterAfter: pressEnterAfter)
+        var phrase = Phrase(
+            title: title,
+            content: content,
+            group: Self.normalizedGroup(group),
+            pressEnterAfter: pressEnterAfter
+        )
         phrase.sortOrder = (phrases.map(\.sortOrder).max() ?? 0) + 1
         phrases.append(phrase)
         save()
@@ -103,6 +109,8 @@ public final class PhraseStore: ObservableObject {
 
     public func update(_ phrase: Phrase) {
         guard let index = phrases.firstIndex(where: { $0.id == phrase.id }) else { return }
+        var phrase = phrase
+        phrase.group = Self.normalizedGroup(phrase.group)
         phrases[index] = phrase
         save()
     }
@@ -138,7 +146,7 @@ public final class PhraseStore: ObservableObject {
 
     public func setGroup(ids: Set<UUID>, group: String?) {
         guard !ids.isEmpty else { return }
-        let target = normalizedGroup(group)
+        let target = Self.normalizedGroup(group)
         var changed = false
         for index in phrases.indices where ids.contains(phrases[index].id) {
             phrases[index].group = target
@@ -149,9 +157,10 @@ public final class PhraseStore: ObservableObject {
 
     /// Renames a group in place; an empty target removes the group.
     public func renameGroup(_ old: String, to new: String) {
-        let target = normalizedGroup(new)
+        let target = Self.normalizedGroup(new)
         var changed = false
-        for index in phrases.indices where normalizedGroup(phrases[index].group) == old {
+        let source = Self.normalizedGroup(old)
+        for index in phrases.indices where Self.normalizedGroup(phrases[index].group) == source {
             phrases[index].group = target
             changed = true
         }
@@ -164,10 +173,11 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func mergeGroups(_ groups: [String], into target: String) {
-        guard let destination = normalizedGroup(target), !destination.isEmpty else { return }
+        guard let destination = Self.normalizedGroup(target), !destination.isEmpty else { return }
+        let sources = Set(groups.compactMap(Self.normalizedGroup))
         var changed = false
         for index in phrases.indices {
-            guard let current = normalizedGroup(phrases[index].group), groups.contains(current) else {
+            guard let current = Self.normalizedGroup(phrases[index].group), sources.contains(current) else {
                 continue
             }
             phrases[index].group = destination
@@ -176,7 +186,7 @@ public final class PhraseStore: ObservableObject {
         if changed { save() }
     }
 
-    private func normalizedGroup(_ group: String?) -> String? {
+    public static func normalizedGroup(_ group: String?) -> String? {
         let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
     }
@@ -256,6 +266,7 @@ public final class PhraseStore: ObservableObject {
         for var phrase in imported where !existing.contains(phrase.id) {
             maxOrder += 1
             phrase.sortOrder = maxOrder
+            phrase.group = Self.normalizedGroup(phrase.group)
             phrases.append(phrase)
             existing.insert(phrase.id)
             added += 1
@@ -298,6 +309,7 @@ public final class PhraseStore: ObservableObject {
             keys.insert(key)
             maxOrder += 1
             phrase.sortOrder = maxOrder
+            phrase.group = Self.normalizedGroup(phrase.group)
             phrases.append(phrase)
             added += 1
         }
@@ -307,7 +319,7 @@ public final class PhraseStore: ObservableObject {
 
     private static func identityKey(_ phrase: Phrase) -> String {
         let title = phrase.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let group = (phrase.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = Self.normalizedGroup(phrase.group) ?? ""
         return "\(title)\u{1F}\(phrase.content)\u{1F}\(group)"
     }
 

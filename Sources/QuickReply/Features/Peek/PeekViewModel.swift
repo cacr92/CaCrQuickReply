@@ -106,7 +106,8 @@ final class PeekViewModel: ObservableObject {
                 ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         case .group(let group):
-            candidates = store.phrases.filter { ($0.group ?? "") == group }
+            let target = PhraseStore.normalizedGroup(group)
+            candidates = store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }
         case .all, .clipboard:
             candidates = store.phrases
         }

@@ -500,7 +500,13 @@ final class CaptureOverlayView: NSView {
         if event.clickCount >= 2, selection.width >= 8, selection.height >= 8,
             selection.contains(point)
         {
-            onConfirm?(selection)
+            // Quick-bar drawings must reach the editor with the selection;
+            // the plain confirm path would capture the untouched pixels.
+            if annotations.isEmpty {
+                onConfirm?(selection)
+            } else {
+                openEditor()
+            }
             return
         }
 

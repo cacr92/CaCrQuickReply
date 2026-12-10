@@ -256,6 +256,33 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func doubleClickKeepsQuickBarAnnotations() throws {
+        let (window, overlay) = makeOverlay()
+        var confirmed: CGRect?
+        var edited: (CGRect, [any AnnotationObject])?
+        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { edited = ($0, $1) }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let rectangle = try #require(findButton("rectangle", in: bar))
+        rectangle.performClick(nil)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+
+        overlay.mouseDown(
+            with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
+
+        #expect(confirmed == nil, "double-click must not drop the drawn annotations")
+        #expect(edited?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(edited?.1.count == 1)
+        window.contentView = nil
+    }
+
     @Test func rightClickCancelsTheCapture() {
         let (window, overlay) = makeOverlay()
         var cancelled = false

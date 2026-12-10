@@ -24,6 +24,7 @@ final class SettingsStore: ObservableObject {
     @Published var doubleTapModifier: DoubleTapDetector.Modifier { didSet { persist() } }
     @Published var clipboardHistoryPaused: Bool { didSet { persist() } }
     @Published var panelPosition: PanelPosition { didSet { persist() } }
+    @Published var appTheme: AppTheme { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -38,6 +39,8 @@ final class SettingsStore: ObservableObject {
         clipboardHistoryPaused = defaults.bool(forKey: "clipboardHistoryPaused")
         panelPosition =
             defaults.string(forKey: "panelPosition").flatMap(PanelPosition.init(rawValue:)) ?? .statusBar
+        appTheme =
+            defaults.string(forKey: "appTheme").flatMap(AppTheme.init(rawValue:)) ?? .system
     }
 
     private func persist() {
@@ -48,5 +51,6 @@ final class SettingsStore: ObservableObject {
         defaults.set(doubleTapModifier.rawValue, forKey: "doubleTapModifier")
         defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")
         defaults.set(panelPosition.rawValue, forKey: "panelPosition")
+        defaults.set(appTheme.rawValue, forKey: "appTheme")
     }
 }

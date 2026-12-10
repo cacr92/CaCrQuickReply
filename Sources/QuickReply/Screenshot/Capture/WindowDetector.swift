@@ -117,22 +117,31 @@ enum WindowDetector {
     }
 }
 
-/// Places the quick annotation bar under the selection, flipping above when
-/// the screen bottom is too close.
+/// Places the quick annotation bar under the selection, or on the selection
+/// itself when the screen has no room below. The bar is draggable, so covering
+/// part of the region is recoverable.
 enum CaptureQuickBarPlacement {
     static func frame(barSize: CGSize, selection: CGRect, bounds: CGRect) -> CGRect {
         let gap: CGFloat = 8
         let margin: CGFloat = 4
         var x = selection.midX - barSize.width / 2
-        x = min(max(x, bounds.minX + margin), bounds.maxX - barSize.width - margin)
+        x = min(max(x, bounds.minX + margin), max(bounds.minX + margin, bounds.maxX - barSize.width - margin))
 
         var y = selection.maxY + gap
         if y + barSize.height > bounds.maxY - margin {
-            y = selection.minY - barSize.height - gap
+            y = selection.maxY - barSize.height - gap
         }
-        if y < bounds.minY + margin {
-            y = min(selection.maxY - barSize.height - gap, bounds.maxY - barSize.height - margin)
-        }
+        y = min(max(y, bounds.minY + margin), max(bounds.minY + margin, bounds.maxY - barSize.height - margin))
         return CGRect(x: x, y: y, width: barSize.width, height: barSize.height)
+    }
+
+    /// Moves the bar by `delta`, keeping it fully on screen.
+    static func moved(frame: CGRect, by delta: CGVector, in bounds: CGRect) -> CGRect {
+        let margin: CGFloat = 4
+        let maxX = max(bounds.minX + margin, bounds.maxX - frame.width - margin)
+        let maxY = max(bounds.minY + margin, bounds.maxY - frame.height - margin)
+        let x = min(max(frame.minX + delta.dx, bounds.minX + margin), maxX)
+        let y = min(max(frame.minY + delta.dy, bounds.minY + margin), maxY)
+        return CGRect(x: x, y: y, width: frame.width, height: frame.height)
     }
 }

@@ -108,17 +108,21 @@ final class ScreenshotCoordinator {
     }
 
     private func ensurePermission() -> Bool {
-        if ScreenshotService.hasScreenRecordingPermission() { return true }
-        _ = ScreenshotService.requestScreenRecordingPermission()
-        onPermissionDenied?()
-        return false
+        let granted = ScreenshotPermission.ensure(
+            hasAccess: { ScreenshotService.hasScreenRecordingPermission() },
+            requestAccess: { ScreenshotService.requestScreenRecordingPermission() }
+        )
+        if !granted {
+            onPermissionDenied?()
+        }
+        return granted
     }
 
     private func presentCaptureError(_ error: Error) {
         let message: String
         switch error {
         case ScreenCaptureError.permissionDenied:
-            message = "未获得“屏幕录制”权限。请在系统设置 → 隐私与安全性 → 屏幕录制中允许 QuickReply，然后重新启动应用。"
+            message = "未获得“屏幕录制”权限。请在系统设置 → 隐私与安全性 → 屏幕录制中允许 \(AppInfo.displayName)，然后重新启动应用。"
         case ScreenCaptureError.noDisplay:
             message = "没有找到可截图的显示器。"
         case ScreenCaptureError.failed(let reason):

@@ -1,7 +1,9 @@
 import AppKit
 
-/// The floating bar shown under the selection: quick annotation tools, a
-/// one-click copy button, and a way into the full editor.
+/// The floating bar shown under the selection (or on it when the screen bottom
+/// is too close): quick annotation tools, a one-click copy button, and a way
+/// into the full editor. The user can drag the bar away so it never blocks part
+/// of the region they are adjusting.
 @MainActor
 final class CaptureQuickBarView: NSView {
     var onCopy: (() -> Void)?
@@ -10,11 +12,18 @@ final class CaptureQuickBarView: NSView {
     var onUndo: (() -> Void)?
     var onToolSelected: ((CaptureQuickBarModel.Tool) -> Void)?
 
+    /// True once the user dragged the bar, so selection changes stop moving it.
+    private(set) var isUserPositioned = false
+
     private let model: CaptureQuickBarModel
     private var toolButtons: [CaptureQuickBarModel.Tool: NSButton] = [:]
     /// Preset swatches instead of NSColorWell: its shared panel sits at the
     /// normal level and would open behind the screen-saver-level overlay.
     private var colorButtons: [AnnotationColor: NSButton] = [:]
+    private var separatorViews: [NSView] = []
+    private var dragHandle: CaptureQuickBarDragHandle?
+    private var dragStartPoint: CGPoint?
+    private var dragOrigin: CGPoint = .zero
 
     init(model: CaptureQuickBarModel) {
         self.model = model
@@ -28,13 +37,19 @@ final class CaptureQuickBarView: NSView {
 
     override var isFlipped: Bool { true }
 
+    override func draw(_ dirtyRect: NSRect) {
+        let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
+        let outline = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 10, yRadius: 10)
+        palette.barBackground.setFill()
+        outline.fill()
+        palette.barBorder.setStroke()
+        outline.lineWidth = 1.5
+        outline.stroke()
+    }
+
     private func build() {
         setAccessibilityIdentifier("captureQuickBar")
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
-        layer?.cornerRadius = 10
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
 
         let stack = NSStackView()
         stack.orientation = .horizontal
@@ -43,6 +58,20 @@ final class CaptureQuickBarView: NSView {
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+
+        let handle = CaptureQuickBarDragHandle()
+        handle.bar = self
+        handle.setAccessibilityIdentifier("quickBarDragHandle")
+        handle.setAccessibilityElement(true)
+        handle.setAccessibilityRole(.handle)
+        handle.setAccessibilityLabel("拖动工具条")
+        handle.toolTip = "拖动工具条"
+        handle.translatesAutoresizingMaskIntoConstraints = false
+        handle.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        handle.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        stack.addArrangedSubview(handle)
+        dragHandle = handle
+        stack.addArrangedSubview(separator())
 
         for tool in CaptureQuickBarModel.Tool.allCases {
             let button = iconButton(tool)
@@ -68,19 +97,30 @@ final class CaptureQuickBarView: NSView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
-        refresh()
+        applyTheme()
     }
 
     private func iconButton(_ tool: CaptureQuickBarModel.Tool) -> NSButton {
-        let image =
-            NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.title)
-            ?? NSImage(size: NSSize(width: 16, height: 16))
-        let button = NSButton(image: image, target: self, action: #selector(tapped(_:)))
+        let button = NSButton(
+            image: iconImage(tool, color: ScreenshotPalette.light.icon),
+            target: self,
+            action: #selector(tapped(_:))
+        )
         button.identifier = NSUserInterfaceItemIdentifier(tool.rawValue)
         button.bezelStyle = .texturedRounded
         button.toolTip = tool.title
         button.setAccessibilityLabel(tool.title)
         return button
+    }
+
+    /// Bakes the palette colour into the symbol: AppKit otherwise draws the
+    /// template image in the accent colour, which vanishes on the dark bar.
+    private func iconImage(_ tool: CaptureQuickBarModel.Tool, color: NSColor) -> NSImage {
+        let base =
+            NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.title)
+            ?? NSImage(size: NSSize(width: 16, height: 16))
+        let configuration = NSImage.SymbolConfiguration(paletteColors: [color])
+        return base.withSymbolConfiguration(configuration) ?? base
     }
 
     private func colorButton(_ color: AnnotationColor) -> NSButton {
@@ -96,23 +136,50 @@ final class CaptureQuickBarView: NSView {
         button.wantsLayer = true
         button.layer?.backgroundColor = color.nsColor.cgColor
         button.layer?.cornerRadius = 4
-        button.layer?.borderWidth = 1
-        button.layer?.borderColor = NSColor.separatorColor.cgColor
+        button.layer?.borderWidth = 1.5
         return button
     }
 
     private func separator() -> NSView {
         let view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.separatorColor.cgColor
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: 1).isActive = true
         view.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        separatorViews.append(view)
         return view
+    }
+
+    // MARK: - Appearance
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyTheme()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyTheme()
+    }
+
+    /// Resolves the explicit palette against the host appearance so the bar
+    /// keeps the same contrast in light and dark themes.
+    private func applyTheme() {
+        let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
+        for view in separatorViews {
+            view.layer?.backgroundColor = palette.separator.cgColor
+        }
+        for (tool, button) in toolButtons {
+            button.image = iconImage(tool, color: palette.icon)
+        }
+        dragHandle?.color = palette.icon.withAlphaComponent(0.55)
+        refresh()
+        needsDisplay = true
     }
 
     /// Re-reads model state into the buttons; the owner calls this after edits.
     func refresh() {
+        let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         for (tool, button) in toolButtons {
             button.state = model.activeTool == tool ? .on : .off
             if tool == .undo {
@@ -120,10 +187,53 @@ final class CaptureQuickBarView: NSView {
             }
         }
         for (color, button) in colorButtons {
-            button.layer?.borderWidth = model.style.color == color ? 2 : 1
+            let selected = model.style.color == color
+            button.layer?.borderWidth = selected ? 2.5 : 1.5
             button.layer?.borderColor =
-                model.style.color == color ? NSColor.controlAccentColor.cgColor : NSColor.separatorColor.cgColor
+                (selected ? NSColor.controlAccentColor : palette.swatchBorder).cgColor
         }
+    }
+
+    // MARK: - Dragging
+
+    /// The selection owns the bar's position until the user moves it.
+    func resetPositioning() {
+        isUserPositioned = false
+        dragStartPoint = nil
+    }
+
+    func beginDrag(at point: CGPoint) {
+        dragStartPoint = point
+        dragOrigin = frame.origin
+    }
+
+    func updateDrag(to point: CGPoint) {
+        guard let dragStartPoint, let superview else { return }
+        let moved = CaptureQuickBarPlacement.moved(
+            frame: CGRect(origin: dragOrigin, size: frame.size),
+            by: CGVector(dx: point.x - dragStartPoint.x, dy: point.y - dragStartPoint.y),
+            in: superview.bounds
+        )
+        guard moved.origin != frame.origin else { return }
+        frame.origin = moved.origin
+        isUserPositioned = true
+    }
+
+    func endDrag() {
+        dragStartPoint = nil
+    }
+
+    // Dragging the bar's padding moves it; buttons keep their own clicks.
+    override func mouseDown(with event: NSEvent) {
+        beginDrag(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        updateDrag(to: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        endDrag()
     }
 
     @objc private func tapped(_ sender: NSButton) {
@@ -151,5 +261,46 @@ final class CaptureQuickBarView: NSView {
         else { return }
         model.style.color = color
         refresh()
+    }
+}
+
+/// The grip at the leading edge of the bar. It handles the drag itself so the
+/// mouse events never reach the capture overlay underneath.
+final class CaptureQuickBarDragHandle: NSView {
+    weak var bar: CaptureQuickBarView?
+    var color: NSColor = .secondaryLabelColor {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        for index in 0..<3 {
+            let y = bounds.midY - 6 + CGFloat(index) * 5
+            NSBezierPath(
+                roundedRect: CGRect(x: bounds.midX - 6, y: y, width: 12, height: 2),
+                xRadius: 1,
+                yRadius: 1
+            ).fill()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let bar else { return }
+        bar.beginDrag(at: bar.convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let bar else { return }
+        bar.updateDrag(to: bar.convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        bar?.endDrag()
     }
 }

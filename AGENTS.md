@@ -126,12 +126,12 @@ swift format --in-place --recursive Sources Tests UITests
 
 1. **填入时序不可调换**：隐藏浮层 → 等待约 120ms（让焦点回到原 App）→ 备份并写入剪贴板 → 投递 ⌘V →（按设置）投递回车 → 延时还原剪贴板。
 2. 浮层是 `.nonactivatingPanel`，**不得激活本 App**，否则原输入框丢失焦点。
-3. 模拟按键受 TCC 管控：入口处用 `CGPreflightPostEventAccess()` 检查，无权限时引导去系统设置，不要静默失败。
+3. 模拟按键受 TCC 管控：入口用 `CGPreflightPostEventAccess()` 检查，未授权时调用 `CGRequestPostEventAccess()` 并**以它的返回值为准**（preflight 可能滞后），仍拒绝再引导去系统设置，不要静默失败。
 4. Bundle ID `com.cacr92.quickreply`，`LSUIElement=true`；数据位于 `~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入，损坏时备份 `.corrupt` 并重建示例数据）。
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
-6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，未授权时 `CGRequestScreenCaptureAccess()` 并引导去系统设置（授权后需重启应用），不得静默失败。
+6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，失败时调用 `CGRequestScreenCaptureAccess()` 并**以它的返回值为准**（已授权时直接返回 true、不弹框；preflight 可能滞后），仍拒绝再引导去系统设置（授权后需重启应用），不得静默失败。
 7. 长截图固定用 `ScrollMode.manual`：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
-8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即截该窗口）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器）、选区就绪后按 **L** 进入长截图。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。
+8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即选中该窗口并显示快捷标注栏）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
 
 ## 代码约定
 
@@ -199,7 +199,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
 | 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
-| 截图（选区几何/窗口推荐/快捷标注栏/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏） |
+| 截图（选区几何/窗口推荐/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
 
 ## 自动更新与 CI 发布
 
@@ -208,6 +208,17 @@ swift format --in-place --recursive Sources Tests UITests
 - CI（`.github/workflows/release.yml`）只在版本号与最新 release tag 不同时构建：测试 → 打包 → `generate_appcast` 签名 → `gh release create` 上传 DMG、zip 与 appcast.xml。普通推送只跑版本比较 job。
 - 所需 secrets：`SPARKLE_PRIVATE_KEY`（EdDSA 私钥，`generate_keys -x` 导出）、`SIGNING_CERT_P12` + `SIGNING_CERT_PASSWORD`（`QuickReply Self-Signed` 身份）。私钥与证书绝不入库；缺失时 CI 明确失败或警告，不回退 ad-hoc 交付更新包。
 - 更新包必须是 zip（`ditto`），保留 `Sparkle.framework` 符号链接与签名；`build.sh` 从内到外重签嵌套代码（XPC services → Updater.app → Autoupdate → framework → App），不要用 `--deep`。
+
+## 常见易错点（代理必读，均真实发生过）
+
+动相关代码前逐条对照：
+
+- **TCC preflight 会滞后**：`CGPreflight…Access()` 可能在实际已授权时返回 false。必须以 `CGRequest…Access()` 的返回值为准（已授权时直接返回 true、不弹框）；忽略返回值会让用户每次都被要求重新授权（截图与填入都踩过）。`UITestMode` 下禁止发起真实 TCC 请求，测试断言引导路径。
+- **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「QuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
+- **应用级主题用 `NSApp.appearance`**：一个赋值覆盖所有窗口/面板，这是系统机制；不要逐窗口传 `NSAppearance` 另造主题管线。用户说「主题」默认指整个应用（曾只做截图主题被纠正）。`NSColor.cgColor` 会把动态色固化，layer 背景必须在 `viewDidChangeEffectiveAppearance` 或 `draw` 时重新解析。
+- **XCUITest 拖动浮层内自定义控件**：对无边框浮层里的自定义 AX 元素直接 `press(forDuration:thenDragTo:)` 会被当成 ScrollView 而失败（`Failed to swipe ... Descendants matching type ScrollView -> Group`）。用浮层 `coordinate(withNormalizedOffset:)` 按控件 frame 换算起点再拖。
+- **SourceKit/LSP 诊断有索引延迟**：刚改完代码常报「no member / cannot convert」等假错误；以 `swift build`、`swift test` 的结果为准，不要为假诊断回退正确改动。
+- **难复现缺陷先建 feedback loop**：按 `diagnosing-bugs` 技能执行；改 UI/主题后按 `apple-design`、`swiftui-specialist` 的检查清单自查。
 
 ## 提交与协作规则
 

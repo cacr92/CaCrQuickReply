@@ -19,6 +19,18 @@ struct SettingsView: View {
         Form {
             appHeader
 
+            Section("外观") {
+                Picker("应用主题：", selection: $settings.appTheme) {
+                    ForEach(AppTheme.allCases) { theme in
+                        Text(theme.label).tag(theme)
+                    }
+                }
+                .accessibilityIdentifier("appThemePicker")
+                Text("调整主窗口、搜索浮层、设置页与截图界面的明暗外观。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("全局快捷键") {
                 Picker("唤起方式：", selection: $settings.hotKeyTrigger) {
                     Text("快捷键").tag(HotKeyTrigger.shortcut)

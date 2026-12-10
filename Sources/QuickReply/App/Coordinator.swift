@@ -90,6 +90,10 @@ final class Coordinator: NSObject {
         HotKeys.installDefaultIfNeeded(defaults: Self.defaults)
         HotKeys.installScreenshotDefaultIfNeeded(defaults: Self.defaults)
         screenshot.onPermissionDenied = { [weak self] in self?.showScreenRecordingGuide() }
+        settings.$appTheme
+            .removeDuplicates()
+            .sink { theme in NSApp.appearance = theme.appearance }
+            .store(in: &cancellables)
         KeyboardShortcuts.onKeyUp(for: .screenshot) { [weak self] in
             self?.screenshot.captureArea()
         }
@@ -499,7 +503,7 @@ final class Coordinator: NSObject {
         let alert = NSAlert()
         alert.messageText = "需要“辅助功能”权限"
         alert.informativeText =
-            "QuickReply 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“QuickReply”，然后重试（无需重启应用）。"
+            "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         // Esc cancels the prompt; AppKit assigns no shortcut to a second button.
@@ -518,7 +522,7 @@ final class Coordinator: NSObject {
         let alert = NSAlert()
         alert.messageText = "需要“屏幕录制”权限"
         alert.informativeText =
-            "QuickReply 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“QuickReply”，然后重新启动应用。"
+            "\(AppInfo.displayName) 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“\(AppInfo.displayName)”，然后重新启动应用。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         alert.buttons.last?.keyEquivalent = "\u{1b}"

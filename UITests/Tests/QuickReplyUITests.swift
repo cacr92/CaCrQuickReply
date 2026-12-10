@@ -543,6 +543,44 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(overlay.exists, "copying should dismiss the overlay")
     }
 
+    /// The floating quick bar must be movable so it cannot block the region
+    /// behind it while the selection is being adjusted.
+    func testScreenshotQuickBarCanBeDragged() {
+        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        let guide = app.dialogs.firstMatch
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline, !overlay.exists, !guide.exists {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        if guide.exists {
+            // Same TCC boundary as the entry test: assert the guide, not silence.
+            XCTAssertTrue(guide.staticTexts["需要“屏幕录制”权限"].exists)
+            guide.buttons["稍后"].click()
+            return
+        }
+        XCTAssertTrue(overlay.exists, "screenshot overlay should open with permission granted")
+
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+            .press(forDuration: 0.2, thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+
+        let handle = app.descendants(matching: .any)["quickBarDragHandle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "quick bar should offer a drag handle")
+        let before = handle.frame
+        // Drag through the overlay's coordinate space: XCUITest's element-level
+        // press-drag misreads the borderless overlay as a scroll container.
+        let overlayFrame = overlay.frame
+        let origin = CGVector(
+            dx: (handle.frame.midX - overlayFrame.minX) / overlayFrame.width,
+            dy: (handle.frame.midY - overlayFrame.minY) / overlayFrame.height)
+        let start = overlay.coordinate(withNormalizedOffset: origin)
+        start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 120, dy: 50)))
+        XCTAssertNotEqual(
+            handle.frame.origin, before.origin, "dragging the handle should move the quick bar")
+
+        overlay.rightClick()
+    }
+
     /// Sparkle's update window is a system boundary; the entry is the automatable part.
     func testStatusMenuListsCheckForUpdatesEntry() {
         XCTAssertTrue(
@@ -561,5 +599,31 @@ final class QuickReplyUITests: XCTestCase {
             window.descendants(matching: .any)["screenshotShortcutRecorder"]
                 .waitForExistence(timeout: 3),
             "settings should expose the screenshot shortcut recorder")
+    }
+
+    /// The app theme picker must persist the chosen appearance.
+    func testSettingsAppThemePersists() {
+        openSettings()
+        let window = app.windows["QuickReply 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let picker = window.popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 3), "settings should expose the app theme picker")
+        picker.click()
+        let dark = app.menuItems["深色"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 3))
+        dark.click()
+        XCTAssertEqual(picker.value as? String, "深色")
+
+        window.buttons["_XCUI:CloseWindow"].click()
+        XCTAssertFalse(window.waitForExistence(timeout: 2))
+
+        openSettings()
+        let reopened = app.windows["QuickReply 设置"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        let reopenedPicker = reopened.popUpButtons["appThemePicker"]
+        XCTAssertTrue(reopenedPicker.waitForExistence(timeout: 3))
+        XCTAssertEqual(
+            reopenedPicker.value as? String, "深色", "app theme should persist across reopen")
     }
 }

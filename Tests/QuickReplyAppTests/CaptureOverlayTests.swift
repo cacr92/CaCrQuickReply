@@ -90,13 +90,29 @@ struct CaptureOverlayTests {
         #expect(frame.minY == selection.maxY + 8)
     }
 
-    @Test func quickBarFlipsAboveWhenTheBottomIsTooClose() {
+    @Test func quickBarSitsOnTheSelectionWhenTheBottomIsTooClose() {
         let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let selection = CGRect(x: 300, y: 700, width: 400, height: 90)
         let frame = CaptureQuickBarPlacement.frame(
             barSize: CGSize(width: 320, height: 40), selection: selection, bounds: bounds)
-        #expect(frame.maxY <= selection.minY)
-        #expect(frame.minY >= bounds.minY)
+        // No room below: the bar overlays the selection's bottom edge instead of
+        // flipping above; the user can drag it off the region.
+        #expect(frame.minY >= selection.minY)
+        #expect(frame.maxY <= selection.maxY)
+        #expect(bounds.contains(frame))
+    }
+
+    @Test func movingTheQuickBarStaysOnScreen() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let frame = CGRect(x: 100, y: 100, width: 320, height: 40)
+        let moved = CaptureQuickBarPlacement.moved(
+            frame: frame, by: CGVector(dx: 50, dy: 60), in: bounds)
+        #expect(moved.origin == CGPoint(x: 150, y: 160))
+
+        let clamped = CaptureQuickBarPlacement.moved(
+            frame: frame, by: CGVector(dx: -5000, dy: 5000), in: bounds)
+        #expect(clamped.minX >= bounds.minX)
+        #expect(clamped.maxY <= bounds.maxY)
     }
 
     @Test func quickBarStaysInsideTheScreenHorizontally() {
@@ -251,10 +267,12 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func clickingASuggestedWindowCapturesItWithoutDragging() {
+    @Test func clickingASuggestedWindowSelectsItAndShowsTheQuickBar() throws {
         let (window, overlay) = makeOverlay()
         var confirmed: CGRect?
+        var copied: (CGRect, [any AnnotationObject])?
         overlay.onConfirm = { confirmed = $0 }
+        overlay.onQuickCopy = { copied = ($0, $1) }
 
         let primaryMaxY = WindowDetector.primaryMaxY
         overlay.detectedWindows = [
@@ -270,8 +288,115 @@ struct CaptureOverlayTests {
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
-        #expect(confirmed != nil, "a plain click on the suggested window should capture it")
+        // A click keeps the suggested window selected and reveals the quick
+        // bar; the annotation editor only opens from an explicit action.
+        #expect(confirmed == nil, "a click on a suggested window must not open the editor")
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        #expect(!bar.isHidden, "the quick bar should appear for the suggested window")
+
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(copied?.0 == overlay.bounds, "copy should hand back the suggested window rect")
         window.contentView = nil
+    }
+
+    @Test func draggingTheQuickBarMovesItAndPinsIt() throws {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 500, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 500, y: 300), in: overlay))
+
+        let bar = try #require(
+            overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" }
+                as? CaptureQuickBarView)
+        let handle = try #require(findView("quickBarDragHandle", in: bar))
+        let before = bar.frame
+
+        let start = CGPoint(x: handle.bounds.midX, y: handle.bounds.midY)
+        let end = CGPoint(x: start.x + 80, y: start.y + 40)
+        handle.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: handle))
+        handle.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: handle))
+        handle.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: handle))
+
+        #expect(bar.isUserPositioned)
+        #expect(bar.frame.origin == CGPoint(x: before.origin.x + 80, y: before.origin.y + 40))
+
+        // Adjusting the selection afterwards must leave the moved bar alone so
+        // it cannot cover the handle under the pointer.
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 500, y: 300), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 560, y: 360), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 560, y: 360), in: overlay))
+        #expect(bar.frame.origin == CGPoint(x: before.origin.x + 80, y: before.origin.y + 40))
+        window.contentView = nil
+    }
+
+    @Test func returnKeyCopiesTheSelectionWithoutOpeningTheEditor() {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        var confirmed: CGRect?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+        overlay.onConfirm = { confirmed = $0 }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.keyDown(with: keyEvent(36))
+
+        #expect(copied?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(confirmed == nil, "Return copies; the editor stays an explicit action")
+        window.contentView = nil
+    }
+
+    // MARK: - Theme
+
+    @Test func appThemeMapsToAppKitAppearances() {
+        #expect(AppTheme.system.appearance == nil)
+        #expect(AppTheme.light.appearance?.name == .aqua)
+        #expect(AppTheme.dark.appearance?.name == .darkAqua)
+    }
+
+    @Test func palettesKeepControlsReadableInBothThemes() {
+        for palette in [ScreenshotPalette.light, ScreenshotPalette.dark] {
+            #expect(contrastRatio(palette.icon, palette.barBackground) >= 4.5)
+            #expect(contrastRatio(palette.infoText, palette.infoBackground) >= 4.5)
+        }
+    }
+
+    @Test func quickBarRendersInBothAppearances() throws {
+        _ = NSApplication.shared
+        let cases: [(NSAppearance?, Bool)] = [
+            (NSAppearance(named: .aqua), false),
+            (NSAppearance(named: .darkAqua), true),
+        ]
+        for (appearance, isDark) in cases {
+            let bar = CaptureQuickBarView(model: CaptureQuickBarModel())
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 600, height: 120),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = appearance
+            window.contentView = bar
+            bar.layoutSubtreeIfNeeded()
+            bar.frame = CGRect(origin: .zero, size: bar.fittingSize)
+            bar.layoutSubtreeIfNeeded()
+
+            let rep = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+            bar.cacheDisplay(in: bar.bounds, to: rep)
+            #expect(rep.pixelsWide > 0)
+
+            // The bar paints its own theme background; sampling the leading
+            // padding proves the palette reached the view.
+            let scale = CGFloat(rep.pixelsWide) / bar.bounds.width
+            let pixel = try #require(rep.colorAt(x: Int(5 * scale), y: rep.pixelsHigh / 2))
+            let luminance = relativeLuminance(pixel)
+            if isDark {
+                #expect(luminance < 0.3, "dark theme must paint a dark bar")
+            } else {
+                #expect(luminance > 0.6, "light theme must paint a light bar")
+            }
+            window.contentView = nil
+        }
     }
 
     // MARK: - Interaction helpers
@@ -313,5 +438,45 @@ struct CaptureOverlayTests {
             if let found = findButton(identifier, in: subview) { return found }
         }
         return nil
+    }
+
+    private func findView(_ identifier: String, in view: NSView) -> NSView? {
+        if view.accessibilityIdentifier() == identifier { return view }
+        for subview in view.subviews {
+            if let found = findView(identifier, in: subview) { return found }
+        }
+        return nil
+    }
+
+    private func keyEvent(_ keyCode: UInt16) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: keyCode
+        )!
+    }
+
+    private func contrastRatio(_ foreground: NSColor, _ background: NSColor) -> Double {
+        let first = relativeLuminance(foreground)
+        let second = relativeLuminance(background)
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+
+    private func relativeLuminance(_ color: NSColor) -> Double {
+        guard let srgb = color.usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ value: CGFloat) -> Double {
+            let channel = Double(value)
+            return channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(srgb.redComponent)
+            + 0.7152 * linear(srgb.greenComponent)
+            + 0.0722 * linear(srgb.blueComponent)
     }
 }

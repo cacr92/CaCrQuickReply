@@ -85,6 +85,44 @@ struct ScreenshotTests {
         #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
     }
 
+    // MARK: - Permission
+
+    @Test func permissionGateRequestsOnlyWhenPreflightFails() {
+        var requested = false
+        let granted = ScreenshotPermission.ensure(
+            hasAccess: { true },
+            requestAccess: {
+                requested = true
+                return false
+            }
+        )
+        #expect(granted)
+        #expect(!requested, "a positive preflight must not ask the system again")
+    }
+
+    @Test func permissionGateHonoursAGrantAfterANegativePreflight() {
+        // Preflight is known to report false while the grant is already in
+        // place; the request's true answer must let the capture proceed.
+        var requested = false
+        let granted = ScreenshotPermission.ensure(
+            hasAccess: { false },
+            requestAccess: {
+                requested = true
+                return true
+            }
+        )
+        #expect(granted)
+        #expect(requested)
+    }
+
+    @Test func permissionGateReportsDenial() {
+        #expect(
+            !ScreenshotPermission.ensure(
+                hasAccess: { false },
+                requestAccess: { false }
+            ))
+    }
+
     // MARK: - Canvas
 
     @Test func canvasMapsEveryToolToItsObject() {

@@ -202,7 +202,6 @@ final class CaptureOverlayView: NSView {
     private var dragMode: DragMode?
     private var dragStart: CGPoint?
     private var selectionAtDragStart: CGRect = .zero
-    private var didDrag = false
     private var selection: CGRect = .zero
     private var hoverRect: CGRect?
     private var draft: (any AnnotationObject)?
@@ -259,6 +258,10 @@ final class CaptureOverlayView: NSView {
             ctx.setBlendMode(.clear)
             ctx.fill(hoverRect)
             ctx.setBlendMode(.normal)
+            // Two-tone rim: a single hairline vanishes on matching content.
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.6).cgColor)
+            ctx.setLineWidth(4)
+            ctx.stroke(hoverRect.insetBy(dx: -1, dy: -1))
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(2)
             ctx.stroke(hoverRect.insetBy(dx: 1, dy: 1))
@@ -271,9 +274,13 @@ final class CaptureOverlayView: NSView {
         ctx.fill(selection)
         ctx.setBlendMode(.normal)
 
+        // A dark rim outside a white inner line stays visible on any content.
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.7).cgColor)
+        ctx.setLineWidth(3)
+        ctx.stroke(selection.insetBy(dx: -1, dy: -1))
         ctx.setStrokeColor(NSColor.white.cgColor)
-        ctx.setLineWidth(1)
-        ctx.stroke(selection.insetBy(dx: 0.5, dy: 0.5))
+        ctx.setLineWidth(2)
+        ctx.stroke(selection.insetBy(dx: 1, dy: 1))
 
         drawAnnotations(in: ctx)
         drawHandles(in: ctx)
@@ -321,12 +328,13 @@ final class CaptureOverlayView: NSView {
     }
 
     private func drawInfoLabel(in ctx: CGContext) {
+        let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         let pixelSize =
             "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
         let text = "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white,
+            .foregroundColor: palette.infoText,
         ]
         let textSize = (text as NSString).size(withAttributes: attributes)
         // The quick bar owns the space under the selection, so the label sits above it.
@@ -343,9 +351,17 @@ final class CaptureOverlayView: NSView {
             width: textSize.width + 12,
             height: textSize.height + 6
         )
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.65).cgColor)
+        ctx.setFillColor(palette.infoBackground.cgColor)
         ctx.fill(background)
+        ctx.setStrokeColor(palette.barBorder.cgColor)
+        ctx.setLineWidth(1)
+        ctx.stroke(background.insetBy(dx: 0.5, dy: 0.5))
         (text as NSString).draw(at: origin, withAttributes: attributes)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     // MARK: - Hover
@@ -445,13 +461,13 @@ final class CaptureOverlayView: NSView {
             return
         }
 
-        // A window suggested under the pointer becomes the selection; a plain
-        // click then captures it without dragging.
+        // A window suggested under the pointer becomes the selection; the quick
+        // bar then decides whether to copy, annotate or open the editor.
         if let hoverRect, selection.isEmpty {
             selection = hoverRect
+            quickBar.resetPositioning()
             dragMode = .creating
             dragStart = point
-            didDrag = false
             selectionAtDragStart = selection
             needsDisplay = true
             return
@@ -470,18 +486,17 @@ final class CaptureOverlayView: NSView {
             dragMode = .creating
             selection = .zero
             annotations.removeAll()
+            quickBar.resetPositioning()
             syncUndoState()
             quickBar.isHidden = true
         }
         dragStart = point
-        didDrag = false
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let dragMode, let dragStart else { return }
         let current = convert(event.locationInWindow, from: nil)
-        didDrag = true
 
         switch dragMode {
         case .creating:
@@ -533,7 +548,6 @@ final class CaptureOverlayView: NSView {
         defer {
             dragMode = nil
             dragStart = nil
-            didDrag = false
         }
 
         if case .annotating = dragMode {
@@ -551,12 +565,8 @@ final class CaptureOverlayView: NSView {
             return
         }
 
-        // Click (not drag) on the suggested window captures it directly.
-        if !didDrag, case .creating = dragMode {
-            onConfirm?(selection)
-            return
-        }
-
+        // A click on a suggested window selects it like a dragged region does:
+        // the quick bar appears instead of jumping into the annotation editor.
         layoutQuickBar()
         quickBar.isHidden = false
         needsDisplay = true
@@ -572,13 +582,9 @@ final class CaptureOverlayView: NSView {
             onCancel?()
         case .confirm:
             guard selection.width >= 8, selection.height >= 8 else { return }
-            // Return copies when there is something annotated, matching the
-            // pre-quick-bar behaviour; the bar's copy button does the same.
-            if annotations.isEmpty {
-                onConfirm?(selection)
-            } else {
-                copyWithAnnotations()
-            }
+            // Return copies straight away, matching the label; the editor only
+            // opens from the bar's explicit edit button (or a double click).
+            copyWithAnnotations()
         case .scrollCapture:
             guard selection.width >= 8, selection.height >= 8 else { return }
             onScrollCapture?(selection)
@@ -590,6 +596,12 @@ final class CaptureOverlayView: NSView {
     // MARK: - Quick bar
 
     private func layoutQuickBar() {
+        // Once dragged, the bar stays where the user put it so it cannot cover
+        // the selection handle being adjusted.
+        guard !quickBar.isUserPositioned else {
+            syncUndoState()
+            return
+        }
         let size = quickBar.fittingSize
         quickBar.frame = CaptureQuickBarPlacement.frame(
             barSize: size, selection: selection, bounds: bounds)

@@ -35,7 +35,7 @@ struct EndToEndTests {
             let paste = PasteService(
                 pasteboard: pasteboard,
                 checkAccess: { true },
-                requestAccess: {},
+                requestAccess: { false },
                 postKey: { key, flags in spy.record(key, flags) },
                 scheduler: scheduler.eraseToAnyScheduler()
             )

@@ -14,6 +14,7 @@ struct SettingsStoreTests {
         #expect(store.doubleTapModifier == .control)
         #expect(store.clipboardHistoryPaused == false)
         #expect(store.panelPosition == .statusBar)
+        #expect(store.appTheme == .system)
     }
 
     @Test func persistsChanges() {
@@ -29,6 +30,7 @@ struct SettingsStoreTests {
         store.doubleTapModifier = .option
         store.clipboardHistoryPaused = true
         store.panelPosition = .mouse
+        store.appTheme = .dark
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
@@ -38,6 +40,7 @@ struct SettingsStoreTests {
         #expect(reloaded.doubleTapModifier == .option)
         #expect(reloaded.clipboardHistoryPaused == true)
         #expect(reloaded.panelPosition == .mouse)
+        #expect(reloaded.appTheme == .dark)
     }
 
     @Test func invalidStoredValuesFallBackToDefaults() {
@@ -46,9 +49,11 @@ struct SettingsStoreTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("nonsense", forKey: "hotKeyTrigger")
         defaults.set("nonsense", forKey: "doubleTapModifier")
+        defaults.set("nonsense", forKey: "appTheme")
 
         let store = SettingsStore(defaults: defaults)
         #expect(store.hotKeyTrigger == .shortcut)
         #expect(store.doubleTapModifier == .control)
+        #expect(store.appTheme == .system)
     }
 }

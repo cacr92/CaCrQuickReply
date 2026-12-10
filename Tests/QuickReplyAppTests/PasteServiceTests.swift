@@ -10,7 +10,7 @@ import Testing
 struct PasteServiceTests {
     private func makeHarness(
         access: Bool = true,
-        onRequestAccess: @escaping () -> Void = {}
+        onRequestAccess: @escaping () -> Bool = { false }
     ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
@@ -124,7 +124,10 @@ struct PasteServiceTests {
     @Test func blockedAccessRequestsPermissionWithoutTouchingPasteboard() {
         var requested = false
         var blocked = false
-        let (service, pasteboard, spy, scheduler) = makeHarness(access: false) { requested = true }
+        let (service, pasteboard, spy, scheduler) = makeHarness(access: false) {
+            requested = true
+            return false
+        }
         service.onPasteBlocked = { blocked = true }
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
@@ -137,6 +140,20 @@ struct PasteServiceTests {
         #expect(service.hasPostEventAccess == false)
         #expect(pasteboard.string(forType: .string) == "原始")
         #expect(spy.events.isEmpty)
+    }
+
+    /// The preflight can lag behind the grant; a granted request must paste.
+    @Test func grantedRequestAfterDeniedPreflightStillFills() {
+        let (service, pasteboard, spy, _) = makeHarness(access: false) { true }
+        var blocked = false
+        service.onPasteBlocked = { blocked = true }
+        pasteboard.clearContents()
+
+        service.fill("新内容", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(!blocked)
+        #expect(pasteboard.string(forType: .string) == "新内容")
+        #expect(spy.keys == [9])
     }
 
     @Test func fillWritesRichTextAndImagePayloads() {

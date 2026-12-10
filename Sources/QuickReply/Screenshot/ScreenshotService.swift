@@ -112,6 +112,19 @@ enum ScreenshotService {
     }
 }
 
+/// The entry gate for screen capture, split out for testability.
+/// `CGPreflightScreenCaptureAccess()` can report false while the grant is
+/// already in place (common after granting or rebuilding), so the request's
+/// answer is authoritative; ignoring it showed the permission guide every time.
+enum ScreenshotPermission {
+    static func ensure(
+        hasAccess: () -> Bool,
+        requestAccess: () -> Bool
+    ) -> Bool {
+        hasAccess() || requestAccess()
+    }
+}
+
 enum ScreenshotError: LocalizedError {
     case encodingFailed
 

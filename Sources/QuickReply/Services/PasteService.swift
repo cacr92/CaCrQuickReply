@@ -11,7 +11,7 @@ final class PasteService {
 
     private let pasteboard: NSPasteboard
     private let checkAccess: () -> Bool
-    private let requestAccess: () -> Void
+    private let requestAccess: () -> Bool
     private let postKey: (CGKeyCode, CGEventFlags) -> Void
     private let scheduler: AnySchedulerOf<DispatchQueue>
 
@@ -23,11 +23,12 @@ final class PasteService {
     init(
         pasteboard: NSPasteboard = .general,
         checkAccess: @escaping () -> Bool = { CGPreflightPostEventAccess() },
-        requestAccess: @escaping () -> Void = {
+        requestAccess: @escaping () -> Bool = {
             // A UI-test run must never block on a TCC consent dialog; the guide
             // still shows, so the denied path stays covered.
-            guard !UITestMode.isActive() else { return }
-            _ = CGRequestPostEventAccess()
+            guard !UITestMode.isActive() else { return false }
+            // Preflight can lag behind the grant; the request's answer is authoritative.
+            return CGRequestPostEventAccess()
         },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
         scheduler: AnySchedulerOf<DispatchQueue> = .main
@@ -47,8 +48,9 @@ final class PasteService {
         restoreClipboard: Bool,
         restoreDelay: TimeInterval
     ) {
-        guard checkAccess() else {
-            requestAccess()
+        // Preflight can report false even though the grant is in place, so a
+        // granted request must let the fill continue instead of showing the guide.
+        if !checkAccess(), !requestAccess() {
             onPasteBlocked?()
             return
         }

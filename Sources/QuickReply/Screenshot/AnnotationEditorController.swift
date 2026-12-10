@@ -207,7 +207,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private func separator() -> NSView {
         let view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        let palette = ScreenshotPalette.resolve(for: window.effectiveAppearance)
+        view.layer?.backgroundColor = palette.separator.cgColor
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: 1).isActive = true
         view.heightAnchor.constraint(equalToConstant: 20).isActive = true

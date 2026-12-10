@@ -44,3 +44,4 @@
 - 修复粘贴前与复制截图前无条件完整复制剪贴板全部条目与类型、遇到大图或多文件时内存翻倍并卡住主线程的问题：`PasteboardBackup.capture` 增加 16 MB 总量上限，超限返回 `nil`，绝不恢复不完整的快照；开启自动还原但无法备份时跳过还原并提示“剪贴板内容过大”，截图复制仅在备份存在时回滚；新增超限、恰好等于上限与跳过还原的回归测试。
 - 修复非 UTF-8 编码的 txt/csv 导入被强制按 UTF-8 解码、非法字节替换为 � 后仍提示成功的问题：先按 UTF-8 解码，带 BOM 的 UTF-16 作为回退，其他编码直接中止并提示另存为 UTF-8；新增 GBK 内容拒绝与 UTF-16 BOM 导入的回归测试。
 - 修复 Excel 导入只校验压缩包 20 MB、未限制解压后体积的问题：解析前用依赖图中的 ZIPFoundation 读取中央目录声明的大小，解压总量超过 64 MB 直接拒绝，避免异常 xlsx 在 CoreXLSX 解析时展开成 GB 级 XML；错误提示同步说明两个上限；新增小型压缩包声明体积超限的回归测试。
+- 修复 `PhraseStore.defaultFileURL` 对 Application Support 目录取首个结果时强制解包、目录列表为空会直接崩溃的问题：改用 `homeDirectoryForCurrentUser/Library/Application Support` 作为回退路径，其余目录覆盖逻辑不变。

@@ -55,7 +55,10 @@ public final class PhraseStore: ObservableObject {
         if let override = environment["QUICKREPLY_SUPPORT_DIR"], !override.isEmpty {
             dir = URL(fileURLWithPath: override, isDirectory: true)
         } else {
-            let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let base =
+                fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(
+                    "Library/Application Support", isDirectory: true)
             dir = base.appendingPathComponent("com.cacr92.quickreply", isDirectory: true)
         }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)

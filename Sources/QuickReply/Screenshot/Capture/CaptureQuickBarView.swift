@@ -181,7 +181,11 @@ final class CaptureQuickBarView: NSView {
     func refresh() {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         for (tool, button) in toolButtons {
-            button.state = model.activeTool == tool ? .on : .off
+            let selected = model.activeTool == tool
+            // A momentary push button ignores `state` when drawing, so the
+            // active tool is marked by tinting its icon with the accent colour.
+            button.image = iconImage(tool, color: selected ? .controlAccentColor : palette.icon)
+            button.state = selected ? .on : .off
             if tool == .undo {
                 button.isEnabled = model.canUndo
             }

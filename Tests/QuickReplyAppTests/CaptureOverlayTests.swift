@@ -334,6 +334,34 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The active tool must be visible on the bar: setting the model is not
+    /// enough if the button type ignores `state` when drawing.
+    @Test func quickBarToolButtonRendersItsSelectedState() throws {
+        _ = NSApplication.shared
+        let model = CaptureQuickBarModel()
+        let bar = CaptureQuickBarView(model: model)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 120),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = bar
+        bar.layoutSubtreeIfNeeded()
+        bar.frame = CGRect(origin: .zero, size: bar.fittingSize)
+        bar.layoutSubtreeIfNeeded()
+
+        func renderedPNG() throws -> Data {
+            let rep = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+            bar.cacheDisplay(in: bar.bounds, to: rep)
+            return try #require(rep.representation(using: .png, properties: [:]))
+        }
+
+        let unselected = try renderedPNG()
+        model.select(.rectangle)
+        bar.refresh()
+        let selected = try renderedPNG()
+        #expect(unselected != selected, "the selected tool needs a visible state")
+        window.contentView = nil
+    }
+
     // MARK: - Overlay interaction
 
     @Test func overlayWindowIsANonactivatingKeyPanel() throws {

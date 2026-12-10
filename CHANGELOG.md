@@ -47,3 +47,4 @@
 - 修复 `PhraseStore.defaultFileURL` 对 Application Support 目录取首个结果时强制解包、目录列表为空会直接崩溃的问题：改用 `homeDirectoryForCurrentUser/Library/Application Support` 作为回退路径，其余目录覆盖逻辑不变。
 - 清理标注文档中未接入界面的死代码：删除 `hasUnsavedChanges`、`setCropRect`、`replaceImage` 以及仅供它们使用的 `cropRect` 状态与对应测试；标注编辑器渲染不再传入永远为 `nil` 的裁剪矩形，`AnnotationRenderer` 自身的裁剪能力与测试保持不变。
 - 修复“登录时自动启动”开关在 `SMAppService.register()` 后不回写实际状态、处于 `.requiresApproval` 时仍显示已开启的问题：每次注册/注销后按系统状态回写开关，待批准时提示去“系统设置 → 通用 → 登录项”允许；为开关补充 `accessibilityIdentifier`；`UITestMode` 下不再发起真实注册/注销，避免测试版 App 残留为系统登录项；新增对应 XCUITest 并已真机跑通。
+- 修复 CI/发布工作流把持有签名证书与 Sparkle 私钥的 job 依赖可变 major tag（`@v4`）的问题：`actions/checkout` 固定到完整 commit SHA `11d5960a326750d5838078e36cf38b85af677262`，并新增 Dependabot 的 github-actions 每周更新配置，后续升级走可审查的 PR；工作流与配置均通过 YAML 解析校验。

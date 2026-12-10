@@ -21,7 +21,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       changed: ${{ steps.version.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Compare version with latest release
         id: version
         env:
@@ -50,7 +50,7 @@ jobs:
       TAG: v${{ needs.check.outputs.version }}
       SPARKLE_VERSION: "2.10.1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Lint and test
         run: |

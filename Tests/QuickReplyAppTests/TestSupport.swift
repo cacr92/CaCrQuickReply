@@ -5,10 +5,49 @@ import Testing
 
 @testable import QuickReply
 
+/// Per-run temp root and defaults suite names, removed when `swift test` exits.
+/// Without this every run leaves a `QuickReplyTests-*` directory and a
+/// `com.cacr92.quickreply.tests.*` preferences domain behind.
+private final class TestRunResources: @unchecked Sendable {
+    let directory: URL
+    private let lock = NSLock()
+    private var defaultsSuites: [String] = []
+
+    init() {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuickReplyTests-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        atexit(cleanUpTestRunResources)
+    }
+
+    func recordDefaultsSuite(_ name: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        defaultsSuites.append(name)
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: directory)
+        lock.lock()
+        let suites = defaultsSuites
+        defaultsSuites.removeAll()
+        lock.unlock()
+        for suite in suites {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+    }
+}
+
+private let testRunResources = TestRunResources()
+
+private func cleanUpTestRunResources() {
+    testRunResources.cleanUp()
+}
+
 /// Shared fixtures for the app-target test suites.
 enum TestSupport {
     static func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = testRunResources.directory
             .appendingPathComponent("QuickReplyTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -24,6 +63,7 @@ enum TestSupport {
     /// SettingsStore backed by an isolated UserDefaults suite.
     static func makeSettings() -> SettingsStore {
         let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
+        testRunResources.recordDefaultsSuite(suite)
         return SettingsStore(defaults: UserDefaults(suiteName: suite)!)
     }
 

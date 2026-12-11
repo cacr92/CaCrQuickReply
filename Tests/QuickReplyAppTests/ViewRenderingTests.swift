@@ -21,9 +21,11 @@ struct ViewRenderingTests {
         )
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
-        if let representation = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
-            hosting.cacheDisplay(in: hosting.bounds, to: representation)
+        guard let representation = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+            Issue.record("NSHostingView could not provide a bitmap representation")
+            return
         }
+        hosting.cacheDisplay(in: hosting.bounds, to: representation)
         #expect(hosting.bounds.width == size.width)
         #expect(hosting.bounds.height == size.height)
         // Drop the SwiftUI tree the same way the app does when a window closes.

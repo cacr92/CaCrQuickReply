@@ -8,7 +8,7 @@ import Testing
 /// away from the page being captured.
 @MainActor
 struct ScrollCaptureHUDTests {
-    @Test func hudShowsWithoutTakingKeyboardFocus() {
+    @Test func hudBuildsWithoutTakingKeyboardFocus() {
         _ = NSApplication.shared
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let selection = ScreenshotSelection(
@@ -23,8 +23,9 @@ struct ScrollCaptureHUDTests {
         defer { hud.cancel() }
 
         let panel = hud.panel
-        #expect(panel?.isVisible == true)
-        #expect(panel?.isKeyWindow == false)
+        // Building must stay offscreen; real visibility is covered by XCUITest.
+        #expect(panel?.isVisible == false)
+        #expect(panel?.styleMask.contains(.nonactivatingPanel) == true)
         #expect(panel?.becomesKeyOnlyIfNeeded == true)
         #expect(hud.doneButton?.keyEquivalent.isEmpty == true)
     }

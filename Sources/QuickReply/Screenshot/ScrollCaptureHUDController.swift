@@ -34,6 +34,8 @@ final class ScrollCaptureHUDController {
         }
         scrollController = controller
         buildPanel(selection: selection)
+        // Never makeKey: the target window must keep receiving scroll events.
+        panel?.orderFrontRegardless()
 
         controller.start(
             onProgress: { [weak self] progress in
@@ -149,9 +151,8 @@ final class ScrollCaptureHUDController {
                 y: visible.maxY - panel.frame.height - 24
             )
         )
-        // Show without key status: the target window must keep receiving scroll
-        // events. There is no Return shortcut, so key is never needed.
-        panel.orderFrontRegardless()
+        // Showing happens in `start()`: unit tests build the panel offscreen and
+        // must not flash a real window over the user's screen.
         self.panel = panel
     }
 

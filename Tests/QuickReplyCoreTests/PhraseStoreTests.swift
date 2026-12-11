@@ -151,6 +151,55 @@ struct PhraseStoreTests {
         #expect(Set(store.phrases.map(\.sortOrder)).count == 2)
     }
 
+    /// One increment away from `Int.max` is not enough headroom for a whole
+    /// import, so the store must renumber before the loop, not just at the cap.
+    @Test func importJSONNearMaxSortOrderDoesNotOverflow() throws {
+        let store = try makeStore()
+        store.addNew(title: "base")
+        var existing = try #require(store.phrases.first)
+        existing.sortOrder = Int.max - 1
+        store.update(existing)
+
+        let source = try makeStore()
+        source.addNew(title: "one")
+        source.addNew(title: "two")
+
+        let added = try store.importJSON(source.exportJSON())
+
+        #expect(added == 2)
+        #expect(store.sortedPhrases().map(\.title) == ["base", "one", "two"])
+        #expect(Set(store.phrases.map(\.sortOrder)).count == 3)
+    }
+
+    @Test func importLinesNearMaxSortOrderDoesNotOverflow() throws {
+        let store = try makeStore()
+        store.addNew(title: "base")
+        var existing = try #require(store.phrases.first)
+        existing.sortOrder = Int.max - 1
+        store.update(existing)
+
+        let added = store.importLines("line one\nline two")
+
+        #expect(added == 2)
+        #expect(Set(store.phrases.map(\.sortOrder)).count == 3)
+    }
+
+    @Test func importUniqueNearMaxSortOrderDoesNotOverflow() throws {
+        let store = try makeStore()
+        store.addNew(title: "base")
+        var existing = try #require(store.phrases.first)
+        existing.sortOrder = Int.max - 1
+        store.update(existing)
+
+        let summary = store.importUnique([
+            Phrase(title: "one", content: "one"),
+            Phrase(title: "two", content: "two"),
+        ])
+
+        #expect(summary.added == 2)
+        #expect(Set(store.phrases.map(\.sortOrder)).count == 3)
+    }
+
     @Test func groupsAreDerivedFromPhrases() throws {
         let store = try makeStore()
         store.addNew(title: "a", group: "工作")

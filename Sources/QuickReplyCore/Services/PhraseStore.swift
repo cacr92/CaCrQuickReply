@@ -137,15 +137,17 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
-    /// Imported data may carry `Int.max`; renumber once before any `+ 1` so
-    /// growing the list can never trap on integer overflow.
+    /// Imported data may carry values up to `Int.max`; renumber once before any
+    /// `+ 1` so growing the list can never trap on integer overflow.
     private func nextSortOrder() -> Int {
-        normalizeSortOrdersIfNeeded()
+        normalizeSortOrdersIfNeeded(reserving: 1)
         return (phrases.map(\.sortOrder).max() ?? 0) + 1
     }
 
-    private func normalizeSortOrdersIfNeeded() {
-        guard (phrases.map(\.sortOrder).max() ?? 0) == Int.max else { return }
+    /// `headroom` is the number of orders about to be appended; a single
+    /// import can need many, so checking only for exact `Int.max` is late.
+    private func normalizeSortOrdersIfNeeded(reserving headroom: Int = 1) {
+        guard (phrases.map(\.sortOrder).max() ?? 0) > Int.max - headroom else { return }
         let ordered = sortedPhrases().map(\.id)
         var indexByID: [UUID: Int] = [:]
         for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
@@ -419,7 +421,7 @@ public final class PhraseStore: ObservableObject {
     @discardableResult
     public func importParsed(_ imported: [Phrase]) -> Int {
         var existing = Set(phrases.map(\.id))
-        normalizeSortOrdersIfNeeded()
+        normalizeSortOrdersIfNeeded(reserving: imported.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         var additions: [Phrase] = []
         for var phrase in imported where !existing.contains(phrase.id) {
@@ -440,10 +442,11 @@ public final class PhraseStore: ObservableObject {
 
     @discardableResult
     public func importLines(_ text: String) -> Int {
-        normalizeSortOrdersIfNeeded()
+        let lines = text.components(separatedBy: .newlines)
+        normalizeSortOrdersIfNeeded(reserving: lines.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         var additions: [Phrase] = []
-        for line in text.components(separatedBy: .newlines) {
+        for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             maxOrder += 1
@@ -463,7 +466,7 @@ public final class PhraseStore: ObservableObject {
     @discardableResult
     public func importUnique(_ newPhrases: [Phrase]) -> ImportSummary {
         var keys = Set(phrases.map(Self.identityKey))
-        normalizeSortOrdersIfNeeded()
+        normalizeSortOrdersIfNeeded(reserving: newPhrases.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         var additions: [Phrase] = []
         var skipped = 0

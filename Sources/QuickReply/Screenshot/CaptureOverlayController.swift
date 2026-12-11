@@ -926,21 +926,16 @@ final class CaptureOverlayView: NSView {
 
         // The annotation is stored in image pixels; the inline field lives in
         // view points, one `scale`-th of a pixel per point.
-        let font = NSFont.systemFont(ofSize: 28, weight: .medium)
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let remainingHeight = max(lineHeight, bounds.maxY - point.y)
-        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
-        let width = max(60, min(320, bounds.maxX - point.x))
-        let field = AnnotationInlineTextView.make(
-            frame: CGRect(x: point.x, y: point.y, width: width, height: height),
-            font: font,
+        let field = AnnotationInlineText.makeField(
+            at: point,
+            maxX: bounds.maxX,
+            maxY: bounds.maxY,
+            pointSize: 28,
             textColor: quickBarModel.style.color.nsColor
-                .withAlphaComponent(quickBarModel.style.opacity)
+                .withAlphaComponent(quickBarModel.style.opacity),
+            onCommit: { [weak self] in self?.commitTextEditing() },
+            onCancel: { [weak self] in self?.cancelTextEditing() }
         )
-        field.maxHeight = remainingHeight
-        field.onCommit = { [weak self] in self?.commitTextEditing() }
-        field.onCancel = { [weak self] in self?.cancelTextEditing() }
-        field.setAccessibilityIdentifier("annotationTextEditor")
         addSubview(field)
 
         textEditor = field
@@ -963,24 +958,17 @@ final class CaptureOverlayView: NSView {
         restoreWindowLevelAfterTextEditing()
 
         guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
-        let fontSize = AnnotationCanvasView.textFontSize(displayScale: 1 / scale)
-        let boxSize =
-            text.contains("\n")
-            ? AnnotationCanvasView.textBoxSize(
+        guard
+            let object = AnnotationInlineText.makeTextObject(
                 text: text,
-                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-                maxWidth: viewWidth * scale
-            )
-            : nil
-        annotations.append(
-            TextObject(
-                text: text,
+                fieldWidth: viewWidth,
+                pointSize: 28,
+                pixelsPerPoint: scale,
                 origin: origin,
-                boxSize: boxSize,
-                fontSize: fontSize,
                 style: quickBarModel.style
             )
-        )
+        else { return }
+        annotations.append(object)
         redoAnnotations.removeAll()
         syncUndoState()
         repaintSelection()

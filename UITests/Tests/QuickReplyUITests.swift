@@ -755,8 +755,12 @@ final class QuickReplyUITests: XCTestCase {
         text.click()
         overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).click()
 
+        // NSTextView is exposed as a text view on current macOS; older systems
+        // reported it as a text field, so accept either.
+        let inlineEditor = app.textFields["annotationTextEditor"]
+        let inlineTextView = app.textViews["annotationTextEditor"]
         XCTAssertTrue(
-            app.textFields["annotationTextEditor"].waitForExistence(timeout: 5),
+            inlineEditor.waitForExistence(timeout: 5) || inlineTextView.waitForExistence(timeout: 2),
             "the text tool should place an inline editor at the click point")
         XCTAssertFalse(
             app.staticTexts["需要“屏幕录制”权限"].exists, "text input must not open a modal dialog")

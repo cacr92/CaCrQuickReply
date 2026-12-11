@@ -92,28 +92,6 @@ final class CaptureQuickBarModel {
     /// Builds the object a drag inside the selection produces.
     func makeObject(from start: CGPoint, to end: CGPoint) -> (any AnnotationObject)? {
         guard let tool = activeTool?.annotationTool else { return nil }
-        let rect = CGRect(
-            x: min(start.x, end.x),
-            y: min(start.y, end.y),
-            width: abs(end.x - start.x),
-            height: abs(end.y - start.y)
-        )
-        switch tool {
-        case .rectangle:
-            return RectangleObject(rect: rect, style: style)
-        case .arrow:
-            return ArrowObject(start: start, end: end, style: style)
-        case .pixelate:
-            return PixelateObject(rect: rect, blockSize: 12)
-        case .highlighter:
-            var highlight = style
-            highlight.color = .yellow
-            highlight.opacity = 0.35
-            highlight.filled = true
-            highlight.lineWidth = 12
-            return RectangleObject(rect: rect, style: highlight)
-        case .text, .select, .line, .ellipse, .freehand, .spotlight:
-            return nil
-        }
+        return AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: style)
     }
 }

@@ -1,0 +1,84 @@
+import AppKit
+import CoreGraphics
+import Testing
+
+@testable import QuickReply
+
+/// The quick bar and the editor canvas share these factories; the per-view
+/// tests only cover the tools each surface offers, so lock the shared mapping.
+@MainActor
+struct AnnotationCreationTests {
+    private let style = StrokeStyle(color: .red, lineWidth: 3)
+
+    @Test func factoryMapsEveryDrawingTool() {
+        let start = CGPoint.zero
+        let end = CGPoint(x: 10, y: 8)
+        #expect(AnnotationObjectFactory.make(tool: .rectangle, from: start, to: end, style: style) is RectangleObject)
+        #expect(AnnotationObjectFactory.make(tool: .ellipse, from: start, to: end, style: style) is EllipseObject)
+        #expect(AnnotationObjectFactory.make(tool: .arrow, from: start, to: end, style: style) is ArrowObject)
+        #expect(AnnotationObjectFactory.make(tool: .line, from: start, to: end, style: style) is LineObject)
+        #expect(AnnotationObjectFactory.make(tool: .freehand, from: start, to: end, style: style) is FreehandObject)
+        #expect(AnnotationObjectFactory.make(tool: .pixelate, from: start, to: end, style: style) is PixelateObject)
+        #expect(AnnotationObjectFactory.make(tool: .spotlight, from: start, to: end, style: style) is SpotlightObject)
+        #expect(AnnotationObjectFactory.make(tool: .select, from: start, to: end, style: style) == nil)
+        #expect(AnnotationObjectFactory.make(tool: .text, from: start, to: end, style: style) == nil)
+    }
+
+    @Test func factoryNormalizesDragRectAndHighlightStyle() throws {
+        let rectangle = try #require(
+            AnnotationObjectFactory.make(
+                tool: .rectangle,
+                from: CGPoint(x: 10, y: 8),
+                to: .zero,
+                style: style
+            ) as? RectangleObject)
+        #expect(rectangle.rect == CGRect(x: 0, y: 0, width: 10, height: 8))
+
+        let highlight = try #require(
+            AnnotationObjectFactory.make(
+                tool: .highlighter,
+                from: .zero,
+                to: CGPoint(x: 10, y: 8),
+                style: style
+            ) as? RectangleObject)
+        #expect(highlight.style.color == .yellow)
+        #expect(highlight.style.opacity == 0.35)
+        #expect(highlight.style.filled)
+        #expect(highlight.style.lineWidth == 12)
+    }
+
+    @Test func committedInlineTextScalesToPixelsAndSkipsEmpty() throws {
+        #expect(
+            AnnotationInlineText.makeTextObject(
+                text: "",
+                fieldWidth: 100,
+                pointSize: 28,
+                pixelsPerPoint: 2,
+                origin: .zero,
+                style: style
+            ) == nil)
+
+        let single = try #require(
+            AnnotationInlineText.makeTextObject(
+                text: "标注",
+                fieldWidth: 100,
+                pointSize: 28,
+                pixelsPerPoint: 2,
+                origin: CGPoint(x: 4, y: 6),
+                style: style
+            ))
+        #expect(single.fontSize == 56)
+        #expect(single.boxSize == nil)
+
+        let multiline = try #require(
+            AnnotationInlineText.makeTextObject(
+                text: "第一行\n第二行",
+                fieldWidth: 100,
+                pointSize: 28,
+                pixelsPerPoint: 2,
+                origin: .zero,
+                style: style
+            ))
+        #expect(multiline.boxSize != nil)
+    }
+}

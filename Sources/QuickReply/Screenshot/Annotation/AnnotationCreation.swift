@@ -1,0 +1,104 @@
+import AppKit
+
+/// Creation logic shared by the quick bar (drag inside the selection) and the
+/// editor canvas (drag with a tool active), so both produce the same objects.
+enum AnnotationObjectFactory {
+    static func make(
+        tool: AnnotationTool,
+        from start: CGPoint,
+        to end: CGPoint,
+        style: StrokeStyle
+    ) -> (any AnnotationObject)? {
+        let rect = CGRect(
+            x: min(start.x, end.x),
+            y: min(start.y, end.y),
+            width: abs(end.x - start.x),
+            height: abs(end.y - start.y)
+        )
+        switch tool {
+        case .rectangle:
+            return RectangleObject(rect: rect, style: style)
+        case .ellipse:
+            return EllipseObject(rect: rect, style: style)
+        case .arrow:
+            return ArrowObject(start: start, end: end, style: style)
+        case .line:
+            return LineObject(start: start, end: end, style: style)
+        case .freehand:
+            return FreehandObject(points: [start, end], style: style)
+        case .pixelate:
+            return PixelateObject(rect: rect, blockSize: 12)
+        case .spotlight:
+            return SpotlightObject(rect: rect, style: style)
+        case .highlighter:
+            var highlight = style
+            highlight.color = .yellow
+            highlight.opacity = 0.35
+            highlight.filled = true
+            highlight.lineWidth = 12
+            return RectangleObject(rect: rect, style: highlight)
+        case .select, .text:
+            return nil
+        }
+    }
+}
+
+/// Inline text is placed and committed identically by the capture overlay and
+/// the editor canvas; only the window-level handling differs at the call site.
+@MainActor
+enum AnnotationInlineText {
+    /// Builds the field shown at `point`, bounded by the visible area.
+    static func makeField(
+        at point: CGPoint,
+        maxX: CGFloat,
+        maxY: CGFloat,
+        pointSize: CGFloat,
+        textColor: NSColor,
+        onCommit: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> AnnotationInlineTextView {
+        let font = NSFont.systemFont(ofSize: pointSize, weight: .medium)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let remainingHeight = max(lineHeight, maxY - point.y)
+        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
+        let width = max(60, min(320, maxX - point.x))
+        let field = AnnotationInlineTextView.make(
+            frame: CGRect(x: point.x, y: point.y, width: width, height: height),
+            font: font,
+            textColor: textColor
+        )
+        field.maxHeight = remainingHeight
+        field.onCommit = onCommit
+        field.onCancel = onCancel
+        field.setAccessibilityIdentifier("annotationTextEditor")
+        return field
+    }
+
+    /// Creates the annotation for committed text, or nil when it is empty.
+    static func makeTextObject(
+        text: String,
+        fieldWidth: CGFloat,
+        pointSize: CGFloat,
+        pixelsPerPoint: CGFloat,
+        origin: CGPoint,
+        style: StrokeStyle
+    ) -> TextObject? {
+        guard !text.isEmpty else { return nil }
+        let fontSize = pointSize * pixelsPerPoint
+        let boxSize =
+            text.contains("\n")
+            ? AnnotationCanvasView.textBoxSize(
+                text: text,
+                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+                maxWidth: fieldWidth * pixelsPerPoint
+            )
+            : nil
+        return TextObject(
+            text: text,
+            origin: origin,
+            boxSize: boxSize,
+            fontSize: fontSize,
+            style: style
+        )
+    }
+}

@@ -537,37 +537,7 @@ final class AnnotationCanvasView: NSView {
         from start: CGPoint,
         to end: CGPoint
     ) -> (any AnnotationObject)? {
-        let rect = CGRect(
-            x: min(start.x, end.x),
-            y: min(start.y, end.y),
-            width: abs(end.x - start.x),
-            height: abs(end.y - start.y)
-        )
-        switch tool {
-        case .rectangle:
-            return RectangleObject(rect: rect, style: currentStyle)
-        case .ellipse:
-            return EllipseObject(rect: rect, style: currentStyle)
-        case .arrow:
-            return ArrowObject(start: start, end: end, style: currentStyle)
-        case .line:
-            return LineObject(start: start, end: end, style: currentStyle)
-        case .freehand:
-            return FreehandObject(points: [start, end], style: currentStyle)
-        case .pixelate:
-            return PixelateObject(rect: rect, blockSize: 12)
-        case .spotlight:
-            return SpotlightObject(rect: rect, style: currentStyle)
-        case .highlighter:
-            var style = currentStyle
-            style.color = .yellow
-            style.opacity = 0.35
-            style.filled = true
-            style.lineWidth = 12
-            return RectangleObject(rect: rect, style: style)
-        case .select, .text:
-            return nil
-        }
+        AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: currentStyle)
     }
 
     /// Shows an editable text field at the clicked spot, in the final style, so
@@ -581,24 +551,19 @@ final class AnnotationCanvasView: NSView {
         guard rect.width > 0, rect.height > 0 else { return }
 
         let displayScale = rect.width / imageSize.width
-        let font = NSFont.systemFont(ofSize: textPointSize, weight: .medium)
         let origin = CGPoint(
             x: rect.minX + point.x * displayScale,
             y: rect.minY + point.y * displayScale
         )
-        let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let remainingHeight = max(lineHeight, rect.maxY - origin.y)
-        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
-        let width = max(60, min(320, rect.maxX - origin.x))
-        let field = AnnotationInlineTextView.make(
-            frame: CGRect(x: origin.x, y: origin.y, width: width, height: height),
-            font: font,
-            textColor: currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity)
+        let field = AnnotationInlineText.makeField(
+            at: origin,
+            maxX: rect.maxX,
+            maxY: rect.maxY,
+            pointSize: textPointSize,
+            textColor: currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity),
+            onCommit: { [weak self] in self?.commitTextEditing() },
+            onCancel: { [weak self] in self?.cancelTextEditing() }
         )
-        field.maxHeight = remainingHeight
-        field.onCommit = { [weak self] in self?.commitTextEditing() }
-        field.onCancel = { [weak self] in self?.cancelTextEditing() }
-        field.setAccessibilityIdentifier("annotationTextEditor")
         addSubview(field)
 
         textEditor = field
@@ -619,25 +584,20 @@ final class AnnotationCanvasView: NSView {
         isFinishingText = false
 
         guard !text.isEmpty else { return }
-        let displayScale = imageSize.width > 0 ? imageRect.width / imageSize.width : 1
-        let fontSize = displayScale > 0 ? textPointSize / displayScale : textPointSize
-        let boxSize =
-            text.contains("\n")
-            ? Self.textBoxSize(
+        let pixelsPerPoint =
+            imageRect.width > 0 && imageSize.width > 0
+            ? imageSize.width / imageRect.width : 1
+        guard
+            let object = AnnotationInlineText.makeTextObject(
                 text: text,
-                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-                maxWidth: viewWidth / max(displayScale, 0.001)
-            )
-            : nil
-        document.addObject(
-            TextObject(
-                text: text,
+                fieldWidth: viewWidth,
+                pointSize: textPointSize,
+                pixelsPerPoint: pixelsPerPoint,
                 origin: origin,
-                boxSize: boxSize,
-                fontSize: fontSize,
                 style: currentStyle
             )
-        )
+        else { return }
+        document.addObject(object)
         onDocumentChanged?()
         needsDisplay = true
     }

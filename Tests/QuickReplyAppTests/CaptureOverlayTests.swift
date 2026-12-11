@@ -975,6 +975,56 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// While a drawing drag is in flight the draft is not in `annotations` yet.
+    /// Return/Esc/L/⌘Z must wait for mouse-up instead of acting on stale state.
+    @Test func overlayShortcutsAreIgnoredWhileDrawingAnAnnotation() {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        var confirmed: CGRect?
+        var cancelled = false
+        var scrolled: CGRect?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+        overlay.onConfirm = { confirmed = $0 }
+        overlay.onCancel = { cancelled = true }
+        overlay.onScrollCapture = { scrolled = $0 }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.rectangle)
+        for (start, end) in [
+            (CGPoint(x: 150, y: 150), CGPoint(x: 250, y: 250)),
+            (CGPoint(x: 260, y: 200), CGPoint(x: 320, y: 280)),
+        ] {
+            overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+            overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay))
+            overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay))
+        }
+        #expect(overlay.annotations.count == 2)
+
+        // Mid-drag: nothing below may observe or mutate the overlay.
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 330, y: 300), in: overlay))
+        overlay.keyDown(with: keyEvent(36))  // Return
+        overlay.keyDown(with: keyEvent(53))  // Esc
+        overlay.keyDown(with: keyEvent(37))  // L
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
+
+        #expect(copied == nil)
+        #expect(confirmed == nil)
+        #expect(!cancelled)
+        #expect(scrolled == nil)
+        #expect(overlay.annotations.count == 2)
+
+        // The drag itself still finishes normally on mouse-up.
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 330, y: 300), in: overlay))
+        #expect(overlay.annotations.count == 3)
+        window.contentView = nil
+    }
+
     // MARK: - Theme
 
     @Test func appThemeMapsToAppKitAppearances() {

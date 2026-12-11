@@ -216,6 +216,10 @@ final class CaptureOverlayView: NSView {
     private static let windowDragThreshold: CGFloat = 3
 
     private var dragMode: DragMode?
+    private var isAnnotating: Bool {
+        if case .annotating = dragMode { return true }
+        return false
+    }
     private var dragStart: CGPoint?
     /// Last pointer position seen by the overlay, so a modifier change can
     /// refresh the hover without waiting for the pointer to move again.
@@ -724,6 +728,9 @@ final class CaptureOverlayView: NSView {
     override func keyDown(with event: NSEvent) {
         // The inline field owns Return/Esc while the user is typing.
         guard !isEditingText else { return super.keyDown(with: event) }
+        // A drawing drag only commits the draft on mouse-up; acting on Return,
+        // Esc, L or ⌘Z now would copy/cancel/undo against an incomplete state.
+        guard !isAnnotating else { return }
         switch CaptureOverlayKey.action(forKeyCode: event.keyCode) {
         case .cancel:
             onCancel?()
@@ -764,6 +771,8 @@ final class CaptureOverlayView: NSView {
     /// ⌘Z while the overlay is key; the inline text field keeps its own undo.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isEditingText else { return super.performKeyEquivalent(with: event) }
+        // Swallow ⌘Z/⇧⌘Z while the draft is still being drawn.
+        guard !isAnnotating else { return true }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.contains(.command),
             event.charactersIgnoringModifiers?.lowercased() == "z"

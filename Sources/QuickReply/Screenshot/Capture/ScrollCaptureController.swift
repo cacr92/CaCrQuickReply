@@ -155,8 +155,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// Test seam; production measures the offset with Vision.
     var verticalOffsetOverride: (@Sendable (CGImage, CGImage, FixedRegions) -> Int?)?
 
-    public var currentMergedImage: CGImage? { stitcher.mergedImage }
-
     public init(config: ScrollCaptureConfig) {
         self.config = config
     }

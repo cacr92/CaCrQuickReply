@@ -47,6 +47,11 @@ enum AnnotationGeometry {
         return hypot(point.x - projection.x, point.y - projection.y)
     }
 
+    /// A stroke straddles the path, so half of it lies outside the rect.
+    static func strokeBounds(_ rect: CGRect, lineWidth: CGFloat, filled: Bool) -> CGRect {
+        filled ? rect : rect.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+    }
+
     /// Maps a point proportionally from one rect to another, for resizing
     /// geometry that is stored as points rather than a rect.
     static func mapPoint(_ point: CGPoint, from old: CGRect, to new: CGRect) -> CGPoint {

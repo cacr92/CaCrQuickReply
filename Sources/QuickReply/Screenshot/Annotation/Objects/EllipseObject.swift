@@ -14,7 +14,7 @@ public final class EllipseObject: AnnotationObject, @unchecked Sendable {
 
     /// A stroke straddles the path, so half of it lies outside `rect`.
     public var bounds: CGRect {
-        style.filled ? rect : rect.insetBy(dx: -style.lineWidth / 2, dy: -style.lineWidth / 2)
+        AnnotationGeometry.strokeBounds(rect, lineWidth: style.lineWidth, filled: style.filled)
     }
 
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {

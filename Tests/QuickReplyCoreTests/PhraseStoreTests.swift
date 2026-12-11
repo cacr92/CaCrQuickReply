@@ -74,6 +74,22 @@ struct PhraseStoreTests {
         #expect(store.phrases.first?.lastUsedAt != nil)
     }
 
+    @Test func touchDoesNotOverflowAnImportedMaxCount() throws {
+        let source = try makeStore()
+        source.addNew(content: "x")
+        var phrase = try #require(source.phrases.first)
+        phrase.useCount = Int.max
+        source.update(phrase)
+        let data = try source.exportJSON()
+
+        let store = try makeStore()
+        try store.importJSON(data)
+        let imported = try #require(store.phrases.first)
+        store.touch(id: imported.id)
+
+        #expect(store.phrases.first?.useCount == Int.max)
+    }
+
     @Test func touchDefersPersistenceUntilFlushed() throws {
         let store = try makeStore()
         let phrase = store.addNew(content: "x")

@@ -299,7 +299,8 @@ public final class PhraseStore: ObservableObject {
     public func touch(id: UUID) {
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         phrases[index].lastUsedAt = Date()
-        phrases[index].useCount += 1
+        // Imported JSON may carry an extreme count; never trap on Int overflow.
+        if phrases[index].useCount < Int.max { phrases[index].useCount += 1 }
         // Usage metadata is not worth blocking the paste path on a full-store
         // encode; it lands with the next debounce flush (or on termination).
         scheduleSave()

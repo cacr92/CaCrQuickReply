@@ -122,20 +122,18 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     init(
         image: CGImage,
         style: StrokeStyle = StrokeStyle(),
+        scale: CGFloat? = nil,
+        screen: NSScreen? = nil,
         onStyleChange: ((StrokeStyle) -> Void)? = nil
     ) {
         canvas = AnnotationCanvasView(sourceImage: image, style: style)
         self.onStyleChange = onStyleChange
 
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let pointSize = NSSize(
-            width: CGFloat(image.width) / scale,
-            height: CGFloat(image.height) / scale
-        )
-        let contentSize = NSSize(
-            width: min(max(pointSize.width, 800), 1280),
-            height: min(max(pointSize.height + 44, 400), 900)
-        )
+        let effectiveScale =
+            scale ?? screen?.backingScaleFactor
+            ?? NSScreen.main?.backingScaleFactor ?? 2
+        let contentSize = Self.editorContentSize(
+            imageWidth: image.width, imageHeight: image.height, scale: effectiveScale)
         window = AnnotationEditorWindow(
             canvas: canvas,
             contentRect: NSRect(origin: .zero, size: contentSize),
@@ -148,7 +146,15 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         window.title = "\(AppInfo.displayName) · 截图标注"
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 800, height: 400)
-        window.center()
+        if let screen {
+            let visible = screen.visibleFrame
+            window.setFrameOrigin(
+                NSPoint(
+                    x: visible.midX - window.frame.width / 2,
+                    y: visible.midY - window.frame.height / 2))
+        } else {
+            window.center()
+        }
         window.delegate = self
 
         canvas.onCopy = { [weak self] in self?.copyToPasteboard() }
@@ -177,6 +183,20 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         window.contentView = container
         // Build the popover up front so its controls exist from the first refresh.
         _ = propertiesPopover
+    }
+
+    /// The image is captured in pixels, so its on-screen size depends on the
+    /// display it came from rather than the current main screen.
+    static func editorContentSize(imageWidth: Int, imageHeight: Int, scale: CGFloat) -> NSSize {
+        let scale = scale > 0 ? scale : 2
+        let pointSize = NSSize(
+            width: CGFloat(imageWidth) / scale,
+            height: CGFloat(imageHeight) / scale
+        )
+        return NSSize(
+            width: min(max(pointSize.width, 800), 1280),
+            height: min(max(pointSize.height + 44, 400), 900)
+        )
     }
 
     func show() {

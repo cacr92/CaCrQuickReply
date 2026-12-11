@@ -7,6 +7,22 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
+    @Test func editorContentSizeUsesTheCapturedDisplayScale() {
+        let retina = AnnotationEditorController.editorContentSize(
+            imageWidth: 1_600, imageHeight: 900, scale: 2)
+        #expect(retina.width == 800)
+        #expect(retina.height == 494)
+
+        let standard = AnnotationEditorController.editorContentSize(
+            imageWidth: 1_600, imageHeight: 900, scale: 1)
+        #expect(standard.width == 1_280)
+        #expect(standard.height == 900)
+
+        let fallback = AnnotationEditorController.editorContentSize(
+            imageWidth: 1_600, imageHeight: 900, scale: 0)
+        #expect(fallback == retina)
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

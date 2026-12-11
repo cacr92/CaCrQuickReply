@@ -46,7 +46,7 @@ final class ScreenshotCoordinator {
             guard let self, let result else { return }
             switch result {
             case .selection(let selection):
-                self.capture(selection) { image in self.showEditor(image: image) }
+                self.capture(selection) { image in self.showEditor(image: image, selection: selection) }
             case .quickCopy(let selection, let objects):
                 self.capture(selection) { image in
                     guard let flattened = Self.flatten(image, objects) else {
@@ -66,7 +66,7 @@ final class ScreenshotCoordinator {
                         self.presentCaptureError(ScreenshotError.encodingFailed)
                         return
                     }
-                    self.showEditor(image: flattened)
+                    self.showEditor(image: flattened, selection: selection)
                 }
             case .scrollCapture(let selection):
                 self.startScrolling(selection: selection)
@@ -173,7 +173,7 @@ final class ScreenshotCoordinator {
                 )
                 return
             }
-            self.showEditor(image: image)
+            self.showEditor(image: image, selection: selection)
             if reachedLimit {
                 self.presentAlert(
                     title: "长图已达上限",
@@ -183,10 +183,13 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func showEditor(image: CGImage) {
+    private func showEditor(image: CGImage, selection: ScreenshotSelection) {
+        let screen = NSScreen.screens.first { $0.displayID == selection.displayID }
         let editor = AnnotationEditorController(
             image: image,
             style: settings.annotationStyle,
+            scale: selection.scale,
+            screen: screen,
             onStyleChange: { [weak self] style in
                 self?.settings.updateAnnotationStyle(style)
             }

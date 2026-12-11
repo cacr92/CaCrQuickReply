@@ -510,6 +510,12 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
+    /// Production enables this so UI-triggered saves encode large attachment
+    /// payloads on the write queue instead of blocking the main thread. Core
+    /// callers keep the synchronous contract, which also makes failures
+    /// immediately visible.
+    public var savesInBackground = false
+
     @discardableResult
     public func save() -> Bool {
         guard !isReadOnly else {
@@ -520,6 +526,11 @@ public final class PhraseStore: ObservableObject {
         // in-flight writes so a stale snapshot cannot land after this one.
         pendingSave?.cancel()
         pendingSave = nil
+        if savesInBackground, Thread.isMainThread {
+            // The completion reports failures through `saveError` on main.
+            writeScheduledSnapshot()
+            return true
+        }
         writeGeneration += 1
         let snapshot = phrases
         let failure = writeQueue.sync { Self.write(snapshot, to: fileURL) }
@@ -531,6 +542,16 @@ public final class PhraseStore: ObservableObject {
         saveError = nil
         createDailyBackupIfNeeded()
         return true
+    }
+
+    /// Awaits every queued write and the main-queue completion it posts, so
+    /// callers observe the final `saveError` / backup state.
+    public func waitForPendingWrites() async {
+        await withCheckedContinuation { continuation in
+            writeQueue.async {
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
     }
 
     private func createDailyBackupIfNeeded() {

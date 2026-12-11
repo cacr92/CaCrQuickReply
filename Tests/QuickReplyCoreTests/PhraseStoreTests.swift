@@ -355,6 +355,41 @@ struct PhraseStoreTests {
         #expect(store.saveError != nil)
     }
 
+    /// Production mode returns before the write; failures surface afterwards
+    /// through `saveError` instead of blocking the main thread.
+    @MainActor
+    @Test func backgroundSaveReportsFailureAfterPendingWritesFinish() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phrase-store-background-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let file = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: file)
+        let store = PhraseStore(fileURL: file)
+        store.savesInBackground = true
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        #expect(store.save())
+        await store.waitForPendingWrites()
+
+        #expect(store.saveError != nil)
+    }
+
+    @MainActor
+    @Test func backgroundSaveWritesTheSnapshotOffMain() async throws {
+        let store = try makeStore()
+        store.savesInBackground = true
+
+        store.addNew(title: "后台保存")
+        await store.waitForPendingWrites()
+
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.map(\.title) == ["后台保存"])
+    }
+
     @Test func dailyBackupFailureCanBeRetried() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("phrase-backup-\(UUID().uuidString)", isDirectory: true)

@@ -189,17 +189,16 @@ final class QuickReplyUITests: XCTestCase {
         if cancel.waitForExistence(timeout: 2) { cancel.click() }
     }
 
-    func testManagerGroupDropdownDeletesGroup() throws {
+    func testManagerSidebarGroupDeletesGroup() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
-        let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
-        XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
-        groupMenu.click()
-        app.menuItems["常用"].click()
+        let groupRow = app.descendants(matching: .any)["sidebarGroup_常用"]
+        XCTAssertTrue(groupRow.waitForExistence(timeout: 3))
+        groupRow.rightClick()
 
-        let delete = app.menuItems["删除分组（保留短语）…"]
+        let delete = app.menuItems["删除分组（保留短语）"]
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
         delete.click()
 

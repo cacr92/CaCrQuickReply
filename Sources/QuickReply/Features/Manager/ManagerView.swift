@@ -66,6 +66,7 @@ struct ManagerView: View {
                     Section("分组") {
                         ForEach(viewModel.groups, id: \.self) { group in
                             sidebarRow(group, icon: "folder", filter: .group(group))
+                                .accessibilityIdentifier("sidebarGroup_\(group)")
                                 .contextMenu {
                                     groupMenu(group)
                                 }
@@ -527,10 +528,6 @@ struct ManagerView: View {
                                     Menu {
                                         Button("使用此分组") {
                                             viewModel.groupBinding.wrappedValue = group
-                                        }
-                                        Divider()
-                                        Button("删除分组（保留短语）…", role: .destructive) {
-                                            confirmDeleteGroup(group)
                                         }
                                     } label: {
                                         if phrase.group == group {

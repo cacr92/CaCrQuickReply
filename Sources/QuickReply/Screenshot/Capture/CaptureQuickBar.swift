@@ -19,11 +19,8 @@ final class CaptureQuickBarModel {
 
         var symbolName: String {
             switch self {
-            case .rectangle: "rectangle"
-            case .arrow: "arrow.up.right"
-            case .text: "textformat"
-            case .pixelate: "square.grid.3x3.fill"
-            case .highlighter: "highlighter"
+            case .rectangle, .arrow, .text, .pixelate, .highlighter:
+                annotationTool?.symbolName ?? ""
             case .undo: "arrow.uturn.backward"
             case .redo: "arrow.uturn.forward"
             case .copy: "doc.on.doc"
@@ -34,11 +31,8 @@ final class CaptureQuickBarModel {
 
         var title: String {
             switch self {
-            case .rectangle: "矩形"
-            case .arrow: "箭头"
-            case .text: "文字"
-            case .pixelate: "马赛克"
-            case .highlighter: "高亮"
+            case .rectangle, .arrow, .text, .pixelate, .highlighter:
+                annotationTool?.displayName ?? ""
             case .undo: "撤销"
             case .redo: "重做"
             case .copy: "复制"

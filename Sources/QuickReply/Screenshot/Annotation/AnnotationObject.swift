@@ -7,6 +7,38 @@ public enum AnnotationTool: String, CaseIterable, Sendable {
     case select, arrow, line, rectangle, ellipse, text, freehand, pixelate, highlighter, spotlight
 }
 
+extension AnnotationTool {
+    var symbolName: String {
+        switch self {
+        case .select: return "cursorarrow"
+        case .rectangle: return "rectangle"
+        case .ellipse: return "circle"
+        case .arrow: return "arrow.up.right"
+        case .line: return "line.diagonal"
+        case .freehand: return "pencil.tip"
+        case .text: return "textformat"
+        case .pixelate: return "square.grid.3x3.fill"
+        case .spotlight: return "flashlight.on.fill"
+        case .highlighter: return "highlighter"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .select: return "选择"
+        case .rectangle: return "矩形"
+        case .ellipse: return "椭圆"
+        case .arrow: return "箭头"
+        case .line: return "直线"
+        case .freehand: return "画笔"
+        case .text: return "文字"
+        case .pixelate: return "马赛克"
+        case .spotlight: return "聚光灯"
+        case .highlighter: return "高亮"
+        }
+    }
+}
+
 public struct ObjectID: Hashable, Sendable {
     public let value: UUID
     public init() { self.value = UUID() }

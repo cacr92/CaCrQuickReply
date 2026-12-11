@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 收敛标注工具元数据的重复实现：标注编辑器工具栏与选区快捷栏各自维护一份「工具 → SF Symbol + 中文名」映射，新增工具或改名时需人工同步两处，且快捷栏只覆盖其中五个工具；现 `AnnotationTool` 提供唯一的 `symbolName`/`displayName`，编辑器按固定的展示顺序映射，快捷栏的绘图项直接读取同一份元数据，非绘图动作仍保留各自图标与文案。新增「编辑器与快捷栏元数据一致」的单元测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 474 条测试）。
 - 消除标注几何的重复实现：`LineObject` 与 `ArrowObject` 的直线命中各自手写了一遍点到线段投影，而 `AnnotationGeometry.distanceToSegment` 已经存在同一公式；`RectangleObject` 与 `EllipseObject` 的 `bounds` 也逐字重复。现在两处命中直接复用 `distanceToSegment`，矩形/椭圆 bounds 统一走新增的 `AnnotationGeometry.strokeBounds`，椭圆仍保留自己的归一化距离判定、填充矩形仍保留包含判定。行为由既有 `AnnotationTypesTests`（线段/箭头命中、矩形边框、椭圆环、填充矩形、bounds）锁定。验证：`./Scripts/check.sh` 全绿（Core 114 + App 473 条测试）。
 - 收敛内联文字编辑的重复状态机：捕获浮层与标注画布各自维护 `textEditor`、编辑原点、`isFinishingText` 以及 begin/commit/cancel 的同一套清理顺序，任何一处修复（例如防重复提交、移除输入框、交还第一响应者）都要人工同步另一处；现新增 `InlineTextEditingSession`，统一持有字段、原点与结束标志，提供 `begin`/`finish`/`setText`，两处只保留各自的像素换算与窗口层级处理，`textEditorField`、`setTextEditingValue` 测试 seam 保持不变。新增“提交一次即移除输入框、重复结束返回 nil”的单元测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 473 条测试）。
 - 收敛短语范围、搜索评分与分组统计的重复实现：Peek 与 Manager 各写一份「全部/收藏/最近/未分组/分组」筛选 switch，搜索评分管道（`compactMap` + `FuzzySearch.score`）重复两处，分组与未分组聚合又在 `PhraseStore.groups`、Peek 计数、Manager 徽标与状态栏 `quickGroups` 各写一遍；现 Core 新增 `PhraseScope`（范围判定）、`PhraseSearch.ranked`（过滤 + 评分）与 `PhraseGroupSnapshot`（一次遍历的分组/收藏/未分组计数），Peek/Manager 只保留各自不同的次级排序规则，`PhraseStore.groups`、侧栏徽标、chips 与状态栏菜单统一使用快照。新增范围判定、快照计数与搜索评分的 Core 测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 473 条测试）。

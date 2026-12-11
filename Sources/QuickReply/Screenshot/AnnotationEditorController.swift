@@ -47,18 +47,13 @@ private final class AnnotationEditorWindow: NSWindow {
 /// Copying renders the annotated image and writes it to the pasteboard.
 @MainActor
 final class AnnotationEditorController: NSObject, NSWindowDelegate {
-    private static let tools: [(tool: AnnotationTool, symbol: String, name: String)] = [
-        (.select, "cursorarrow", "选择"),
-        (.rectangle, "rectangle", "矩形"),
-        (.ellipse, "circle", "椭圆"),
-        (.arrow, "arrow.up.right", "箭头"),
-        (.line, "line.diagonal", "直线"),
-        (.freehand, "pencil.tip", "画笔"),
-        (.text, "textformat", "文字"),
-        (.pixelate, "square.grid.3x3.fill", "马赛克"),
-        (.spotlight, "flashlight.on.fill", "聚光灯"),
-        (.highlighter, "highlighter", "高亮"),
-    ]
+    private static let tools: [(tool: AnnotationTool, symbol: String, name: String)] = {
+        let order: [AnnotationTool] = [
+            .select, .rectangle, .ellipse, .arrow, .line, .freehand, .text, .pixelate,
+            .spotlight, .highlighter,
+        ]
+        return order.map { ($0, $0.symbolName, $0.displayName) }
+    }()
 
     let window: NSWindow
     let canvas: AnnotationCanvasView

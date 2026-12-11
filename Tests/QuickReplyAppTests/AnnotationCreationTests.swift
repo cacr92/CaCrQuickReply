@@ -24,6 +24,17 @@ struct AnnotationCreationTests {
         #expect(AnnotationObjectFactory.make(tool: .text, from: start, to: end, style: style) == nil)
     }
 
+    @Test func toolMetadataIsSharedByTheEditorAndQuickBar() {
+        for tool in AnnotationTool.allCases {
+            #expect(!tool.symbolName.isEmpty)
+            #expect(!tool.displayName.isEmpty)
+        }
+        #expect(AnnotationTool.highlighter.displayName == "高亮")
+        #expect(
+            CaptureQuickBarModel.Tool.rectangle.symbolName == AnnotationTool.rectangle.symbolName)
+        #expect(CaptureQuickBarModel.Tool.text.title == AnnotationTool.text.displayName)
+    }
+
     @Test func factoryNormalizesDragRectAndHighlightStyle() throws {
         let rectangle = try #require(
             AnnotationObjectFactory.make(

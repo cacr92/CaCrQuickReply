@@ -124,6 +124,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     private var alignmentFailures = AlignmentFailureCounter()
     private var captureFailures = CaptureFailureCounter()
+    /// One blind append per stalled episode; repeating it every three frames
+    /// would duplicate a whole screen each time alignment keeps failing.
+    private var rebaseSuppressed = false
     private var lastFailure: ScrollCaptureFailure?
 
     /// A reverse scroll is a deliberate move, not a stalled baseline: rebasing
@@ -252,8 +255,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
             captureFailures.recordSuccess()
 
-            // Skip if identical (user not scrolling)
+            // Skip if identical (user not scrolling). A deliberate pause is
+            // not an alignment failure, so it must not push the next stray
+            // frame into a blind rebase.
             if let shotA, Self.framesLookIdentical(shotA, shotB) {
+                alignmentFailures.recordSuccess()
                 continue
             }
 
@@ -300,6 +306,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
                 alignmentFailures.recordSuccess()
+                rebaseSuppressed = false
                 shotA = shotB
                 frameCount += 1
                 onProgress(
@@ -337,11 +344,15 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// few misses, adopt the newest frame and append its whole scrolling area.
     /// The overlap is unknown, so the result may show a seam, but skipping the
     /// frame instead would silently drop content the user already captured.
+    /// A blind append duplicates the overlap, so at most one is allowed until
+    /// a real alignment succeeds; otherwise continuous fast scrolling appends
+    /// (and duplicates) a whole screen every few frames.
     private func rebaseIfStalled(
         to frame: CGImage,
         regions: FixedRegions,
         heightLimit: Int
     ) -> RebaseOutcome {
+        guard !rebaseSuppressed else { return .waiting }
         guard alignmentFailures.recordFailure() else { return .waiting }
 
         // Keep the detected header/footer: the stitcher accepted its footer once
@@ -364,6 +375,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             return .waiting
         }
         shotA = frame
+        rebaseSuppressed = true
         return .appended
     }
 

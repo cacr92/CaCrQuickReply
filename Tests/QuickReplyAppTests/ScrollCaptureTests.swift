@@ -16,6 +16,15 @@ private actor ScrollCaptureFrameQueue {
     }
 }
 
+private actor CaptureCallCounter {
+    private var value = 0
+
+    func tick() -> Int {
+        value += 1
+        return value
+    }
+}
+
 /// Pixel compositing for scrolling capture: only new rows are appended, the
 /// sticky footer is excluded from the body and added once at the bottom.
 struct ScrollStitcherTests {
@@ -252,6 +261,50 @@ struct ScrollStitcherTests {
         for (row, value) in expected {
             #expect(abs(red(merged, row: row) - CGFloat(value) / 255) < 0.01)
         }
+    }
+
+    /// A rebase is a last-resort recovery. If alignment keeps failing after it,
+    /// appending another whole screen every three frames duplicates content.
+    @Test func repeatedStallsAfterARebaseDoNotAppendWholeScreensAgain() async throws {
+        let positions = [0, 50, 200, 300, 400, 500, 600, 700]
+        let values: [UInt8] = [10, 20, 30, 40, 50, 60, 70, 80]
+        let frames = values.map {
+            TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
+        }
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { [weak controller] in
+            if await calls.tick() == frames.count { controller?.stop() }
+            return await frameQueue.next()
+        }
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.1 == nil)
+        #expect(result.2 == false)
+        let merged = try #require(result.0)
+        // Initial 100 rows + one 50-row stitch + one rebased 100-row screen.
+        // The later stalled frames must not append three more screens.
+        #expect(merged.height == 250)
     }
 
     @Test func pixelBudgetCapsWideCaptures() {

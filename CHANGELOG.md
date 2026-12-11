@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复标注编辑器复制失败时丢失具体原因、只提示「请重试」的问题：`copyAction` 只返回 `Bool`，`ScreenshotService` 抛出的「原剪贴板超过 16 MB，无法安全备份，请先清空剪贴板」等原因被丢弃；现在 `copyAction` 返回 `Result<Void, Error>`，复制失败时弹窗直接显示 `localizedDescription`，用户能知道该先清空剪贴板而不是反复重试。新增失败原因保留的回归测试，`ScreenshotTests` 49 条通过。
 - 修复 `PhraseStore.waitForLoad()` 可能永久挂起的问题：此前先检查 `isLoaded`、再在 continuation 里二次检查后追加 waiter，两步之间若加载在主线程完成，`finishLoading()` 会清空空的 waiter 列表，随后追加的调用方再也收不到唤醒；现在用 `NSLock` 把「检查完成状态 + 入队」与「标记完成 + 取走 waiter」做成原子操作，任意任务并发调用都会立即返回或可靠唤醒。新增完成后立即返回、16 个并发 waiter 全部唤醒两条回归测试，`PhraseStoreTests` 37 条通过。
 - 修复截图标注编辑器被其他窗口遮住后难以找回的问题：应用是 `.accessory` 菜单栏应用，没有 Dock 与 ⌘Tab 条目，编辑器窗口被盖住后只能重新截图或进 Mission Control；现在编辑器打开期间临时切换到 `.regular`（出现 Dock/⌘Tab 入口），关闭时恢复原来的激活策略，应用其余时间仍是纯菜单栏形态。激活策略切换通过可注入 seam 测试，新增「打开设 regular、重复打开不覆盖、关闭恢复」的回归测试，`AnnotationEditorTests` 7 条通过。
 - 优化大文本搜索：短语正文或剪贴板条目可达 1 MB，此前每次按键都会对全文做最多两次大小写不敏感扫描，超大内容下输入会卡顿；现在 `FuzzySearch` 每个字段只做一次扫描（锚定匹配即索引 0 的匹配），并把正文与剪贴板条目的扫描范围限制在前 16K 字符（标题仍全文搜索），普通短语不受影响，超出范围的长文档尾部不再参与匹配。新增正文与剪贴板搜索边界回归测试，`FuzzySearchTests` 13 条、`PeekViewModelTests` 26 条通过。

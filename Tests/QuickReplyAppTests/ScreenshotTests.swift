@@ -524,13 +524,17 @@ struct ScreenshotTests {
         var closed = false
         var reportedFailure = false
         editor.onClose = { closed = true }
-        editor.copyAction = { _ in false }
+        editor.copyAction = { _ in .failure(ScreenshotError.clipboardUnavailable) }
         editor.onCopyFailure = { reportedFailure = true }
 
         editor.copyToPasteboard()
 
         #expect(reportedFailure)
         #expect(!closed, "a failed clipboard write must not close the editor")
+        #expect(
+            AnnotationEditorController.copyFailureMessage(for: ScreenshotError.clipboardUnavailable)
+                .contains("清空剪贴板"),
+            "the alert must keep the actionable reason, not a generic retry hint")
         editor.close()
     }
 

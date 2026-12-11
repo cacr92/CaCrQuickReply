@@ -65,7 +65,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
     /// Seams for the clipboard failure path; tests replace them to avoid a
     /// modal alert while still asserting the editor stays open.
-    var copyAction: (CGImage) -> Bool = { (try? ScreenshotService.copyToPasteboard($0)) != nil }
+    var copyAction: (CGImage) -> Result<Void, Error> = { image in
+        Result { try ScreenshotService.copyToPasteboard(image) }
+    }
     var onCopyFailure: (() -> Void)?
     /// Test seams for the focus hand-back path.
     var frontmostApplication: () -> NSRunningApplication? = {
@@ -207,15 +209,16 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             presentRenderError()
             return
         }
-        guard copyAction(rendered) else {
+        switch copyAction(rendered) {
+        case .success:
+            close()
+        case .failure(let error):
             if let onCopyFailure {
                 onCopyFailure()
             } else {
-                presentCopyError()
+                presentCopyError(error)
             }
-            return
         }
-        close()
     }
 
     func save() {
@@ -654,10 +657,16 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         alert.runModal()
     }
 
-    private func presentCopyError() {
+    /// The specific reason matters: "清空剪贴板后重试" is actionable, while a
+    /// generic "请重试" leaves the user stuck.
+    static func copyFailureMessage(for error: Error) -> String {
+        error.localizedDescription
+    }
+
+    private func presentCopyError(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = "复制失败"
-        alert.informativeText = "无法把截图写入剪贴板，请重试或改用保存。"
+        alert.informativeText = Self.copyFailureMessage(for: error)
         alert.addButton(withTitle: "好")
         alert.runModal()
     }

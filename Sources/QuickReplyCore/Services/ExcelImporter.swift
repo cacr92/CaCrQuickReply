@@ -71,16 +71,27 @@ public enum ExcelImporter {
         }
         guard !paths.isEmpty else { throw ExcelImportError.noWorksheet }
 
-        let sharedStrings = try? file.parseSharedStrings()
-        var foundSheet = false
+        // `parseSharedStrings()` returns nil only when the part is absent; a
+        // decode failure means the workbook is corrupt and rows would be lost.
+        let sharedStrings: SharedStrings?
+        do {
+            sharedStrings = try file.parseSharedStrings()
+        } catch {
+            throw ExcelImportError.unreadable
+        }
+
         for path in paths {
-            guard let worksheet = try? file.parseWorksheet(at: path) else { continue }
-            foundSheet = true
+            let worksheet: Worksheet
+            do {
+                worksheet = try file.parseWorksheet(at: path)
+            } catch {
+                throw ExcelImportError.unreadable
+            }
             if let result = parse(worksheet: worksheet, sharedStrings: sharedStrings) {
                 return result
             }
         }
-        throw foundSheet ? ExcelImportError.empty : ExcelImportError.unreadable
+        throw ExcelImportError.empty
     }
 
     private static func validateArchive(_ archive: Archive, maxUncompressedSize: Int) throws {

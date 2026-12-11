@@ -123,6 +123,54 @@ struct ExcelImporterTests {
         #expect(ExcelImporter.expandedSizeWithinLimit([], limit: -1))
     }
 
+    /// Rebuilds the archive with one entry replaced or added, to simulate a
+    /// corrupt part inside an otherwise valid workbook.
+    private func replacingEntry(_ path: String, in data: Data, with replacement: String) throws -> Data {
+        let source = try Archive(data: data, accessMode: .read)
+        let output = try Archive(data: Data(), accessMode: .create)
+        var replaced = false
+        func write(_ path: String, _ contents: Data) throws {
+            try output.addEntry(
+                with: path,
+                type: .file,
+                uncompressedSize: Int64(contents.count),
+                compressionMethod: .deflate
+            ) { position, size in
+                contents.subdata(in: Int(position)..<(Int(position) + size))
+            }
+        }
+        for entry in source {
+            var contents = Data()
+            if entry.path == path {
+                contents = Data(replacement.utf8)
+                replaced = true
+            } else {
+                _ = try source.extract(entry, consumer: { contents.append($0) })
+            }
+            try write(entry.path, contents)
+        }
+        if !replaced {
+            try write(path, Data(replacement.utf8))
+        }
+        return try #require(output.data)
+    }
+
+    @Test func rejectsCorruptSharedStringsInsteadOfImportingEmptyRows() throws {
+        let data = try replacingEntry(
+            "xl/sharedStrings.xml", in: try fixture("phrases"), with: "this is not xml")
+        #expect(throws: ExcelImportError.unreadable) {
+            try ExcelImporter.parse(data: data)
+        }
+    }
+
+    @Test func corruptWorksheetIsReportedInsteadOfSilentlySkipped() throws {
+        let data = try replacingEntry(
+            "xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: "this is not xml")
+        #expect(throws: ExcelImportError.unreadable) {
+            try ExcelImporter.parse(data: data)
+        }
+    }
+
     @Test func rejectsWorkbookWithoutPhrases() throws {
         #expect(throws: ExcelImportError.empty) {
             try ExcelImporter.parse(data: try fixture("empty"))

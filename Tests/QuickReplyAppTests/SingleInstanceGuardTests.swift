@@ -56,4 +56,30 @@ struct SingleInstanceGuardTests {
                 running: [instance(nil, pid: 20)]
             ) == nil)
     }
+
+    @Test func fileLockRejectsASecondHolderUntilReleased() throws {
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent(".instance.lock")
+        let first: SingleInstanceLock
+        switch SingleInstanceLock.acquire(at: url) {
+        case .acquired(let lock):
+            first = lock
+        case .alreadyRunning, .unavailable:
+            Issue.record("首次获取文件锁失败")
+            return
+        }
+
+        if case .alreadyRunning = SingleInstanceLock.acquire(at: url) {
+        } else {
+            Issue.record("第二个实例应被文件锁拒绝")
+        }
+
+        first.release()
+
+        switch SingleInstanceLock.acquire(at: url) {
+        case .acquired(let second):
+            second.release()
+        case .alreadyRunning, .unavailable:
+            Issue.record("释放后应能重新获取文件锁")
+        }
+    }
 }

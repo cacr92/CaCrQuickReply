@@ -3,13 +3,15 @@ import QuickReplyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
+    private var instanceLock: SingleInstanceLock?
     /// URLs delivered before the coordinator exists (cold launch via scheme).
     private var pendingURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy with the same bundle id would overwrite this one's
-        // whole-file phrase saves; hand over to the instance already running.
-        if yieldToExistingInstance() { return }
+        // whole-file phrase saves; the kernel lock picks one winner even when
+        // both copies launch at the same moment.
+        guard acquireInstanceLock() else { return }
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)
@@ -33,17 +35,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func yieldToExistingInstance() -> Bool {
-        let identifier = Bundle.main.bundleIdentifier
-        let existing = SingleInstanceGuard.otherInstance(
-            bundleIdentifier: identifier,
-            currentPID: ProcessInfo.processInfo.processIdentifier,
-            running: SingleInstanceGuard.runningInstances(bundleIdentifier: identifier)
-        )
-        guard let existing else { return false }
-        existing.application?.activate()
-        NSApp.terminate(nil)
-        return true
+    private func acquireInstanceLock() -> Bool {
+        let lockURL =
+            PhraseStore.defaultFileURL()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".instance.lock")
+        switch SingleInstanceLock.acquire(at: lockURL) {
+        case .acquired(let lock):
+            instanceLock = lock
+            return true
+        case .alreadyRunning:
+            let identifier = Bundle.main.bundleIdentifier
+            let existing = SingleInstanceGuard.otherInstance(
+                bundleIdentifier: identifier,
+                currentPID: ProcessInfo.processInfo.processIdentifier,
+                running: SingleInstanceGuard.runningInstances(bundleIdentifier: identifier)
+            )
+            existing?.application?.activate()
+            NSApp.terminate(nil)
+            return false
+        case .unavailable(let code):
+            // Unwritable support dir: the store itself cannot save either, but
+            // refusing to launch would leave the user with no way to diagnose it.
+            NSLog("SingleInstanceLock unavailable: %d", code)
+            return true
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

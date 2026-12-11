@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 收敛“未分组”与手动排序的重复实现：`PeekViewModel`、`ManagerViewModel`、`ManagerView` 各自用 `($0.group ?? "").trimmingCharacters(...).isEmpty` 判断未分组，`PhraseStore`、`PeekViewModel`、`Coordinator` 又各自复制同一段 `sortOrder`/`createdAt` 比较器；其中 `PeekView`、`ManagerView` 直接用 `(group ?? "").isEmpty`，只含空白的分组会被当成有分组显示空白胶囊，编辑器的分组勾选也会漏判。现在 `PhraseStore` 新增 `isUngrouped(_:)`、`isOrderedBefore(_:_:)` 与 `manualOrdered(_:)`，`sortedPhrases()`、`groups`、搜索浮层与管理页的未分组筛选、状态栏分组菜单、两处视图标签统一改用这些入口；新增未分组判定与排序稳定性的单元测试，全量 95 + 409 条测试通过。
 - 修复长截图 HUD 在第一帧到达前就允许点击「完成」、返回空图或极短图的问题：面板构建时「完成」可立即点击，而捕获控制器在第一帧之前没有任何进度，用户手快会得到一张只有起始画面的长图，且无法区分“还没开始”与“没有内容”；现在「完成」初始禁用，收到第一条进度后才启用，进度标签初始显示「准备中…」而不是「已截取 0 px · 1 帧」，HUD 测试新增禁用状态与初始文案断言，`ScrollCaptureHUDTests` 2 条通过。
 - 补上截图快捷标注栏与标注编辑器的 XCUITest 覆盖：此前快捷栏只测了复制与拖动，标注编辑器只测了开关，矩形/箭头/马赛克/高亮/颜色切换、编辑器工具栏样式控件都没有真实界面路径；现在新增 `testScreenshotQuickBarExercisesEveryToolAndColor`（逐个点击全部工具与 8 个颜色、选中蓝色、画矩形、断言撤销可用、复制并关闭浮层）与 `testScreenshotEditorExposesToolStyleControls`（断言分段控件、颜色井、线宽滑杆，切换箭头工具后关闭）。两条用例已通过 `xcodebuild build-for-testing` 编译，本机执行仍在 automation mode 初始化阶段超时，需在可用图形会话补跑。同时修复第二项修复引入的尾随闭包弃用警告（`copyToPasteboard` 测试改用显式 `write:` 标签），全量单元测试通过。
 - 优化每日首次保存时在主线程同步复制整个 `phrases.json` 造成的一次性卡顿：`applyWriteResult` 与同步 `save()` 成功后都会调用 `createDailyBackupIfNeeded()`，其中 `FileManager.copyItem` 在主线程执行；短语库含多张 32 MB 图片附件时文件可达数百 MB，首次保存当天会出现明显停顿。现在自动备份整体移到已有的串行 `writeQueue`，用 `backupInFlight` 防止同一天重复排队，复制成功后再回主线程记录日期；公开的同步 `createDailyBackup(now:keep:)` 保持原契约供测试与显式调用。`repeatedSavesDoNotScanForBackupEveryTime` 改为等待在途写入后断言，`PhraseStoreTests` 34 条通过。

@@ -323,6 +323,19 @@ struct PhraseStoreTests {
         #expect(store.phrases.first?.group == "工作")
     }
 
+    @Test func ungroupedAndManualOrderRulesAreShared() {
+        #expect(PhraseStore.isUngrouped(nil))
+        #expect(PhraseStore.isUngrouped(" \n "))
+        #expect(!PhraseStore.isUngrouped(" 工作 "))
+
+        // Imported data can reuse a sortOrder; createdAt keeps the order stable.
+        let older = Phrase(title: "older", content: "", sortOrder: 1, createdAt: Date(timeIntervalSince1970: 1))
+        let newer = Phrase(title: "newer", content: "", sortOrder: 1, createdAt: Date(timeIntervalSince1970: 2))
+        let first = Phrase(title: "first", content: "", sortOrder: 0, createdAt: Date(timeIntervalSince1970: 3))
+        #expect(PhraseStore.manualOrdered([newer, older, first]).map(\.title) == ["first", "older", "newer"])
+        #expect(PhraseStore.isOrderedBefore(older, newer))
+    }
+
     @Test func restoreReinsertsDeletedPhraseAtItsIndex() throws {
         let store = try makeStore()
         let a = store.addNew(title: "a")

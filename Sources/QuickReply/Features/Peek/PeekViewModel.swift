@@ -96,9 +96,7 @@ final class PeekViewModel: ObservableObject {
     var groups: [String] { store.groups }
 
     var ungroupedCount: Int {
-        store.phrases.filter {
-            ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }.count
+        store.phrases.filter { PhraseStore.isUngrouped($0.group) }.count
     }
 
     /// Chips in display order: the user's saved order first, then anything new
@@ -200,9 +198,7 @@ final class PeekViewModel: ObservableObject {
         case .recent:
             candidates = store.phrases.filter { $0.lastUsedAt != nil }
         case .ungrouped:
-            candidates = store.phrases.filter {
-                ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
+            candidates = store.phrases.filter { PhraseStore.isUngrouped($0.group) }
         case .group(let group):
             let target = PhraseStore.normalizedGroup(group)
             candidates = store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }
@@ -217,8 +213,7 @@ final class PeekViewModel: ObservableObject {
             let bUsed = b.lastUsedAt ?? .distantPast
             if aUsed != bUsed { return aUsed > bUsed }
             if a.useCount != b.useCount { return a.useCount > b.useCount }
-            if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-            return a.createdAt < b.createdAt
+            return PhraseStore.isOrderedBefore(a, b)
         }
 
         if let query = FuzzySearch.prepare(searchText) {

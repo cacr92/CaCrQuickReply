@@ -96,20 +96,22 @@ public final class PhraseStore: ObservableObject {
     /// (sidebar, editor menu, peek chips, status menu) shows the same list and
     /// an empty group disappears once its last phrase is moved away.
     public var groups: [String] {
-        Array(
-            Set(
-                phrases.compactMap { phrase -> String? in
-                    let group = phrase.group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    return group.isEmpty ? nil : group
-                })
-        ).sorted()
+        Array(Set(phrases.compactMap { Self.normalizedGroup($0.group) })).sorted()
+    }
+
+    /// Manual order; tie-breaks keep the list stable when imported data reuses
+    /// a sortOrder.
+    public static func isOrderedBefore(_ a: Phrase, _ b: Phrase) -> Bool {
+        if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
+        return a.createdAt < b.createdAt
+    }
+
+    public static func manualOrdered(_ phrases: [Phrase]) -> [Phrase] {
+        phrases.sorted(by: isOrderedBefore)
     }
 
     public func sortedPhrases() -> [Phrase] {
-        phrases.sorted { a, b in
-            if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-            return a.createdAt < b.createdAt
-        }
+        Self.manualOrdered(phrases)
     }
 
     public func phrase(id: UUID) -> Phrase? {
@@ -317,6 +319,10 @@ public final class PhraseStore: ObservableObject {
     public static func normalizedGroup(_ group: String?) -> String? {
         let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public static func isUngrouped(_ group: String?) -> Bool {
+        normalizedGroup(group) == nil
     }
 
     /// Remembers the values typed into a phrase's custom-variable form.

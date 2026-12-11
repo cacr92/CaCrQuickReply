@@ -366,7 +366,7 @@ struct PeekView: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityLabel("保留格式")
                 }
-                if let group = phrase.group, !group.isEmpty {
+                if let group = PhraseStore.normalizedGroup(phrase.group) {
                     Text(group)
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 5)

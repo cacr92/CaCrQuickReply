@@ -153,10 +153,7 @@ final class Coordinator: NSObject {
     /// Groups for the status bar's direct-fill menu: same groups and manual
     /// order as the manager sidebar, so no group is missing or phantom there.
     static func quickGroups(for phrases: [Phrase]) -> [QuickPhraseGroup] {
-        let sorted = phrases.sorted { a, b in
-            if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-            return a.createdAt < b.createdAt
-        }
+        let sorted = PhraseStore.manualOrdered(phrases)
         let groupNames = Array(Set(phrases.compactMap { PhraseStore.normalizedGroup($0.group) }))
             .sorted()
         var groups = groupNames.map { group in
@@ -168,7 +165,7 @@ final class Coordinator: NSObject {
                     .map { ($0.displayTitle, $0.id) }
             )
         }
-        let ungrouped = sorted.filter { PhraseStore.normalizedGroup($0.group) == nil }
+        let ungrouped = sorted.filter { PhraseStore.isUngrouped($0.group) }
         if !ungrouped.isEmpty {
             groups.append(
                 QuickPhraseGroup(

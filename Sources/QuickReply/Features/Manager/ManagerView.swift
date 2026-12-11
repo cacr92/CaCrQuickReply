@@ -468,7 +468,7 @@ struct ManagerView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            if let group = phrase.group, !group.isEmpty {
+            if let group = PhraseStore.normalizedGroup(phrase.group) {
                 Text(group)
                     .font(.caption2)
                     .padding(.horizontal, 5)
@@ -517,7 +517,7 @@ struct ManagerView: View {
                                 Button {
                                     viewModel.groupBinding.wrappedValue = ""
                                 } label: {
-                                    if (phrase.group ?? "").isEmpty {
+                                    if PhraseStore.isUngrouped(phrase.group) {
                                         Label("未分组", systemImage: "checkmark")
                                     } else {
                                         Text("未分组")
@@ -530,7 +530,7 @@ struct ManagerView: View {
                                             viewModel.groupBinding.wrappedValue = group
                                         }
                                     } label: {
-                                        if phrase.group == group {
+                                        if PhraseStore.normalizedGroup(phrase.group) == group {
                                             Label(group, systemImage: "checkmark")
                                         } else {
                                             Text(group)
@@ -685,8 +685,7 @@ struct ManagerView: View {
     }
 
     private func groupTitle(_ group: String?) -> String {
-        let trimmed = group?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "未分组" : trimmed
+        PhraseStore.normalizedGroup(group) ?? "未分组"
     }
 
     private func contentEditor(_ phrase: Phrase) -> some View {

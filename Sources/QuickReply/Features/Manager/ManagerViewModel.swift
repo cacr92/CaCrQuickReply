@@ -134,9 +134,7 @@ final class ManagerViewModel: ObservableObject {
         case .favorites:
             result = store.sortedPhrases().filter(\.isFavorite)
         case .ungrouped:
-            result = store.sortedPhrases().filter {
-                ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
+            result = store.sortedPhrases().filter { PhraseStore.isUngrouped($0.group) }
         case .group(let group):
             let target = PhraseStore.normalizedGroup(group)
             result = store.sortedPhrases().filter { PhraseStore.normalizedGroup($0.group) == target }

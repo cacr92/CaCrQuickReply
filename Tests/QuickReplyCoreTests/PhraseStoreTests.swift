@@ -246,6 +246,21 @@ struct PhraseStoreTests {
         #expect(store.recoveryNotice?.contains("phrases.json.corrupt") == true)
     }
 
+    @Test func unreadableFileIsNotTreatedAsCorrupt() throws {
+        // A path that exists but cannot be read (here: a directory) is an I/O
+        // failure; moving it aside and reseeding would destroy recoverable data.
+        let url = try makeTempDirectory().appendingPathComponent("phrases.json")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+
+        let store = PhraseStore(fileURL: url)
+
+        #expect(store.phrases.isEmpty)
+        #expect(store.isReadOnly)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path) == false)
+        #expect(store.saveError?.contains("无法读取") == true)
+    }
+
     @Test func failedCorruptBackupBlocksWritesInsteadOfOverwriting() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("phrase-corrupt-\(UUID().uuidString)", isDirectory: true)

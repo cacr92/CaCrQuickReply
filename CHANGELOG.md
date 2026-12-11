@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复数据文件只是暂时无法读取就被当成损坏、原文件被移走并重建示例数据的问题：`PhraseStore.readSnapshot` 把 `Data(contentsOf:)` 的 I/O 错误与解码错误一起归为 `.unavailable`，权限不足、文件被占用、路径被目录占用等情况会触发 `recoverCorruptFile`，把本可恢复的原文件改名为 `.corrupt` 并写入示例短语；现在区分读取失败与解码失败，只有解码失败才备份重建，读取失败时保持短语为空、进入只读保护、提示检查文件权限并停止写入，原文件原地保留。新增「路径存在但不可读时不改名、不重建、只读保护」的回归测试，全量测试通过。
 - 修复标注文字输入过程中按回车会提前提交标注的问题：`AnnotationInlineTextView` 在 `keyDown` 里直接拦截 Return/Esc，输入法组合期间（拼音/日文候选尚未上屏）按 Return 本应确认候选，却会立刻结束编辑并把半成品文字提交为标注，Esc 则直接取消整段输入；现在存在 marked text 时把按键交还系统输入法，候选上屏后才恢复「Return 提交、Shift+Return 换行、Esc 取消」的行为。新增「输入法组合期间回车不提交」的回归测试，全量 434 条测试通过。
 - 修复标注属性面板的“线型”对矩形、椭圆和自由绘制完全无效的问题：这三个对象渲染时只设置了颜色与线宽，从未应用 `StrokePattern`，用户选择虚线/点线后仍画实线；现在三者与直线一致调用 `pattern.apply`。同时修复实心/双向箭头选择点线后箭杆消失的问题：点线是零长度 dash，实心箭头使用的 butt cap 不绘制零长度段，现在点线改用 round cap 绘制圆点；锥形箭头是纯填充形状，属性面板不再为它启用线型控件。新增“三种对象实线/虚线渲染必须不同”“点线实心箭头箭杆仍有像素”“锥形箭头禁用线型控件”三条回归测试，全量 433 条测试通过。
 - 修复签名初始化脚本在系统自带 LibreSSL 上直接失败、`build.sh` 又静默回退 ad-hoc 的问题：`Scripts/setup-signing.sh` 的 `openssl pkcs12 -export -legacy` 只在 OpenSSL 3 上存在，macOS 自带 LibreSSL 3.3.6 会报 `unknown option '-legacy'`，证书创建随之中断；现在先探测 `-legacy` 支持再决定是否传入，LibreSSL 使用其默认的 RC2/3DES 兼容输出。`build.sh` 不再回退 ad-hoc（该回退会让每次重建的 cdhash 变化、辅助功能授权反复失效），未找到 `QuickReply Self-Signed` 时直接失败并提示先运行签名脚本。已用系统 openssl 实际生成并校验 p12（MAC verified OK），两个脚本 `bash -n` 通过；本机证书已存在，脚本幂等分支已运行确认。

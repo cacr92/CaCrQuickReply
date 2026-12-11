@@ -520,16 +520,24 @@ public final class PhraseStore: ObservableObject {
     private enum LoadOutcome {
         case missing
         case phrases([Phrase])
-        case unavailable
+        case corrupt
+        // Unreadable is not the same as corrupt: the file may be recoverable,
+        // so it must never be moved aside and reseeded over.
+        case readFailed(String)
     }
 
     private static func readSnapshot(at url: URL) -> LoadOutcome {
         guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
+        let data: Data
         do {
-            let data = try Data(contentsOf: url)
+            data = try Data(contentsOf: url)
+        } catch {
+            return .readFailed(error.localizedDescription)
+        }
+        do {
             return .phrases(try decoder.decode([Phrase].self, from: data))
         } catch {
-            return .unavailable
+            return .corrupt
         }
     }
 
@@ -554,8 +562,13 @@ public final class PhraseStore: ObservableObject {
             seed()
         case .phrases(let loaded):
             phrases = loaded
-        case .unavailable:
+        case .corrupt:
             recoverCorruptFile()
+        case .readFailed(let message):
+            isReadOnly = true
+            saveError = "数据文件无法读取：\(message)"
+            recoveryNotice =
+                "数据文件无法读取，为保护数据已停止写入，请检查文件权限或占用情况后重启应用。"
         }
     }
 

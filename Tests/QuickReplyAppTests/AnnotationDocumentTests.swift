@@ -215,6 +215,19 @@ struct AnnotationObjectTests {
         #expect(freehand.bounds.contains(CGPoint(x: 30, y: 20)))
     }
 
+    /// The object is seeded with the mouse-down point; the live draft must
+    /// draw the segment from there to the first drag sample.
+    @Test func freehandDraftStartsAtTheDragOrigin() throws {
+        let start = CGPoint(x: 0, y: 0)
+        let freehand = FreehandObject(points: [start, start], style: StrokeStyle(lineWidth: 2))
+        freehand.addPoint(CGPoint(x: 40, y: 0))
+        let draft = try #require(freehand.draftPath)
+        let stroked = draft.copy(
+            strokingWithWidth: 2, lineCap: .round, lineJoin: .round, miterLimit: 0)
+        #expect(stroked.contains(CGPoint(x: 20, y: 0)))
+        #expect(freehand.bounds.contains(start))
+    }
+
     @Test func freehandAccumulatesPoints() {
         let freehand = FreehandObject(
             points: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10)],

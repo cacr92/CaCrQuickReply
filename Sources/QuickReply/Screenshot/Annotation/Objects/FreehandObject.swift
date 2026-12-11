@@ -39,9 +39,25 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         if let path = _draftPath {
             path.addLine(to: point)
         } else {
+            // The object is seeded with the mouse-down point, so the draft has
+            // to start there or the first drag segment is never drawn.
             let path = CGMutablePath()
-            path.move(to: point)
+            if let previous = points.dropLast().last {
+                path.move(to: previous)
+                path.addLine(to: point)
+            } else {
+                path.move(to: point)
+            }
             _draftPath = path
+        }
+        if _draftBounds == nil {
+            for seeded in points.dropLast() {
+                let rect = CGRect(
+                    x: seeded.x - style.lineWidth, y: seeded.y - style.lineWidth,
+                    width: style.lineWidth * 2, height: style.lineWidth * 2
+                )
+                _draftBounds = _draftBounds.map { $0.union(rect) } ?? rect
+            }
         }
         let pointRect = CGRect(
             x: point.x - style.lineWidth, y: point.y - style.lineWidth,
@@ -53,6 +69,9 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
 
     /// Exposed for tests: true between the first drag point and commit.
     var isDrawing: Bool { _draftPath != nil }
+
+    /// Exposed for tests: the cheap drag path built so far.
+    var draftPath: CGPath? { _draftPath }
 
     /// Switches from the cheap drag path to the final smoothed path.
     public func finishDrawing() {

@@ -5,6 +5,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy with the same bundle id would overwrite this one's
+        // whole-file phrase saves; hand over to the instance already running.
+        if yieldToExistingInstance() { return }
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)
@@ -22,6 +25,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSUpdateDynamicServices()
             }
         }
+    }
+
+    private func yieldToExistingInstance() -> Bool {
+        let identifier = Bundle.main.bundleIdentifier
+        let existing = SingleInstanceGuard.otherInstance(
+            bundleIdentifier: identifier,
+            currentPID: ProcessInfo.processInfo.processIdentifier,
+            running: SingleInstanceGuard.runningInstances(bundleIdentifier: identifier)
+        )
+        guard let existing else { return false }
+        existing.application?.activate()
+        NSApp.terminate(nil)
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

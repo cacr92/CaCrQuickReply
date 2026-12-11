@@ -439,6 +439,27 @@ struct ScreenshotTests {
         window.contentView = nil
     }
 
+    @Test func nudgeKeyRepeatRecordsOnlyOneUndoStep() throws {
+        let (canvas, window) = makeCanvasWindow()
+        let rectangle = RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 30))
+        canvas.document.addObject(rectangle)
+        let depth = canvas.document.undoDepth
+        let start = rectangle.rect
+
+        canvas.keyDown(with: keyEvent(window, characters: "\u{F701}", keyCode: 125))
+        for _ in 0..<4 {
+            canvas.keyDown(
+                with: keyEvent(window, characters: "\u{F701}", keyCode: 125, isARepeat: true))
+        }
+
+        #expect(rectangle.rect.minY == start.minY + 5)
+        #expect(canvas.document.undoDepth == depth + 1)
+        canvas.document.undo()
+        let restored = try #require(canvas.document.objects.first as? RectangleObject)
+        #expect(restored.rect == start)
+        window.contentView = nil
+    }
+
     /// The click that finishes a label must not immediately start the next one.
     @Test func canvasClickFinishingTextDoesNotOpenAnotherEditor() throws {
         let (canvas, window) = makeCanvasWindow()
@@ -1025,7 +1046,8 @@ struct ScreenshotTests {
         _ window: NSWindow?,
         characters: String,
         keyCode: UInt16,
-        modifiers: NSEvent.ModifierFlags = []
+        modifiers: NSEvent.ModifierFlags = [],
+        isARepeat: Bool = false
     ) -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown,
@@ -1036,7 +1058,7 @@ struct ScreenshotTests {
             context: nil,
             characters: characters,
             charactersIgnoringModifiers: characters,
-            isARepeat: false,
+            isARepeat: isARepeat,
             keyCode: keyCode
         )!
     }

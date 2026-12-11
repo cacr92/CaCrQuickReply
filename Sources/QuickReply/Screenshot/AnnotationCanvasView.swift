@@ -469,7 +469,11 @@ final class AnnotationCanvasView: NSView {
             }
             if let delta {
                 let old = selected.bounds
-                document.beginDrag()
+                // Key repeat moves the object many times; one snapshot per
+                // burst keeps a single undo from stepping back only 1 px.
+                if !event.isARepeat {
+                    document.beginDrag()
+                }
                 document.moveObject(id: selected.id, by: delta)
                 onDocumentChanged?()
                 repaint(image: old.union(selected.bounds))

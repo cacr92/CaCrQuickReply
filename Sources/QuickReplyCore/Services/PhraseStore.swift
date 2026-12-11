@@ -439,10 +439,20 @@ public final class PhraseStore: ObservableObject {
         return ImportSummary(added: additions.count, skipped: skipped)
     }
 
-    private static func identityKey(_ phrase: Phrase) -> String {
-        let title = phrase.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let group = Self.normalizedGroup(phrase.group) ?? ""
-        return "\(title)\u{1F}\(phrase.content)\u{1F}\(group)"
+    /// A struct keeps the fields apart; joining them with a delimiter lets
+    /// content that contains the delimiter produce a colliding key.
+    private struct IdentityKey: Hashable {
+        let title: String
+        let content: String
+        let group: String
+    }
+
+    private static func identityKey(_ phrase: Phrase) -> IdentityKey {
+        IdentityKey(
+            title: phrase.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            content: phrase.content,
+            group: Self.normalizedGroup(phrase.group) ?? ""
+        )
     }
 
     // MARK: - Persistence

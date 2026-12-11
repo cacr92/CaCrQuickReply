@@ -67,6 +67,23 @@ struct PhraseStoreTests {
         #expect(store.phrases.count == 3)
     }
 
+    /// The dedup key must keep fields apart even when their text contains the
+    /// separator a joined key would use (U+001F appears in pasted text).
+    @Test func importUniqueKeepsFieldsContainingTheUnitSeparatorApart() throws {
+        let store = try makeStore()
+        let separator = "\u{1F}"
+
+        let summary = store.importUnique([
+            Phrase(title: "a\(separator)b", content: "c"),
+            Phrase(title: "a", content: "b\(separator)c"),
+            Phrase(title: "a\(separator)b", content: "c"),
+        ])
+
+        #expect(summary.added == 2)
+        #expect(summary.skipped == 1)
+        #expect(store.phrases.count == 2)
+    }
+
     @Test func touchUpdatesUsage() throws {
         let store = try makeStore()
         let phrase = store.addNew(content: "x")

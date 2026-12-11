@@ -4,7 +4,7 @@ import AppKit
 /// frames in the background and hands back the merged image on 完成.
 @MainActor
 final class ScrollCaptureHUDController {
-    private var panel: NSPanel?
+    private(set) var panel: NSPanel?
     private var scrollController: ScrollCaptureController?
     /// Third parameter is true when the user cancelled, so the caller can tell
     /// a deliberate cancel from a failed capture; the fourth reports that the
@@ -84,7 +84,9 @@ final class ScrollCaptureHUDController {
         }
     }
 
-    private func buildPanel(selection: ScreenshotSelection) {
+    private(set) var doneButton: NSButton?
+
+    func buildPanel(selection: ScreenshotSelection) {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 148),
             styleMask: [.titled, .nonactivatingPanel],
@@ -94,6 +96,9 @@ final class ScrollCaptureHUDController {
         panel.title = "长截图"
         panel.level = .floating
         panel.isFloatingPanel = true
+        // The user keeps scrolling in the target app while the HUD is up; a key
+        // HUD would take those keystrokes and stop the page from scrolling.
+        panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
@@ -128,7 +133,7 @@ final class ScrollCaptureHUDController {
             NSButton(title: "取消", target: self, action: #selector(cancelTapped))
         )
         let done = NSButton(title: "完成", target: self, action: #selector(doneTapped))
-        done.keyEquivalent = "\r"
+        doneButton = done
         buttons.addArrangedSubview(done)
         buttons.translatesAutoresizingMaskIntoConstraints = false
         buttons.widthAnchor.constraint(equalToConstant: 348).isActive = true
@@ -142,9 +147,9 @@ final class ScrollCaptureHUDController {
                 y: visible.maxY - panel.frame.height - 24
             )
         )
-        // The nonactivating panel must be key for the Return shortcut to fire;
-        // this does not activate the app or take focus from the target window.
-        panel.makeKeyAndOrderFront(nil)
+        // Show without key status: the target window must keep receiving scroll
+        // events. There is no Return shortcut, so key is never needed.
+        panel.orderFrontRegardless()
         self.panel = panel
     }
 

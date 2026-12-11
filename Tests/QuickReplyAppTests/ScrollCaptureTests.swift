@@ -28,17 +28,13 @@ private actor CaptureCallCounter {
 /// Pixel compositing for scrolling capture: only new rows are appended, the
 /// sticky footer is excluded from the body and added once at the bottom.
 struct ScrollStitcherTests {
-    /// The app relies on manual mode (no simulated scrolling, no
-    /// Accessibility permission) and a generous height cap.
-    @Test func defaultConfigUsesManualModeAndHeightCap() {
+    /// Scrolling is always user-driven (no simulated scrolling, no
+    /// Accessibility permission), so only the height cap is configurable.
+    @Test func defaultConfigUsesHeightCap() {
         let config = ScrollCaptureConfig(
             captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
             displayID: 1
         )
-        guard case .manual = config.mode else {
-            Issue.record("scrolling capture must default to manual mode")
-            return
-        }
         #expect(config.maxHeight == 30_000)
         #expect(config.maxPixelCount == 48_000_000)
     }

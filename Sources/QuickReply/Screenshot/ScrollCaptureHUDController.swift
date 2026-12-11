@@ -25,7 +25,6 @@ final class ScrollCaptureHUDController {
         let config = ScrollCaptureConfig(
             captureRect: selection.rect,
             displayID: selection.displayID,
-            mode: .manual,
             maxHeight: 30_000
         )
         let controller = ScrollCaptureController(config: config)

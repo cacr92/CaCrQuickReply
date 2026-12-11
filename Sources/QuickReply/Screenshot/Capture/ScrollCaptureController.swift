@@ -7,7 +7,6 @@ import Vision
 public struct ScrollCaptureConfig: Sendable {
     public let captureRect: CGRect
     public let displayID: CGDirectDisplayID
-    public let mode: ScrollMode
     public let maxHeight: Int
     /// Upper bound on merged RGBA pixels. A 6K-wide capture at 30k rows would
     /// otherwise need >700 MB for the body and as much again to composite it.
@@ -16,21 +15,14 @@ public struct ScrollCaptureConfig: Sendable {
     public init(
         captureRect: CGRect,
         displayID: CGDirectDisplayID,
-        mode: ScrollMode = .manual,
         maxHeight: Int = 30_000,
         maxPixelCount: Int = 48_000_000
     ) {
         self.captureRect = captureRect
         self.displayID = displayID
-        self.mode = mode
         self.maxHeight = maxHeight
         self.maxPixelCount = maxPixelCount
     }
-}
-
-public enum ScrollMode: Sendable {
-    case auto
-    case manual
 }
 
 public struct ScrollCaptureProgress: Sendable {

@@ -248,6 +248,10 @@ final class CaptureOverlayView: NSView {
     private var redoAnnotations: [any AnnotationObject] = []
     /// Region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
+    /// In-flight accessibility hover lookup; tests await it, and stale answers
+    /// are dropped by the generation check.
+    private(set) var hoverLookupTask: Task<Void, Never>?
+    private var hoverGeneration = 0
 
     /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
     private var textEditor: AnnotationInlineTextView?
@@ -486,9 +490,31 @@ final class CaptureOverlayView: NSView {
 
         // Hold Option to keep the whole window, e.g. when the accessibility
         // tree only exposes tiny pieces of the content being captured.
-        let cgRect = regionLookup.region(
-            at: cgPoint, in: window, forceWindow: forceWindow, provider: regionProvider)
+        if let cgRect = regionLookup.cachedRegion(
+            at: cgPoint, in: window, forceWindow: forceWindow)
+        {
+            applyHover(cgRect)
+            return
+        }
 
+        // AX hit testing is a cross-process round trip that can take tens of
+        // milliseconds; running it here would stall mouse-moved handling.
+        hoverGeneration += 1
+        let generation = hoverGeneration
+        let provider = regionProvider
+        hoverLookupTask?.cancel()
+        hoverLookupTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let result = provider.region(at: cgPoint, in: window)
+            await MainActor.run { [weak self] in
+                guard let self, self.hoverGeneration == generation,
+                    self.dragMode == nil, self.selection.isEmpty
+                else { return }
+                self.applyHover(self.regionLookup.record(result, at: cgPoint, in: window))
+            }
+        }
+    }
+
+    private func applyHover(_ cgRect: CGRect) {
         let rect = WindowDetector.clippedLocalRect(
             cgRect: cgRect, screenFrame: screenFrame, bounds: bounds)
         if rect != hoverRect {
@@ -498,6 +524,9 @@ final class CaptureOverlayView: NSView {
     }
 
     private func clearHover() {
+        hoverGeneration += 1
+        hoverLookupTask?.cancel()
+        hoverLookupTask = nil
         guard hoverRect != nil else { return }
         hoverRect = nil
         repaintHover()

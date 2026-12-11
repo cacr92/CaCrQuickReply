@@ -14,7 +14,7 @@ enum WindowRegionResult: Equatable {
 /// Resolves the region under the pointer inside a hovered window, so hovering
 /// offers the pane, list or control being pointed at instead of always the
 /// whole window.
-protocol WindowRegionProviding {
+protocol WindowRegionProviding: Sendable {
     func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult
 }
 
@@ -34,6 +34,16 @@ struct WindowRegionLookup {
         forceWindow: Bool,
         provider: any WindowRegionProviding
     ) -> CGRect {
+        if let cached = cachedRegion(at: point, in: window, forceWindow: forceWindow) {
+            return cached
+        }
+        return record(provider.region(at: point, in: window), at: point, in: window)
+    }
+
+    /// Answers that need no accessibility round trip: the forced whole window,
+    /// a recent answer nearby, or a window already known to be unavailable.
+    /// Returns nil when the caller must query the provider.
+    func cachedRegion(at point: CGPoint, in window: DetectedWindow, forceWindow: Bool) -> CGRect? {
         guard !forceWindow else { return window.frame }
         if let last = lastQuery, last.windowID == window.id,
             hypot(point.x - last.point.x, point.y - last.point.y) < Self.minimumQueryDistance
@@ -41,8 +51,16 @@ struct WindowRegionLookup {
             return last.rect
         }
         guard !unavailableWindowIDs.contains(window.id) else { return window.frame }
+        return nil
+    }
+
+    /// Stores an answer that arrived asynchronously (the AX round trip runs off
+    /// the main thread) and maps it to the region to highlight.
+    mutating func record(
+        _ result: WindowRegionResult, at point: CGPoint, in window: DetectedWindow
+    ) -> CGRect {
         let rect: CGRect
-        switch provider.region(at: point, in: window) {
+        switch result {
         case .region(let region):
             rect = region
         case .noElement:

@@ -784,7 +784,7 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func clickingASuggestedWindowSelectsItAndShowsTheQuickBar() throws {
+    @Test func clickingASuggestedWindowSelectsItAndShowsTheQuickBar() async throws {
         let (window, overlay) = makeOverlay()
         var confirmed: CGRect?
         var copied: (CGRect, [any AnnotationObject])?
@@ -803,6 +803,7 @@ struct CaptureOverlayTests {
         ]
         let point = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
+        await overlay.hoverLookupTask?.value
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
@@ -818,7 +819,7 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func suggestedWindowSurvivesSmallPointerJitter() throws {
+    @Test func suggestedWindowSurvivesSmallPointerJitter() async throws {
         let (window, overlay) = makeOverlay()
         var copied: (CGRect, [any AnnotationObject])?
         overlay.onQuickCopy = { copied = ($0, $1) }
@@ -834,6 +835,7 @@ struct CaptureOverlayTests {
         ]
         let start = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: start, in: overlay))
+        await overlay.hoverLookupTask?.value
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
         // A 1-2 pt hand tremor must not replace the suggested window with a
         // tiny free selection.
@@ -850,7 +852,7 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func hoveringSuggestsTheSubregionUnderThePointer() throws {
+    @Test func hoveringSuggestsTheSubregionUnderThePointer() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
         let provider = RegionProviderStub(result: .region(subregion))
@@ -869,6 +871,7 @@ struct CaptureOverlayTests {
         ]
         let point = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
+        await overlay.hoverLookupTask?.value
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
@@ -878,6 +881,26 @@ struct CaptureOverlayTests {
         #expect(
             copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame),
             "the hovered element region, not the whole window, should be captured")
+        window.contentView = nil
+    }
+
+    /// The AX hit test is a cross-process round trip; running it during
+    /// mouseMoved stalls the overlay, so it must happen off the main thread.
+    @Test func hoverLookupRunsOffTheMainThread() async {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let provider = ThreadRecordingRegionProvider(
+            result: .region(CGRect(x: 100, y: 100, width: 300, height: 200)))
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        overlay.detectedWindows = [
+            DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
+        ]
+
+        overlay.mouseMoved(
+            with: mouseEvent(.mouseMoved, at: CGPoint(x: 300, y: 300), in: overlay))
+        await overlay.hoverLookupTask?.value
+
+        #expect(provider.wasCalled, "the lookup must still run")
+        #expect(!provider.calledOnMainThread, "the accessibility lookup must not block the main thread")
         window.contentView = nil
     }
 
@@ -904,7 +927,7 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func releasingOptionReturnsToTheSubregion() throws {
+    @Test func releasingOptionReturnsToTheSubregion() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
         let provider = RegionProviderStub(result: .region(subregion))
@@ -921,6 +944,7 @@ struct CaptureOverlayTests {
         // The pointer stays put; toggling the modifier must refresh the hover.
         overlay.flagsChanged(
             with: flagsEvent(modifierFlags: [], in: overlay))
+        await overlay.hoverLookupTask?.value
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
@@ -1237,7 +1261,7 @@ struct CaptureOverlayTests {
 
 /// Test double for the accessibility lookup; tests must never touch the real
 /// AX tree, which depends on the machine's accessibility grant.
-private final class RegionProviderStub: WindowRegionProviding {
+private final class RegionProviderStub: WindowRegionProviding, @unchecked Sendable {
     var result: WindowRegionResult
     private(set) var calls = 0
 
@@ -1247,6 +1271,29 @@ private final class RegionProviderStub: WindowRegionProviding {
 
     func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
         calls += 1
+        return result
+    }
+}
+
+/// Records which thread the accessibility lookup ran on.
+private final class ThreadRecordingRegionProvider: WindowRegionProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var called = false
+    private var onMain = false
+    private let result: WindowRegionResult
+
+    init(result: WindowRegionResult) {
+        self.result = result
+    }
+
+    var wasCalled: Bool { lock.withLock { called } }
+    var calledOnMainThread: Bool { lock.withLock { onMain } }
+
+    func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
+        lock.withLock {
+            called = true
+            onMain = Thread.isMainThread
+        }
         return result
     }
 }

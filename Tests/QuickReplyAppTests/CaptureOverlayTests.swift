@@ -439,6 +439,30 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The overlay normally sits at .screenSaver; while typing, that level hides
+    /// the IME candidate window, so it must drop below it and restore afterwards.
+    @Test func inlineTextEditingTemporarilyLowersTheOverlayLevel() {
+        let (window, overlay) = makeOverlay()
+        window.level = .screenSaver
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        #expect(window.level == .statusBar)
+        overlay.setTextEditingValue("标注")
+        overlay.commitTextEditing()
+        #expect(window.level == .screenSaver)
+
+        // The cancel path must restore the level too.
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        #expect(window.level == .statusBar)
+        overlay.cancelTextEditing()
+        #expect(window.level == .screenSaver)
+        window.contentView = nil
+    }
+
     // MARK: - Quick bar view
 
     @Test func quickBarRendersOffscreenAndFitsItsButtons() {

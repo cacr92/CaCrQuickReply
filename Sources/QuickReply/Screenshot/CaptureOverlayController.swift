@@ -133,6 +133,11 @@ final class CaptureOverlayController {
     }
 
     private func close() {
+        // Restore any window level lowered for inline text editing; the view is
+        // discarded next, so leaving it at .statusBar would leak into nothing.
+        for view in views {
+            view.cancelTextEditing()
+        }
         for window in windows {
             window.orderOut(nil)
             window.contentView = nil
@@ -227,6 +232,10 @@ final class CaptureOverlayView: NSView {
     private var textEditor: NSTextField?
     private var textEditorViewOrigin: CGPoint = .zero
     private var isFinishingText = false
+    /// The overlay normally sits at `.screenSaver` so it covers the menu bar and
+    /// Dock. Input-method candidate windows live near level 101, so the overlay
+    /// would hide them while typing; lower it only for the duration of editing.
+    private var levelBeforeTextEditing: NSWindow.Level?
 
     var isEditingText: Bool { textEditor != nil }
     /// Test seam: the inline field, so tests can type and commit without events.
@@ -785,6 +794,12 @@ final class CaptureOverlayView: NSView {
     func beginTextEditing(at point: CGPoint) {
         commitTextEditing()
         guard selection.width >= 8, selection.height >= 8 else { return }
+        // .statusBar (25) is below the IME candidate window (~101) but still
+        // above the Dock (20) and menu bar (24), so the overlay keeps covering them.
+        if let window, levelBeforeTextEditing == nil {
+            levelBeforeTextEditing = window.level
+            window.level = .statusBar
+        }
 
         // The annotation is stored in image pixels; the inline field lives in
         // view points, one `scale`-th of a pixel per point.
@@ -819,6 +834,7 @@ final class CaptureOverlayView: NSView {
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
         isFinishingText = false
+        restoreWindowLevelAfterTextEditing()
 
         guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
         annotations.append(
@@ -841,6 +857,13 @@ final class CaptureOverlayView: NSView {
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
         isFinishingText = false
+        restoreWindowLevelAfterTextEditing()
+    }
+
+    private func restoreWindowLevelAfterTextEditing() {
+        guard let window, let level = levelBeforeTextEditing else { return }
+        window.level = level
+        levelBeforeTextEditing = nil
     }
 
     /// Test seam: types into the inline field, as the field editor would.

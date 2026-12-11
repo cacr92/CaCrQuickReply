@@ -125,6 +125,35 @@ struct CaptureOverlayTests {
         #expect(provider.calls == 2)
     }
 
+    /// AX answers are synchronous; a tiny mouse move must reuse the last one
+    /// instead of round-tripping on every mouse-moved event.
+    @Test func regionLookupReusesTheAnswerUntilThePointerMovesFarEnough() {
+        let window = DetectedWindow(
+            id: 6,
+            frame: CGRect(x: 100, y: 50, width: 600, height: 400),
+            title: nil,
+            appName: nil,
+            ownerPID: 9
+        )
+        let subregion = CGRect(x: 150, y: 100, width: 200, height: 150)
+        let provider = RegionProviderStub(result: .region(subregion))
+        var lookup = WindowRegionLookup()
+
+        #expect(
+            lookup.region(
+                at: CGPoint(x: 200, y: 200), in: window, forceWindow: false, provider: provider)
+                == subregion)
+        #expect(
+            lookup.region(
+                at: CGPoint(x: 201, y: 201), in: window, forceWindow: false, provider: provider)
+                == subregion)
+        #expect(provider.calls == 1, "a move smaller than the threshold reuses the last answer")
+
+        _ = lookup.region(
+            at: CGPoint(x: 220, y: 200), in: window, forceWindow: false, provider: provider)
+        #expect(provider.calls == 2)
+    }
+
     @Test func unavailableRegionLookupCachesTheWholeWindowFallback() {
         let window = DetectedWindow(
             id: 5,

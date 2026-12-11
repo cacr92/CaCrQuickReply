@@ -21,7 +21,12 @@ protocol WindowRegionProviding {
 /// Decides between the region under the pointer and the whole window, and
 /// remembers only confirmed unavailable cases until this overlay closes.
 struct WindowRegionLookup {
+    /// AX hit testing is a synchronous cross-process round trip; mouse-moved
+    /// events arrive far faster than the answer can plausibly change.
+    static let minimumQueryDistance: CGFloat = 4
+
     private var unavailableWindowIDs: Set<CGWindowID> = []
+    private var lastQuery: (windowID: CGWindowID, point: CGPoint, rect: CGRect)?
 
     mutating func region(
         at point: CGPoint,
@@ -29,18 +34,25 @@ struct WindowRegionLookup {
         forceWindow: Bool,
         provider: any WindowRegionProviding
     ) -> CGRect {
-        guard !forceWindow, !unavailableWindowIDs.contains(window.id) else {
-            return window.frame
+        guard !forceWindow else { return window.frame }
+        if let last = lastQuery, last.windowID == window.id,
+            hypot(point.x - last.point.x, point.y - last.point.y) < Self.minimumQueryDistance
+        {
+            return last.rect
         }
+        guard !unavailableWindowIDs.contains(window.id) else { return window.frame }
+        let rect: CGRect
         switch provider.region(at: point, in: window) {
         case .region(let region):
-            return region
+            rect = region
         case .noElement:
-            return window.frame
+            rect = window.frame
         case .unavailable:
             unavailableWindowIDs.insert(window.id)
-            return window.frame
+            rect = window.frame
         }
+        lastQuery = (window.id, point, rect)
+        return rect
     }
 }
 

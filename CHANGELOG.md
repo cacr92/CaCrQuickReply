@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复发布工作流下载 Sparkle 工具包后不校验完整性、直接执行其中 `generate_appcast` 的问题：下载地址固定为 Sparkle 2.10.1 的 SPM zip，现在新增 `SPARKLE_TOOLS_SHA256`（从 GitHub Release 资产摘要核对，并本地下载实算确认），解压前用 `shasum -a 256 -c` 校验，校验失败即中止，避免被替换的工具包接触签名私钥与发布产物。
 - 收敛发布工作流的最小权限：`.github/workflows/release.yml` 原先在顶层给 `contents: write`，连只做版本比较、`gh release view` 读取的 `check` 任务也拿到写权限；现在顶层改为 `contents: read`，只有真正创建 release 并上传产物的 `release` 任务单独声明 `contents: write`，YAML 校验通过。
 - 清理长截图控制器中没有调用方、也没有同步保护的 `currentMergedImage` 公开属性：它只在捕获线程写入的 `ScrollStitcher` 上直接读 `mergedImage`，任何外部读取都会与捕获循环并发访问同一拼接状态；仓库内无任何使用点，删除后行为不变，构建与长截图相关 33 条测试通过。
 - 优化长截图每 150ms 对前后两帧整帧取 `dataProvider.data` 并 `memcmp` 的未滚动检测：两次整帧数据拷贝加全量字节比较在 4K 选区下每秒重复多次，占用后台捕获线程带宽；新增 `framesLookIdentical`，在尺寸一致的前提下只比较均匀分布的 16 行（滚动会改变几乎所有行），并集中校验数据指针与行长，去掉原先的强制解包；保留“完全相同才跳过”的循环语义；新增相同帧、改动帧、尺寸不同三条回归断言，长截图相关 33 条测试与 HUD 完成打开编辑器的 XCUITest 通过。

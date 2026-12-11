@@ -234,6 +234,7 @@ final class AnnotationCanvasView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         if let draft, isMeaningful(draft) {
+            (draft as? FreehandObject)?.finishDrawing()
             document.addObject(draft)
             onDocumentChanged?()
             self.draft = nil

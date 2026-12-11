@@ -187,6 +187,20 @@ struct AnnotationObjectTests {
         #expect(!arrow.hitTest(point: CGPoint(x: 50, y: 30), threshold: 4))
     }
 
+    @Test func freehandUsesDragPathUntilCommitted() {
+        let freehand = FreehandObject(style: StrokeStyle(lineWidth: 4))
+        #expect(!freehand.isDrawing)
+        freehand.addPoint(CGPoint(x: 10, y: 10))
+        freehand.addPoint(CGPoint(x: 30, y: 20))
+        #expect(freehand.isDrawing)
+        #expect(freehand.bounds.contains(CGPoint(x: 30, y: 20)))
+
+        freehand.finishDrawing()
+        #expect(!freehand.isDrawing)
+        #expect(freehand.bounds.contains(CGPoint(x: 10, y: 10)))
+        #expect(freehand.bounds.contains(CGPoint(x: 30, y: 20)))
+    }
+
     @Test func freehandAccumulatesPoints() {
         let freehand = FreehandObject(
             points: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10)],

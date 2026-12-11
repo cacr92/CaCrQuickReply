@@ -7,6 +7,10 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
     public var style: StrokeStyle
     public var points: [CGPoint]
     private var _cachedPath: CGPath?
+    /// While drawing, append raw segments and union bounds; rebuilding the
+    /// smoothed path on every mouse move made a long stroke quadratic.
+    private var _draftPath: CGMutablePath?
+    private var _draftBounds: CGRect?
 
     public init(points: [CGPoint] = [], style: StrokeStyle = StrokeStyle()) {
         self.points = points
@@ -15,12 +19,36 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
 
     public func addPoint(_ point: CGPoint) {
         points.append(point)
+        if let path = _draftPath {
+            path.addLine(to: point)
+        } else {
+            let path = CGMutablePath()
+            path.move(to: point)
+            _draftPath = path
+        }
+        let pointRect = CGRect(
+            x: point.x - style.lineWidth, y: point.y - style.lineWidth,
+            width: style.lineWidth * 2, height: style.lineWidth * 2
+        )
+        _draftBounds = _draftBounds.map { $0.union(pointRect) } ?? pointRect
+        _cachedPath = nil
+    }
+
+    /// Exposed for tests: true between the first drag point and commit.
+    var isDrawing: Bool { _draftPath != nil }
+
+    /// Switches from the cheap drag path to the final smoothed path.
+    public func finishDrawing() {
+        _draftPath = nil
+        _draftBounds = nil
         _cachedPath = nil
     }
 
     /// Invalidate cached smoothed path after external point mutations.
     public func invalidateCache() {
         _cachedPath = nil
+        _draftPath = nil
+        _draftBounds = nil
     }
 
     private var smoothPath: CGPath {
@@ -31,7 +59,8 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
     }
 
     public var bounds: CGRect {
-        smoothPath.boundingBoxOfPath.insetBy(dx: -style.lineWidth, dy: -style.lineWidth)
+        if let _draftBounds { return _draftBounds }
+        return smoothPath.boundingBoxOfPath.insetBy(dx: -style.lineWidth, dy: -style.lineWidth)
     }
 
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
@@ -49,7 +78,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         ctx.setAlpha(style.opacity)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        ctx.addPath(smoothPath)
+        ctx.addPath(_draftPath ?? smoothPath)
         ctx.strokePath()
         ctx.restoreGState()
     }
@@ -60,6 +89,8 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
             points[i].y += delta.height
         }
         _cachedPath = nil
+        _draftPath = nil
+        _draftBounds = nil
     }
 
     public func copy() -> any AnnotationObject {

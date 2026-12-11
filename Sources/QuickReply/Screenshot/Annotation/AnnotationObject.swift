@@ -163,6 +163,9 @@ public protocol AnnotationObject: AnyObject, Sendable {
     var id: ObjectID { get }
     var style: StrokeStyle { get set }
     var bounds: CGRect { get }
+    /// Whether a mouse-up should commit this draft. Stroke objects override it
+    /// because their padded `bounds` makes a plain click look like a drawing.
+    var isMeaningful: Bool { get }
     func hitTest(point: CGPoint, threshold: CGFloat) -> Bool
     func render(in context: CGContext)
     func move(by delta: CGSize)
@@ -178,5 +181,10 @@ extension AnnotationObject {
         case let ellipse as EllipseObject: return ellipse.rect
         default: return bounds
         }
+    }
+
+    public var isMeaningful: Bool {
+        let bounds = pathBounds
+        return bounds.width >= 1 || bounds.height >= 1
     }
 }

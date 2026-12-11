@@ -233,7 +233,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if let draft, isMeaningful(draft) {
+        if let draft, draft.isMeaningful {
             (draft as? FreehandObject)?.finishDrawing()
             document.addObject(draft)
             onDocumentChanged?()
@@ -376,11 +376,6 @@ final class AnnotationCanvasView: NSView {
         case .select, .text:
             return nil
         }
-    }
-
-    private func isMeaningful(_ object: any AnnotationObject) -> Bool {
-        let bounds = object.pathBounds
-        return bounds.width >= 1 || bounds.height >= 1
     }
 
     /// Shows an editable text field at the clicked spot, in the final style, so

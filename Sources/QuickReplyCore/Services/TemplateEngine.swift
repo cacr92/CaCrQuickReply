@@ -117,8 +117,9 @@ public enum TemplateEngine {
         case "time":
             return formatted(date, format: format ?? "HH:mm", locale: locale)
         case "datetime":
-            let day = formatted(date, format: format ?? "yyyy-MM-dd", locale: locale)
-            return day + " " + formatted(date, format: "HH:mm", locale: locale)
+            // A custom format describes the whole output; appending HH:mm
+            // again duplicated the time in `{datetime:yyyy-MM-dd HH:mm}`.
+            return formatted(date, format: format ?? "yyyy-MM-dd HH:mm", locale: locale)
         case "clipboard":
             return clipboard ?? ""
         default:

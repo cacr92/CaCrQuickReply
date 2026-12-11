@@ -20,6 +20,20 @@ struct TemplateEngineTests {
         #expect(result.customVariables.isEmpty)
     }
 
+    @Test func datetimeCustomFormatDescribesTheWholeOutput() {
+        let locale = Locale(identifier: "en_US_POSIX")
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+
+        let result = TemplateEngine.expand(
+            "{datetime:yyyy-MM-dd HH:mm}", date: fixedDate, locale: locale)
+        #expect(result.text == formatter.string(from: fixedDate))
+
+        let fallback = TemplateEngine.expand("{datetime}", date: fixedDate, locale: locale)
+        #expect(fallback.text == formatter.string(from: fixedDate))
+    }
+
     @Test func detectsClipboardUsageWithoutExpanding() {
         #expect(TemplateEngine.usesClipboard("内容：{clipboard}"))
         #expect(TemplateEngine.usesClipboard("{clipboard}"))

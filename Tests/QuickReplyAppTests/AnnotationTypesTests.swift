@@ -83,6 +83,24 @@ struct AnnotationTypesTests {
         #expect(arrow.pathBounds == arrow.bounds)
     }
 
+    /// A click has no dragged extent; stroke bounds pad by line width and the
+    /// arrow head, which used to make it pass the minimum-size check.
+    @Test func clickIsNotMeaningfulForStrokeTools() {
+        let point = CGPoint(x: 12, y: 8)
+        let line = LineObject(start: point, end: point, style: StrokeStyle(lineWidth: 3))
+        let arrow = ArrowObject(start: point, end: point, style: StrokeStyle(lineWidth: 3))
+        let freehand = FreehandObject(points: [point, point], style: StrokeStyle(lineWidth: 3))
+        #expect(!line.isMeaningful)
+        #expect(!arrow.isMeaningful)
+        #expect(!freehand.isMeaningful)
+
+        #expect(LineObject(start: point, end: CGPoint(x: 15, y: 8)).isMeaningful)
+        #expect(ArrowObject(start: point, end: CGPoint(x: 12, y: 11)).isMeaningful)
+        freehand.addPoint(CGPoint(x: 13, y: 8))
+        #expect(freehand.isMeaningful)
+        #expect(!RectangleObject(rect: .zero).isMeaningful)
+    }
+
     @Test func annotationToolCoversEditorTools() {
         let tools = Set(AnnotationTool.allCases)
         #expect(tools.contains(.select))

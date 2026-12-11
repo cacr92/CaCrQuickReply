@@ -16,6 +16,12 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         self.style = style
     }
 
+    /// Endpoints only: `bounds` includes the arrowhead, so a click would
+    /// otherwise commit a stray head.
+    public var isMeaningful: Bool {
+        abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1
+    }
+
     /// Arrowhead length scales with stroke width for visual consistency.
     private var effectiveHeadLength: CGFloat {
         max(headLength, style.lineWidth * 3)

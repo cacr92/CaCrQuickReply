@@ -96,7 +96,7 @@ final class PeekViewModel: ObservableObject {
     var groups: [String] { store.groups }
 
     var ungroupedCount: Int {
-        store.phrases.filter { PhraseStore.isUngrouped($0.group) }.count
+        PhraseGroupSnapshot(phrases: store.phrases).ungroupedCount
     }
 
     /// Chips in display order: the user's saved order first, then anything new
@@ -195,20 +195,7 @@ final class PeekViewModel: ObservableObject {
                 .map { .clipboard($0) }
         }
 
-        var candidates: [Phrase]
-        switch filter {
-        case .favorites:
-            candidates = store.phrases.filter(\.isFavorite)
-        case .recent:
-            candidates = store.phrases.filter { $0.lastUsedAt != nil }
-        case .ungrouped:
-            candidates = store.phrases.filter { PhraseStore.isUngrouped($0.group) }
-        case .group(let group):
-            let target = PhraseStore.normalizedGroup(group)
-            candidates = store.phrases.filter { PhraseStore.normalizedGroup($0.group) == target }
-        case .all, .clipboard:
-            candidates = store.phrases
-        }
+        var candidates = phraseScope.filter(store.phrases)
 
         // Default ordering: favorites first, then recently used, then most used.
         candidates.sort { a, b in
@@ -222,23 +209,30 @@ final class PeekViewModel: ObservableObject {
 
         if let query = FuzzySearch.prepare(searchText) {
             candidates =
-                candidates
-                .compactMap { phrase -> (Phrase, Int)? in
-                    guard let score = FuzzySearch.score(query, phrase: phrase) else { return nil }
-                    return (phrase, score)
-                }
+                PhraseSearch.ranked(candidates, query: query)
                 .sorted { a, b in
-                    if a.1 != b.1 { return a.1 > b.1 }
-                    if a.0.isFavorite != b.0.isFavorite { return a.0.isFavorite }
-                    return (a.0.lastUsedAt ?? .distantPast) > (b.0.lastUsedAt ?? .distantPast)
+                    if a.score != b.score { return a.score > b.score }
+                    if a.phrase.isFavorite != b.phrase.isFavorite { return a.phrase.isFavorite }
+                    return (a.phrase.lastUsedAt ?? .distantPast)
+                        > (b.phrase.lastUsedAt ?? .distantPast)
                 }
-                .map(\.0)
+                .map(\.phrase)
         }
 
         if case .recent = filter {
             candidates.sort { ($0.lastUsedAt ?? .distantPast) > ($1.lastUsedAt ?? .distantPast) }
         }
         return candidates.map { .phrase($0) }
+    }
+
+    private var phraseScope: PhraseScope {
+        switch filter {
+        case .all, .clipboard: return .all
+        case .favorites: return .favorites
+        case .recent: return .recent
+        case .ungrouped: return .ungrouped
+        case .group(let group): return .group(group)
+        }
     }
 
     func moveSelection(_ delta: Int) {

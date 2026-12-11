@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 收敛短语范围、搜索评分与分组统计的重复实现：Peek 与 Manager 各写一份「全部/收藏/最近/未分组/分组」筛选 switch，搜索评分管道（`compactMap` + `FuzzySearch.score`）重复两处，分组与未分组聚合又在 `PhraseStore.groups`、Peek 计数、Manager 徽标与状态栏 `quickGroups` 各写一遍；现 Core 新增 `PhraseScope`（范围判定）、`PhraseSearch.ranked`（过滤 + 评分）与 `PhraseGroupSnapshot`（一次遍历的分组/收藏/未分组计数），Peek/Manager 只保留各自不同的次级排序规则，`PhraseStore.groups`、侧栏徽标、chips 与状态栏菜单统一使用快照。新增范围判定、快照计数与搜索评分的 Core 测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 473 条测试）。
 - 修正 README 中不存在的“计数器”标注工具：`AnnotationTool` 只有选择、箭头、直线、矩形、椭圆、文字、画笔、马赛克、高亮与聚光灯，编辑器工具栏也没有计数器入口，用户按文档找不到该功能；现从标注编辑器说明中删除“计数器”，避免继续承诺未实现的工具。验证：`./Scripts/check.sh` 全绿（Core 111 + App 473 条测试，文档改动不影响用例）。
 - 清理文字标注的死代码：删除生产路径从未调用的 `AnnotationCanvasView.textFontSize(displayScale:)`，并把相关断言改为直接验证真实路径——内联输入框为 28 视点、2x 画布提交后的 `TextObject.fontSize` 为 56 像素；删除只覆盖该未使用函数的测试，避免假覆盖。验证：全仓库无 `textFontSize` 引用，`swift test` 全绿（Core 111 + App 472）。
 - 修复搜索只限制正文长度、标题与分组仍可被超长数据全量扫描的问题：`FuzzySearch.score` 对正文使用了 `maximumSearchLength`，但 `title` 与 `group` 直接参与 `matchScore`，导入超长标题/分组后每次按键都会做不设上限的 `range(of:)` 扫描；现在两处也按同一上限截断。新增标题与分组在边界内匹配、边界外不匹配的回归测试。验证：`./Scripts/check.sh` 全绿（Core 111 + App 472 条测试）。

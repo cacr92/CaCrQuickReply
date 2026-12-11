@@ -164,18 +164,14 @@ final class Coordinator: NSObject {
     /// order as the manager sidebar, so no group is missing or phantom there.
     static func quickGroups(for phrases: [Phrase]) -> [QuickPhraseGroup] {
         let sorted = PhraseStore.manualOrdered(phrases)
-        let groupNames = Array(Set(phrases.compactMap { PhraseStore.normalizedGroup($0.group) }))
-            .sorted()
-        var groups = groupNames.map { group in
+        let snapshot = PhraseGroupSnapshot(phrases: sorted)
+        var groups = snapshot.groups.map { group in
             QuickPhraseGroup(
                 title: group,
-                phrases:
-                    sorted
-                    .filter { PhraseStore.normalizedGroup($0.group) == group }
-                    .map { ($0.displayTitle, $0.id) }
+                phrases: PhraseScope.group(group).filter(sorted).map { ($0.displayTitle, $0.id) }
             )
         }
-        let ungrouped = sorted.filter { PhraseStore.isUngrouped($0.group) }
+        let ungrouped = PhraseScope.ungrouped.filter(sorted)
         if !ungrouped.isEmpty {
             groups.append(
                 QuickPhraseGroup(

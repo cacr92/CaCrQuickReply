@@ -103,7 +103,7 @@ public final class PhraseStore: ObservableObject {
     /// (sidebar, editor menu, peek chips, status menu) shows the same list and
     /// an empty group disappears once its last phrase is moved away.
     public var groups: [String] {
-        Array(Set(phrases.compactMap { Self.normalizedGroup($0.group) })).sorted()
+        PhraseGroupSnapshot(phrases: phrases).groups
     }
 
     /// Manual order; tie-breaks keep the list stable when imported data reuses

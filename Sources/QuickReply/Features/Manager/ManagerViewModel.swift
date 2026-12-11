@@ -139,33 +139,27 @@ final class ManagerViewModel: ObservableObject {
     }
 
     private func makeVisiblePhrases() -> [Phrase] {
-        var result: [Phrase]
-        switch filter {
-        case .all:
-            result = store.sortedPhrases()
-        case .favorites:
-            result = store.sortedPhrases().filter(\.isFavorite)
-        case .ungrouped:
-            result = store.sortedPhrases().filter { PhraseStore.isUngrouped($0.group) }
-        case .group(let group):
-            let target = PhraseStore.normalizedGroup(group)
-            result = store.sortedPhrases().filter { PhraseStore.normalizedGroup($0.group) == target }
-        }
+        let scope: PhraseScope =
+            switch filter {
+            case .all: .all
+            case .favorites: .favorites
+            case .ungrouped: .ungrouped
+            case .group(let group): .group(group)
+            }
+        var result = scope.filter(store.sortedPhrases())
 
         if let query = FuzzySearch.prepare(searchText) {
             return
-                result
-                .compactMap { phrase -> (Phrase, Int)? in
-                    guard let score = FuzzySearch.score(query, phrase: phrase) else { return nil }
-                    return (phrase, score)
-                }
+                PhraseSearch.ranked(result, query: query)
                 .sorted { a, b in
-                    if a.1 != b.1 { return a.1 > b.1 }
-                    if a.0.isFavorite != b.0.isFavorite { return a.0.isFavorite }
-                    if a.0.useCount != b.0.useCount { return a.0.useCount > b.0.useCount }
-                    return a.0.sortOrder < b.0.sortOrder
+                    if a.score != b.score { return a.score > b.score }
+                    if a.phrase.isFavorite != b.phrase.isFavorite { return a.phrase.isFavorite }
+                    if a.phrase.useCount != b.phrase.useCount {
+                        return a.phrase.useCount > b.phrase.useCount
+                    }
+                    return a.phrase.sortOrder < b.phrase.sortOrder
                 }
-                .map(\.0)
+                .map(\.phrase)
         }
 
         switch sort {
@@ -203,23 +197,13 @@ final class ManagerViewModel: ObservableObject {
     /// One pass over the store for every sidebar badge; the sidebar asks for
     /// all of them on each render.
     private func makeCounts() -> [ManagerFilter: Int] {
-        var favorites = 0
-        var ungrouped = 0
-        var groups: [String: Int] = [:]
-        for phrase in store.phrases {
-            if phrase.isFavorite { favorites += 1 }
-            if let group = PhraseStore.normalizedGroup(phrase.group) {
-                groups[group, default: 0] += 1
-            } else {
-                ungrouped += 1
-            }
-        }
+        let snapshot = PhraseGroupSnapshot(phrases: store.phrases)
         var counts: [ManagerFilter: Int] = [
             .all: store.phrases.count,
-            .favorites: favorites,
-            .ungrouped: ungrouped,
+            .favorites: snapshot.favoriteCount,
+            .ungrouped: snapshot.ungroupedCount,
         ]
-        for (group, count) in groups {
+        for (group, count) in snapshot.countsByGroup {
             counts[.group(group)] = count
         }
         return counts

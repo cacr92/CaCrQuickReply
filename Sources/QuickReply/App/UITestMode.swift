@@ -14,4 +14,17 @@ enum UITestMode {
         guard let dir = environment["QUICKREPLY_SUPPORT_DIR"] else { return nil }
         return "com.cacr92.quickreply.uitest.defaults." + URL(fileURLWithPath: dir).lastPathComponent
     }
+
+    /// UI tests pin the Accessibility grant so the guide and the granted fill
+    /// path run the same on every machine, whatever its real TCC state.
+    static func postEventAccessOverride(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool? {
+        guard isActive(environment: environment) else { return nil }
+        switch environment["QUICKREPLY_UITEST_ACCESSIBILITY"] {
+        case "granted": return true
+        case "denied": return false
+        default: return nil
+        }
+    }
 }

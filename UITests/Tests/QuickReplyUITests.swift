@@ -21,6 +21,10 @@ final class QuickReplyUITests: XCTestCase {
 
         app = XCUIApplication()
         app.launchEnvironment["QUICKREPLY_SUPPORT_DIR"] = supportDir.path
+        // Pin the Accessibility grant negative so the guide path never depends
+        // on this machine's real TCC state; the granted test relaunches pinned
+        // the other way.
+        app.launchEnvironment["QUICKREPLY_UITEST_ACCESSIBILITY"] = "denied"
         // A non-default shortcut keeps this build from competing with the
         // production app's global hotkey while both are running.
         app.launchArguments += [
@@ -349,6 +353,31 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(alert.waitForExistence(timeout: 3))
     }
 
+    /// The granted branch of the permission gate must also run on any machine:
+    /// the fill pipeline completes and no guide appears.
+    func testFillWithGrantedAccessibilitySkipsPermissionGuide() throws {
+        relaunch(accessibility: "granted")
+        let saved = snapshotPasteboard()
+        defer { restorePasteboard(saved) }
+        let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
+
+        openPeek()
+        let search = app.textFields["搜索短语"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        peekEntry("问候开场").click()
+
+        // Usage is recorded only after the gate lets the fill through.
+        let deadline = Date().addingTimeInterval(5)
+        var after = before
+        while Date() < deadline {
+            after = (try? storedUseCount(of: "问候开场")) ?? after
+            if after == before + 1 { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertEqual(after, before + 1, "a granted fill should record usage")
+        XCTAssertFalse(app.dialogs.firstMatch.exists, "a granted fill must not show the permission guide")
+    }
+
     func testCustomGlobalHotkeyOpensPanel() throws {
         // XCUITest's typeKey never reaches system-wide hotkeys, so this posts a
         // real HID keystroke; it needs a one-time Accessibility grant for the
@@ -440,6 +469,16 @@ final class QuickReplyUITests: XCTestCase {
 
     /// XCUITest occasionally delivers the click twice (open then close) or the
     /// inactive agent loses key right after opening; retry before failing.
+    /// Relaunches the app with the Accessibility grant pinned, so both the
+    /// guide and the granted fill path are deterministic on every machine.
+    private func relaunch(accessibility: String) {
+        app.terminate()
+        app.launchEnvironment["QUICKREPLY_UITEST_ACCESSIBILITY"] = accessibility
+        app.launch()
+        XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+    }
+
     private func openPeek() {
         for _ in 0..<3 {
             statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
@@ -475,6 +514,10 @@ final class QuickReplyUITests: XCTestCase {
         let file = supportDir.appendingPathComponent("phrases.json")
         let data = try Data(contentsOf: file)
         return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    }
+
+    private func storedUseCount(of title: String) throws -> Int? {
+        try storedPhrases().first { ($0["title"] as? String) == title }?["useCount"] as? Int
     }
 
     private func statusItem() -> XCUIElement {

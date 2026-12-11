@@ -17,6 +17,22 @@ struct AutomationTests {
         #expect(UITestMode.defaultsSuite(environment: [:]) == nil)
     }
 
+    @Test func uiTestModePinsAccessibilityOnlyWhenActive() {
+        #expect(
+            UITestMode.postEventAccessOverride(
+                environment: [
+                    "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_ACCESSIBILITY": "granted",
+                ]) == true)
+        #expect(
+            UITestMode.postEventAccessOverride(
+                environment: [
+                    "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_ACCESSIBILITY": "denied",
+                ]) == false)
+        #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]) == nil)
+        // Production never pins the grant, even if the variable leaks in.
+        #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_UITEST_ACCESSIBILITY": "granted"]) == nil)
+    }
+
     @Test func parsesFillURL() {
         let id = UUID()
         let url = URL(string: "quickreply://fill?id=\(id.uuidString)")!

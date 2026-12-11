@@ -28,7 +28,9 @@ final class PasteService {
 
     init(
         pasteboard: NSPasteboard = .general,
-        checkAccess: @escaping () -> Bool = { CGPreflightPostEventAccess() },
+        checkAccess: @escaping () -> Bool = {
+            UITestMode.postEventAccessOverride() ?? CGPreflightPostEventAccess()
+        },
         requestAccess: @escaping () -> Bool = {
             // A UI-test run must never block on a TCC consent dialog; the guide
             // still shows, so the denied path stays covered.
@@ -36,7 +38,12 @@ final class PasteService {
             // Preflight can lag behind the grant; the request's answer is authoritative.
             return CGRequestPostEventAccess()
         },
-        postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = PasteService.postKeyToSystem,
+        postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = { keyCode, flags in
+            // A pinned UI-test grant exercises the fill pipeline; never type
+            // into whatever app happens to be frontmost during an automated run.
+            guard UITestMode.postEventAccessOverride() == nil else { return }
+            PasteService.postKeyToSystem(keyCode, flags)
+        },
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
         captureBackup: @escaping (NSPasteboard) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0)

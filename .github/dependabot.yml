@@ -5,3 +5,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  # Package.swift / Package.resolved pins; UITests/project.yml is checked
+  # separately by Scripts/ui-test.sh and must match these versions.
+  - package-ecosystem: "swift"
+    directory: "/"
+    schedule:
+      interval: "weekly"

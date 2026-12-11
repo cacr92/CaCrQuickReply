@@ -195,7 +195,7 @@ struct ManagerView: View {
 
             Menu {
                 Button("未分组") { viewModel.batchMove(toGroup: nil) }
-                ForEach(viewModel.groupSuggestions, id: \.self) { group in
+                ForEach(viewModel.groups, id: \.self) { group in
                     Button(group) { viewModel.batchMove(toGroup: group) }
                 }
             } label: {
@@ -523,9 +523,15 @@ struct ManagerView: View {
                                     }
                                 }
                                 Divider()
-                                ForEach(viewModel.groupSuggestions, id: \.self) { group in
-                                    Button {
-                                        viewModel.groupBinding.wrappedValue = group
+                                ForEach(viewModel.groups, id: \.self) { group in
+                                    Menu {
+                                        Button("使用此分组") {
+                                            viewModel.groupBinding.wrappedValue = group
+                                        }
+                                        Divider()
+                                        Button("删除分组（保留短语）…", role: .destructive) {
+                                            confirmDeleteGroup(group)
+                                        }
                                     } label: {
                                         if phrase.group == group {
                                             Label(group, systemImage: "checkmark")

@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
 
+/// One group in the status menu's direct-fill submenu, mirroring the groups
+/// and order shown in the manager sidebar.
+struct QuickPhraseGroup {
+    let title: String
+    let phrases: [(title: String, id: UUID)]
+}
+
 final class StatusBarController: NSObject {
     let statusItem: NSStatusItem
 
@@ -13,8 +20,8 @@ final class StatusBarController: NSObject {
     var onCaptureArea: (() -> Void)?
     var onCaptureScrolling: (() -> Void)?
     var onQuickFill: ((UUID) -> Void)?
-    /// Favorites/recent phrases shown as a direct-fill submenu.
-    var quickPhrases: [(title: String, id: UUID)] = []
+    /// Groups with their phrases, shown as a direct-fill submenu.
+    var quickGroups: [QuickPhraseGroup] = []
     /// Menu title hint for the current trigger; the menu is rebuilt on each right click.
     var triggerDescription: () -> String = { "搜索浮层" }
 
@@ -51,16 +58,23 @@ final class StatusBarController: NSObject {
         let showTitle = triggerDescription()
 
         menu.addItem(menuItem(showTitle, #selector(toggleClicked), symbol: "magnifyingglass"))
-        if !quickPhrases.isEmpty {
+        if !quickGroups.isEmpty {
             let quickItem = NSMenuItem(title: "常用短语", action: nil, keyEquivalent: "")
             quickItem.image = NSImage(systemSymbolName: "star", accessibilityDescription: nil)
             let submenu = NSMenu()
-            for phrase in quickPhrases {
-                let item = NSMenuItem(
-                    title: phrase.title, action: #selector(quickFillClicked(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = phrase.id.uuidString
-                submenu.addItem(item)
+            for group in quickGroups {
+                let groupItem = NSMenuItem(title: group.title, action: nil, keyEquivalent: "")
+                groupItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+                let groupMenu = NSMenu()
+                for phrase in group.phrases {
+                    let item = NSMenuItem(
+                        title: phrase.title, action: #selector(quickFillClicked(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = phrase.id.uuidString
+                    groupMenu.addItem(item)
+                }
+                groupItem.submenu = groupMenu
+                submenu.addItem(groupItem)
             }
             quickItem.submenu = submenu
             menu.addItem(quickItem)

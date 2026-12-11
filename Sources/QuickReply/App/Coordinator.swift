@@ -129,7 +129,7 @@ final class Coordinator: NSObject {
                 // Use the emitted value: @Published fires in willSet, before
                 // `store.phrases` reflects the change.
                 self?.reconcilePhraseShortcuts(phrases)
-                self?.updateQuickPhrases(phrases)
+                self?.updateQuickGroups(phrases)
             }
             .store(in: &cancellables)
         showOnboardingIfNeeded()
@@ -142,15 +142,37 @@ final class Coordinator: NSObject {
             .eraseToAnyPublisher()
     }
 
-    /// Favorites and frequently used phrases for the status bar's direct-fill menu.
-    private func updateQuickPhrases(_ phrases: [Phrase]) {
-        let candidates = phrases.filter { $0.isFavorite || $0.useCount > 0 }
-        let sorted = candidates.sorted { a, b in
-            if a.isFavorite != b.isFavorite { return a.isFavorite }
-            if a.useCount != b.useCount { return a.useCount > b.useCount }
-            return (a.lastUsedAt ?? .distantPast) > (b.lastUsedAt ?? .distantPast)
+    /// Groups for the status bar's direct-fill menu: same groups and manual
+    /// order as the manager sidebar, so no group is missing or phantom there.
+    static func quickGroups(for phrases: [Phrase]) -> [QuickPhraseGroup] {
+        let sorted = phrases.sorted { a, b in
+            if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
+            return a.createdAt < b.createdAt
         }
-        statusBar.quickPhrases = sorted.prefix(5).map { ($0.displayTitle, $0.id) }
+        let groupNames = Array(Set(phrases.compactMap { PhraseStore.normalizedGroup($0.group) }))
+            .sorted()
+        var groups = groupNames.map { group in
+            QuickPhraseGroup(
+                title: group,
+                phrases:
+                    sorted
+                    .filter { PhraseStore.normalizedGroup($0.group) == group }
+                    .map { ($0.displayTitle, $0.id) }
+            )
+        }
+        let ungrouped = sorted.filter { PhraseStore.normalizedGroup($0.group) == nil }
+        if !ungrouped.isEmpty {
+            groups.append(
+                QuickPhraseGroup(
+                    title: "未分组", phrases: ungrouped.map { ($0.displayTitle, $0.id) }))
+        }
+        return groups
+    }
+
+    private func updateQuickGroups(_ phrases: [Phrase]) {
+        // Use the emitted snapshot, not `store.phrases`: @Published fires in
+        // willSet, before `store` reflects the change.
+        statusBar.quickGroups = Self.quickGroups(for: phrases)
     }
 
     /// Callback wiring only; kept out of `start()` so tests can exercise the

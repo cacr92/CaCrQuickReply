@@ -394,15 +394,15 @@ struct ManagerViewModelTests {
         #expect(store.phrase(id: phrase.id)?.group == "工作")
     }
 
-    @Test func groupSuggestionsOfferDefaultsAndPersistNewGroup() throws {
+    @Test func groupListMatchesPhrasesAndPersistsNewGroup() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()
-        #expect(viewModel.groupSuggestions.starts(with: PhraseStore.defaultGroups))
+        #expect(viewModel.groups.isEmpty)
 
         viewModel.groupBinding.wrappedValue = "售后"
         let id = try #require(viewModel.editing?.id)
         #expect(store.phrase(id: id)?.group == "售后")
-        #expect(viewModel.groupSuggestions.contains("售后"))
+        #expect(viewModel.groups == ["售后"])
     }
 
     @Test func mergeGroupsMovesPhrasesAndFilter() throws {

@@ -61,6 +61,21 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(search.waitForExistence(timeout: 2), "clicking the status item again should close the panel")
     }
 
+    func testStatusMenuQuickPhrasesMirrorGroups() {
+        statusItem().rightClick()
+        let quick = app.menuItems["常用短语"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 3))
+        quick.click()
+
+        let group = app.menuItems["常用"]
+        XCTAssertTrue(group.waitForExistence(timeout: 3), "used group should appear in the menu")
+        group.click()
+
+        XCTAssertTrue(
+            app.menuItems["稍后回复"].waitForExistence(timeout: 3),
+            "group submenu should list its phrases")
+    }
+
     /// Typing into fields is covered by ManagerViewModelTests: synthesized
     /// keystrokes trip the system IME permission dialog (see the filter test
     /// below), so this only exercises the button → store wiring.
@@ -160,17 +175,11 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
         groupMenu.click()
 
-        // Preset groups are offered even though no seeded phrase uses them.
-        let work = app.menuItems["工作"]
-        XCTAssertTrue(work.waitForExistence(timeout: 3))
-        work.click()
-
-        let first = try XCTUnwrap(try storedPhrases().first)
-        XCTAssertEqual(first["group"] as? String, "工作")
-
-        groupMenu.click()
+        // Only groups used by phrases are offered; empty defaults are gone.
         let add = app.menuItems["新增分组…"]
         XCTAssertTrue(add.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.menuItems["常用"].exists, "used group should appear")
+        XCTAssertFalse(app.menuItems["工作"].exists, "unused group must not appear")
         add.click()
 
         XCTAssertTrue(
@@ -178,6 +187,30 @@ final class QuickReplyUITests: XCTestCase {
             "new-group prompt should offer a name field")
         let cancel = app.buttons["取消"]
         if cancel.waitForExistence(timeout: 2) { cancel.click() }
+    }
+
+    func testManagerGroupDropdownDeletesGroup() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
+        XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
+        groupMenu.click()
+        app.menuItems["常用"].click()
+
+        let delete = app.menuItems["删除分组（保留短语）…"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 3))
+        delete.click()
+
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3), "group delete must ask for confirmation")
+        XCTAssertTrue(alert.staticTexts["删除分组「常用」？"].exists)
+        alert.buttons["删除分组"].click()
+        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+
+        let rows = try storedPhrases()
+        XCTAssertTrue(rows.allSatisfy { ($0["group"] as? String) == nil })
     }
 
     func testManagerDeleteUsesConfirmationAlert() throws {

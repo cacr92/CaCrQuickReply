@@ -10,8 +10,14 @@ public final class AnnotationDocument {
     public private(set) var objects: [any AnnotationObject] = []
     public private(set) var selectedObjectID: ObjectID?
 
+    /// Bounds memory: each step deep-copies every object, including freehand
+    /// point arrays, so an unbounded history grows without limit.
+    static let historyLimit = 50
     private var undoStack: [Snapshot] = []
     private var redoStack: [Snapshot] = []
+
+    var undoDepth: Int { undoStack.count }
+    var redoDepth: Int { redoStack.count }
 
     private struct Snapshot {
         let objects: [any AnnotationObject]
@@ -104,19 +110,26 @@ public final class AnnotationDocument {
     }
 
     private func pushUndo() {
-        undoStack.append(currentSnapshot())
+        Self.append(currentSnapshot(), to: &undoStack)
         redoStack.removeAll()
+    }
+
+    private static func append(_ snapshot: Snapshot, to stack: inout [Snapshot]) {
+        stack.append(snapshot)
+        if stack.count > historyLimit {
+            stack.removeFirst(stack.count - historyLimit)
+        }
     }
 
     public func undo() {
         guard let snapshot = undoStack.popLast() else { return }
-        redoStack.append(currentSnapshot())
+        Self.append(currentSnapshot(), to: &redoStack)
         apply(snapshot)
     }
 
     public func redo() {
         guard let snapshot = redoStack.popLast() else { return }
-        undoStack.append(currentSnapshot())
+        Self.append(currentSnapshot(), to: &undoStack)
         apply(snapshot)
     }
 }

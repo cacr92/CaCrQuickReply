@@ -29,6 +29,20 @@ struct AnnotationDocumentTests {
         #expect(!document.canRedo)
     }
 
+    @Test func undoHistoryIsBounded() {
+        let document = AnnotationDocument(imageSize: CGSize(width: 200, height: 200))
+        for index in 0..<(AnnotationDocument.historyLimit + 10) {
+            document.addObject(
+                RectangleObject(rect: CGRect(x: index, y: 0, width: 5, height: 5)))
+        }
+        #expect(document.undoDepth == AnnotationDocument.historyLimit)
+
+        while document.canUndo { document.undo() }
+        #expect(document.undoDepth == 0)
+        #expect(document.objects.count == 10)
+        #expect(document.redoDepth == AnnotationDocument.historyLimit)
+    }
+
     @Test func undoRestoresPreviousObjectsAndRedoReapplies() {
         let document = makeDocument()
         document.addObject(makeRectangle())

@@ -80,6 +80,39 @@ struct HotKeysTests {
         #expect(shortcut == custom)
     }
 
+    @Test func rejectsShortcutAlreadyUsedByAnotherAction() {
+        let first = UUID()
+        let second = UUID()
+        let taken = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        var stored: [String: KeyboardShortcuts.Shortcut] = [
+            KeyboardShortcuts.Name.togglePeek.rawValue: taken,
+            KeyboardShortcuts.Name.phrase(second).rawValue: taken,
+        ]
+        let getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = {
+            stored[$0.rawValue]
+        }
+
+        #expect(
+            HotKeys.shortcutConflict(
+                for: taken, excluding: .phrase(first), phraseIDs: [first, second],
+                getShortcut: getShortcut) == "唤起搜索浮层")
+        #expect(
+            HotKeys.shortcutConflict(
+                for: taken, excluding: .screenshot, phraseIDs: [first, second],
+                getShortcut: getShortcut) == "唤起搜索浮层")
+        // The recorded name itself is never reported as its own conflict.
+        stored = [KeyboardShortcuts.Name.phrase(first).rawValue: taken]
+        #expect(
+            HotKeys.shortcutConflict(
+                for: taken, excluding: .phrase(first), phraseIDs: [first, second],
+                getShortcut: getShortcut) == nil)
+        stored = [KeyboardShortcuts.Name.phrase(second).rawValue: taken]
+        #expect(
+            HotKeys.shortcutConflict(
+                for: taken, excluding: .phrase(first), phraseIDs: [first, second],
+                getShortcut: getShortcut) == "另一条短语")
+    }
+
     @Test func reconcilesDeletedPhraseShortcuts() {
         let kept = Phrase(title: "保留", content: "a")
         let deleted = Phrase(title: "删除", content: "b")

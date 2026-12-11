@@ -149,6 +149,35 @@ enum HotKeys {
         }
     }
 
+    /// Names the other action already using `shortcut`, or nil when it is free.
+    /// KeyboardShortcuts dispatches one key press to every matching name, so a
+    /// duplicate would run two fills or two screenshots at once.
+    static func shortcutConflict(
+        for shortcut: KeyboardShortcuts.Shortcut,
+        excluding name: KeyboardShortcuts.Name,
+        phraseIDs: [UUID],
+        getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = {
+            KeyboardShortcuts.getShortcut(for: $0)
+        }
+    ) -> String? {
+        if name.rawValue != KeyboardShortcuts.Name.togglePeek.rawValue,
+            getShortcut(.togglePeek) == shortcut
+        {
+            return "唤起搜索浮层"
+        }
+        if name.rawValue != KeyboardShortcuts.Name.screenshot.rawValue,
+            getShortcut(.screenshot) == shortcut
+        {
+            return "区域截图"
+        }
+        for id in phraseIDs {
+            let phraseName = KeyboardShortcuts.Name.phrase(id)
+            guard phraseName.rawValue != name.rawValue else { continue }
+            if getShortcut(phraseName) == shortcut { return "另一条短语" }
+        }
+        return nil
+    }
+
     /// Menu hint for the current trigger, e.g. "搜索浮层（⌃⌥Space）".
     static func triggerDescription(settings: SettingsStore) -> String {
         switch settings.hotKeyTrigger {

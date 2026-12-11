@@ -10,10 +10,15 @@ struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     var onOpenDataFolder: () -> Void = {}
     var onClearClipboardHistory: () -> Void = {}
+    /// Names the action already using a recorded combo; nil means no conflict.
+    var shortcutConflict: (KeyboardShortcuts.Shortcut, KeyboardShortcuts.Name) -> String? = {
+        _, _ in nil
+    }
 
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
     @State private var permissionGranted = CGPreflightPostEventAccess()
+    @State private var hotKeyWarning: String?
 
     var body: some View {
         Form {
@@ -37,7 +42,9 @@ struct SettingsView: View {
                     Text("双击修饰键").tag(HotKeyTrigger.doubleTapModifier)
                 }
                 if settings.hotKeyTrigger == .shortcut {
-                    KeyboardShortcuts.Recorder("快捷键：", name: .togglePeek)
+                    KeyboardShortcuts.Recorder("快捷键：", name: .togglePeek) { shortcut in
+                        validate(shortcut, for: .togglePeek)
+                    }
                     Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -52,11 +59,18 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                KeyboardShortcuts.Recorder("截图快捷键：", name: .screenshot)
-                    .accessibilityIdentifier("screenshotShortcutRecorder")
+                KeyboardShortcuts.Recorder("截图快捷键：", name: .screenshot) { shortcut in
+                    validate(shortcut, for: .screenshot)
+                }
+                .accessibilityIdentifier("screenshotShortcutRecorder")
                 Text("按此快捷键在任意应用中框选截图；清空即可禁用。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let hotKeyWarning {
+                    Text(hotKeyWarning)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
 
             Section("浮层") {
@@ -182,6 +196,23 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermission(requestIfNeeded: false)
         }
+    }
+
+    /// Rejects a combo already owned by another action and restores the field.
+    private func validate(
+        _ shortcut: KeyboardShortcuts.Shortcut?,
+        for name: KeyboardShortcuts.Name
+    ) {
+        guard let shortcut else {
+            hotKeyWarning = nil
+            return
+        }
+        guard let owner = shortcutConflict(shortcut, name) else {
+            hotKeyWarning = nil
+            return
+        }
+        KeyboardShortcuts.setShortcut(nil, for: name)
+        hotKeyWarning = "该组合键已被\(owner)使用，请换一个。"
     }
 
     /// A negative preflight may be stale; the user-triggered buttons ask the

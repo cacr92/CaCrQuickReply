@@ -409,7 +409,15 @@ final class Coordinator: NSObject {
             let view = SettingsView(
                 settings: settings,
                 onOpenDataFolder: { [weak self] in self?.openDataFolder() },
-                onClearClipboardHistory: { [weak self] in self?.history.clear() }
+                onClearClipboardHistory: { [weak self] in self?.history.clear() },
+                shortcutConflict: { [weak self] shortcut, name in
+                    guard let self else { return nil }
+                    return HotKeys.shortcutConflict(
+                        for: shortcut,
+                        excluding: name,
+                        phraseIDs: self.store.phrases.map(\.id)
+                    )
+                }
             )
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),

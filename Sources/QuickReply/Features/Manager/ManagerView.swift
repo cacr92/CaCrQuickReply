@@ -596,7 +596,19 @@ struct ManagerView: View {
                             .controlSize(.small)
                         field("全局快捷键") {
                             HStack(spacing: 8) {
-                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id))
+                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id)) {
+                                    shortcut in
+                                    guard let shortcut else { return }
+                                    guard
+                                        let owner = HotKeys.shortcutConflict(
+                                            for: shortcut,
+                                            excluding: .phrase(phrase.id),
+                                            phraseIDs: viewModel.store.phrases.map(\.id)
+                                        )
+                                    else { return }
+                                    KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))
+                                    viewModel.statusMessage = "该组合键已被\(owner)使用，请换一个。"
+                                }
                                 Text("无需打开浮层，直接填入当前输入框")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)

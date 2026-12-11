@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复 UI 测试在点击后立即读取 `phrases.json`、却可能早于后台保存完成的问题：UI 测试版与正式版一样设置 `savesInBackground = true`，`store.save()` 只把快照投递到写队列就返回，`testManagerCreatesAndSavesPhraseToIsolatedStore`、拖拽排序、收藏、删除等用例随后立即读文件，结果依赖磁盘写入速度，存在偶发失败；现在 `AppDelegate` 在 `UITestMode` 下关闭后台保存，测试版点击返回时已同步落盘，正式版仍保持后台编码。全量单元测试通过；本机 XCUITest 两次均在 automation mode 初始化阶段超时，未能执行，需在可用的图形会话中补跑管理页持久化用例。
 - 修复剪贴板写入失败后回滚也失败时被静默吞掉、且提示指向错误原因的问题：`PasteService` 在 `clearContents()` 后写入失败会尝试恢复原剪贴板，但只处理了恢复成功分支；`ScreenshotService.copyToPasteboard` 同样忽略 `backup.restore` 的返回值并统一抛 `encodingFailed`，用户看到“截图编码失败，请重试”，实际原剪贴板已被清空且没有任何提示。现在 `PasteService` 新增 `onPasteRollbackFailed` 回调与专用提示（不再误报普通填入失败），`ScreenshotService` 新增 `ScreenshotError.clipboardRestoreFailed` 并明确说明剪贴板已被清空，`Coordinator` 接线新的提示；回滚成功时仍走原有“填入失败”路径。新增粘贴写失败+回滚失败、截图写失败+回滚失败两条回归测试，全量 502 条测试通过。
 - 修复启动时后台加载短语库与用户首次编辑之间的竞态：`PhraseStore` 在后台线程解码 `phrases.json` 的同时，`Coordinator.start()` 已经暴露状态栏、热键与管理窗口，用户在此窗口内新增/修改的短语会被随后应用的旧快照整体覆盖，首次启动时 `seed()` 也可能覆盖刚创建的短语；现在新增 `AppLaunch` 屏障，`AppDelegate` 等 `store.waitForLoad()` 完成后再接线全部可写 UI 与 Services，加载期间没有任何写入口；新增屏障顺序回归测试，全量 500 条测试通过。
 - 修复标注编辑器里颜色与线宽只影响下一个标注、不会修改已选中标注的问题：工具栏的回调只写入画布的 `currentStyle`，用户选中已有矩形/箭头后换色或改线宽看不到任何变化；现在 `AnnotationDocument` 新增 `updateSelectedStyle`，有选中对象时先记一步撤销再修改该对象，无选中时保持只影响后续标注；画布在选中/取消选中时通知工具栏，颜色与线宽控件会同步显示当前选中标注的样式；新增文档级撤销/重做、编辑器有选中/无选中两条路径的回归测试，并运行截图标注编辑器的 XCUITest 确认工具栏无回归。需真机目视确认换色与线宽对选中标注生效。

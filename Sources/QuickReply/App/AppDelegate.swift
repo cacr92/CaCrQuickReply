@@ -9,7 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)
         let coordinator = Coordinator(store: store)
-        coordinator.store.savesInBackground = true
+        // UI tests assert the file right after a click; keep save completion
+        // synchronous there so the check is deterministic.
+        coordinator.store.savesInBackground = !UITestMode.isActive()
         self.coordinator = coordinator
         // No writable UI may exist before the snapshot lands, or an edit made
         // during decoding would be overwritten when the load completes.

@@ -83,4 +83,17 @@ struct FuzzySearchTests {
         #expect(FuzzySearch.score(query: "needle", phrase: within) != nil)
         #expect(FuzzySearch.score(query: "needle", phrase: beyond) == nil)
     }
+
+    @Test func titleAndGroupSearchAreBoundedToTheScanLimit() {
+        let limit = FuzzySearch.maximumSearchLength
+        let titleWithin = Phrase(title: String(repeating: "a", count: limit - 10) + "needle")
+        let titleBeyond = Phrase(title: String(repeating: "a", count: limit) + "needle")
+        #expect(FuzzySearch.score(query: "needle", phrase: titleWithin) != nil)
+        #expect(FuzzySearch.score(query: "needle", phrase: titleBeyond) == nil)
+
+        let groupWithin = Phrase(group: String(repeating: "a", count: limit - 10) + "needle")
+        let groupBeyond = Phrase(group: String(repeating: "a", count: limit) + "needle")
+        #expect(FuzzySearch.score(query: "needle", phrase: groupWithin) != nil)
+        #expect(FuzzySearch.score(query: "needle", phrase: groupBeyond) == nil)
+    }
 }

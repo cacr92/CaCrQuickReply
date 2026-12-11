@@ -56,14 +56,19 @@ public enum FuzzySearch {
         var best = 0
         best = max(
             best,
-            matchScore(phrase.title, query.text, anchored: 120, substring: 100))
+            matchScore(
+                phrase.title.prefix(Self.maximumSearchLength), query.text,
+                anchored: 120, substring: 100))
         best = max(
             best,
             matchScore(
                 phrase.content.prefix(Self.maximumSearchLength), query.text,
                 anchored: 90, substring: 80))
         if let group = phrase.group, !group.isEmpty {
-            best = max(best, matchScore(group, query.text, anchored: 40, substring: 40))
+            best = max(
+                best,
+                matchScore(
+                    group.prefix(Self.maximumSearchLength), query.text, anchored: 40, substring: 40))
         }
 
         // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).

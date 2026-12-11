@@ -412,6 +412,29 @@ struct PhraseStoreTests {
         #expect(loaded.phrases.map(\.title) == ["已存在"])
     }
 
+    @Test func waitForLoadAfterCompletionReturnsImmediately() async throws {
+        let store = try makeStore()
+        #expect(store.isLoaded)
+        await store.waitForLoad()
+    }
+
+    @MainActor
+    @Test func concurrentWaitForLoadWaitersAllResume() async throws {
+        let source = try makeStore()
+        source.addNew(title: "已存在")
+        let loaded = PhraseStore(fileURL: source.fileURL, loadsAsynchronously: true)
+
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<16 {
+                group.addTask { await loaded.waitForLoad() }
+            }
+            await group.waitForAll()
+        }
+
+        #expect(loaded.isLoaded)
+        #expect(loaded.phrases.map(\.title) == ["已存在"])
+    }
+
     @Test func dailyBackupFailureCanBeRetried() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("phrase-backup-\(UUID().uuidString)", isDirectory: true)

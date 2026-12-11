@@ -42,7 +42,11 @@ public final class PhraseStore: ObservableObject {
 
     /// True once the initial snapshot has been applied (immediately for the
     /// default synchronous init).
-    public private(set) var isLoaded = false
+    public var isLoaded: Bool { loadLock.withLock { loadedStorage } }
+    /// Guards `loadedStorage` and `loadWaiters`: loading completes on the main
+    /// thread while `waitForLoad()` may be awaited from any task.
+    private let loadLock = NSLock()
+    private var loadedStorage = false
     private var loadWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// `loadsAsynchronously` keeps startup decoding off the main thread; the
@@ -58,13 +62,15 @@ public final class PhraseStore: ObservableObject {
 
     /// Awaits the initial snapshot when it is loaded asynchronously.
     public func waitForLoad() async {
-        guard !isLoaded else { return }
         await withCheckedContinuation { continuation in
-            if isLoaded {
-                continuation.resume()
-            } else {
+            // Check and enqueue under the same lock; otherwise a completion
+            // between them drains an empty list and this waiter hangs forever.
+            let alreadyLoaded = loadLock.withLock {
+                guard !loadedStorage else { return true }
                 loadWaiters.append(continuation)
+                return false
             }
+            if alreadyLoaded { continuation.resume() }
         }
     }
 
@@ -554,9 +560,12 @@ public final class PhraseStore: ObservableObject {
     }
 
     private func finishLoading() {
-        isLoaded = true
-        let waiters = loadWaiters
-        loadWaiters.removeAll()
+        let waiters = loadLock.withLock {
+            loadedStorage = true
+            let waiters = loadWaiters
+            loadWaiters.removeAll()
+            return waiters
+        }
         for waiter in waiters { waiter.resume() }
     }
 

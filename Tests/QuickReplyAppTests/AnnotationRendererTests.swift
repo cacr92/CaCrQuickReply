@@ -111,6 +111,26 @@ struct AnnotationRendererTests {
         #expect(outside.blueComponent < 0.6)
     }
 
+    /// The canvas margin exists so annotations outside the image are not
+    /// clipped; dimming it would paint an opaque frame around the screenshot.
+    @Test func spotlightLeavesTheExpandedCanvasMarginTransparent() throws {
+        let object = RectangleObject(
+            rect: CGRect(x: -20, y: -20, width: 50, height: 50),
+            style: StrokeStyle(lineWidth: 2)
+        )
+        let spotlight = SpotlightObject(rect: CGRect(x: 100, y: 40, width: 40, height: 40))
+        let canvas = AnnotationRenderer.canvasRect(
+            imageSize: CGSize(width: 200, height: 100), objects: [object])
+        let rendered = try #require(
+            AnnotationRenderer.render(
+                sourceImage: source, objects: [object, spotlight], expandsCanvas: true))
+        #expect(rendered.width == Int(canvas.width))
+
+        // (2, 2) sits in the added margin, left of the original image.
+        let margin = try #require(TestSupport.color(of: rendered, x: 2, y: 2))
+        #expect(margin.alphaComponent == 0, "the added margin must stay transparent")
+    }
+
     @Test func pixelateMakesPixelsUniformWithinABlock() throws {
         let textured = TestSupport.makeRowIndexedImage(width: 100, height: 100)
         let pixelate = PixelateObject(

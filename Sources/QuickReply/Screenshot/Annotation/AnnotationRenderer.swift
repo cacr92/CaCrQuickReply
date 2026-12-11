@@ -58,7 +58,10 @@ public enum AnnotationRenderer {
         ctx.translateBy(x: -canvas.minX, y: canvas.maxY)
         ctx.scaleBy(x: 1, y: -1)
 
-        SpotlightObject.renderDim(for: objects, canvas: canvas, in: ctx)
+        // Dim only the screenshot itself; the expanded margin is transparent
+        // canvas added for out-of-bounds annotations, not content.
+        SpotlightObject.renderDim(
+            for: objects, canvas: CGRect(origin: .zero, size: imageSize), in: ctx)
         for object in objects {
             if let pixelate = object as? PixelateObject {
                 guard pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) else {

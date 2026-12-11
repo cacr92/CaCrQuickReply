@@ -103,6 +103,15 @@ final class ManagerViewModel: ObservableObject {
                 self.dataWarning = error ?? self.recoveryNotice
             }
             .store(in: &cancellables)
+        // Async loading may finish after this view model is constructed, so the
+        // notice cannot be captured once in `init`.
+        store.$recoveryNotice
+            .sink { [weak self] notice in
+                guard let self else { return }
+                self.recoveryNotice = notice
+                self.dataWarning = self.store.saveError ?? notice
+            }
+            .store(in: &cancellables)
     }
 
     var groups: [String] { store.groups }

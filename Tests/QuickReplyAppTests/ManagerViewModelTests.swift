@@ -619,6 +619,21 @@ struct ManagerViewModelTests {
         #expect(viewModel.dataWarning == nil)
     }
 
+    /// Startup uses an asynchronous store, so the corruption notice arrives after
+    /// the view model exists. Capturing it once in `init` silently dropped it.
+    @Test func asynchronousCorruptLoadSurfacesDataWarning() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("not json".utf8).write(to: url)
+        let store = PhraseStore(fileURL: url, loadsAsynchronously: true)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        #expect(viewModel.dataWarning == nil)
+
+        await store.waitForLoad()
+
+        #expect(viewModel.dataWarning?.contains("无法读取") == true)
+    }
+
     @Test func successfulSaveClearsPreviousSaveError() throws {
         let dir = try TestSupport.makeTempDirectory()
         let url = dir.appendingPathComponent("phrases.json")

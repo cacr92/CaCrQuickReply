@@ -15,7 +15,8 @@ public struct ImportSummary: Equatable {
 public final class PhraseStore: ObservableObject {
     @Published public private(set) var phrases: [Phrase] = []
     /// Set when the data file could not be decoded and a `.corrupt` copy was kept.
-    public private(set) var recoveryNotice: String?
+    /// Published because asynchronous loading can finish after observers exist.
+    @Published public private(set) var recoveryNotice: String?
     /// Set when the latest write failed; phrases stay in memory but are not
     /// durable, so the UI must not claim a successful save.
     @Published public private(set) var saveError: String?

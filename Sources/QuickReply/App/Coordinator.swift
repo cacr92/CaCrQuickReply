@@ -117,7 +117,9 @@ final class Coordinator: NSObject {
         history.shouldRecord = { [weak self] in self?.settings.clipboardHistoryPaused == false }
         history.start()
         wireFlows()
-        store.$phrases
+        // A text edit republishes the whole list on every keystroke; coalesce
+        // the shortcut/menu work so it runs once the draft settles.
+        phraseChangePublisher()
             .sink { [weak self] phrases in
                 // Use the emitted value: @Published fires in willSet, before
                 // `store.phrases` reflects the change.
@@ -126,6 +128,13 @@ final class Coordinator: NSObject {
             }
             .store(in: &cancellables)
         showOnboardingIfNeeded()
+    }
+
+    /// Debounced phrase-list changes for shortcut and quick-menu reconciliation.
+    func phraseChangePublisher() -> AnyPublisher<[Phrase], Never> {
+        store.$phrases
+            .debounce(for: .milliseconds(250), scheduler: scheduler)
+            .eraseToAnyPublisher()
     }
 
     /// Favorites and frequently used phrases for the status bar's direct-fill menu.

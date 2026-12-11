@@ -1,4 +1,7 @@
 import AppKit
+import Combine
+import CombineSchedulers
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
@@ -84,6 +87,29 @@ struct MenuAndStatusBarTests {
 
         let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
         #expect(titles.contains("检查更新…"))
+    }
+
+    @Test func phraseChangesAreDebouncedIntoOneBatch() throws {
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(),
+            settings: TestSupport.makeSettings(),
+            history: ClipboardHistory(),
+            paste: PasteService()
+        )
+        let scheduler = DispatchQueue.test
+        coordinator.scheduler = scheduler.eraseToAnyScheduler()
+        var batches: [[Phrase]] = []
+        let cancellable = coordinator.phraseChangePublisher().sink { batches.append($0) }
+
+        coordinator.store.addNew(title: "a")
+        coordinator.store.addNew(title: "b")
+        scheduler.advance(by: .milliseconds(249))
+        #expect(batches.isEmpty)
+
+        scheduler.advance(by: .milliseconds(1))
+        #expect(batches.count == 1)
+        #expect(batches.last?.count == 2)
+        withExtendedLifetime(cancellable) {}
     }
 
     @Test func statusBarMenuUsesTriggerDescriptionAndWiresActions() {

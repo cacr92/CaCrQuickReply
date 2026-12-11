@@ -94,6 +94,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private var alignmentFailures = AlignmentFailureCounter()
     private var captureFailures = CaptureFailureCounter()
 
+    /// A hung ScreenCaptureKit call must not keep `stop()` waiting forever;
+    /// the loop re-checks cancellation after this bounded wait.
+    var frameCaptureTimeout: TimeInterval = 3
+    /// Test seam; production captures through ScreenCaptureKit.
+    var captureFrameOverride: (@Sendable () async -> CGImage?)?
+
     public var currentMergedImage: CGImage? { stitcher.mergedImage }
 
     public init(config: ScrollCaptureConfig) {
@@ -130,7 +136,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void
     ) async -> CGImage? {
         // Capture initial frame
-        guard let firstFrame = await captureFrame() else {
+        guard let firstFrame = await captureFrame(), !isCancelled else {
             return nil
         }
         stitcher.setInitialFrame(firstFrame)
@@ -233,6 +239,18 @@ public final class ScrollCaptureController: @unchecked Sendable {
     // MARK: - Frame Capture
 
     private func captureFrame() async -> CGImage? {
+        let provider = captureFrameOverride ?? { await self.captureFrameOnce() }
+        do {
+            return try await ScreenshotCoordinator.captureWithTimeout(frameCaptureTimeout) {
+                guard let image = await provider() else { throw ScreenshotError.timedOut }
+                return image
+            }
+        } catch {
+            return nil
+        }
+    }
+
+    private func captureFrameOnce() async -> CGImage? {
         do {
             if cachedFilter == nil {
                 let content = try await SCShareableContent.excludingDesktopWindows(

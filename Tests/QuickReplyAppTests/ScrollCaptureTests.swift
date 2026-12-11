@@ -32,6 +32,29 @@ struct ScrollStitcherTests {
         #expect(controller.isCancelled)
     }
 
+    @Test func hungFrameCaptureTimesOutInsteadOfBlockingForever() async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                displayID: 1
+            ))
+        controller.frameCaptureTimeout = 0.05
+        let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
+        controller.captureFrameOverride = {
+            for await frame in frames { return frame }
+            return nil
+        }
+
+        let image = await withCheckedContinuation { done in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image in done.resume(returning: image) }
+            )
+        }
+        continuation.finish()
+        #expect(image == nil)
+    }
+
     @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
         #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
         #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)

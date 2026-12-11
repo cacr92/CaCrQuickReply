@@ -193,6 +193,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 stitcher.setFooterHeight(regions.footer)
             }
 
+            // Stop before a full frame would push the merged image past the
+            // pixel budget; a partial crop would silently drop content.
+            guard
+                Self.appendedHeightFits(
+                    current: stitcher.totalHeight, offset: offset, limit: heightLimit)
+            else { break }
+
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
                 alignmentFailures.recordSuccess()
                 shotA = shotB
@@ -225,6 +232,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
     static func heightLimit(width: Int, maxHeight: Int, maxPixels: Int) -> Int {
         guard width > 0 else { return maxHeight }
         return max(1, min(maxHeight, maxPixels / width))
+    }
+
+    /// The whole frame is appended or skipped; a partial stitch would leave a
+    /// gap. Subtracting avoids `current + offset` overflowing.
+    static func appendedHeightFits(current: Int, offset: Int, limit: Int) -> Bool {
+        guard current >= 0, offset > 0, limit >= current else { return false }
+        return offset <= limit - current
     }
 
     /// Never fall back to another display: stitching frames from the wrong

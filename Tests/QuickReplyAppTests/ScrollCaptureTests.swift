@@ -55,6 +55,13 @@ struct ScrollStitcherTests {
         #expect(image == nil)
     }
 
+    @Test func lastFrameIsSkippedInsteadOfExceedingTheHeightLimit() {
+        #expect(ScrollCaptureController.appendedHeightFits(current: 29_980, offset: 20, limit: 30_000))
+        #expect(!ScrollCaptureController.appendedHeightFits(current: 29_990, offset: 20, limit: 30_000))
+        #expect(!ScrollCaptureController.appendedHeightFits(current: 30_000, offset: 1, limit: 30_000))
+        #expect(!ScrollCaptureController.appendedHeightFits(current: 1, offset: Int.max, limit: 2))
+    }
+
     @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
         #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
         #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)

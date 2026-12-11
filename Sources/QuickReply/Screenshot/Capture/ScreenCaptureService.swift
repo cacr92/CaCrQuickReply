@@ -32,15 +32,7 @@ enum ScreenCaptureService {
             }
 
             let filter = SCContentFilter(display: display, excludingWindows: [])
-            let config = SCStreamConfiguration()
-            config.captureResolution = .best
-            config.showsCursor = false
-            config.sourceRect = rect
-            // Use the display's real point-to-pixel scale; hardcoding 2x blurs
-            // non-Retina displays and under-samples @3x ones.
-            let scale = CGFloat(filter.pointPixelScale)
-            config.width = max(1, Int((rect.width * scale).rounded()))
-            config.height = max(1, Int((rect.height * scale).rounded()))
+            let config = configuration(rect: rect, filter: filter)
 
             return try await SCScreenshotManager.captureImage(
                 contentFilter: filter,
@@ -49,6 +41,27 @@ enum ScreenCaptureService {
         } catch {
             throw classify(error)
         }
+    }
+
+    /// Shared by the one-shot area capture and the scrolling capture frames.
+    static func configuration(rect: CGRect, filter: SCContentFilter) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.captureResolution = .best
+        config.showsCursor = false
+        config.sourceRect = rect
+        let size = pixelSize(for: rect, scale: CGFloat(filter.pointPixelScale))
+        config.width = size.width
+        config.height = size.height
+        return config
+    }
+
+    /// Use the display's real point-to-pixel scale: hardcoding 2x blurs
+    /// non-Retina displays and under-samples @3x ones.
+    static func pixelSize(for rect: CGRect, scale: CGFloat) -> (width: Int, height: Int) {
+        (
+            max(1, Int((rect.width * scale).rounded())),
+            max(1, Int((rect.height * scale).rounded()))
+        )
     }
 
     /// Permission is reported by ScreenCaptureKit itself (`-3801`). A preflight

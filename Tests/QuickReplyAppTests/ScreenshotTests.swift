@@ -19,6 +19,17 @@ struct ScreenshotTests {
         #expect(result.width == image.width)
     }
 
+    @Test func capturePixelSizeUsesTheDisplayScaleAndNeverCollapses() {
+        let size = ScreenCaptureService.pixelSize(
+            for: CGRect(x: 0, y: 0, width: 100.4, height: 50), scale: 2)
+        #expect(size.width == 201)
+        #expect(size.height == 100)
+
+        let empty = ScreenCaptureService.pixelSize(for: .zero, scale: 2)
+        #expect(empty.width == 1)
+        #expect(empty.height == 1)
+    }
+
     @Test func captureWithTimeoutFailsWithoutRealWaiting() async {
         let timeout = TimeoutActionBox()
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()

@@ -475,13 +475,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 }
 
                 let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
-                let streamConfig = SCStreamConfiguration()
-                streamConfig.captureResolution = .best
-                streamConfig.showsCursor = false
-                streamConfig.sourceRect = config.captureRect
-                let scale = CGFloat(filter.pointPixelScale)
-                streamConfig.width = Int(config.captureRect.width * scale)
-                streamConfig.height = Int(config.captureRect.height * scale)
+                let streamConfig = ScreenCaptureService.configuration(
+                    rect: config.captureRect, filter: filter)
 
                 cachedFilter = filter
                 cachedStreamConfig = streamConfig

@@ -133,13 +133,55 @@ struct AnnotationRendererTests {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ))
 
-        object.renderWithSource(in: context, sourceImage: source)
-        object.renderWithSource(in: context, sourceImage: source)
+        #expect(object.renderWithSource(in: context, sourceImage: source))
+        #expect(object.renderWithSource(in: context, sourceImage: source))
         #expect(object.redactionBuildCount == 1)
 
         object.rect.origin.x += 10
-        object.renderWithSource(in: context, sourceImage: source)
+        #expect(object.renderWithSource(in: context, sourceImage: source))
         #expect(object.redactionBuildCount == 2)
+    }
+
+    @Test func failedPixelationDoesNotReturnTheUnredactedSource() {
+        let pixelate = PixelateObject(
+            rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+            blockSize: 10,
+            pixelationBuilder: { _, _ in nil }
+        )
+
+        #expect(AnnotationRenderer.render(sourceImage: source, objects: [pixelate]) == nil)
+    }
+
+    @Test func failedPixelationCoversThePreviewWithOpaqueFallback() throws {
+        let pixelate = PixelateObject(
+            rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+            blockSize: 10,
+            pixelationBuilder: { _, _ in nil }
+        )
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: 200,
+                height: 100,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        context.translateBy(x: 0, y: 100)
+        context.scaleBy(x: 1, y: -1)
+
+        #expect(!pixelate.renderWithSource(in: context, sourceImage: source))
+
+        let preview = try #require(context.makeImage())
+        let covered = try #require(TestSupport.color(of: preview, x: 15, y: 15))
+        let outside = try #require(TestSupport.color(of: preview, x: 80, y: 80))
+        #expect(covered.redComponent < 0.05)
+        #expect(covered.greenComponent < 0.05)
+        #expect(covered.blueComponent < 0.05)
+        #expect(outside.blueComponent > 0.9)
     }
 
     @Test func renderAppliesObjectsInArrayOrder() throws {

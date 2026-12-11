@@ -14,11 +14,17 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     private var cachedBlockSize: CGFloat = 0
     private var cachedRedacted: CGImage?
     private(set) var redactionBuildCount = 0
+    private let pixelationBuilder: (CGImage, CGFloat) -> CGImage?
 
-    public init(rect: CGRect, blockSize: CGFloat = 12) {
+    public convenience init(rect: CGRect, blockSize: CGFloat = 12) {
+        self.init(rect: rect, blockSize: blockSize, pixelationBuilder: Self.makePixelatedImage)
+    }
+
+    init(rect: CGRect, blockSize: CGFloat, pixelationBuilder: @escaping (CGImage, CGFloat) -> CGImage?) {
         self.rect = rect
         self.style = StrokeStyle()
         self.blockSize = blockSize
+        self.pixelationBuilder = pixelationBuilder
     }
 
     public var bounds: CGRect { rect }
@@ -52,8 +58,8 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     /// Apply the selected redaction filter on the source image region.
     /// `rect` is in image coordinates (top-left origin, matching source image pixel dimensions).
     /// The CGContext is assumed to be in a flipped coordinate system (isFlipped NSView).
-    public func renderWithSource(in ctx: CGContext, sourceImage: CGImage) {
-        guard rect.width > 0, rect.height > 0 else { return }
+    public func renderWithSource(in ctx: CGContext, sourceImage: CGImage) -> Bool {
+        guard rect.width > 0, rect.height > 0 else { return true }
 
         // Redaction bounds already use source-image pixel coordinates with a top-left origin.
         let cropRect = CGRect(
@@ -69,7 +75,7 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
                 height: CGFloat(sourceImage.height)
             ))
 
-        guard !cropRect.isEmpty else { return }
+        guard !cropRect.isEmpty else { return true }
 
         let redacted: CGImage
         if cachedSource === sourceImage, cachedCropRect == cropRect,
@@ -80,8 +86,11 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         } else {
             guard
                 let cropped = sourceImage.cropping(to: cropRect),
-                let made = Self.makePixelatedImage(from: cropped, blockSize: blockSize)
-            else { return }
+                let made = pixelationBuilder(cropped, blockSize)
+            else {
+                cover(cropRect, in: ctx)
+                return false
+            }
             cachedSource = sourceImage
             cachedCropRect = cropRect
             cachedBlockSize = blockSize
@@ -91,6 +100,7 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         }
 
         draw(redacted, in: cropRect, context: ctx)
+        return true
     }
 
     private func draw(_ image: CGImage, in rect: CGRect, context ctx: CGContext) {
@@ -100,6 +110,14 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(image, in: CGRect(origin: .zero, size: rect.size))
         ctx.restoreGState()
+    }
+
+    private func cover(_ rect: CGRect, in context: CGContext) {
+        context.saveGState()
+        context.setBlendMode(.normal)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(rect)
+        context.restoreGState()
     }
 
     private static func makePixelatedImage(from image: CGImage, blockSize: CGFloat) -> CGImage? {
@@ -163,7 +181,7 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func copy() -> any AnnotationObject {
-        let copy = PixelateObject(rect: rect, blockSize: blockSize)
+        let copy = PixelateObject(rect: rect, blockSize: blockSize, pixelationBuilder: pixelationBuilder)
         copy.style = style
         return copy
     }

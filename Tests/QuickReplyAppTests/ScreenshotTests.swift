@@ -175,6 +175,17 @@ struct ScreenshotTests {
         #expect(flattened.height == 100)
     }
 
+    @Test func flattenAbortsWhenRedactionCannotBeRendered() {
+        let image = TestSupport.makeImage(width: 200, height: 100)
+        let pixelate = PixelateObject(
+            rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+            blockSize: 10,
+            pixelationBuilder: { _, _ in nil }
+        )
+
+        #expect(ScreenshotCoordinator.flatten(image, [pixelate]) == nil)
+    }
+
     @Test func copyToPasteboardWritesPNG() {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

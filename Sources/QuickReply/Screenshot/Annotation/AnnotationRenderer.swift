@@ -61,7 +61,10 @@ public enum AnnotationRenderer {
         SpotlightObject.renderDim(for: objects, canvas: canvas, in: ctx)
         for object in objects {
             if let pixelate = object as? PixelateObject {
-                pixelate.renderWithSource(in: ctx, sourceImage: sourceImage)
+                guard pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) else {
+                    ctx.restoreGState()
+                    return nil
+                }
             } else {
                 object.render(in: ctx)
             }

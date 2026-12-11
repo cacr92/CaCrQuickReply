@@ -126,7 +126,7 @@ final class AnnotationCanvasView: NSView {
 
     private func draw(_ object: any AnnotationObject, in ctx: CGContext) {
         if let pixelate = object as? PixelateObject {
-            pixelate.renderWithSource(in: ctx, sourceImage: sourceImage)
+            _ = pixelate.renderWithSource(in: ctx, sourceImage: sourceImage)
         } else {
             object.render(in: ctx)
         }

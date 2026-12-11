@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复短箭头头部越过起点的问题：`effectiveHeadLength` 现在按箭杆长度钳制为不超过 `max(2, shaftLength * 0.5)`，直线与曲线都按实际路径长度计算；长箭头的 15px 头部保持不变，短箭头的 bounds 与命中区域也同步收敛。新增短/长箭头 bounds 测试。验证：`swift test` 全绿（Core 110 + App 467）。
 - 修复马赛克实际块大小是滑块值两倍的问题：`makePixelatedImage` 原先在 `width / block` 之后又做了一次 `/2` 降采样，再以 `.none` 放大回原尺寸，导致 10px 设置产生约 20px 的块；现直接返回按 `blockSize` 降采样的图像，由绘制阶段以无插值方式铺开，预览网格与导出结果一致。新增跨块颜色差异断言。验证：`swift test` 全绿（Core 109 + App 465）。
 - 修复标注线型与箭头样式不持久化的问题：SettingsStore 新增 `annotationPattern`、`annotationArrowHead` 并纳入 `annotationStyle` 与 `UserDefaults` 读写；编辑器的 `applyPattern`/`applyArrowHead` 现在会通过 `onStyleChange` 回写设置，下次截图与新建标注继续使用用户上次选择。新增设置往返与编辑器回调测试。验证：`swift test` 全绿（Core 109 + App 465）。
 - 修复副屏截图后标注编辑器落在主屏的问题：编辑器现在接收截图 selection 的 `displayID` 与 `scale`，初始窗口尺寸按截图屏的 backing scale 计算，并在该屏 `visibleFrame` 居中；主屏行为保持不变。新增 `editorContentSize` 单测覆盖 1x/2x/非法 scale。验证：`swift test` 全绿（Core 109 + App 464）。

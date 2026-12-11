@@ -101,6 +101,17 @@ struct AnnotationTypesTests {
         #expect(!RectangleObject(rect: .zero).isMeaningful)
     }
 
+    /// A short arrow keeps its head behind the tail instead of overshooting it.
+    @Test func shortArrowHeadIsClampedToTheShaft() {
+        let short = ArrowObject(
+            start: .zero, end: CGPoint(x: 4, y: 0), style: StrokeStyle(lineWidth: 3))
+        #expect(short.bounds.minX >= -2.1)
+
+        let long = ArrowObject(
+            start: .zero, end: CGPoint(x: 100, y: 0), style: StrokeStyle(lineWidth: 3))
+        #expect(long.bounds.minX <= -14.9, "long arrows keep the full head")
+    }
+
     @Test func annotationToolCoversEditorTools() {
         let tools = Set(AnnotationTool.allCases)
         #expect(tools.contains(.select))

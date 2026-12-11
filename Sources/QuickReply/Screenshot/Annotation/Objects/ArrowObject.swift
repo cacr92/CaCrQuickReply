@@ -24,7 +24,12 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
 
     /// Arrowhead length scales with stroke width for visual consistency.
     private var effectiveHeadLength: CGFloat {
-        max(headLength, style.lineWidth * 3)
+        let points = AnnotationGeometry.curvePoints(
+            start: start, control: controlPoint, end: end, count: controlPoint == nil ? 1 : 32)
+        let shaftLength = zip(points, points.dropFirst()).reduce(CGFloat.zero) {
+            $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y)
+        }
+        return min(max(headLength, style.lineWidth * 3), max(2, shaftLength * 0.5))
     }
 
     public var bounds: CGRect {

@@ -11,6 +11,10 @@ struct PhraseTests {
     @Test func displayTitleFallsBackToFirstLineOfContent() {
         let phrase = Phrase(content: "第一行\n第二行")
         #expect(phrase.displayTitle == "第一行 第二行")
+
+        let crlf = Phrase(content: "第一行\r\n第二行")
+        #expect(crlf.displayTitle == "第一行 第二行")
+        #expect(!crlf.displayTitle.contains("\r"))
     }
 
     @Test func displayTitleTruncatesLongContent() {

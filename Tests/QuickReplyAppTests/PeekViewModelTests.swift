@@ -236,6 +236,10 @@ struct PeekViewModelTests {
         #expect(preview.hasPrefix("第一行 第二行 "))
         #expect(!preview.contains("\n"))
         #expect(preview.hasSuffix("…"))
+
+        let crlf = PeekViewModel.clipboardPreview("第一行\r\n第二行\r第三行")
+        #expect(crlf == "第一行 第二行 第三行")
+        #expect(!crlf.contains("\r"))
     }
 
     @Test func clipboardSearchUsesFullTextBeyondThePreview() throws {

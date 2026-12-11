@@ -5,7 +5,11 @@ import Foundation
 enum TextPreview {
     static func singleLine(_ text: String, limit: Int = 220) -> String {
         let prefix = text.prefix(limit)
-        let singleLine = String(prefix).replacingOccurrences(of: "\n", with: " ")
+        let singleLine =
+            String(prefix)
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
         return prefix.endIndex == text.endIndex ? singleLine : singleLine + "…"
     }
 }

@@ -58,7 +58,11 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
             return "（空短语）"
         }
         // Bound before replacing newlines so a huge paste is not copied whole.
-        let prefix = String(content.prefix(20)).replacingOccurrences(of: "\n", with: " ")
+        let prefix =
+            String(content.prefix(20))
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
         return prefix.isEmpty ? "（空短语）" : prefix
     }
 

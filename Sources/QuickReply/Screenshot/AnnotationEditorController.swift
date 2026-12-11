@@ -278,10 +278,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private func separator() -> NSView {
-        let view = NSView()
+        let view = PaletteSeparatorView()
         view.wantsLayer = true
-        let palette = ScreenshotPalette.resolve(for: window.effectiveAppearance)
-        view.layer?.backgroundColor = palette.separator.cgColor
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: 1).isActive = true
         view.heightAnchor.constraint(equalToConstant: 20).isActive = true
@@ -376,5 +374,15 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         return formatter.string(from: Date())
+    }
+}
+
+/// Resolves its color in `updateLayer` so a theme switch does not leave a
+/// frozen CGColor behind.
+final class PaletteSeparatorView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = ScreenshotPalette.resolve(for: effectiveAppearance).separator.cgColor
     }
 }

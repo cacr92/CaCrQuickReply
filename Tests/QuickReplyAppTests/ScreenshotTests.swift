@@ -475,6 +475,21 @@ struct ScreenshotTests {
     }
 
     /// The toolbar must fit the minimum window width without clipping.
+    @Test func editorSeparatorRecolorsWhenAppearanceChanges() {
+        let view = PaletteSeparatorView()
+        view.wantsLayer = true
+        view.appearance = NSAppearance(named: .aqua)
+        view.updateLayer()
+        let light = view.layer?.backgroundColor
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.updateLayer()
+        let dark = view.layer?.backgroundColor
+
+        #expect(light != nil)
+        #expect(dark != nil)
+        #expect(light != dark)
+    }
+
     @Test func editorToolbarFitsMinimumWindowWidth() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(

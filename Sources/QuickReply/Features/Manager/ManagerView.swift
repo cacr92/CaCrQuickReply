@@ -287,6 +287,7 @@ struct ManagerView: View {
 
                 Menu {
                     Button("从文件导入…") { chooseImportFile() }
+                        .disabled(viewModel.isImporting)
                     Button("从剪贴板新建（保留格式）…") {
                         if viewModel.createPhraseFromPasteboard() == nil {
                             viewModel.statusMessage = "剪贴板里没有可保存的内容"
@@ -305,10 +306,11 @@ struct ManagerView: View {
 
                 Menu {
                     Button("导出全部…") { chooseExportFile(phrases: nil) }
+                        .disabled(viewModel.isExporting)
                     Button("导出当前筛选（\(viewModel.visiblePhrases.count) 条）…") {
                         chooseExportFile(phrases: viewModel.visiblePhrases)
                     }
-                    .disabled(viewModel.visiblePhrases.isEmpty)
+                    .disabled(viewModel.visiblePhrases.isEmpty || viewModel.isExporting)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                         .frame(width: 24, height: 24)

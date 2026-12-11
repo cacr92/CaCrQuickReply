@@ -53,6 +53,9 @@ final class ManagerViewModel: ObservableObject {
     }
     @Published var statusMessage = ""
     @Published var dataWarning: String?
+    /// File parsing can hold hundreds of MB; only one import may run at a time.
+    @Published private(set) var isImporting = false
+    @Published private(set) var isExporting = false
     private var recoveryNotice: String?
     @Published var isBatchMode = false {
         didSet {
@@ -596,6 +599,26 @@ final class ManagerViewModel: ObservableObject {
     /// JSON backups may embed images, so they are not bound by the Excel cap.
     static let maxJSONImportBytes = 512 * 1024 * 1024
 
+    func beginImport() -> Bool {
+        guard !isImporting else { return false }
+        isImporting = true
+        return true
+    }
+
+    func endImport() {
+        isImporting = false
+    }
+
+    func beginExport() -> Bool {
+        guard !isExporting else { return false }
+        isExporting = true
+        return true
+    }
+
+    func endExport() {
+        isExporting = false
+    }
+
     static func importLimit(forExtension ext: String) -> Int {
         ext == "xlsx" ? ExcelImporter.maxFileSize : maxJSONImportBytes
     }
@@ -610,6 +633,8 @@ final class ManagerViewModel: ObservableObject {
     @MainActor
     @discardableResult
     func importFile(at url: URL) async -> Bool {
+        guard beginImport() else { return false }
+        defer { endImport() }
         let ext = url.pathExtension.lowercased()
         guard ext != "xls" else {
             statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
@@ -661,6 +686,8 @@ final class ManagerViewModel: ObservableObject {
     @MainActor
     @discardableResult
     func exportFile(to url: URL, phrases: [Phrase]? = nil) async -> Bool {
+        guard beginExport() else { return false }
+        defer { endExport() }
         let subset = phrases ?? store.sortedPhrases()
         do {
             try await Task.detached(priority: .userInitiated) {

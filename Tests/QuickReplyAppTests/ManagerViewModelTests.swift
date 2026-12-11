@@ -63,6 +63,20 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.group == "工作")
     }
 
+    @Test func fileOperationGatesRejectConcurrentRuns() throws {
+        let (viewModel, _) = try makeViewModel()
+
+        #expect(viewModel.beginImport())
+        #expect(!viewModel.beginImport())
+        viewModel.endImport()
+        #expect(viewModel.beginImport())
+        viewModel.endImport()
+
+        #expect(viewModel.beginExport())
+        #expect(!viewModel.beginExport())
+        viewModel.endExport()
+    }
+
     @Test func deleteRemovesPhraseAndClearsSelection() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

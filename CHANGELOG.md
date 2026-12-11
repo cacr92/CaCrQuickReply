@@ -4,6 +4,7 @@
 
 - 修复 RTF 粘贴没有大小上限的问题：新增 `maxRTFAttachmentBytes`（8 MB）与 `acceptedRTFAttachment`，超过上限时丢弃 RTF、保留剪贴板纯文本，并在状态栏提示；只有富文本且无纯文本时明确提示未创建短语，不再让超大富文本进入整库编码。新增边界与纯文本兜底测试。验证：`swift test` 全绿（Core 110 + App 471）。
 - 修复无变化的属性调整也压入撤销步的问题：圆角、马赛克块、聚光灯暗度与圆角的 apply 方法先比较当前选中对象的属性，值相同直接返回，不再经 `updateSelectedObject` 无条件 `pushUndo()`；用户拖回原值或键盘微调回原值时，第一次 ⌘Z 不会再出现“无反应”的空撤销步。新增四类属性重复应用不增加 undoDepth 的测试。验证：`swift test` 全绿（Core 110 + App 468）。
+- 修复管理页导入/导出可并发重入的问题：导入入口每次点击都会新建任务，按钮不会置灰，连续选择两个大文件（JSON 备份上限 512 MB）时会有两路解析并行，内存峰值叠加，追加顺序取决于完成先后，状态提示也会互相覆盖；现在 `ManagerViewModel` 增加 `isImporting`/`isExporting` 与 `beginImport`/`endImport`、`beginExport`/`endExport` 守卫，`importFile`/`exportFile` 在入口单飞并在 `defer` 复位，管理页对应菜单项在操作进行中禁用。新增守卫拒绝并发、结束后可重新进入的单元测试。验证：`./Scripts/check.sh` 全绿（Core 110 + App 470 条测试）。
 - 修复短箭头头部越过起点的问题：`effectiveHeadLength` 现在按箭杆长度钳制为不超过 `max(2, shaftLength * 0.5)`，直线与曲线都按实际路径长度计算；长箭头的 15px 头部保持不变，短箭头的 bounds 与命中区域也同步收敛。新增短/长箭头 bounds 测试。验证：`swift test` 全绿（Core 110 + App 467）。
 - 修复马赛克实际块大小是滑块值两倍的问题：`makePixelatedImage` 原先在 `width / block` 之后又做了一次 `/2` 降采样，再以 `.none` 放大回原尺寸，导致 10px 设置产生约 20px 的块；现直接返回按 `blockSize` 降采样的图像，由绘制阶段以无插值方式铺开，预览网格与导出结果一致。新增跨块颜色差异断言。验证：`swift test` 全绿（Core 109 + App 465）。
 - 修复两个同 Bundle ID 实例同时启动时可能双双退出的问题：原实现各自查询 `NSRunningApplication`，双方都能看到对方时都会调用 `NSApp.terminate`，没有确定性的存活者；现在新增 `SingleInstanceLock`，在 `phrases.json` 同目录对 `.instance.lock` 持有 `flock(LOCK_EX | LOCK_NB)` 直到进程退出，拿不到锁的一方激活已有实例后退出，由内核仲裁唯一持有者，进程崩溃时锁也会自动释放；锁文件无法创建时记录日志并继续启动，避免因目录权限问题完全无法打开应用。新增“第二次获取被拒绝、释放后可重新获取”的单元测试。验证：`./Scripts/check.sh` 全绿（Core 110 + App 467 条测试）。

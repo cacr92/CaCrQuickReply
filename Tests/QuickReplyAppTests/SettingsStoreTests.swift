@@ -16,6 +16,7 @@ struct SettingsStoreTests {
         #expect(store.panelPosition == .statusBar)
         #expect(store.appTheme == .system)
         #expect(store.allowURLFill == false)
+        #expect(store.peekFilterOrder == [])
     }
 
     @Test func restoreDelayIsClampedToTheSliderRange() {
@@ -47,6 +48,7 @@ struct SettingsStoreTests {
         store.panelPosition = .mouse
         store.appTheme = .dark
         store.allowURLFill = true
+        store.peekFilterOrder = ["clipboard", "all", "group:工作"]
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
@@ -58,6 +60,7 @@ struct SettingsStoreTests {
         #expect(reloaded.panelPosition == .mouse)
         #expect(reloaded.appTheme == .dark)
         #expect(reloaded.allowURLFill == true)
+        #expect(reloaded.peekFilterOrder == ["clipboard", "all", "group:工作"])
     }
 
     @Test func invalidStoredValuesFallBackToDefaults() {

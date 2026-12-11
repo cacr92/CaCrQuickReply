@@ -32,6 +32,9 @@ final class SettingsStore: ObservableObject {
     /// URL scheme fill is off by default: any process that knows a phrase UUID
     /// could otherwise inject text into the frontmost app without consent.
     @Published var allowURLFill: Bool { didSet { persist() } }
+    /// User-defined order of the peek panel's filter chips; empty means the
+    /// default order (groups first, then the built-in filters).
+    @Published var peekFilterOrder: [String] { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -52,6 +55,7 @@ final class SettingsStore: ObservableObject {
         appTheme =
             defaults.string(forKey: "appTheme").flatMap(AppTheme.init(rawValue:)) ?? .system
         allowURLFill = defaults.bool(forKey: "allowURLFill")
+        peekFilterOrder = defaults.stringArray(forKey: "peekFilterOrder") ?? []
     }
 
     private func persist() {
@@ -64,5 +68,6 @@ final class SettingsStore: ObservableObject {
         defaults.set(panelPosition.rawValue, forKey: "panelPosition")
         defaults.set(appTheme.rawValue, forKey: "appTheme")
         defaults.set(allowURLFill, forKey: "allowURLFill")
+        defaults.set(peekFilterOrder, forKey: "peekFilterOrder")
     }
 }

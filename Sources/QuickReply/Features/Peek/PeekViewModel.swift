@@ -12,6 +12,17 @@ enum PeekFilter: Hashable {
     case group(String)
 }
 
+/// One chip in the peek panel's filter bar. `key` is the stable identity used
+/// for the user-defined chip order, so it must not depend on display text.
+struct PeekFilterChip: Identifiable, Equatable {
+    let key: String
+    let title: String
+    let icon: String
+    let filter: PeekFilter
+
+    var id: String { key }
+}
+
 enum PeekEntry {
     case phrase(Phrase)
     case clipboard(String)
@@ -42,6 +53,7 @@ final class PeekViewModel: ObservableObject {
 
     let store: PhraseStore
     let history: ClipboardHistory
+    let settings: SettingsStore
 
     /// Supplies the entry to fill and an optional override for "press Enter after"
     /// (`nil` keeps the phrase's own setting).
@@ -57,9 +69,10 @@ final class PeekViewModel: ObservableObject {
     // filtered, sorted list for each access is the hot path while typing.
     private var entriesCache: (searchText: String, filter: PeekFilter, entries: [PeekEntry])?
 
-    init(store: PhraseStore, history: ClipboardHistory) {
+    init(store: PhraseStore, history: ClipboardHistory, settings: SettingsStore) {
         self.store = store
         self.history = history
+        self.settings = settings
         // Keep the open panel in sync with store mutations.
         store.objectWillChange
             .sink { [weak self] _ in
@@ -73,6 +86,11 @@ final class PeekViewModel: ObservableObject {
                 DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
+        settings.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
+            .store(in: &cancellables)
     }
 
     var groups: [String] { store.groups }
@@ -81,6 +99,73 @@ final class PeekViewModel: ObservableObject {
         store.phrases.filter {
             ($0.group ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
+    }
+
+    /// Chips in display order: the user's saved order first, then anything new
+    /// (freshly created groups) in the default order. With no saved order the
+    /// default puts the user's groups ahead of the built-in filters.
+    var filterChips: [PeekFilterChip] {
+        var chips = [
+            PeekFilterChip(key: "all", title: "全部", icon: "square.grid.2x2", filter: .all)
+        ]
+        chips += groups.map {
+            PeekFilterChip(key: "group:\($0)", title: $0, icon: "folder", filter: .group($0))
+        }
+        if ungroupedCount > 0 {
+            chips.append(
+                PeekFilterChip(key: "ungrouped", title: "未分组", icon: "tray", filter: .ungrouped))
+        }
+        chips += [
+            PeekFilterChip(key: "favorites", title: "收藏", icon: "star", filter: .favorites),
+            PeekFilterChip(key: "recent", title: "最近", icon: "clock", filter: .recent),
+            PeekFilterChip(
+                key: "clipboard", title: "剪贴板", icon: "doc.on.clipboard", filter: .clipboard),
+        ]
+
+        let saved = settings.peekFilterOrder
+        guard !saved.isEmpty else { return chips }
+        var rank: [String: Int] = [:]
+        for (index, key) in saved.enumerated() where rank[key] == nil { rank[key] = index }
+        return chips.enumerated()
+            .sorted { a, b in
+                let rankA = rank[a.element.key] ?? Int.max
+                let rankB = rank[b.element.key] ?? Int.max
+                return rankA == rankB ? a.offset < b.offset : rankA < rankB
+            }
+            .map(\.element)
+    }
+
+    /// Moves `key` into the target chip's slot: dragging forward lands after
+    /// the target and dragging backward lands before it, so every position
+    /// (including both ends) is reachable.
+    @discardableResult
+    func moveFilterChip(_ key: String, to targetKey: String) -> Bool {
+        var keys = filterChips.map(\.key)
+        guard key != targetKey,
+            let from = keys.firstIndex(of: key),
+            let to = keys.firstIndex(of: targetKey)
+        else { return false }
+        keys.remove(at: from)
+        keys.insert(key, at: to)
+        settings.peekFilterOrder = keys
+        return true
+    }
+
+    @discardableResult
+    func moveFilterChip(_ key: String, by offset: Int) -> Bool {
+        var keys = filterChips.map(\.key)
+        guard let index = keys.firstIndex(of: key) else { return false }
+        let target = index + offset
+        guard keys.indices.contains(target) else { return false }
+        keys.swapAt(index, target)
+        settings.peekFilterOrder = keys
+        return true
+    }
+
+    func canMoveFilterChip(_ key: String, by offset: Int) -> Bool {
+        let keys = filterChips.map(\.key)
+        guard let index = keys.firstIndex(of: key) else { return false }
+        return keys.indices.contains(index + offset)
     }
 
     var entries: [PeekEntry] {

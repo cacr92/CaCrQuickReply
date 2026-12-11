@@ -274,6 +274,54 @@ final class QuickReplyUITests: XCTestCase {
             "favorites filter should hide non-favorite phrases")
     }
 
+    /// Chips default to groups-before-built-ins and both reorder paths (drag,
+    /// right-click menu) rewrite the bar.
+    func testPeekFilterChipsReorder() {
+        openPeek()
+        let allChip = app.buttons["全部"]
+        let groupChip = app.buttons["常用"]
+        let favoriteChip = app.buttons["收藏"]
+        let clipboardChip = app.buttons["剪贴板"]
+        XCTAssertTrue(allChip.waitForExistence(timeout: 5))
+        XCTAssertTrue(groupChip.waitForExistence(timeout: 3))
+        XCTAssertTrue(favoriteChip.waitForExistence(timeout: 3))
+        XCTAssertTrue(clipboardChip.waitForExistence(timeout: 3))
+
+        // Seeded groups come before the built-in filters.
+        XCTAssertLessThan(groupChip.frame.minX, favoriteChip.frame.minX)
+
+        // Dragging only starts in the active app.
+        app.activate()
+        clipboardChip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .click(
+                forDuration: 0.1,
+                thenDragTo: allChip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                withVelocity: .default,
+                thenHoldForDuration: 0.2
+            )
+        XCTAssertTrue(
+            waitForChip(clipboardChip, leftOf: allChip), "drag should move the chip to the front")
+
+        // Right-click fallback moves it one slot back to the right.
+        clipboardChip.rightClick()
+        let moveRight = app.menuItems["向右移动"]
+        XCTAssertTrue(moveRight.waitForExistence(timeout: 3))
+        moveRight.click()
+        XCTAssertTrue(
+            waitForChip(allChip, leftOf: clipboardChip), "menu move should put 全部 back in front")
+    }
+
+    private func waitForChip(
+        _ chip: XCUIElement, leftOf other: XCUIElement, timeout: TimeInterval = 3
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if chip.exists, other.exists, chip.frame.minX < other.frame.minX { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return false
+    }
+
     func testManagerBatchFavoriteAndDelete() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]

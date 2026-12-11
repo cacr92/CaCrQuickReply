@@ -15,7 +15,7 @@ struct MemoryTests {
         let history = TestSupport.makeHistory()
         weak var weakViewModel: PeekViewModel?
         do {
-            let viewModel = PeekViewModel(store: store, history: history)
+            let viewModel = PeekViewModel(store: store, history: history, settings: TestSupport.makeSettings())
             viewModel.onFill = { _, _ in }
             weakViewModel = viewModel
         }

@@ -107,7 +107,7 @@ struct ViewRenderingTests {
         pasteboard.setString("剪贴板内容", forType: .string)
         let history = ClipboardHistory(pasteboard: pasteboard)
         history.refresh()
-        let viewModel = PeekViewModel(store: store, history: history)
+        let viewModel = PeekViewModel(store: store, history: history, settings: TestSupport.makeSettings())
 
         let size = NSSize(width: 400, height: 440)
         renderOffscreen(PeekView(viewModel: viewModel), size: size)
@@ -124,6 +124,29 @@ struct ViewRenderingTests {
         viewModel.filter = .all
         viewModel.searchText = "zzz"
         renderOffscreen(PeekView(viewModel: viewModel), size: size)
+    }
+
+    @Test func chipFlowLayoutWrapsAtTheAvailableWidth() {
+        let sizes = Array(repeating: CGSize(width: 100, height: 20), count: 5)
+        // Three 100pt chips plus 10pt gaps exactly fill 320pt.
+        #expect(ChipFlowLayout.rows(for: sizes, width: 320, spacing: 10) == [[0, 1, 2], [3, 4]])
+        // A chip wider than the row still occupies a row of its own.
+        #expect(
+            ChipFlowLayout.rows(
+                for: [CGSize(width: 400, height: 20), CGSize(width: 50, height: 20)],
+                width: 300, spacing: 6) == [[0], [1]])
+    }
+
+    /// Many groups must wrap onto extra rows instead of hiding behind a
+    /// horizontal scroll view; the render also catches a broken flow layout.
+    @Test func peekFilterBarWrapsManyGroups() throws {
+        let store = try TestSupport.makeStore()
+        for index in 1...12 {
+            store.addNew(title: "短语 \(index)", content: "内容 \(index)", group: "分组\(index)")
+        }
+        let viewModel = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        renderOffscreen(PeekView(viewModel: viewModel), size: NSSize(width: 400, height: 440))
     }
 
     @Test func settingsViewRenders() {

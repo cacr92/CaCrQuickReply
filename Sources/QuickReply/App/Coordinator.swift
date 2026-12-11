@@ -47,7 +47,7 @@ final class Coordinator: NSObject {
         self.settings = settings
         self.history = history
         self.paste = paste
-        let peekViewModel = PeekViewModel(store: store, history: history)
+        let peekViewModel = PeekViewModel(store: store, history: history, settings: settings)
         peekVM = peekViewModel
         managerVM = ManagerViewModel(store: store, settings: settings)
         panel = PanelController(

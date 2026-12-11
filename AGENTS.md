@@ -192,7 +192,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 模板变量（格式 / 默认值 / 记忆值）、拼音搜索、Excel 导入 | `TemplateEngineTests`、`FuzzySearchTests`、`ExcelImporterTests` |
 | 剪贴板备份、历史与隐私过滤 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
 | 管理界面（搜索/筛选/排序/收藏/复制/删除/保存/批量/富文本） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
-| 搜索浮层（筛选/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
+| 搜索浮层（筛选/筛选顺序拖拽与持久化/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`SettingsStoreTests`、`EndToEndTests`、`UITests` |
 | 填入管线（模板/剪贴板/⌘V/回车/还原/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
 | 面板按键、窗口行为与浮层定位 | `PanelControllerTests` |
 | 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |

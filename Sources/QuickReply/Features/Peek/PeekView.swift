@@ -108,33 +108,37 @@ struct PeekView: View {
     }
 
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                chip("全部", icon: "square.grid.2x2", filter: .all)
-                chip("收藏", icon: "star", filter: .favorites)
-                chip("最近", icon: "clock", filter: .recent)
-                chip("剪贴板", icon: "doc.on.clipboard", filter: .clipboard)
-                if viewModel.ungroupedCount > 0 {
-                    chip("未分组", icon: "tray", filter: .ungrouped)
-                }
-                ForEach(viewModel.groups, id: \.self) { group in
-                    chip(group, icon: "folder", filter: .group(group))
-                }
+        // Groups come before the built-in filters, and the flow layout wraps
+        // instead of scrolling so no group hides past the panel edge.
+        ChipFlowLayout(spacing: 6) {
+            ForEach(viewModel.filterChips) { item in
+                chip(item)
+                    .draggable(item.key)
+                    .dropDestination(for: String.self) { keys, _ in
+                        guard let key = keys.first else { return false }
+                        return viewModel.moveFilterChip(key, to: item.key)
+                    }
+                    .contextMenu {
+                        Button("向左移动") { viewModel.moveFilterChip(item.key, by: -1) }
+                            .disabled(!viewModel.canMoveFilterChip(item.key, by: -1))
+                        Button("向右移动") { viewModel.moveFilterChip(item.key, by: 1) }
+                            .disabled(!viewModel.canMoveFilterChip(item.key, by: 1))
+                    }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
         }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
-    private func chip(_ title: String, icon: String, filter: PeekFilter) -> some View {
-        let selected = viewModel.filter == filter
+    private func chip(_ item: PeekFilterChip) -> some View {
+        let selected = viewModel.filter == item.filter
         return Button {
-            viewModel.filter = filter
+            viewModel.filter = item.filter
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon)
+                Image(systemName: item.icon)
                     .font(.caption2.weight(.semibold))
-                Text(title)
+                Text(item.title)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
             }
@@ -155,6 +159,7 @@ struct PeekView: View {
         }
         .buttonStyle(.plain)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
+        .help("拖动可调整筛选顺序；右键可向左/向右移动")
     }
 
     // MARK: - Results
@@ -498,5 +503,58 @@ struct PeekView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Lays subviews out left-to-right and wraps to a new row when the width runs
+/// out, so every filter chip stays visible without horizontal scrolling.
+struct ChipFlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = Self.rows(for: sizes, width: proposal.width ?? .infinity, spacing: spacing)
+        let heights = rows.map { row in row.map { sizes[$0].height }.max() ?? 0 }
+        let widths = rows.map { row in
+            row.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(max(row.count - 1, 0))
+        }
+        let height = heights.reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: proposal.width ?? (widths.max() ?? 0), height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = Self.rows(for: sizes, width: bounds.width, spacing: spacing)
+        var y = bounds.minY
+        for row in rows {
+            var x = bounds.minX
+            for index in row {
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y), anchor: .topLeading,
+                    proposal: ProposedViewSize(sizes[index]))
+                x += sizes[index].width + spacing
+            }
+            y += (row.map { sizes[$0].height }.max() ?? 0) + spacing
+        }
+    }
+
+    /// Row assignment is pure so the wrap points are testable without a window.
+    static func rows(for sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> [[Int]] {
+        var rows: [[Int]] = []
+        var row: [Int] = []
+        var rowWidth: CGFloat = 0
+        for (index, size) in sizes.enumerated() {
+            if !row.isEmpty, rowWidth + spacing + size.width > width {
+                rows.append(row)
+                row = []
+                rowWidth = 0
+            }
+            rowWidth += (row.isEmpty ? 0 : spacing) + size.width
+            row.append(index)
+        }
+        if !row.isEmpty { rows.append(row) }
+        return rows
     }
 }

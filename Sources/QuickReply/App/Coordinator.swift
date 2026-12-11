@@ -295,6 +295,13 @@ final class Coordinator: NSObject {
         }
     }
 
+    /// Opening the already-running app again should surface the search panel
+    /// instead of silently doing nothing.
+    func handleReopen() {
+        guard !panel.isVisible else { return }
+        showPeek()
+    }
+
     private func showPeek(searchText: String? = nil) {
         peekVM.reset()
         if let searchText { peekVM.searchText = searchText }

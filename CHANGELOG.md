@@ -4,6 +4,7 @@
 
 - 修复单行预览与兜底标题不处理 `\r` 的问题：`TextPreview.singleLine` 与 `Phrase.displayTitle` 只把 `\n` 替换为空格，来自 Windows/网页/Word 的 CRLF 文本会残留 `\r`，列表行与提示可能出现异常换行或控制符占位；现在两处依次折叠 `\r\n`、`\r`、`\n`，并补充 CRLF 与孤立 CR 的断言。验证：`./Scripts/check.sh` 全绿（Core 110 + App 472 条测试）。
 - 修复空字符串 `QUICKREPLY_SUPPORT_DIR` 被当作测试模式的问题：`UITestMode.isActive` 与 `defaultsSuite` 只用 `!= nil` 判断，变量为空串时会跳过 TCC 请求与首次引导，但 `PhraseStore` 认为未设置并落到真实的 `~/Library/Application Support/com.cacr92.quickreply`，测试版会直接读写生产短语库；现在两处都要求目录非空，与 `PhraseStore` 的判定一致，并在 `AutomationTests` 补充空串断言。验证：`./Scripts/check.sh` 全绿（Core 110 + App 472 条测试）。
+- 修复应用运行中再次打开无响应的问题：实现 `applicationShouldHandleReopen`，转交给 Coordinator 的 `handleReopen()`；搜索浮层不可见时直接显示浮层，已可见则不重复弹出，应用仍保持菜单栏常驻与原有焦点行为。新增端到端测试验证 reopen 后浮层可见。验证：`swift test` 全绿（Core 110 + App 473）。
 - 修复 RTF 粘贴没有大小上限的问题：新增 `maxRTFAttachmentBytes`（8 MB）与 `acceptedRTFAttachment`，超过上限时丢弃 RTF、保留剪贴板纯文本，并在状态栏提示；只有富文本且无纯文本时明确提示未创建短语，不再让超大富文本进入整库编码。新增边界与纯文本兜底测试。验证：`swift test` 全绿（Core 110 + App 471）。
 - 修复无变化的属性调整也压入撤销步的问题：圆角、马赛克块、聚光灯暗度与圆角的 apply 方法先比较当前选中对象的属性，值相同直接返回，不再经 `updateSelectedObject` 无条件 `pushUndo()`；用户拖回原值或键盘微调回原值时，第一次 ⌘Z 不会再出现“无反应”的空撤销步。新增四类属性重复应用不增加 undoDepth 的测试。验证：`swift test` 全绿（Core 110 + App 468）。
 - 修复管理页导入/导出可并发重入的问题：导入入口每次点击都会新建任务，按钮不会置灰，连续选择两个大文件（JSON 备份上限 512 MB）时会有两路解析并行，内存峰值叠加，追加顺序取决于完成先后，状态提示也会互相覆盖；现在 `ManagerViewModel` 增加 `isImporting`/`isExporting` 与 `beginImport`/`endImport`、`beginExport`/`endExport` 守卫，`importFile`/`exportFile` 在入口单飞并在 `defer` 复位，管理页对应菜单项在操作进行中禁用。新增守卫拒绝并发、结束后可重新进入的单元测试。验证：`./Scripts/check.sh` 全绿（Core 110 + App 470 条测试）。

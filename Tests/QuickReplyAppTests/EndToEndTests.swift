@@ -301,6 +301,15 @@ struct EndToEndTests {
         #expect(harness.coordinator.panel.isVisible == false)
     }
 
+    @Test func reopeningTheAppShowsThePeekPanel() throws {
+        let harness = try Harness()
+        #expect(harness.coordinator.panel.isVisible == false)
+
+        harness.coordinator.handleReopen()
+
+        #expect(harness.coordinator.panel.isVisible == true)
+    }
+
     // MARK: - Manager journey
 
     @Test func managerJourneyPersistsEditsOrderAndDeletion() throws {

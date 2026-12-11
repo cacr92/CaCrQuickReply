@@ -66,6 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication, hasVisibleWindows flag: Bool
+    ) -> Bool {
+        coordinator?.handleReopen()
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.flushPendingWrites()
     }

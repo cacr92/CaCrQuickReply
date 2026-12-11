@@ -25,6 +25,10 @@ final class PasteService {
     private let captureBackup: (NSPasteboard) -> PasteboardBackup?
     private let restoreBackup: (PasteboardBackup, NSPasteboard) -> Bool
     private let scheduler: AnySchedulerOf<DispatchQueue>
+    /// Snapshot from the last fill whose restore is still pending. A second
+    /// fill within that window must reuse it instead of snapshotting our own
+    /// pasted text, or the user's original clipboard is lost for good.
+    private var pendingRestore: (changeCount: Int, backup: PasteboardBackup)?
 
     var hasPostEventAccess: Bool { checkAccess() }
 
@@ -88,7 +92,13 @@ final class PasteService {
         // must still put the original clipboard back instead of leaving it empty.
         // Without a complete snapshot, replacing the clipboard could lose the
         // original for good, so refuse instead of clearing it first.
-        guard let rollback = captureBackup(pasteboard) else {
+        let rollback: PasteboardBackup?
+        if let pending = pendingRestore, pasteboard.changeCount == pending.changeCount {
+            rollback = pending.backup
+        } else {
+            rollback = captureBackup(pasteboard)
+        }
+        guard let rollback else {
             onClipboardUnavailable?()
             return false
         }
@@ -124,6 +134,13 @@ final class PasteService {
         // wins over the scheduled restore instead of being clobbered.
         let writtenChangeCount = pasteboard.changeCount
         onPasteboardWrite?(writtenChangeCount)
+        // Track this snapshot until its restore runs. When restore is off the
+        // text is meant to stay, so any older pending snapshot is obsolete.
+        if let backup {
+            pendingRestore = (writtenChangeCount, backup)
+        } else {
+            pendingRestore = nil
+        }
 
         postKey(Self.keyCode(for: "v") ?? 9, .maskCommand)  // ⌘V
 
@@ -139,15 +156,26 @@ final class PasteService {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(totalDelay))) {
                 [weak self] in
                 // Someone else replaced the clipboard while we waited; keep it.
-                guard pasteboard.changeCount == writtenChangeCount, let self else { return }
+                guard let self else { return }
+                guard pasteboard.changeCount == writtenChangeCount else {
+                    self.clearPendingRestore(matching: writtenChangeCount)
+                    return
+                }
                 if self.restoreBackup(backup, pasteboard) {
                     self.onPasteboardWrite?(pasteboard.changeCount)
                 } else {
                     self.onClipboardRestoreFailed?()
                 }
+                self.clearPendingRestore(matching: writtenChangeCount)
             }
         }
         return true
+    }
+
+    private func clearPendingRestore(matching changeCount: Int) {
+        if pendingRestore?.changeCount == changeCount {
+            pendingRestore = nil
+        }
     }
 
     /// Virtual key codes are layout-dependent: code 9 is only V on a US

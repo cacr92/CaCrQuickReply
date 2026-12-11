@@ -1,0 +1,147 @@
+import ApplicationServices
+import CoreGraphics
+
+/// The region under the pointer, or why a smaller region is unavailable.
+enum WindowRegionResult: Equatable {
+    /// `rect` is in CG global display space (top-left origin).
+    case region(CGRect)
+    /// AX could not resolve this position; another pointer position may work.
+    case noElement
+    /// AX is disabled, unsupported, or timed out for this app this capture.
+    case unavailable
+}
+
+/// Resolves the region under the pointer inside a hovered window, so hovering
+/// offers the pane, list or control being pointed at instead of always the
+/// whole window.
+protocol WindowRegionProviding {
+    func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult
+}
+
+/// Decides between the region under the pointer and the whole window, and
+/// remembers only confirmed unavailable cases until this overlay closes.
+struct WindowRegionLookup {
+    private var unavailableWindowIDs: Set<CGWindowID> = []
+
+    mutating func region(
+        at point: CGPoint,
+        in window: DetectedWindow,
+        forceWindow: Bool,
+        provider: any WindowRegionProviding
+    ) -> CGRect {
+        guard !forceWindow, !unavailableWindowIDs.contains(window.id) else {
+            return window.frame
+        }
+        switch provider.region(at: point, in: window) {
+        case .region(let region):
+            return region
+        case .noElement:
+            return window.frame
+        case .unavailable:
+            unavailableWindowIDs.insert(window.id)
+            return window.frame
+        }
+    }
+}
+
+/// Accessibility is the system source of UI element frames. Apps without an
+/// accessibility tree or grant fall back to the whole window; screenshots still
+/// work without the accessibility permission.
+struct AccessibilityWindowRegionProvider: WindowRegionProviding {
+    /// Tiny elements (glyphs, icons, labels) climb to a container worth capturing.
+    static let minimumRegionSize = CGSize(width: 24, height: 24)
+    /// Enough for label -> cell -> pane -> window without an unbounded AX walk.
+    static let maximumDepth = 6
+    /// Healthy apps answer in well under a millisecond; bound each AX round trip.
+    static let messagingTimeout: Float = 0.05
+
+    static func failureResult(for error: AXError) -> WindowRegionResult {
+        switch error {
+        case .notImplemented, .apiDisabled, .cannotComplete:
+            return .unavailable
+        default:
+            return .noElement
+        }
+    }
+
+    func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
+        guard !UITestMode.isActive(), AXIsProcessTrusted(), let ownerPID = window.ownerPID else {
+            return .unavailable
+        }
+        let application = AXUIElementCreateApplication(ownerPID)
+        AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
+        var hit: AXUIElement?
+        // App-scoped hit testing ignores our full-screen overlay above the
+        // window, which a system-wide hit test would return instead.
+        let error = AXUIElementCopyElementAtPosition(
+            application, Float(point.x), Float(point.y), &hit)
+        guard error == .success, let hit else {
+            return Self.failureResult(for: error)
+        }
+        return .region(Self.suggestedRect(startingAt: hit, windowRect: window.frame))
+    }
+
+    /// The deepest element is often a glyph or label; climb until the region is
+    /// large enough to be a useful capture, ending at the window itself.
+    static func suggestedRect(startingAt element: AXUIElement, windowRect: CGRect) -> CGRect {
+        var node: AXUIElement? = element
+        for _ in 0..<maximumDepth {
+            guard let current = node else { break }
+            if let elementRect = frame(of: current),
+                let clipped = clippedRegion(elementRect, in: windowRect)
+            {
+                return clipped
+            }
+            node = parent(of: current)
+        }
+        return windowRect
+    }
+
+    /// An element region clipped to its window, or nil when it is too small or
+    /// lies mostly outside the window (e.g. another window of the same app).
+    static func clippedRegion(_ rect: CGRect, in windowRect: CGRect) -> CGRect? {
+        let clipped = rect.intersection(windowRect)
+        guard !clipped.isNull,
+            clipped.width >= minimumRegionSize.width,
+            clipped.height >= minimumRegionSize.height,
+            clipped.width * clipped.height >= rect.width * rect.height / 2
+        else { return nil }
+        return clipped
+    }
+
+    static func frame(of element: AXUIElement) -> CGRect? {
+        AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        guard let position = copyAttribute(element, kAXPositionAttribute),
+            let size = copyAttribute(element, kAXSizeAttribute)
+        else { return nil }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard
+            AXValueGetValue(asAXValue(position), .cgPoint, &origin),
+            AXValueGetValue(asAXValue(size), .cgSize, &extent)
+        else { return nil }
+        return CGRect(origin: origin, size: extent)
+    }
+
+    static func parent(of element: AXUIElement) -> AXUIElement? {
+        AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        return copyAttribute(element, kAXParentAttribute).map(asAXElement)
+    }
+
+    private static func copyAttribute(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success
+        else { return nil }
+        return value
+    }
+
+    // AX values arrive untyped from the C API; these helpers only run after the
+    // owning copy call succeeded.
+    private static func asAXValue(_ value: CFTypeRef) -> AXValue {
+        unsafeBitCast(value, to: AXValue.self)
+    }
+
+    private static func asAXElement(_ value: CFTypeRef) -> AXUIElement {
+        unsafeBitCast(value, to: AXUIElement.self)
+    }
+}

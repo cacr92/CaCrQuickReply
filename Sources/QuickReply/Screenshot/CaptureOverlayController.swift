@@ -184,11 +184,17 @@ final class CaptureOverlayView: NSView {
 
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
-        didSet { updateHover(at: localPointerPoint()) }
+        didSet {
+            updateHover(
+                at: lastPointerPoint ?? localPointerPoint(),
+                forceWindow: NSEvent.modifierFlags.contains(.option))
+        }
     }
 
     private let screenFrame: CGRect
     private let scale: CGFloat
+    private let regionProvider: any WindowRegionProviding
+    private var regionLookup = WindowRegionLookup()
     let quickBarModel = CaptureQuickBarModel()
     private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
 
@@ -206,6 +212,9 @@ final class CaptureOverlayView: NSView {
 
     private var dragMode: DragMode?
     private var dragStart: CGPoint?
+    /// Last pointer position seen by the overlay, so a modifier change can
+    /// refresh the hover without waiting for the pointer to move again.
+    private var lastPointerPoint: CGPoint?
     private var selectionAtDragStart: CGRect = .zero
     private var selection: CGRect = .zero
     private var hoverRect: CGRect?
@@ -223,9 +232,14 @@ final class CaptureOverlayView: NSView {
     /// Test seam: the inline field, so tests can type and commit without events.
     var textEditorField: NSTextField? { textEditor }
 
-    init(screenFrame: CGRect, scale: CGFloat) {
+    init(
+        screenFrame: CGRect,
+        scale: CGFloat,
+        regionProvider: any WindowRegionProviding = AccessibilityWindowRegionProvider()
+    ) {
         self.screenFrame = screenFrame
         self.scale = scale
+        self.regionProvider = regionProvider
         super.init(frame: NSRect(origin: .zero, size: screenFrame.size))
         setAccessibilityIdentifier("captureOverlay")
         addSubview(quickBar)
@@ -435,24 +449,34 @@ final class CaptureOverlayView: NSView {
 
     // MARK: - Hover
 
-    private func updateHover(at point: CGPoint) {
+    private func updateHover(at point: CGPoint, forceWindow: Bool) {
         guard dragMode == nil, selection.isEmpty, !detectedWindows.isEmpty else {
-            if hoverRect != nil {
-                hoverRect = nil
-                repaintHover()
-            }
+            clearHover()
             return
         }
-        let rect = WindowDetector.hitTest(
-            detectedWindows, at: WindowDetector.appKitToCG(globalPoint(for: point))
-        ).flatMap {
-            WindowDetector.clippedLocalRect(
-                cgRect: $0.frame, screenFrame: screenFrame, bounds: bounds)
+        let cgPoint = WindowDetector.appKitToCG(globalPoint(for: point))
+        guard let window = WindowDetector.hitTest(detectedWindows, at: cgPoint) else {
+            clearHover()
+            return
         }
+
+        // Hold Option to keep the whole window, e.g. when the accessibility
+        // tree only exposes tiny pieces of the content being captured.
+        let cgRect = regionLookup.region(
+            at: cgPoint, in: window, forceWindow: forceWindow, provider: regionProvider)
+
+        let rect = WindowDetector.clippedLocalRect(
+            cgRect: cgRect, screenFrame: screenFrame, bounds: bounds)
         if rect != hoverRect {
             hoverRect = rect
             repaintHover()
         }
+    }
+
+    private func clearHover() {
+        guard hoverRect != nil else { return }
+        hoverRect = nil
+        repaintHover()
     }
 
     private func globalPoint(for viewPoint: CGPoint) -> CGPoint {
@@ -483,7 +507,8 @@ final class CaptureOverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        updateHover(at: point)
+        lastPointerPoint = point
+        updateHover(at: point, forceWindow: event.modifierFlags.contains(.option))
 
         guard selection.width >= 8, selection.height >= 8,
             let target = CaptureSelectionGeometry.hitTarget(
@@ -505,6 +530,14 @@ final class CaptureOverlayView: NSView {
                 NSCursor.crosshair.set()
             }
         }
+    }
+
+    /// Toggling Option while the pointer rests must switch between the window
+    /// and its sub-region without waiting for another mouse move.
+    override func flagsChanged(with event: NSEvent) {
+        updateHover(
+            at: lastPointerPoint ?? localPointerPoint(),
+            forceWindow: event.modifierFlags.contains(.option))
     }
 
     override func mouseDown(with event: NSEvent) {

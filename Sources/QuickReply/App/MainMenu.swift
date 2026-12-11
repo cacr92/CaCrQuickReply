@@ -112,8 +112,11 @@ enum MainMenu {
 
     private static func makeEditMenu() -> NSMenu {
         let menu = NSMenu(title: "编辑")
-        menu.addItem(withTitle: "撤销", action: #selector(UndoManager.undo), keyEquivalent: "z")
-        let redo = NSMenuItem(title: "重做", action: #selector(UndoManager.redo), keyEquivalent: "z")
+        // Menu actions receive the sender: NSTextView/NSWindow answer `undo:`
+        // and `redo:`, while UndoManager's zero-argument selectors never match.
+        menu.addItem(withTitle: "撤销", action: NSSelectorFromString("undo:"), keyEquivalent: "z")
+        let redo = NSMenuItem(
+            title: "重做", action: NSSelectorFromString("redo:"), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(redo)
         menu.addItem(.separator())

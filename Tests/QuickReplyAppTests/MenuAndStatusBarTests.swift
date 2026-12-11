@@ -48,6 +48,31 @@ struct MenuAndStatusBarTests {
         #expect(NSApp.windowsMenu === NSApp.mainMenu?.items[2].submenu)
     }
 
+    @Test func mainMenuEditActionsUseResponderSelectors() throws {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:))
+        )
+
+        let editMenu = try #require(NSApp.mainMenu?.items[1].submenu)
+        let undo = editMenu.items.first { $0.title == "撤销" }
+        let redo = editMenu.items.first { $0.title == "重做" }
+        #expect(undo?.action == NSSelectorFromString("undo:"))
+        #expect(redo?.action == NSSelectorFromString("redo:"))
+    }
+
     @Test func mainMenuIncludesScreenshotCommandsWhenProvided() {
         _ = NSApplication.shared
         let previousMainMenu = NSApp.mainMenu

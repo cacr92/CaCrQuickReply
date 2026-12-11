@@ -3,6 +3,8 @@ import QuickReplyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
+    /// URLs delivered before the coordinator exists (cold launch via scheme).
+    private var pendingURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy with the same bundle id would overwrite this one's
@@ -16,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // synchronous there so the check is deterministic.
         coordinator.store.savesInBackground = !UITestMode.isActive()
         self.coordinator = coordinator
+        if !pendingURLs.isEmpty {
+            coordinator.handle(urls: pendingURLs)
+            pendingURLs.removeAll()
+        }
         // No writable UI may exist before the snapshot lands, or an edit made
         // during decoding would be overwritten when the load completes.
         Task { @MainActor in
@@ -49,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        coordinator?.handle(urls: urls)
+        guard let coordinator else {
+            pendingURLs.append(contentsOf: urls)
+            return
+        }
+        coordinator.handle(urls: urls)
     }
 }

@@ -12,6 +12,7 @@ final class Coordinator: NSObject {
     let history: ClipboardHistory
 
     private let statusBar = StatusBarController()
+    private var urlCommands = URLCommandQueue()
     private let paste: PasteService
     private let screenshot: ScreenshotCoordinator
     let peekVM: PeekViewModel
@@ -230,6 +231,11 @@ final class Coordinator: NSObject {
         }
         paste.onPasteboardWrite = { [weak self] changeCount in
             self?.history.ignore(changeCount: changeCount)
+        }
+        // Flows are connected, so commands that arrived during a cold launch
+        // can run now instead of being dropped.
+        for command in urlCommands.markReady() {
+            perform(command)
         }
     }
 
@@ -539,6 +545,14 @@ final class Coordinator: NSObject {
 
     func handle(url: URL) {
         guard let command = QuickReplyURL.parse(url) else { return }
+        // A URL can launch the app cold; the store snapshot and the status bar
+        // wiring land later, so hold the command instead of dropping it.
+        if let ready = urlCommands.receive(command) {
+            perform(ready)
+        }
+    }
+
+    private func perform(_ command: QuickReplyURL) {
         switch command {
         case .fill(let id):
             // The URL scheme is reachable from any app or web page; only fill
@@ -747,5 +761,28 @@ enum QuickReplyURL: Equatable {
         default:
             return nil
         }
+    }
+}
+
+/// Holds URL commands until the launch wiring is ready; a command received
+/// cold must not be dropped while the store loads and the status bar installs.
+struct URLCommandQueue {
+    private var pending: [QuickReplyURL] = []
+    private var isReady = false
+
+    /// Returns the command when startup already finished, otherwise queues it.
+    mutating func receive(_ command: QuickReplyURL) -> QuickReplyURL? {
+        guard isReady else {
+            pending.append(command)
+            return nil
+        }
+        return command
+    }
+
+    /// Marks startup complete and returns everything queued, in arrival order.
+    mutating func markReady() -> [QuickReplyURL] {
+        isReady = true
+        defer { pending.removeAll() }
+        return pending
     }
 }

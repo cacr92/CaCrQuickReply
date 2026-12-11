@@ -48,6 +48,19 @@ struct AutomationTests {
         #expect(await failing?() == nil)
     }
 
+    @Test func urlCommandsWaitForLaunchWiring() {
+        var queue = URLCommandQueue()
+        let id = UUID()
+        // Cold start: these arrive before the store has loaded and the status
+        // bar exists, so they must be held, not dropped.
+        #expect(queue.receive(.fill(id)) == nil)
+        #expect(queue.receive(.search("nihao")) == nil)
+        #expect(queue.markReady() == [.fill(id), .search("nihao")])
+        // Once ready, commands run immediately and are never replayed.
+        #expect(queue.receive(.search("now")) == .search("now"))
+        #expect(queue.markReady().isEmpty)
+    }
+
     @Test func parsesFillURL() {
         let id = UUID()
         let url = URL(string: "quickreply://fill?id=\(id.uuidString)")!

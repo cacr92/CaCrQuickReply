@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复应用未运行时通过 `quickreply://` URL 唤起、填入/搜索命令被静默丢弃的问题：冷启动由 URL scheme 触发时，`application(_:open:)` 可能在 `AppDelegate` 创建 `Coordinator` 之前或短语库异步加载、状态栏接线完成之前到达，原实现直接执行或对 nil 调用，短语尚未载入时 `store.phrase(id:)` 返回 nil，用户看不到任何反应；现在 `AppDelegate` 缓存早到的 URL，`Coordinator` 新增 `URLCommandQueue` 把接线完成前的命令按到达顺序入队，`wireFlows()` 结束时统一重放，搜索命令也因此在状态栏就绪后执行。新增队列顺序/只重放一次与「接线前收到 URL 不执行、接线后完成填入」两条回归测试，全量 101 + 447 条测试通过。
 - 修复多显示器截图时只有指针初始所在屏幕的浮层窗口拥有键盘焦点的问题：每个屏幕各有一个浮层窗口，启动时只对活动屏幕 `makeKeyAndOrderFront` 并设置 first responder，用户在另一块屏幕框选后按 ↵/Esc/L 或输入文字标注，按键仍发给第一块屏幕的浮层，回车无效、内联输入无法打字；现在任一浮层收到鼠标按下都会把自己的窗口设为 key 并成为 first responder，开始内联文字输入时也会先取 key，确保键盘事件落在正在操作的那块屏幕。新增「第二块屏幕的浮层点击后 makeKey、内联输入获得 first responder」的回归测试，截图选区 XCUITest 通过，全量 101 + 445 条测试通过。需有双屏环境时人工确认跨屏按键路由。
 - 修复每次截图都回到红色、3px 线宽、需要重新选标注样式的问题：`SettingsStore` 新增 `annotationColor` 与 `annotationLineWidth`（加载时校验颜色、线宽夹到 1–12），`ScreenshotCoordinator` 把保存的样式注入标注编辑器与选区快捷栏；在编辑器改颜色/线宽或在快捷栏换颜色都会写回设置，下次截图直接沿用。新增设置持久化、非法值回退、编辑器初始/回写样式、快捷栏初始/回写颜色五条回归测试。
 - 修复多个标注重叠时只能用鼠标选中最上层、下层对象无法选中的问题：`AnnotationDocument` 新增按前后层级返回命中列表的 `objectsAt`，标注画布支持 Option-click 在指针下的重叠对象之间循环切换（普通点击行为不变，Option 点击也不会误触缩放手柄）。新增两条重叠矩形循环选中的回归测试。

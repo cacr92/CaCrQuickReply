@@ -26,7 +26,8 @@ struct EndToEndTests {
         init(
             restoreClipboard: Bool = true,
             restoreDelay: TimeInterval = 0.25,
-            access: Bool = true
+            access: Bool = true,
+            wire: Bool = true
         ) throws {
             _ = NSApplication.shared
             store = try TestSupport.makeStore()
@@ -46,7 +47,7 @@ struct EndToEndTests {
             )
             coordinator = Coordinator(store: store, settings: settings, history: history, paste: paste)
             coordinator.scheduler = scheduler.eraseToAnyScheduler()
-            coordinator.wireFlows()
+            if wire { coordinator.wireFlows() }
         }
 
         func setClipboard(_ text: String) {
@@ -68,6 +69,26 @@ struct EndToEndTests {
         harness.settings.allowURLFill = true
         harness.coordinator.handle(url: url)
         harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.spy.keys == [9])
+        #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
+    }
+
+    /// A quickreply:// URL can launch the app cold; the command arrives before
+    /// the flows are wired and the store snapshot lands. It must run afterwards,
+    /// not vanish.
+    @Test func urlReceivedBeforeWiringRunsAfterWiring() throws {
+        let harness = try Harness(wire: false)
+        harness.settings.allowURLFill = true
+        let phrase = harness.store.addNew(title: "URL", content: "URL 填入")
+        let url = URL(string: "quickreply://fill?id=\(phrase.id.uuidString)")!
+
+        harness.coordinator.handle(url: url)
+        harness.scheduler.advance(by: .milliseconds(200))
+        #expect(harness.spy.keys.isEmpty, "nothing may run before the flows exist")
+
+        harness.coordinator.wireFlows()
+        harness.scheduler.advance(by: .milliseconds(120))
+
         #expect(harness.spy.keys == [9])
         #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
     }

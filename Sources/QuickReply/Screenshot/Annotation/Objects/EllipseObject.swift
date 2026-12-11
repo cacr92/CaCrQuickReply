@@ -39,6 +39,7 @@ public final class EllipseObject: AnnotationObject, @unchecked Sendable {
         } else {
             ctx.setStrokeColor(style.color.cgColor)
             ctx.setLineWidth(style.lineWidth)
+            style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
             ctx.strokeEllipse(in: rect)
         }
         ctx.restoreGState()

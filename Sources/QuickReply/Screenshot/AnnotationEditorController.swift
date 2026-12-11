@@ -614,12 +614,17 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     private var patternIsApplicable: Bool {
         if let selected = canvas.document.selectedObject {
+            if let arrow = selected as? ArrowObject, arrow.style.arrowHead == .tapered {
+                return false
+            }
             return selected is ArrowObject || selected is LineObject
                 || selected is RectangleObject || selected is EllipseObject
                 || selected is FreehandObject
         }
         switch canvas.tool {
-        case .arrow, .line, .rectangle, .ellipse, .freehand, .highlighter:
+        case .arrow:
+            return canvas.currentStyle.arrowHead != .tapered
+        case .line, .rectangle, .ellipse, .freehand, .highlighter:
             return true
         default:
             return false

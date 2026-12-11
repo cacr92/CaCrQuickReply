@@ -102,7 +102,8 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
     }
 
     private func strokeShaft(in ctx: CGContext, cap: CGLineCap, trimStart: CGFloat = 0, trimEnd: CGFloat = 0) {
-        ctx.setLineCap(cap)
+        // Dotted uses zero-length dashes; a butt cap draws nothing for them.
+        ctx.setLineCap(style.pattern == .dotted ? .round : cap)
         style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
         if trimStart == 0 && trimEnd == 0 {
             ctx.move(to: start)

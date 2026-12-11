@@ -123,6 +123,29 @@ struct AnnotationEditorTests {
         editor.close()
     }
 
+    @Test func taperedArrowDisablesTheLinePatternControl() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let tapered = ArrowObject(
+            start: CGPoint(x: 10, y: 10),
+            end: CGPoint(x: 40, y: 10),
+            style: StrokeStyle(arrowHead: .tapered)
+        )
+        editor.canvas.document.addObject(tapered)
+        editor.refreshStyleControls()
+        #expect(editor.patternPopUp?.isEnabled == false)
+
+        let open = ArrowObject(
+            start: CGPoint(x: 10, y: 30),
+            end: CGPoint(x: 40, y: 30),
+            style: StrokeStyle(arrowHead: .standard)
+        )
+        editor.canvas.document.addObject(open)
+        editor.refreshStyleControls()
+        #expect(editor.patternPopUp?.isEnabled == true)
+    }
+
     @Test func propertiesCoverSpotlightPixelateAndText() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

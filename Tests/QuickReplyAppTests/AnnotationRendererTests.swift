@@ -215,6 +215,64 @@ struct AnnotationRendererTests {
         #expect(outside.blueComponent > 0.9)
     }
 
+    /// The line-style control is offered for these tools, so the render must
+    /// actually change when the pattern changes.
+    @Test func dashedPatternChangesRectangleEllipseAndFreehandRendering() throws {
+        let rect = CGRect(x: 20, y: 20, width: 160, height: 60)
+        let solidStyle = StrokeStyle(lineWidth: 6)
+        var dashedStyle = solidStyle
+        dashedStyle.pattern = .dashed
+        let pairs: [(any AnnotationObject, any AnnotationObject)] = [
+            (RectangleObject(rect: rect, style: solidStyle), RectangleObject(rect: rect, style: dashedStyle)),
+            (EllipseObject(rect: rect, style: solidStyle), EllipseObject(rect: rect, style: dashedStyle)),
+            (
+                FreehandObject(
+                    points: [CGPoint(x: 20, y: 50), CGPoint(x: 180, y: 50)],
+                    style: solidStyle),
+                FreehandObject(
+                    points: [CGPoint(x: 20, y: 50), CGPoint(x: 180, y: 50)],
+                    style: dashedStyle)
+            ),
+        ]
+        for (solid, dashed) in pairs {
+            let solidImage = try #require(
+                AnnotationRenderer.render(sourceImage: source, objects: [solid]))
+            let dashedImage = try #require(
+                AnnotationRenderer.render(sourceImage: source, objects: [dashed]))
+            let solidData = try #require(pngData(of: solidImage))
+            let dashedData = try #require(pngData(of: dashedImage))
+            #expect(solidData != dashedData, "\(type(of: solid)) must honor StrokePattern")
+        }
+    }
+
+    /// `.filled`/`.double` arrows use a butt cap; a dotted pattern of
+    /// zero-length dashes would otherwise leave only the head visible.
+    @Test func dottedFilledArrowKeepsItsShaftVisible() throws {
+        let arrow = ArrowObject(
+            start: CGPoint(x: 10, y: 50),
+            end: CGPoint(x: 90, y: 50),
+            style: StrokeStyle(color: .red, lineWidth: 4, pattern: .dotted, arrowHead: .filled)
+        )
+        let whiteSource = TestSupport.makeImage(width: 100, height: 100, color: .white)
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: whiteSource, objects: [arrow]))
+
+        var redPixels = 0
+        for x in 20..<70 {
+            for y in 46..<54 {
+                guard let color = TestSupport.color(of: rendered, x: x, y: y) else { continue }
+                if color.redComponent > 0.9, color.greenComponent < 0.5, color.blueComponent < 0.5 {
+                    redPixels += 1
+                }
+            }
+        }
+        #expect(redPixels > 0, "a dotted filled arrow must still draw its shaft")
+    }
+
+    private func pngData(of image: CGImage) -> Data? {
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
     @Test func renderAppliesObjectsInArrayOrder() throws {
         let red = RectangleObject(
             rect: CGRect(x: 10, y: 10, width: 30, height: 30),

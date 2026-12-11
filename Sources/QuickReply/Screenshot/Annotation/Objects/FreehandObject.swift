@@ -114,6 +114,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         ctx.setAlpha(style.opacity)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
+        style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
         ctx.addPath(_draftPath ?? smoothPath)
         ctx.strokePath()
         ctx.restoreGState()

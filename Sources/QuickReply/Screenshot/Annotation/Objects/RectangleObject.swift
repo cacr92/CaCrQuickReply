@@ -43,6 +43,7 @@ public final class RectangleObject: AnnotationObject, @unchecked Sendable {
         } else {
             ctx.setStrokeColor(style.color.cgColor)
             ctx.setLineWidth(style.lineWidth)
+            style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
             ctx.addPath(path)
             ctx.strokePath()
         }

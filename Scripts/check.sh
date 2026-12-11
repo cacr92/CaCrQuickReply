@@ -26,14 +26,38 @@ swift format lint --strict --recursive Sources Tests UITests
 echo "==> swift build"
 swift build
 
+TEST_LOG=".build/test.log"
+
+# SwiftPM 6.4 在 Swift Testing 目标失败或运行被截断时仍可能以 0 退出，
+# 因此除退出码外还要检查失败标记与每个测试包是否都输出了最终汇总。
+run_tests() {
+    echo "==> swift test $*"
+    set +e
+    swift test "$@" 2>&1 | tee "$TEST_LOG"
+    local status=${PIPESTATUS[0]}
+    set -e
+    if [ "$status" -ne 0 ]; then
+        return "$status"
+    fi
+    if grep -qE '✘|Some test targets reported failures' "$TEST_LOG"; then
+        echo "测试失败：Swift Testing 报告了失败用例（日志：${TEST_LOG}）" >&2
+        return 1
+    fi
+    local bundles runs
+    bundles=$(find -L .build/debug -maxdepth 1 -name '*.xctest' | wc -l | tr -d ' ')
+    runs=$(grep -c 'Test run with' "$TEST_LOG" || true)
+    if [ "$bundles" -gt 0 ] && [ "$runs" -lt "$bundles" ]; then
+        echo "测试未完整运行：${runs}/${bundles} 个测试目标输出了结果（日志：${TEST_LOG}）" >&2
+        return 1
+    fi
+}
+
 if [ "$COVERAGE" -eq 0 ]; then
-    echo "==> swift test"
-    swift test
+    run_tests
     exit 0
 fi
 
-echo "==> swift test --enable-code-coverage"
-swift test --enable-code-coverage
+run_tests --enable-code-coverage
 
 BIN=".build/debug/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
 PROFILE=".build/debug/codecov/default.profdata"

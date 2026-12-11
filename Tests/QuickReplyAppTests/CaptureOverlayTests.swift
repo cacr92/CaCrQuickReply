@@ -514,7 +514,7 @@ struct CaptureOverlayTests {
         #expect(confirmed == nil)
 
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
 
         #expect(copied?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
         #expect(copied?.1.isEmpty == true)
@@ -534,7 +534,7 @@ struct CaptureOverlayTests {
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let rectangle = try #require(findButton("rectangle", in: bar))
-        rectangle.performClick(nil)
+        TestSupport.click(rectangle)
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
         overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
@@ -577,7 +577,7 @@ struct CaptureOverlayTests {
         // annotation moved the opposite way to stay on the same screen content.
         #expect(rectangle.rect == CGRect(x: 0, y: 0, width: 200, height: 200))
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
-        try #require(findButton("copy", in: bar)).performClick(nil)
+        TestSupport.click(try #require(findButton("copy", in: bar)))
         #expect(copied?.0 == CGRect(x: 150, y: 150, width: 300, height: 200))
         #expect((copied?.1.first as? RectangleObject)?.rect == CGRect(x: 0, y: 0, width: 200, height: 200))
         window.contentView = nil
@@ -608,7 +608,7 @@ struct CaptureOverlayTests {
         // moved 20 pixels down-right to keep its screen position.
         #expect(rectangle.rect == CGRect(x: 120, y: 120, width: 200, height: 200))
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
-        try #require(findButton("copy", in: bar)).performClick(nil)
+        TestSupport.click(try #require(findButton("copy", in: bar)))
         #expect(copied?.0 == CGRect(x: 90, y: 90, width: 310, height: 210))
         window.contentView = nil
     }
@@ -653,7 +653,7 @@ struct CaptureOverlayTests {
         #expect(!bar.isHidden, "the quick bar should appear for the suggested window")
 
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
         #expect(copied?.0 == overlay.bounds, "copy should hand back the suggested window rect")
         window.contentView = nil
     }
@@ -685,7 +685,7 @@ struct CaptureOverlayTests {
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         #expect(!bar.isHidden, "pointer jitter must keep the suggested window selected")
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
         #expect(copied?.0 == overlay.bounds)
         window.contentView = nil
     }
@@ -714,7 +714,7 @@ struct CaptureOverlayTests {
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
         #expect(
             copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame),
             "the hovered element region, not the whole window, should be captured")
@@ -739,7 +739,7 @@ struct CaptureOverlayTests {
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
         #expect(copied?.0 == overlay.bounds, "Option must force the whole window")
         window.contentView = nil
     }
@@ -766,7 +766,7 @@ struct CaptureOverlayTests {
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let copy = try #require(findButton("copy", in: bar))
-        copy.performClick(nil)
+        TestSupport.click(copy)
         #expect(copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame))
         window.contentView = nil
     }

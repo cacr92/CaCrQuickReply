@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import QuickReplyCore
+import Testing
 
 @testable import QuickReply
 
@@ -30,6 +31,21 @@ enum TestSupport {
     static func makeHistory() -> ClipboardHistory {
         ClipboardHistory(
             pasteboard: NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)")))
+    }
+
+    /// Sends a button's action directly. `performClick` posts an event into
+    /// AppKit's global queue, and dequeuing it calls CFRunLoopStop, which ends
+    /// the whole `swift test` run early (abandoning the remaining tests).
+    @MainActor
+    static func click(_ button: NSButton) {
+        guard let action = button.action else {
+            Issue.record("Button has no action")
+            return
+        }
+        guard NSApp.sendAction(action, to: button.target, from: button) else {
+            Issue.record("Button action was not handled")
+            return
+        }
     }
 
     /// Solid-color image used by screenshot and annotation tests.

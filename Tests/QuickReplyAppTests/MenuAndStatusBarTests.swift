@@ -154,13 +154,13 @@ struct MenuAndStatusBarTests {
         #expect(checked)
     }
 
-    @Test func statusBarPrimaryClickInvokesToggle() {
+    @Test func statusBarPrimaryClickInvokesToggle() throws {
         _ = NSApplication.shared
         let controller = StatusBarController()
         var toggled = false
         controller.onToggle = { toggled = true }
 
-        controller.button?.performClick(nil)
+        TestSupport.click(try #require(controller.button))
 
         #expect(toggled)
     }

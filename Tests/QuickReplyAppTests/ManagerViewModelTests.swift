@@ -291,6 +291,30 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage.contains("已清除"))
     }
 
+    /// The built-in hotkeys live in the same global namespace. A deleted
+    /// phrase whose combo was reassigned to Peek or Screenshot must not be
+    /// restored with that combo, or one key press runs both actions.
+    @Test func undoDeleteClearsShortcutThatConflictsWithBuiltInHotKey() throws {
+        for builtIn in [KeyboardShortcuts.Name.togglePeek, .screenshot] {
+            let (viewModel, store) = try makeViewModel()
+            let deleted = store.addNew(title: "删除", content: "a")
+            let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+            var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
+            viewModel.getShortcut = { shortcuts[$0] }
+            viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
+
+            viewModel.delete(id: deleted.id)
+            shortcuts[.phrase(deleted.id)] = combo
+            shortcuts[builtIn] = combo
+            viewModel.undoDelete()
+
+            #expect(shortcuts[.phrase(deleted.id)] == nil)
+            #expect(shortcuts[builtIn] == combo)
+            #expect(store.phrase(id: deleted.id) != nil)
+            #expect(viewModel.statusMessage.contains("已清除"))
+        }
+    }
+
     @Test func deletedPhraseShortcutSurvivesForUndoAndClearsWhenSuperseded() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "一", content: "a")

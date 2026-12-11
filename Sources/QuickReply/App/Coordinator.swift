@@ -468,7 +468,10 @@ final class Coordinator: NSObject {
                     return HotKeys.shortcutConflict(
                         for: shortcut,
                         excluding: name,
+                        // A deleted phrase can still be restored; its combo is
+                        // taken even though it is not in `store.phrases`.
                         phraseIDs: self.store.phrases.map(\.id)
+                            + [self.managerVM.deletedPhraseID].compactMap { $0 }
                     )
                 }
             )

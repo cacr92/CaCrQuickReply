@@ -373,18 +373,21 @@ final class ManagerViewModel: ObservableObject {
         // The combo may have been reassigned after the delete; restoring the
         // stored shortcut would register two phrases on one key press.
         let storedShortcut = getShortcut(.phrase(id))
-        let takenByAnother =
+        let taken =
             storedShortcut.map { shortcut in
                 store.phrases.contains { $0.id != id && getShortcut(.phrase($0.id)) == shortcut }
+                    // Built-in actions share the same global shortcut namespace.
+                    || getShortcut(.togglePeek) == shortcut
+                    || getShortcut(.screenshot) == shortcut
             } ?? false
-        if takenByAnother {
+        if taken {
             setShortcut(nil, .phrase(id))
         }
         store.restore(deleted.phrase, at: deleted.index)
         self.deleted = nil
         selectedId = deleted.phrase.id
         editing = store.phrase(id: deleted.phrase.id)
-        statusMessage = takenByAnother ? "已撤销删除；原快捷键已被其他短语占用，已清除" : "已撤销删除"
+        statusMessage = taken ? "已撤销删除；原快捷键已被其他短语或全局热键占用，已清除" : "已撤销删除"
     }
 
     func delete(ids: Set<UUID>) {

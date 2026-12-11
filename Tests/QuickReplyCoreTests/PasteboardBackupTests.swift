@@ -126,6 +126,55 @@ struct PasteboardBackupTests {
         #expect(backup.restore(to: pasteboard))
         #expect(pasteboard.data(forType: .png)?.count == 10)
     }
+
+    @Test func transactionWritesAndReportsItsChangeCount() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+        let item = NSPasteboardItem()
+        item.setString("新内容", forType: .string)
+
+        let outcome = PasteboardTransaction.replace(pasteboard, with: [item], backup: backup)
+
+        #expect(pasteboard.string(forType: .string) == "新内容")
+        guard case .written(let changeCount) = outcome else {
+            Issue.record("expected the write to succeed")
+            return
+        }
+        #expect(changeCount == pasteboard.changeCount)
+    }
+
+    @Test func transactionRestoresClipboardWhenTheWriteFails() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+
+        let outcome = PasteboardTransaction.replace(
+            pasteboard, with: [], backup: backup, write: { _, _ in false })
+
+        #expect(outcome == .writeFailedRolledBack)
+        #expect(pasteboard.string(forType: .string) == "原始")
+    }
+
+    @Test func transactionReportsLostBackupWhenRestoreAlsoFails() {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        let backup = PasteboardBackup(items: [
+            .init(values: [.string: Data("原始".utf8)])
+        ])
+
+        let outcome = PasteboardTransaction.replace(
+            pasteboard,
+            with: [],
+            backup: backup,
+            write: { _, _ in false },
+            restore: { _, _ in false })
+
+        #expect(outcome == .writeFailedAndLostBackup)
+        #expect(pasteboard.string(forType: .string) == nil)
+    }
 }
 
 /// Supplies plain text but not the RTF type it also advertises.

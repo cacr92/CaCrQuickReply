@@ -161,12 +161,15 @@ enum ScreenshotService {
         guard let backup = PasteboardBackup.capture(from: pasteboard, limit: limit) else {
             throw ScreenshotError.clipboardUnavailable
         }
-        pasteboard.clearContents()
-        guard write(pasteboard, [item]) else {
-            guard restore(backup, pasteboard) else {
-                throw ScreenshotError.clipboardRestoreFailed
-            }
+        switch PasteboardTransaction.replace(
+            pasteboard, with: [item], backup: backup, write: write, restore: restore)
+        {
+        case .written:
+            return
+        case .writeFailedRolledBack:
             throw ScreenshotError.clipboardWriteFailed
+        case .writeFailedAndLostBackup:
+            throw ScreenshotError.clipboardRestoreFailed
         }
     }
 

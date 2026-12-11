@@ -126,21 +126,24 @@ final class PasteService {
             onPasteFailed?()
             return false
         }
-        pasteboard.clearContents()
-        guard write(pasteboard, [item]) else {
+        let writtenChangeCount: Int
+        switch PasteboardTransaction.replace(
+            pasteboard, with: [item], backup: rollback, write: write, restore: restoreBackup)
+        {
+        case .writeFailedRolledBack:
             // Put the user's clipboard back rather than leaving it cleared.
-            if restoreBackup(rollback, pasteboard) {
-                onPasteboardWrite?(pasteboard.changeCount)
-                onPasteFailed?()
-            } else {
-                // Both writes failed: report the lost clipboard, not the fill.
-                onPasteRollbackFailed?()
-            }
+            onPasteboardWrite?(pasteboard.changeCount)
+            onPasteFailed?()
             return false
+        case .writeFailedAndLostBackup:
+            // Both writes failed: report the lost clipboard, not the fill.
+            onPasteRollbackFailed?()
+            return false
+        case .written(let changeCount):
+            writtenChangeCount = changeCount
         }
         // Remember our write so a later external change (screenshot copy, etc.)
         // wins over the scheduled restore instead of being clobbered.
-        let writtenChangeCount = pasteboard.changeCount
         onPasteboardWrite?(writtenChangeCount)
         // Track this snapshot until its restore runs. When restore is off the
         // text is meant to stay, so any older pending snapshot is obsolete.

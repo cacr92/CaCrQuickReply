@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复 RTF 粘贴没有大小上限的问题：新增 `maxRTFAttachmentBytes`（8 MB）与 `acceptedRTFAttachment`，超过上限时丢弃 RTF、保留剪贴板纯文本，并在状态栏提示；只有富文本且无纯文本时明确提示未创建短语，不再让超大富文本进入整库编码。新增边界与纯文本兜底测试。验证：`swift test` 全绿（Core 110 + App 471）。
 - 修复无变化的属性调整也压入撤销步的问题：圆角、马赛克块、聚光灯暗度与圆角的 apply 方法先比较当前选中对象的属性，值相同直接返回，不再经 `updateSelectedObject` 无条件 `pushUndo()`；用户拖回原值或键盘微调回原值时，第一次 ⌘Z 不会再出现“无反应”的空撤销步。新增四类属性重复应用不增加 undoDepth 的测试。验证：`swift test` 全绿（Core 110 + App 468）。
 - 修复短箭头头部越过起点的问题：`effectiveHeadLength` 现在按箭杆长度钳制为不超过 `max(2, shaftLength * 0.5)`，直线与曲线都按实际路径长度计算；长箭头的 15px 头部保持不变，短箭头的 bounds 与命中区域也同步收敛。新增短/长箭头 bounds 测试。验证：`swift test` 全绿（Core 110 + App 467）。
 - 修复马赛克实际块大小是滑块值两倍的问题：`makePixelatedImage` 原先在 `width / block` 之后又做了一次 `/2` 降采样，再以 `.none` 放大回原尺寸，导致 10px 设置产生约 20px 的块；现直接返回按 `blockSize` 降采样的图像，由绘制阶段以无插值方式铺开，预览网格与导出结果一致。新增跨块颜色差异断言。验证：`swift test` 全绿（Core 109 + App 465）。

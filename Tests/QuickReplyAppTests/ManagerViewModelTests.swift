@@ -653,6 +653,31 @@ struct ManagerViewModelTests {
         #expect(store.phrase(id: id)?.rtfData == rtf)
     }
 
+    @Test func oversizedRTFIsDroppedButPlainTextSurvives() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let item = NSPasteboardItem()
+        item.setString("纯文本仍在", forType: .string)
+        item.setData(
+            Data(count: ManagerViewModel.maxRTFAttachmentBytes + 1), forType: .rtf)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+
+        #expect(store.phrase(id: id)?.content == "纯文本仍在")
+        #expect(store.phrase(id: id)?.rtfData == nil)
+        #expect(viewModel.statusMessage.contains("富文本超过"))
+    }
+
+    @Test func rtfAttachmentIsCappedAtBoundary() {
+        let limit = ManagerViewModel.maxRTFAttachmentBytes
+        #expect(ManagerViewModel.acceptedRTFAttachment(Data(count: limit))?.count == limit)
+        #expect(ManagerViewModel.acceptedRTFAttachment(Data(count: limit + 1)) == nil)
+        #expect(ManagerViewModel.acceptedRTFAttachment(nil) == nil)
+    }
+
     @Test func editingContentDropsStoredAttachments() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

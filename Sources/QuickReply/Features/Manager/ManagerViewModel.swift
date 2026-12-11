@@ -327,12 +327,23 @@ final class ManagerViewModel: ObservableObject {
         return data
     }
 
+    /// Rich text is saved with the whole library on every write; cap it so one
+    /// paste cannot make every later save slow.
+    static let maxRTFAttachmentBytes = 8 * 1024 * 1024
+
+    static func acceptedRTFAttachment(_ data: Data?) -> Data? {
+        guard let data, data.count <= maxRTFAttachmentBytes else { return nil }
+        return data
+    }
+
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
     func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
         commitDraft()
         let text = pasteboard.string(forType: .string) ?? ""
-        let rtf = pasteboard.data(forType: .rtf)
+        let rawRTF = pasteboard.data(forType: .rtf)
+        let rtf = Self.acceptedRTFAttachment(rawRTF)
+        let rtfRejected = rawRTF != nil && rtf == nil
         let rawImage = NSImage(pasteboard: pasteboard)?.tiffRepresentation
         let image = Self.acceptedImageAttachment(rawImage)
         let imageRejected = rawImage != nil && image == nil
@@ -344,6 +355,9 @@ final class ManagerViewModel: ObservableObject {
             if imageRejected {
                 statusMessage =
                     "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语"
+            } else if rtfRejected {
+                statusMessage =
+                    "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语"
             }
             return nil
         }
@@ -363,6 +377,9 @@ final class ManagerViewModel: ObservableObject {
         if imageRejected {
             statusMessage =
                 "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容"
+        } else if rtfRejected {
+            statusMessage =
+                "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，已仅保留纯文本内容"
         } else if image != nil {
             statusMessage = "已从剪贴板新建图片短语"
         } else if rtf != nil {

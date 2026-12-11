@@ -30,6 +30,10 @@ struct ViewRenderingTests {
         window.contentView = nil
     }
 
+    @Test func sharedEmptyStateIconRenders() {
+        renderOffscreen(EmptyStateIcon(systemName: "tray"), size: NSSize(width: 56, height: 56))
+    }
+
     @Test func managerViewRendersWithPhrases() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "问候", content: "您好，请问有什么可以帮您？", group: "常用")

@@ -755,23 +755,7 @@ struct ManagerView: View {
 
     private var emptyEditorState: some View {
         VStack(spacing: 10) {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 24, weight: .regular))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 56, height: 56)
-                .background(
-                    LinearGradient(
-                        colors: [Color.accentColor.opacity(0.18), Color.accentColor.opacity(0.05)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.15), lineWidth: 0.5)
-                )
-                .padding(.bottom, 2)
+            EmptyStateIcon(systemName: "square.and.pencil")
             Text("未选择短语")
                 .font(.body.weight(.medium))
             Text("从中间选择一条，或按 ⌘N 新建")

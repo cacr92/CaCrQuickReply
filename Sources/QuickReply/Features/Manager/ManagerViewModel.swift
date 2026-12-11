@@ -227,7 +227,7 @@ final class ManagerViewModel: ObservableObject {
     func selectionChanged(to id: UUID?) {
         commitDraft()
         editing = id.flatMap { store.phrase(id: $0) }
-        statusMessage = ""
+        clearTransientStatus()
     }
 
     func switchFilter(_ newFilter: ManagerFilter) {
@@ -248,7 +248,13 @@ final class ManagerViewModel: ObservableObject {
         searchText = ""
         selectedId = phrase.id
         editing = phrase
-        statusMessage = ""
+        clearTransientStatus()
+    }
+
+    /// A failure explains why the data is not safe yet; switching rows must not
+    /// wipe it before the user reads it.
+    private func clearTransientStatus() {
+        if !statusMessage.contains("失败") { statusMessage = "" }
     }
 
     func commitDraft() {

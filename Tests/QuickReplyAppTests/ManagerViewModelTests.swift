@@ -252,6 +252,42 @@ struct ManagerViewModelTests {
         #expect(store.saveError != nil)
     }
 
+    @Test func selectionChangeKeepsSaveFailureVisible() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: url)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        }
+        let store = PhraseStore(fileURL: url)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        let first = store.addNew(title: "a")
+        viewModel.selectionChanged(to: first.id)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+
+        viewModel.save()
+        #expect(viewModel.statusMessage.contains("保存失败"))
+
+        let second = store.addNew(title: "b")
+        viewModel.selectionChanged(to: second.id)
+
+        #expect(viewModel.statusMessage.contains("保存失败"))
+    }
+
+    @Test func selectionChangeClearsSuccessMessage() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "a")
+        viewModel.selectionChanged(to: first.id)
+        viewModel.save()
+        #expect(viewModel.statusMessage == "已保存")
+
+        let second = store.addNew(title: "b")
+        viewModel.selectionChanged(to: second.id)
+
+        #expect(viewModel.statusMessage.isEmpty)
+    }
+
     @Test func toggleFavoriteUpdatesTheEditingDraft() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

@@ -82,6 +82,12 @@ public enum TemplateEngine {
         return TemplateResult(text: result, customVariables: custom, defaults: defaults)
     }
 
+    /// Cheap check so callers do not read the whole pasteboard for templates
+    /// that never use `{clipboard}`.
+    public static func usesClipboard(_ template: String) -> Bool {
+        template.contains("{clipboard}")
+    }
+
     private static func parseBuiltin(_ raw: String) -> (name: String, format: String?)? {
         let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         let name = String(parts[0])

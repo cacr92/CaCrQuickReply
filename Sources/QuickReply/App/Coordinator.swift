@@ -267,7 +267,8 @@ final class Coordinator: NSObject {
             )
             return
         }
-        let clipboardText = paste.pasteboardString
+        let clipboardText =
+            TemplateEngine.usesClipboard(phrase.content) ? paste.pasteboardString : nil
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
         guard !result.customVariables.isEmpty else {

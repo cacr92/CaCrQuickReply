@@ -20,6 +20,14 @@ struct TemplateEngineTests {
         #expect(result.customVariables.isEmpty)
     }
 
+    @Test func detectsClipboardUsageWithoutExpanding() {
+        #expect(TemplateEngine.usesClipboard("内容：{clipboard}"))
+        #expect(TemplateEngine.usesClipboard("{clipboard}"))
+        #expect(!TemplateEngine.usesClipboard("今天 {date}"))
+        #expect(!TemplateEngine.usesClipboard("{clipboard2}"))
+        #expect(!TemplateEngine.usesClipboard("clipboard"))
+    }
+
     @Test func clipboardVariable() {
         let result = TemplateEngine.expand("内容：{clipboard}", clipboard: "剪贴板文字")
         #expect(result.text == "内容：剪贴板文字")

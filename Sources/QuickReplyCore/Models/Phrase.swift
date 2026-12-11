@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Phrase: Identifiable, Codable, Equatable, Hashable {
+public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var id: UUID
     public var title: String
     public var content: String

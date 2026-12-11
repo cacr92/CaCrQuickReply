@@ -604,6 +604,7 @@ struct ManagerView: View {
                                             for: shortcut,
                                             excluding: .phrase(phrase.id),
                                             phraseIDs: viewModel.store.phrases.map(\.id)
+                                                + [viewModel.deletedPhraseID].compactMap { $0 }
                                         )
                                     else { return }
                                     KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))
@@ -852,7 +853,7 @@ struct ManagerView: View {
         ]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        viewModel.importFile(at: url)
+        Task { @MainActor in await viewModel.importFile(at: url) }
     }
 
     private func chooseExportFile(phrases: [Phrase]?) {
@@ -861,6 +862,6 @@ struct ManagerView: View {
         panel.nameFieldStringValue =
             phrases == nil ? "\(AppInfo.displayName) 短语.json" : "\(AppInfo.displayName) 筛选短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        viewModel.exportFile(to: url, phrases: phrases)
+        Task { @MainActor in await viewModel.exportFile(to: url, phrases: phrases) }
     }
 }

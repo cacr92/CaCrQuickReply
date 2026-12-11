@@ -683,7 +683,7 @@ final class CaptureOverlayView: NSView {
         }
 
         if case .annotating = dragMode {
-            if let draft, draft.pathBounds.width >= 1 || draft.pathBounds.height >= 1 {
+            if let draft, draft.isMeaningful {
                 annotations.append(draft)
                 syncUndoState()
             }

@@ -113,6 +113,27 @@ struct HotKeysTests {
                 getShortcut: getShortcut) == "另一条短语")
     }
 
+    /// Undo re-registers the deleted phrase; its stored shortcut must be
+    /// enabled again instead of staying disabled until the next launch.
+    @Test func reRegisteringPhraseShortcutEnablesIt() throws {
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(),
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        var enabled: [String] = []
+        coordinator.enablePhraseShortcut = { enabled.append($0.rawValue) }
+
+        let phrase = Phrase(title: "撤销", content: "a")
+        coordinator.reconcilePhraseShortcuts([phrase])
+        coordinator.reconcilePhraseShortcuts([])
+        coordinator.reconcilePhraseShortcuts([phrase])
+
+        let name = KeyboardShortcuts.Name.phrase(phrase.id).rawValue
+        #expect(enabled == [name, name])
+    }
+
     @Test func reconcilesDeletedPhraseShortcuts() {
         let kept = Phrase(title: "保留", content: "a")
         let deleted = Phrase(title: "删除", content: "b")

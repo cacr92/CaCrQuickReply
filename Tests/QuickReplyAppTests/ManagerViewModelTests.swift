@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import KeyboardShortcuts
 import QuickReplyCore
 import Testing
 
@@ -116,27 +117,27 @@ struct ManagerViewModelTests {
         #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
     }
 
-    @Test func importAndExportFiles() throws {
+    @Test func importAndExportFiles() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "一", content: "1")
         store.addNew(title: "二", content: "2")
 
         let directory = try TestSupport.makeTempDirectory()
         let jsonFile = directory.appendingPathComponent("export.json")
-        #expect(viewModel.exportFile(to: jsonFile))
+        #expect(await viewModel.exportFile(to: jsonFile))
         #expect(FileManager.default.fileExists(atPath: jsonFile.path))
 
         let (secondViewModel, secondStore) = try makeViewModel()
-        #expect(secondViewModel.importFile(at: jsonFile))
+        #expect(await secondViewModel.importFile(at: jsonFile))
         #expect(secondStore.phrases.count == 2)
 
         let textFile = directory.appendingPathComponent("lines.txt")
         try "第一行\n第二行\n".write(to: textFile, atomically: true, encoding: .utf8)
-        #expect(secondViewModel.importFile(at: textFile))
+        #expect(await secondViewModel.importFile(at: textFile))
         #expect(secondStore.phrases.count == 4)
     }
 
-    @Test func importsJSONBackupLargerThanTheExcelLimit() throws {
+    @Test func importsJSONBackupLargerThanTheExcelLimit() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "带图", content: "备份")
         var phrase = try #require(store.phrases.first)
@@ -145,12 +146,12 @@ struct ManagerViewModelTests {
         store.update(phrase)
 
         let file = try TestSupport.makeTempDirectory().appendingPathComponent("backup.json")
-        #expect(viewModel.exportFile(to: file))
+        #expect(await viewModel.exportFile(to: file))
         let size = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         #expect(size > ExcelImporter.maxFileSize)
 
         let (restoredViewModel, restoredStore) = try makeViewModel()
-        #expect(restoredViewModel.importFile(at: file))
+        #expect(await restoredViewModel.importFile(at: file))
         #expect(restoredStore.phrases.count == 1)
         #expect(restoredStore.phrases.first?.imageData?.count == 16 * 1024 * 1024)
     }
@@ -263,6 +264,63 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == phrase.id)
         #expect(viewModel.editing?.id == phrase.id)
         #expect(!viewModel.canUndoDelete)
+    }
+
+    /// A combo reassigned while the phrase was deleted must not come back with
+    /// the restore, or a restart would register two phrases on one key press.
+    @Test func undoDeleteClearsShortcutAlreadyReassigned() throws {
+        let (viewModel, store) = try makeViewModel()
+        let deleted = store.addNew(title: "删除", content: "a")
+        let other = store.addNew(title: "占用", content: "b")
+        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
+        viewModel.getShortcut = { shortcuts[$0] }
+        viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
+
+        viewModel.delete(id: deleted.id)
+        shortcuts[.phrase(deleted.id)] = combo
+        shortcuts[.phrase(other.id)] = combo
+        viewModel.undoDelete()
+
+        #expect(shortcuts[.phrase(deleted.id)] == nil)
+        #expect(shortcuts[.phrase(other.id)] == combo)
+        #expect(store.phrase(id: deleted.id) != nil)
+        #expect(viewModel.statusMessage.contains("已清除"))
+    }
+
+    @Test func deletedPhraseShortcutSurvivesForUndoAndClearsWhenSuperseded() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "一", content: "a")
+        let second = store.addNew(title: "二", content: "b")
+        var cleared: [KeyboardShortcuts.Name] = []
+        viewModel.setShortcut = { shortcut, name in
+            if shortcut == nil { cleared.append(name) }
+        }
+
+        viewModel.delete(id: first.id)
+        #expect(viewModel.deletedPhraseID == first.id)
+        #expect(cleared.isEmpty)
+
+        // A second delete replaces the undo target; the first shortcut is
+        // now permanently orphaned and must be cleared.
+        viewModel.delete(id: second.id)
+        #expect(viewModel.deletedPhraseID == second.id)
+        #expect(cleared == [.phrase(first.id)])
+    }
+
+    @Test func batchDeleteClearsAllStoredShortcuts() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "一", content: "a")
+        let second = store.addNew(title: "二", content: "b")
+        var cleared: Set<KeyboardShortcuts.Name> = []
+        viewModel.setShortcut = { shortcut, name in
+            if shortcut == nil { cleared.insert(name) }
+        }
+
+        viewModel.delete(ids: [first.id, second.id])
+
+        #expect(cleared == [.phrase(first.id), .phrase(second.id)])
+        #expect(viewModel.deletedPhraseID == nil)
     }
 
     @Test func sortingByRecentUsageAndTitle() throws {
@@ -506,14 +564,14 @@ struct ManagerViewModelTests {
         #expect(store.phrases.isEmpty)
     }
 
-    @Test func exportCurrentFilterWritesOnlyVisiblePhrases() throws {
+    @Test func exportCurrentFilterWritesOnlyVisiblePhrases() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "工作", group: "工作")
         store.addNew(title: "生活", group: "生活")
         viewModel.filter = .group("工作")
 
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("filtered.json")
-        #expect(viewModel.exportFile(to: url, phrases: viewModel.visiblePhrases))
+        #expect(await viewModel.exportFile(to: url, phrases: viewModel.visiblePhrases))
 
         let data = try Data(contentsOf: url)
         let decoder = JSONDecoder()
@@ -670,23 +728,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.visiblePhrases.count == 1)
     }
 
-    @Test func importsExcelAndSkipsDuplicates() throws {
+    @Test func importsExcelAndSkipsDuplicates() async throws {
         let (viewModel, store) = try makeViewModel()
         let fixture = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("QuickReplyCoreTests/Fixtures/phrases.xlsx")
 
-        #expect(viewModel.importFile(at: fixture))
+        #expect(await viewModel.importFile(at: fixture))
         #expect(store.phrases.count == 4)
         #expect(viewModel.statusMessage == "已导入 4 条短语，跳过 1 条重复")
 
-        #expect(viewModel.importFile(at: fixture))
+        #expect(await viewModel.importFile(at: fixture))
         #expect(store.phrases.count == 4)
         #expect(viewModel.statusMessage == "没有新增短语（5 条已存在）")
     }
 
-    @Test func importRejectsOversizedFileBeforeReading() throws {
+    @Test func importRejectsOversizedFileBeforeReading() async throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("oversized-\(UUID().uuidString).xlsx")
         FileManager.default.createFile(atPath: url.path, contents: nil)
@@ -697,46 +755,46 @@ struct ManagerViewModelTests {
 
         let (viewModel, _) = try makeViewModel()
 
-        #expect(viewModel.importFile(at: url) == false)
+        #expect(await viewModel.importFile(at: url) == false)
         #expect(viewModel.statusMessage.contains("超过 20 MB"))
     }
 
-    @Test func importRejectsUndecodableTextInsteadOfMojibake() throws {
+    @Test func importRejectsUndecodableTextInsteadOfMojibake() async throws {
         let (viewModel, store) = try makeViewModel()
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("gbk.txt")
         try Data([0xC4, 0xE3, 0xBA, 0xC3]).write(to: url)  // GBK "你好"
 
-        #expect(viewModel.importFile(at: url) == false)
+        #expect(await viewModel.importFile(at: url) == false)
         #expect(store.phrases.isEmpty)
         #expect(viewModel.statusMessage.contains("编码"))
     }
 
-    @Test func importAcceptsUTF16TextWithBOM() throws {
+    @Test func importAcceptsUTF16TextWithBOM() async throws {
         let (viewModel, store) = try makeViewModel()
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("utf16.txt")
         try "第一行\n第二行".write(to: url, atomically: true, encoding: .utf16)
 
-        #expect(viewModel.importFile(at: url))
+        #expect(await viewModel.importFile(at: url))
         #expect(store.phrases.map(\.content) == ["第一行", "第二行"])
     }
 
-    @Test func importRejectsLegacyXLS() throws {
+    @Test func importRejectsLegacyXLS() async throws {
         let (viewModel, store) = try makeViewModel()
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("old.xls")
         try Data().write(to: url)
 
-        #expect(viewModel.importFile(at: url) == false)
+        #expect(await viewModel.importFile(at: url) == false)
         #expect(viewModel.statusMessage.contains("xls"))
         #expect(store.phrases.isEmpty)
     }
 
-    @Test func exportFailureReportsMessage() throws {
+    @Test func exportFailureReportsMessage() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "A")
         let url = try TestSupport.makeTempDirectory()
             .appendingPathComponent("missing/sub/out.json")
 
-        #expect(viewModel.exportFile(to: url) == false)
+        #expect(await viewModel.exportFile(to: url) == false)
         #expect(viewModel.statusMessage.contains("导出失败"))
     }
 }

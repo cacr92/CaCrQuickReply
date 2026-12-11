@@ -15,6 +15,12 @@ public final class LineObject: AnnotationObject, @unchecked Sendable {
         self.style = style
     }
 
+    /// Endpoints only: `bounds` pads by the stroke width, so a click would
+    /// otherwise look like a 2×2 drawing.
+    public var isMeaningful: Bool {
+        abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1
+    }
+
     public var bounds: CGRect {
         let padding = max(style.lineWidth, 1)
         let minX = min(start.x, end.x) - padding

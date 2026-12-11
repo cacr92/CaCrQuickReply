@@ -136,6 +136,28 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == nil)
     }
 
+    /// A second fill inside the first restore window must still bring back the
+    /// user's clipboard, not the first phrase we wrote there.
+    @Test func secondFillBeforeRestoreKeepsTheOriginalClipboard() {
+        let (service, pasteboard, _, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语 A", pressEnter: false, restoreClipboard: true, restoreDelay: 0.5)
+        scheduler.advance(by: .milliseconds(100))
+        service.fill("短语 B", pressEnter: false, restoreClipboard: true, restoreDelay: 0.5)
+        #expect(pasteboard.string(forType: .string) == "短语 B")
+
+        // The first timer fires while the second restore is still pending and
+        // must leave the clipboard alone.
+        scheduler.advance(by: .milliseconds(410))
+        #expect(pasteboard.string(forType: .string) == "短语 B")
+
+        // The second timer restores the snapshot taken before either fill.
+        scheduler.advance(by: .milliseconds(110))
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
     @Test func fillWithEnterPostsReturnAfterCommandV() {
         let (service, pasteboard, spy, scheduler) = makeHarness()
         pasteboard.clearContents()

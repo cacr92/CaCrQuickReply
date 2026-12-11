@@ -17,6 +17,23 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         self.style = style
     }
 
+    /// Raw point extent, without `bounds`' stroke padding: a click leaves only
+    /// the initial duplicate point and must not become a dot.
+    public var isMeaningful: Bool {
+        guard let first = points.first else { return false }
+        var minX = first.x
+        var maxX = first.x
+        var minY = first.y
+        var maxY = first.y
+        for point in points.dropFirst() {
+            minX = min(minX, point.x)
+            maxX = max(maxX, point.x)
+            minY = min(minY, point.y)
+            maxY = max(maxY, point.y)
+        }
+        return maxX - minX >= 1 || maxY - minY >= 1
+    }
+
     public func addPoint(_ point: CGPoint) {
         points.append(point)
         if let path = _draftPath {

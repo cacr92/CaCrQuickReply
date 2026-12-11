@@ -463,6 +463,25 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// Dragging refreshes the bar on every mouse-move frame; the baked symbol
+    /// images must be reused instead of rebuilt each time.
+    @Test func quickBarCachesBakedToolIcons() {
+        _ = NSApplication.shared
+        let model = CaptureQuickBarModel()
+        let bar = CaptureQuickBarView(model: model)
+        let baseline = bar.cachedIconCount
+        for _ in 0..<10 {
+            bar.refresh()
+        }
+        #expect(bar.cachedIconCount == baseline)
+
+        for tool in CaptureQuickBarModel.Tool.allCases {
+            model.select(tool)
+            bar.refresh()
+        }
+        #expect(bar.cachedIconCount <= CaptureQuickBarModel.Tool.allCases.count * 2)
+    }
+
     // MARK: - Overlay interaction
 
     @Test func overlayWindowIsANonactivatingKeyPanel() throws {

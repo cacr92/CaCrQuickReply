@@ -17,6 +17,10 @@ final class CaptureQuickBarView: NSView {
 
     private let model: CaptureQuickBarModel
     private var toolButtons: [CaptureQuickBarModel.Tool: NSButton] = [:]
+    /// Symbol images are expensive to bake; the bar refreshes on every drag
+    /// frame, so icons are cached per tool and appearance.
+    private var normalIcons: [CaptureQuickBarModel.Tool: NSImage] = [:]
+    private var selectedIcons: [CaptureQuickBarModel.Tool: NSImage] = [:]
     /// Preset swatches instead of NSColorWell: its shared panel sits at the
     /// normal level and would open behind the screen-saver-level overlay.
     private var colorButtons: [AnnotationColor: NSButton] = [:]
@@ -169,9 +173,8 @@ final class CaptureQuickBarView: NSView {
         for view in separatorViews {
             view.layer?.backgroundColor = palette.separator.cgColor
         }
-        for (tool, button) in toolButtons {
-            button.image = iconImage(tool, color: palette.icon)
-        }
+        normalIcons.removeAll()
+        selectedIcons.removeAll()
         dragHandle?.color = palette.icon.withAlphaComponent(0.55)
         refresh()
         needsDisplay = true
@@ -184,7 +187,7 @@ final class CaptureQuickBarView: NSView {
             let selected = model.activeTool == tool
             // A momentary push button ignores `state` when drawing, so the
             // active tool is marked by tinting its icon with the accent colour.
-            button.image = iconImage(tool, color: selected ? .controlAccentColor : palette.icon)
+            button.image = icon(tool, selected: selected, palette: palette)
             button.state = selected ? .on : .off
             if tool == .undo {
                 button.isEnabled = model.canUndo
@@ -197,6 +200,24 @@ final class CaptureQuickBarView: NSView {
                 (selected ? NSColor.controlAccentColor : palette.swatchBorder).cgColor
         }
     }
+
+    private func icon(
+        _ tool: CaptureQuickBarModel.Tool, selected: Bool, palette: ScreenshotPalette
+    ) -> NSImage {
+        if selected {
+            if let cached = selectedIcons[tool] { return cached }
+            let image = iconImage(tool, color: .controlAccentColor)
+            selectedIcons[tool] = image
+            return image
+        }
+        if let cached = normalIcons[tool] { return cached }
+        let image = iconImage(tool, color: palette.icon)
+        normalIcons[tool] = image
+        return image
+    }
+
+    /// Test seam: how many baked symbol images the bar currently holds.
+    var cachedIconCount: Int { normalIcons.count + selectedIcons.count }
 
     // MARK: - Dragging
 

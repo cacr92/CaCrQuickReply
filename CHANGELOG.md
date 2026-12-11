@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 优化拖动截图快捷栏时每次刷新都重新烘焙全部工具图标的问题：`CaptureQuickBarView` 新增普通/选中两套按工具缓存的符号图像，`refresh()` 直接取缓存，主题或外观变化时先清空再重建一次，同时删掉 `applyTheme()` 中与 `refresh()` 重复的整轮图标赋值；新增“多次刷新与切换工具不增加缓存条目”的回归测试，`CaptureOverlayTests` 45 条与快捷栏拖动/复制两条 XCUITest 通过。
 - 修复单击也会提交箭头、直线或自由绘制对象的问题：箭头头部与描边宽度让 `bounds` 在零长度时仍非空，旧的最小尺寸判断会把单击当成图形，留下突兀的箭头/点并占用一次撤销；`AnnotationObject` 新增 `isMeaningful`，箭头/直线按起终点距离、自由绘制按原始点集范围判定，矩形/椭圆与覆盖层共用同一规则；新增退化路径单元测试，全量 388 条测试与标注编辑器 XCUITest 通过。
 - 修复自定义日期时间格式重复输出时间的问题：`{datetime:yyyy-MM-dd HH:mm}` 此前会在按格式格式化后再无条件追加一次 `HH:mm`，得到“2026-12-11 14:30 14:30”；现在自定义格式描述完整输出，未提供格式时仍默认 `yyyy-MM-dd HH:mm`；新增自定义格式与默认值两条回归测试，`TemplateEngineTests` 16 条全部通过。
 - 修复导入、导出与启动加载在主线程处理最大 512 MB JSON、带图备份解码时界面冻结或启动迟迟不出现的问题：`importFile`/`exportFile` 改为异步方法，文件读取、JSON 编解码、Excel 解析与写盘全部移到后台任务，结果回主线程应用；`PhraseStore` 增加 `loadsAsynchronously` 启动选项与 `waitForLoad`，生产入口异步载入并在完成后发布，健康检查与损坏恢复逻辑不变；`Phrase` 标记 `Sendable`，新增静态 `decodeJSON`/`encodeJSON`/`importParsed` 复用同一去重规则；导入导出测试改为异步断言，新增异步加载回归测试，全量 387 条测试通过。

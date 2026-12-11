@@ -40,16 +40,8 @@ final class PasteService {
 
     init(
         pasteboard: NSPasteboard = .general,
-        checkAccess: @escaping () -> Bool = {
-            UITestMode.postEventAccessOverride() ?? CGPreflightPostEventAccess()
-        },
-        requestAccess: @escaping () -> Bool = {
-            // A UI-test run must never block on a TCC consent dialog; the guide
-            // still shows, so the denied path stays covered.
-            guard !UITestMode.isActive() else { return false }
-            // Preflight can lag behind the grant; the request's answer is authoritative.
-            return CGRequestPostEventAccess()
-        },
+        checkAccess: @escaping () -> Bool = { AccessibilityPermission.hasAccess() },
+        requestAccess: @escaping () -> Bool = { AccessibilityPermission.requestIfNeeded() },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = { keyCode, flags in
             // A pinned UI-test grant exercises the fill pipeline; never type
             // into whatever app happens to be frontmost during an automated run.
@@ -235,6 +227,30 @@ final class PasteService {
 /// `CGPreflightPostEventAccess()` can report false while the grant is already
 /// in place, so the request's answer is authoritative for explicit checks.
 enum AccessibilityPermission {
+    static var settingsURL: URL? {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
+
+    /// A pinned UI-test answer wins; production falls back to preflight.
+    static func hasAccess(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        UITestMode.postEventAccessOverride(environment: environment) ?? CGPreflightPostEventAccess()
+    }
+
+    /// Never raises a TCC dialog during an automated run; the guide still shows.
+    static func requestIfNeeded(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        guard !UITestMode.isActive(environment: environment) else { return false }
+        return CGRequestPostEventAccess()
+    }
+
+    static func openSettings() {
+        guard let settingsURL else { return }
+        NSWorkspace.shared.open(settingsURL)
+    }
+
     static func ensure(hasAccess: () -> Bool, requestAccess: () -> Bool) -> Bool {
         hasAccess() || requestAccess()
     }

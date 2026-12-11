@@ -289,6 +289,29 @@ struct PasteServiceTests {
         #expect(!requested)
     }
 
+    @Test func accessibilityPermissionReusesOneSettingsEntry() throws {
+        let url = try #require(AccessibilityPermission.settingsURL)
+        #expect(url.scheme == "x-apple.systempreferences")
+        #expect(url.query == "Privacy_Accessibility")
+    }
+
+    @Test func accessibilityRequestStaysSilentInUITestMode() {
+        // The pinned answer drives the UI; no real TCC dialog may be raised.
+        #expect(
+            !AccessibilityPermission.requestIfNeeded(
+                environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]))
+        #expect(
+            AccessibilityPermission.hasAccess(
+                environment: [
+                    "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_ACCESSIBILITY": "granted",
+                ]))
+        #expect(
+            !AccessibilityPermission.hasAccess(
+                environment: [
+                    "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_ACCESSIBILITY": "denied",
+                ]))
+    }
+
     @Test func blockedFillReportsFailure() {
         let (service, _, spy, _) = makeHarness(access: false) { false }
         service.onPasteBlocked = {}

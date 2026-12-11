@@ -5,7 +5,7 @@ struct OnboardingView: View {
     let hotKeyDescription: String
     let onFinish: () -> Void
 
-    @State private var accessibilityGranted = CGPreflightPostEventAccess()
+    @State private var accessibilityGranted = AccessibilityPermission.hasAccess()
 
     var body: some View {
         VStack(spacing: 18) {
@@ -47,11 +47,8 @@ struct OnboardingView: View {
                                 .controlSize(.small)
                             Button("重新检测") {
                                 accessibilityGranted = AccessibilityPermission.ensure(
-                                    hasAccess: { CGPreflightPostEventAccess() },
-                                    requestAccess: {
-                                        guard !UITestMode.isActive() else { return false }
-                                        return CGRequestPostEventAccess()
-                                    }
+                                    hasAccess: { AccessibilityPermission.hasAccess() },
+                                    requestAccess: { AccessibilityPermission.requestIfNeeded() }
                                 )
                             }
                             .controlSize(.small)
@@ -112,10 +109,6 @@ struct OnboardingView: View {
     }
 
     private func openAccessibilitySettings() {
-        guard
-            let url = URL(
-                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        else { return }
-        NSWorkspace.shared.open(url)
+        AccessibilityPermission.openSettings()
     }
 }

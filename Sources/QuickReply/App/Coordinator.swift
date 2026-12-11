@@ -616,10 +616,8 @@ final class Coordinator: NSObject {
                 return response
             })
         // Restore focus before opening Settings, so the settings window wins.
-        if response == .alertFirstButtonReturn,
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        {
-            NSWorkspace.shared.open(url)
+        if response == .alertFirstButtonReturn {
+            AccessibilityPermission.openSettings()
         }
     }
 

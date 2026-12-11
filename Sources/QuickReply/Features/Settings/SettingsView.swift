@@ -17,7 +17,7 @@ struct SettingsView: View {
 
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
-    @State private var permissionGranted = CGPreflightPostEventAccess()
+    @State private var permissionGranted = AccessibilityPermission.hasAccess()
     @State private var hotKeyWarning: String?
 
     var body: some View {
@@ -219,10 +219,9 @@ struct SettingsView: View {
     /// system, whose answer is authoritative. Background refreshes stay quiet.
     private func refreshPermission(requestIfNeeded: Bool = true) {
         permissionGranted = AccessibilityPermission.ensure(
-            hasAccess: { CGPreflightPostEventAccess() },
+            hasAccess: { AccessibilityPermission.hasAccess() },
             requestAccess: {
-                guard requestIfNeeded, !UITestMode.isActive() else { return false }
-                return CGRequestPostEventAccess()
+                requestIfNeeded ? AccessibilityPermission.requestIfNeeded() : false
             }
         )
     }
@@ -256,9 +255,7 @@ struct SettingsView: View {
     }
 
     private func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        AccessibilityPermission.openSettings()
     }
 
     private func confirmClearClipboardHistory() {

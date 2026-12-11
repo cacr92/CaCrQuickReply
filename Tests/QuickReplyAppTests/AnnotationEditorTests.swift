@@ -98,6 +98,31 @@ struct AnnotationEditorTests {
         #expect(restored?.style.pattern == .dashed)
     }
 
+    @Test func editorIsRegularWhileOpenAndRestoresAccessory() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        var policy = NSApplication.ActivationPolicy.accessory
+        var applied: [NSApplication.ActivationPolicy] = []
+        editor.activationPolicy = { policy }
+        editor.setActivationPolicy = {
+            applied.append($0)
+            policy = $0
+            return true
+        }
+
+        editor.enterEditorActivationPolicy()
+        #expect(applied == [.regular])
+        editor.enterEditorActivationPolicy()
+        #expect(applied.count == 1, "showing again must not overwrite the saved policy")
+
+        editor.restoreEditorActivationPolicy()
+        #expect(applied == [.regular, .accessory])
+        #expect(policy == .accessory)
+        editor.restoreEditorActivationPolicy()
+        #expect(applied.count == 2)
+        editor.close()
+    }
+
     @Test func propertiesCoverSpotlightPixelateAndText() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

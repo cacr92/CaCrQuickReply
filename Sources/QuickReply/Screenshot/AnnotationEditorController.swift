@@ -72,6 +72,15 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         NSWorkspace.shared.frontmostApplication
     }
     var activateApplication: (NSRunningApplication?) -> Void = { $0?.activate() }
+    /// Seams for the activation-policy switch, so tests do not add a Dock icon.
+    var activationPolicy: () -> NSApplication.ActivationPolicy = {
+        NSApplication.shared.activationPolicy()
+    }
+    var setActivationPolicy: (NSApplication.ActivationPolicy) -> Bool = {
+        NSApplication.shared.setActivationPolicy($0)
+    }
+    /// Policy to restore on close; nil when the app was already `.regular`.
+    private var restoredActivationPolicy: NSApplication.ActivationPolicy?
     /// The app that was frontmost before the editor activated; restored on close.
     var previousApplication: NSRunningApplication?
     private var undoButton: NSButton?
@@ -152,6 +161,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     func show() {
         previousApplication = frontmostApplication()
+        enterEditorActivationPolicy()
         // `NSApp.activate()` no longer activates a background accessory app on
         // macOS 14+: the window stays non-key, so its toolbar ignores the first
         // click and Esc cannot close it. Bare activation is not enough here;
@@ -165,6 +175,21 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     func close() {
         window.close()
+    }
+
+    /// A menu-bar `.accessory` app has no Dock or ⌘Tab entry, so an editor
+    /// hidden behind another app was hard to find; be `.regular` while open.
+    func enterEditorActivationPolicy() {
+        let policy = activationPolicy()
+        guard policy != .regular else { return }
+        restoredActivationPolicy = policy
+        _ = setActivationPolicy(.regular)
+    }
+
+    func restoreEditorActivationPolicy() {
+        guard let policy = restoredActivationPolicy else { return }
+        restoredActivationPolicy = nil
+        _ = setActivationPolicy(policy)
     }
 
     /// Renders the annotated image; internal so tests can verify the export path.
@@ -215,6 +240,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window.contentView = nil
+        restoreEditorActivationPolicy()
         onClose?()
         // Closing the editor must hand focus back; otherwise the next ⌘V goes
         // to this windowless menu-bar app instead of the original target.

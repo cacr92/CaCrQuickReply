@@ -132,10 +132,16 @@ public final class ScrollCaptureController: @unchecked Sendable {
         case reversedScroll
     }
 
+    enum RebaseOutcome {
+        case waiting
+        case appended
+        case limitReached
+    }
+
     static func alignmentDecision(offset: Int?, frameHeight: Int, footer: Int) -> AlignmentDecision {
         guard let offset else { return .stalled }
         guard offset >= 0 else { return .reversedScroll }
-        guard offset >= 3, offset < frameHeight - footer else { return .stalled }
+        guard offset >= 1, offset < frameHeight - footer else { return .stalled }
         return .stitch(offset)
     }
 
@@ -202,9 +208,29 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 frameCount: frameCount
             ))
 
+        /// Returns false when appending the rebased frame would exceed the
+        /// pixel budget, so the loop must stop instead of silently dropping it.
+        func handleStall(_ frame: CGImage, regions: FixedRegions) -> Bool {
+            switch rebaseIfStalled(to: frame, regions: regions, heightLimit: heightLimit) {
+            case .waiting:
+                return true
+            case .appended:
+                frameCount += 1
+                onProgress(
+                    ScrollCaptureProgress(
+                        currentHeight: stitcher.totalHeight,
+                        maxHeight: heightLimit,
+                        frameCount: frameCount
+                    ))
+                return true
+            case .limitReached:
+                return false
+            }
+        }
+
         // Main capture loop — runs until user clicks Done (isCancelled)
         // or max height is reached. No auto-stop on pause/jitter.
-        while !isCancelled {
+        captureLoop: while !isCancelled {
             if stitcher.totalHeight >= heightLimit { break }
 
             try? await Task.sleep(for: .milliseconds(150))
@@ -241,7 +267,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             case .stitch(let detected):
                 offset = detected
             case .stalled:
-                rebaseIfStalled(to: shotB)
+                guard handleStall(shotB, regions: regions) else { break captureLoop }
                 continue
             case .reversedScroll:
                 // Keep the last stitched frame as the baseline. Adopting the
@@ -274,7 +300,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                         frameCount: frameCount
                     ))
             } else {
-                rebaseIfStalled(to: shotB)
+                guard handleStall(shotB, regions: regions) else { break captureLoop }
             }
         }
 
@@ -284,13 +310,37 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision
     /// and the stitcher both keep failing against a stale baseline. After a
-    /// few misses, adopt the newest frame so capture resumes instead of
-    /// stalling until the user clicks 完成.
-    private func rebaseIfStalled(to frame: CGImage) {
-        guard alignmentFailures.recordFailure() else { return }
-        shotA = frame
+    /// few misses, adopt the newest frame and append its whole scrolling area.
+    /// The overlap is unknown, so the result may show a seam, but skipping the
+    /// frame instead would silently drop content the user already captured.
+    private func rebaseIfStalled(
+        to frame: CGImage,
+        regions: FixedRegions,
+        heightLimit: Int
+    ) -> RebaseOutcome {
+        guard alignmentFailures.recordFailure() else { return .waiting }
+
         // Keep the detected header/footer: the stitcher accepted its footer once
         // and detection must ignore the same rows, or stitched offsets drift.
+        if fixedRegions == nil {
+            fixedRegions = regions
+            stitcher.setFooterHeight(regions.footer)
+        }
+        guard let area = regions.scrollingArea(in: frame) else {
+            shotA = frame
+            return .waiting
+        }
+        guard
+            Self.appendedHeightFits(
+                current: stitcher.totalHeight, offset: Int(area.height), limit: heightLimit)
+        else { return .limitReached }
+
+        guard case .stitched = stitcher.appendFrame(frame, scrollingArea: area) else {
+            shotA = frame
+            return .waiting
+        }
+        shotA = frame
+        return .appended
     }
 
     /// Rows the stitched image may reach without exceeding the pixel budget.

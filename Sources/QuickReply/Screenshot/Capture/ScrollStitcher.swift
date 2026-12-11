@@ -73,6 +73,26 @@ public final class ScrollStitcher: @unchecked Sendable {
         totalHeight = bodyHeight + footerHeight
     }
 
+    /// Append a whole scrolling area after alignment failed. The overlap with
+    /// the previous segment is unknown, so this may duplicate rows; skipping
+    /// the frame instead would silently drop content the user captured.
+    func appendFrame(_ frame: CGImage, scrollingArea: CGRect) -> StitchResult {
+        guard !segments.isEmpty else {
+            setInitialFrame(frame)
+            return .stitched(yOffset: 0)
+        }
+        guard
+            let segment = frame.cropping(to: scrollingArea),
+            let snapshot = Self.snapshot(segment)
+        else { return .alignmentFailed }
+
+        segments.append(snapshot)
+        lastFrame = frame
+        bodyHeight += snapshot.height
+        totalHeight = bodyHeight + footerHeight
+        return .stitched(yOffset: snapshot.height)
+    }
+
     /// Stitch a new frame that is scrolled `detectedOffset` pixel rows further down.
     public func stitch(newFrame: CGImage, detectedOffset: Int) -> StitchResult {
         guard !segments.isEmpty else {

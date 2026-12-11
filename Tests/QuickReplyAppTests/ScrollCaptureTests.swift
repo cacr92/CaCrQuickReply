@@ -119,6 +119,13 @@ struct ScrollStitcherTests {
         #expect(
             ScrollCaptureController.alignmentDecision(offset: 20, frameHeight: 100, footer: 0)
                 == .stitch(20))
+        // Slow scrolling moves only a row or two; stitching beats rebasing.
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: 1, frameHeight: 100, footer: 0)
+                == .stitch(1))
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: 2, frameHeight: 100, footer: 0)
+                == .stitch(2))
     }
 
     @Test func reverseScrollKeepsTheStitchedBaseline() async throws {
@@ -154,6 +161,49 @@ struct ScrollStitcherTests {
         #expect(merged.height == 155)
         for row in [0, 99, 100, 149, 150, 154] {
             #expect(abs(red(merged, row: row) - CGFloat(row) / 255) < 0.01)
+        }
+    }
+
+    @Test func rebaseAppendsTheMissedFrameInsteadOfSkippingIt() async throws {
+        let positions = [0, 50, 200, 300, 400, 450]
+        let values: [UInt8] = [10, 20, 30, 40, 50, 60]
+        let frames = values.map {
+            TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
+        }
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { await frameQueue.next() }
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+            controller.start(
+                onProgress: { progress in
+                    if progress.frameCount == 4 { controller.stop() }
+                },
+                onComplete: { image, failure in
+                    continuation.resume(returning: (image, failure))
+                }
+            )
+        }
+
+        #expect(result.1 == nil)
+        let merged = try #require(result.0)
+        #expect(merged.height == 300)
+        let expected: [(row: Int, value: UInt8)] = [
+            (0, 10), (99, 10), (100, 20), (149, 20),
+            (150, 50), (249, 50), (250, 60), (299, 60),
+        ]
+        for (row, value) in expected {
+            #expect(abs(red(merged, row: row) - CGFloat(value) / 255) < 0.01)
         }
     }
 
@@ -290,6 +340,32 @@ struct ScrollStitcherTests {
         #expect(abs(red(merged, row: 99) - 129.0 / 255.0) < 0.01)
         #expect(abs(red(merged, row: 100) - 130.0 / 255.0) < 0.01)
         #expect(abs(red(merged, row: 119) - 149.0 / 255.0) < 0.01)
+    }
+
+    @Test func rebasedFrameAppendsItsWholeScrollingArea() throws {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+        stitcher.setFooterHeight(20)
+
+        let frame = TestSupport.makeRowIndexedImage(height: 100, firstRow: 100)
+        let result = stitcher.appendFrame(
+            frame,
+            scrollingArea: CGRect(x: 0, y: 0, width: frame.width, height: 80)
+        )
+        guard case .stitched(let offset) = result else {
+            Issue.record("expected .stitched, got \(result)")
+            return
+        }
+        #expect(offset == 80)
+        #expect(stitcher.totalHeight == 180)
+
+        // Initial body 80 + appended area 80 + footer 20.
+        let merged = try #require(stitcher.mergedImage)
+        #expect(merged.height == 180)
+        #expect(abs(red(merged, row: 79) - 79.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 80) - 100.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 159) - 179.0 / 255.0) < 0.01)
+        #expect(abs(red(merged, row: 160) - 180.0 / 255.0) < 0.01)
     }
 
     @Test func footerHeightIsAppliedOnlyOnce() throws {

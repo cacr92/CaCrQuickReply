@@ -269,17 +269,15 @@ final class CaptureOverlayView: NSView {
     private var hoverGeneration = 0
 
     /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
-    private var textEditor: AnnotationInlineTextView?
-    private var textEditorViewOrigin: CGPoint = .zero
-    private var isFinishingText = false
+    private let inlineText = InlineTextEditingSession()
     /// The overlay normally sits at `.screenSaver` so it covers the menu bar and
     /// Dock. Input-method candidate windows live near level 101, so the overlay
     /// would hide them while typing; lower it only for the duration of editing.
     private var levelBeforeTextEditing: NSWindow.Level?
 
-    var isEditingText: Bool { textEditor != nil }
+    var isEditingText: Bool { inlineText.isEditing }
     /// Test seam: the inline field, so tests can type and commit without events.
-    var textEditorField: AnnotationInlineTextView? { textEditor }
+    var textEditorField: AnnotationInlineTextView? { inlineText.field }
 
     init(
         screenFrame: CGRect,
@@ -938,33 +936,25 @@ final class CaptureOverlayView: NSView {
         )
         addSubview(field)
 
-        textEditor = field
-        textEditorViewOrigin = point
+        inlineText.begin(field: field, origin: point)
         window?.makeKey()
         window?.makeFirstResponder(field)
     }
 
     /// Commits the inline text as an annotation; empty input is discarded.
     func commitTextEditing() {
-        guard !isFinishingText, let field = textEditor else { return }
-        isFinishingText = true
-        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        let origin = pixelPoint(textEditorViewOrigin)
-        let viewWidth = field.frame.width
-        textEditor = nil
-        window?.makeFirstResponder(self)
-        field.removeFromSuperview()
-        isFinishingText = false
+        guard let finished = inlineText.finish(in: self) else { return }
         restoreWindowLevelAfterTextEditing()
 
+        let text = finished.text
         guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
         guard
             let object = AnnotationInlineText.makeTextObject(
                 text: text,
-                fieldWidth: viewWidth,
+                fieldWidth: finished.width,
                 pointSize: 28,
                 pixelsPerPoint: scale,
-                origin: origin,
+                origin: pixelPoint(finished.origin),
                 style: quickBarModel.style
             )
         else { return }
@@ -976,12 +966,7 @@ final class CaptureOverlayView: NSView {
 
     /// Drops the inline text, leaving the annotations untouched.
     func cancelTextEditing() {
-        guard !isFinishingText, let field = textEditor else { return }
-        isFinishingText = true
-        textEditor = nil
-        window?.makeFirstResponder(self)
-        field.removeFromSuperview()
-        isFinishingText = false
+        guard inlineText.finish(in: self) != nil else { return }
         restoreWindowLevelAfterTextEditing()
     }
 
@@ -993,6 +978,6 @@ final class CaptureOverlayView: NSView {
 
     /// Test seam: types into the inline field, as the field editor would.
     func setTextEditingValue(_ text: String) {
-        textEditor?.string = text
+        inlineText.setText(text)
     }
 }

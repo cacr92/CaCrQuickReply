@@ -61,13 +61,11 @@ final class AnnotationCanvasView: NSView {
     /// Inline text entry shown where the user clicked, so what they type is what
     /// the annotation renders. A modal alert cannot appear above the screen-level
     /// capture overlay and swallows mouse clicks.
-    private var textEditor: AnnotationInlineTextView?
-    private var textEditorImageOrigin: CGPoint = .zero
-    private var isFinishingText = false
+    private let inlineText = InlineTextEditingSession()
 
-    var isEditingText: Bool { textEditor != nil }
+    var isEditingText: Bool { inlineText.isEditing }
     /// Test seam: the inline field, so tests can type and commit without events.
-    var textEditorField: AnnotationInlineTextView? { textEditor }
+    var textEditorField: AnnotationInlineTextView? { inlineText.field }
     /// Point size used for new text and the text-size toolbar control.
     var textPointSize: CGFloat = 28
 
@@ -559,34 +557,23 @@ final class AnnotationCanvasView: NSView {
         )
         addSubview(field)
 
-        textEditor = field
-        textEditorImageOrigin = point
+        inlineText.begin(field: field, origin: point)
         window?.makeFirstResponder(field)
     }
 
     /// Commits the inline text as an annotation; empty input is discarded.
     func commitTextEditing() {
-        guard !isFinishingText, let field = textEditor else { return }
-        isFinishingText = true
-        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        let origin = textEditorImageOrigin
-        let viewWidth = field.frame.width
-        textEditor = nil
-        window?.makeFirstResponder(self)
-        field.removeFromSuperview()
-        isFinishingText = false
-
-        guard !text.isEmpty else { return }
+        guard let finished = inlineText.finish(in: self), !finished.text.isEmpty else { return }
         let pixelsPerPoint =
             imageRect.width > 0 && imageSize.width > 0
             ? imageSize.width / imageRect.width : 1
         guard
             let object = AnnotationInlineText.makeTextObject(
-                text: text,
-                fieldWidth: viewWidth,
+                text: finished.text,
+                fieldWidth: finished.width,
                 pointSize: textPointSize,
                 pixelsPerPoint: pixelsPerPoint,
-                origin: origin,
+                origin: finished.origin,
                 style: currentStyle
             )
         else { return }
@@ -608,16 +595,11 @@ final class AnnotationCanvasView: NSView {
 
     /// Drops the inline text, leaving the document untouched.
     func cancelTextEditing() {
-        guard !isFinishingText, let field = textEditor else { return }
-        isFinishingText = true
-        textEditor = nil
-        window?.makeFirstResponder(self)
-        field.removeFromSuperview()
-        isFinishingText = false
+        _ = inlineText.finish(in: self)
     }
 
     /// Test seam: types into the inline field, as the field editor would.
     func setTextEditingValue(_ text: String) {
-        textEditor?.string = text
+        inlineText.setText(text)
     }
 }

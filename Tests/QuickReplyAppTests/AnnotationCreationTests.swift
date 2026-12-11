@@ -47,6 +47,31 @@ struct AnnotationCreationTests {
         #expect(highlight.style.lineWidth == 12)
     }
 
+    @Test func inlineSessionCommitsOnceAndClearsTheField() throws {
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let field = AnnotationInlineText.makeField(
+            at: CGPoint(x: 10, y: 10),
+            maxX: 200,
+            maxY: 200,
+            pointSize: 14,
+            textColor: .black,
+            onCommit: {},
+            onCancel: {}
+        )
+        host.addSubview(field)
+        let session = InlineTextEditingSession()
+        session.begin(field: field, origin: CGPoint(x: 3, y: 4))
+        session.setText("  文本  ")
+
+        #expect(session.isEditing)
+        let finished = try #require(session.finish(in: host))
+        #expect(finished.text == "文本")
+        #expect(finished.origin == CGPoint(x: 3, y: 4))
+        #expect(field.superview == nil)
+        #expect(!session.isEditing)
+        #expect(session.finish(in: host) == nil)
+    }
+
     @Test func committedInlineTextScalesToPixelsAndSkipsEmpty() throws {
         #expect(
             AnnotationInlineText.makeTextObject(

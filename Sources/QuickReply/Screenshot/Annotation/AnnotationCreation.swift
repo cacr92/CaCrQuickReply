@@ -102,3 +102,40 @@ enum AnnotationInlineText {
         )
     }
 }
+
+/// Shared inline-text lifecycle for the capture overlay and the editor canvas:
+/// the finishing guard, view removal and first-responder handoff must behave
+/// identically in both places; window-level handling stays at the call site.
+@MainActor
+final class InlineTextEditingSession {
+    private(set) var field: AnnotationInlineTextView?
+    private(set) var origin: CGPoint = .zero
+    private var isFinishing = false
+
+    var isEditing: Bool { field != nil }
+
+    func begin(field: AnnotationInlineTextView, origin: CGPoint) {
+        self.field = field
+        self.origin = origin
+    }
+
+    /// Ends the edit once, returning trimmed text and the field width so the
+    /// caller can build the annotation. Returns nil when nothing is being edited
+    /// or a finish is already in progress.
+    func finish(in view: NSView) -> (text: String, width: CGFloat, origin: CGPoint)? {
+        guard !isFinishing, let field else { return nil }
+        isFinishing = true
+        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let width = field.frame.width
+        let origin = self.origin
+        self.field = nil
+        view.window?.makeFirstResponder(view)
+        field.removeFromSuperview()
+        isFinishing = false
+        return (text, width, origin)
+    }
+
+    func setText(_ text: String) {
+        field?.string = text
+    }
+}

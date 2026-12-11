@@ -7,12 +7,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
-        let coordinator = Coordinator(store: PhraseStore(loadsAsynchronously: true))
+        let store = PhraseStore(loadsAsynchronously: true)
+        let coordinator = Coordinator(store: store)
         coordinator.store.savesInBackground = true
-        coordinator.start()
         self.coordinator = coordinator
-        NSApp.servicesProvider = coordinator
-        NSUpdateDynamicServices()
+        // No writable UI may exist before the snapshot lands, or an edit made
+        // during decoding would be overwritten when the load completes.
+        Task { @MainActor in
+            await AppLaunch.start(store: store) {
+                coordinator.start()
+                NSApp.servicesProvider = coordinator
+                NSUpdateDynamicServices()
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

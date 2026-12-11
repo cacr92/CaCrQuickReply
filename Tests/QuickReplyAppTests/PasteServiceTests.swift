@@ -63,22 +63,37 @@ struct PasteServiceTests {
         #expect(spy.keys.isEmpty)
     }
 
-    @Test func oversizedClipboardSkipsRestoreAndNotifies() {
+    @Test func oversizedClipboardIsNotClearedWhenWriteFails() {
+        let (service, pasteboard, spy, _) = makeHarness(
+            write: { _, _ in false },
+            captureBackup: { _ in nil }
+        )
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(spy.keys.isEmpty)
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    @Test func oversizedClipboardBlocksFillInsteadOfLosingTheOriginal() {
         let (service, pasteboard, spy, scheduler) = makeHarness(captureBackup: { _ in nil })
-        var skipped = false
-        service.onRestoreSkipped = { skipped = true }
+        var unavailable = false
+        service.onClipboardUnavailable = { unavailable = true }
         pasteboard.clearContents()
         pasteboard.setString("原始剪贴板", forType: .string)
 
         let didPaste = service.fill(
             "新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
 
-        #expect(didPaste)
-        #expect(skipped)
-        #expect(spy.keys == [9])
+        #expect(!didPaste)
+        #expect(unavailable)
+        #expect(spy.keys.isEmpty)
         scheduler.advance(by: .seconds(1))
-        // The phrase stays on the clipboard; no partial snapshot is restored.
-        #expect(pasteboard.string(forType: .string) == "新内容")
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
     }
 
     @Test func externalClipboardChangeWinsOverScheduledRestore() {

@@ -52,3 +52,4 @@
 - 修复 `Scripts/setup-signing.sh` 把 p12 口令硬编码在脚本中、经 `-passout pass:...`/`-P` 进入终端历史与进程列表、私钥文件名也包含口令片段的问题：每次运行用 `openssl rand` 生成随机口令，仅通过环境变量传给 openssl，p12 导入后立即删除并 `unset`；密钥文件改名为 `signing.key`/`signing.crt` 并设为 600；脚本通过 `bash -n` 与 openssl 环境变量口令的导出/读取往返验证。
 - 修复依赖版本在 SwiftPM 与 `UITests/project.yml` 两处声明、升级时容易只改一处导致 UI 测试版与正式构建版本不一致的问题：`Scripts/ui-test.sh` 在生成 Xcode 工程前读取 `Package.resolved`，逐一校验 `project.yml` 中每个包的 `exactVersion`，不一致立即失败并提示；`project.yml` 补上 QuickReplyCore 已直接使用的 ZIPFoundation 0.9.21；AGENTS.md 的依赖清单同步；校验通过且重新生成工程后的 XCUITest 真机通过。
 - 修复截图快捷标注栏的工具按钮点击后没有任何选中反馈的问题：`NSButton` 默认的 momentary 类型忽略 `state` 绘制，现在选中工具的图标改用系统强调色渲染，再次点击可取消；不改按钮类型，保持原有可访问性角色与点击行为；新增按钮选中态离屏渲染回归测试。
+- 修复原剪贴板超过 16 MB、无法建立完整回滚快照时，填入仍会先清空剪贴板、写入失败后原内容永久丢失的问题：无法备份时不再清空或写入，直接中止并提示“剪贴板内容过大，无法填入”，原剪贴板保持不变；新增“不可备份且写入失败”与“超限直接拒绝填入”两条回归测试，全部 342 个单元/集成测试通过。

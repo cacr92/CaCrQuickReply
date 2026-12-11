@@ -9,8 +9,8 @@ import QuickReplyCore
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
     var onPasteFailed: (() -> Void)?
-    /// The clipboard was too large to snapshot, so it will not be restored.
-    var onRestoreSkipped: (() -> Void)?
+    /// The clipboard could not be snapshotted, so filling would risk losing it.
+    var onClipboardUnavailable: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -71,10 +71,13 @@ final class PasteService {
 
         // Capture even when the user disabled automatic restore: a failed write
         // must still put the original clipboard back instead of leaving it empty.
-        // Oversized clipboards return nil; never restore a partial snapshot.
-        let rollback = captureBackup(pasteboard)
+        // Without a complete snapshot, replacing the clipboard could lose the
+        // original for good, so refuse instead of clearing it first.
+        guard let rollback = captureBackup(pasteboard) else {
+            onClipboardUnavailable?()
+            return false
+        }
         let backup = restoreClipboard ? rollback : nil
-        if restoreClipboard && backup == nil { onRestoreSkipped?() }
 
         let item = NSPasteboardItem()
         var itemBuilt = true
@@ -96,7 +99,7 @@ final class PasteService {
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
             // Put the user's clipboard back rather than leaving it cleared.
-            rollback?.restore(to: pasteboard)
+            rollback.restore(to: pasteboard)
             onPasteFailed?()
             return false
         }

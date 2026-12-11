@@ -738,7 +738,8 @@ struct ScreenshotTests {
         var changes = 0
         canvas.onDocumentChanged = { changes += 1 }
 
-        drag(canvas, window, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 40, y: 40))
+        // Start on the border but between grips: corners now resize.
+        drag(canvas, window, from: CGPoint(x: 30, y: 20), to: CGPoint(x: 50, y: 40))
 
         let moved = try #require(canvas.document.objects.first)
         #expect(moved.bounds.origin == CGPoint(x: 38.5, y: 38.5))

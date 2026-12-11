@@ -47,6 +47,20 @@ enum AnnotationGeometry {
         return hypot(point.x - projection.x, point.y - projection.y)
     }
 
+    /// Maps a point proportionally from one rect to another, for resizing
+    /// geometry that is stored as points rather than a rect.
+    static func mapPoint(_ point: CGPoint, from old: CGRect, to new: CGRect) -> CGPoint {
+        let x =
+            old.width == 0
+            ? new.midX
+            : new.minX + (point.x - old.minX) / old.width * new.width
+        let y =
+            old.height == 0
+            ? new.midY
+            : new.minY + (point.y - old.minY) / old.height * new.height
+        return CGPoint(x: x, y: y)
+    }
+
     static func curveEndAngle(start: CGPoint, control: CGPoint?, end: CGPoint) -> CGFloat {
         if let control, hypot(end.x - control.x, end.y - control.y) > 0 {
             return atan2(end.y - control.y, end.x - control.x)

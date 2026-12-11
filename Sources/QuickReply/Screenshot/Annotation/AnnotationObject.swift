@@ -163,18 +163,22 @@ public protocol AnnotationObject: AnyObject, Sendable {
     var id: ObjectID { get }
     var style: StrokeStyle { get set }
     var bounds: CGRect { get }
+    /// The drawn path's own rect, without the stroke `bounds` covers.
+    var pathBounds: CGRect { get }
     /// Whether a mouse-up should commit this draft. Stroke objects override it
     /// because their padded `bounds` makes a plain click look like a drawing.
     var isMeaningful: Bool { get }
     func hitTest(point: CGPoint, threshold: CGFloat) -> Bool
     func render(in context: CGContext)
     func move(by delta: CGSize)
+    /// Resizes the geometry into `newBounds` (the object's `pathBounds`).
+    func resize(to newBounds: CGRect)
     func copy() -> any AnnotationObject
 }
 
 extension AnnotationObject {
-    /// The drawn path's own rect, without the stroke `bounds` covers. Minimum-
-    /// size checks use this so a click with no drag cannot commit a stroke dot.
+    /// Minimum-size checks use this so a click with no drag cannot commit a
+    /// stroke dot.
     public var pathBounds: CGRect {
         switch self {
         case let rectangle as RectangleObject: return rectangle.rect

@@ -85,6 +85,15 @@ public final class LineObject: AnnotationObject, @unchecked Sendable {
         controlPoint?.y += delta.height
     }
 
+    public func resize(to newBounds: CGRect) {
+        let old = bounds
+        start = AnnotationGeometry.mapPoint(start, from: old, to: newBounds)
+        end = AnnotationGeometry.mapPoint(end, from: old, to: newBounds)
+        controlPoint = controlPoint.map {
+            AnnotationGeometry.mapPoint($0, from: old, to: newBounds)
+        }
+    }
+
     public func copy() -> any AnnotationObject {
         let copy = LineObject(start: start, end: end, style: style)
         copy.controlPoint = controlPoint

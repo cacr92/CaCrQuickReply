@@ -129,6 +129,15 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         _draftBounds = nil
     }
 
+    public func resize(to newBounds: CGRect) {
+        let old = bounds
+        guard old.width > 0, old.height > 0 else { return }
+        for index in points.indices {
+            points[index] = AnnotationGeometry.mapPoint(points[index], from: old, to: newBounds)
+        }
+        invalidateCache()
+    }
+
     public func copy() -> any AnnotationObject {
         FreehandObject(points: points, style: style)
     }

@@ -94,6 +94,56 @@ struct AnnotationDocumentTests {
         #expect(!document.canRedo)
     }
 
+    @Test func resizeObjectChangesGeometryAndUndoesWithTheGesture() {
+        let document = makeDocument()
+        let object = makeRectangle()
+        let original = object.rect
+        document.addObject(object)
+
+        document.beginDrag()
+        document.resizeObject(id: object.id, to: CGRect(x: 0, y: 0, width: 40, height: 40))
+        #expect(object.rect == CGRect(x: 0, y: 0, width: 40, height: 40))
+
+        document.undo()
+        #expect((document.objects.first as? RectangleObject)?.rect == original)
+    }
+
+    @Test func layerOrderChangesAreUndoable() {
+        let document = makeDocument()
+        let first = makeRectangle(CGRect(x: 0, y: 0, width: 10, height: 10))
+        let second = makeRectangle(CGRect(x: 20, y: 0, width: 10, height: 10))
+        let third = makeRectangle(CGRect(x: 40, y: 0, width: 10, height: 10))
+        // Undo restores deep copies, so compare draw order by geometry, not ID.
+        func order() -> [CGFloat] {
+            document.objects.compactMap { ($0 as? RectangleObject)?.rect.origin.x }
+        }
+        func select(at index: Int) {
+            guard let object = document.objects[index] as? RectangleObject else { return }
+            document.selectObject(id: object.id)
+        }
+        document.addObject(first)
+        document.addObject(second)
+        document.addObject(third)
+        select(at: 0)
+
+        #expect(document.bringSelectedForward())
+        #expect(order() == [20, 0, 40])
+        document.undo()
+        #expect(order() == [0, 20, 40])
+
+        select(at: 0)
+        #expect(document.bringSelectedToFront())
+        #expect(order() == [20, 40, 0])
+        document.undo()
+        #expect(order() == [0, 20, 40])
+
+        select(at: 0)
+        #expect(!document.sendSelectedBackward())
+        select(at: 2)
+        #expect(document.sendSelectedToBack())
+        #expect(order() == [40, 0, 20])
+    }
+
     @Test func undoOnEmptyDocumentIsNoOp() {
         let document = makeDocument()
         document.undo()

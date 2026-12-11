@@ -84,6 +84,57 @@ public final class AnnotationDocument {
         obj.move(by: delta)
     }
 
+    /// Geometry change only; the canvas records one undo step with `beginDrag()`
+    /// at the start of a resize gesture.
+    public func resizeObject(id: ObjectID, to bounds: CGRect) {
+        objects.first(where: { $0.id == id })?.resize(to: bounds)
+    }
+
+    @discardableResult
+    public func bringSelectedForward() -> Bool {
+        moveSelected(by: 1)
+    }
+
+    @discardableResult
+    public func sendSelectedBackward() -> Bool {
+        moveSelected(by: -1)
+    }
+
+    @discardableResult
+    public func bringSelectedToFront() -> Bool {
+        guard let id = selectedObjectID,
+            let index = objects.firstIndex(where: { $0.id == id }),
+            index < objects.count - 1
+        else { return false }
+        pushUndo()
+        let object = objects.remove(at: index)
+        objects.append(object)
+        return true
+    }
+
+    @discardableResult
+    public func sendSelectedToBack() -> Bool {
+        guard let id = selectedObjectID,
+            let index = objects.firstIndex(where: { $0.id == id }),
+            index > 0
+        else { return false }
+        pushUndo()
+        let object = objects.remove(at: index)
+        objects.insert(object, at: 0)
+        return true
+    }
+
+    private func moveSelected(by offset: Int) -> Bool {
+        guard let id = selectedObjectID,
+            let index = objects.firstIndex(where: { $0.id == id })
+        else { return false }
+        let target = index + offset
+        guard objects.indices.contains(target) else { return false }
+        pushUndo()
+        objects.swapAt(index, target)
+        return true
+    }
+
     public func beginDrag() {
         pushUndo()
     }

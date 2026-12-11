@@ -1,5 +1,28 @@
 import AppKit
 
+/// The eight resize grips around a selected annotation.
+enum AnnotationResizeHandle: CaseIterable, Equatable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+
+    func point(in rect: CGRect) -> CGPoint {
+        switch self {
+        case .topLeft: return CGPoint(x: rect.minX, y: rect.minY)
+        case .top: return CGPoint(x: rect.midX, y: rect.minY)
+        case .topRight: return CGPoint(x: rect.maxX, y: rect.minY)
+        case .right: return CGPoint(x: rect.maxX, y: rect.midY)
+        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.maxY)
+        case .bottom: return CGPoint(x: rect.midX, y: rect.maxY)
+        case .bottomLeft: return CGPoint(x: rect.minX, y: rect.maxY)
+        case .left: return CGPoint(x: rect.minX, y: rect.midY)
+        }
+    }
+
+    var affectsLeft: Bool { [.topLeft, .left, .bottomLeft].contains(self) }
+    var affectsRight: Bool { [.topRight, .right, .bottomRight].contains(self) }
+    var affectsTop: Bool { [.topLeft, .top, .topRight].contains(self) }
+    var affectsBottom: Bool { [.bottomLeft, .bottom, .bottomRight].contains(self) }
+}
+
 /// Draws the captured image plus the annotation document, and turns mouse
 /// gestures into annotation objects. All geometry is kept in image pixels;
 /// the view only scales it for display.
@@ -26,6 +49,9 @@ final class AnnotationCanvasView: NSView {
     private var draggedObjectID: ObjectID?
     private var lastDragPoint: CGPoint?
     private var dragUndoStarted = false
+    private var resizeHandle: AnnotationResizeHandle?
+    private var resizeStartBounds: CGRect?
+    private var resizedObjectID: ObjectID?
     /// View region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
     /// A spotlight dims the whole canvas, so entering/leaving that state
@@ -111,7 +137,7 @@ final class AnnotationCanvasView: NSView {
 
         if let selected = document.selectedObject {
             let viewRect = ScreenshotGeometry.viewRect(
-                fromImage: selected.bounds,
+                fromImage: selected.pathBounds,
                 imageRect: rect,
                 imageSize: imageSize
             )
@@ -121,6 +147,15 @@ final class AnnotationCanvasView: NSView {
             path.setLineDash(dash, count: dash.count, phase: 0)
             NSColor.controlAccentColor.setStroke()
             path.stroke()
+
+            for handle in AnnotationResizeHandle.allCases {
+                let center = handle.point(in: viewRect)
+                let grip = CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8)
+                NSColor.windowBackgroundColor.setFill()
+                grip.fill()
+                NSColor.controlAccentColor.setStroke()
+                NSBezierPath(rect: grip).stroke()
+            }
         }
     }
 
@@ -167,6 +202,7 @@ final class AnnotationCanvasView: NSView {
         commitTextEditing()
         window?.makeFirstResponder(self)
         guard !wasEditingText else { return }
+        let viewPoint = convert(event.locationInWindow, from: nil)
         // The letterbox around a scaled image is background, not image edge.
         guard let point = imagePointInBounds(for: event) else {
             if tool == .select {
@@ -179,6 +215,15 @@ final class AnnotationCanvasView: NSView {
 
         switch tool {
         case .select:
+            if let selected = document.selectedObject,
+                let handle = resizeHandle(atViewPoint: viewPoint)
+            {
+                resizeHandle = handle
+                resizeStartBounds = selected.pathBounds
+                resizedObjectID = selected.id
+                dragUndoStarted = false
+                return
+            }
             if let hit = document.objectAt(point: point, threshold: hitThreshold) {
                 document.selectObject(id: hit.id)
                 draggedObjectID = hit.id
@@ -201,6 +246,26 @@ final class AnnotationCanvasView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let point = imagePoint(for: event)
+
+        if let resizeHandle, let resizeStartBounds, let resizedObjectID {
+            if !dragUndoStarted {
+                // One undo step for the whole resize gesture.
+                document.beginDrag()
+                dragUndoStarted = true
+                onDocumentChanged?()
+            }
+            let oldBounds = document.selectedObject?.bounds ?? resizeStartBounds
+            let newBounds = Self.resizedRect(
+                resizeStartBounds,
+                handle: resizeHandle,
+                to: point,
+                within: CGRect(origin: .zero, size: imageSize),
+                minSize: 1
+            )
+            document.resizeObject(id: resizedObjectID, to: newBounds)
+            repaint(image: oldBounds.union(newBounds))
+            return
+        }
 
         if let draggedObjectID, let lastDragPoint {
             if !dragUndoStarted {
@@ -250,6 +315,9 @@ final class AnnotationCanvasView: NSView {
         lastDragPoint = nil
         dragUndoStarted = false
         dragStart = nil
+        resizeHandle = nil
+        resizeStartBounds = nil
+        resizedObjectID = nil
     }
 
     /// Keep the hit target at least 8 screen points wide even when a large
@@ -262,6 +330,56 @@ final class AnnotationCanvasView: NSView {
     static func hitThreshold(displayScale: CGFloat) -> CGFloat {
         guard displayScale > 0 else { return 8 }
         return max(8, 8 / displayScale)
+    }
+
+    /// Internal for tests: which grip (if any) is under a point in view space.
+    func resizeHandle(atViewPoint point: CGPoint) -> AnnotationResizeHandle? {
+        guard let selected = document.selectedObject else { return nil }
+        let rect = ScreenshotGeometry.viewRect(
+            fromImage: selected.pathBounds, imageRect: imageRect, imageSize: imageSize)
+        return AnnotationResizeHandle.allCases.first { handle in
+            let center = handle.point(in: rect)
+            return abs(point.x - center.x) <= 6 && abs(point.y - center.y) <= 6
+        }
+    }
+
+    /// Applies one grip drag to the starting rect, clamped to the image.
+    static func resizedRect(
+        _ rect: CGRect,
+        handle: AnnotationResizeHandle,
+        to point: CGPoint,
+        within bounds: CGRect,
+        minSize: CGFloat
+    ) -> CGRect {
+        var minX = rect.minX
+        var maxX = rect.maxX
+        var minY = rect.minY
+        var maxY = rect.maxY
+        if handle.affectsLeft { minX = point.x }
+        if handle.affectsRight { maxX = point.x }
+        if handle.affectsTop { minY = point.y }
+        if handle.affectsBottom { maxY = point.y }
+
+        minX = min(max(minX, bounds.minX), bounds.maxX)
+        maxX = min(max(maxX, bounds.minX), bounds.maxX)
+        minY = min(max(minY, bounds.minY), bounds.maxY)
+        maxY = min(max(maxY, bounds.minY), bounds.maxY)
+
+        if maxX - minX < minSize {
+            if handle.affectsLeft {
+                minX = max(bounds.minX, maxX - minSize)
+            } else {
+                maxX = min(bounds.maxX, minX + minSize)
+            }
+        }
+        if maxY - minY < minSize {
+            if handle.affectsTop {
+                minY = max(bounds.minY, maxY - minSize)
+            } else {
+                maxY = min(bounds.maxY, minY + minSize)
+            }
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// 28 screen points converted to image pixels at the current display scale,
@@ -303,12 +421,53 @@ final class AnnotationCanvasView: NSView {
         case "s":
             onSave?()
             return true
+        case "]", "}":
+            if event.modifierFlags.contains(.shift) {
+                document.bringSelectedToFront()
+            } else {
+                document.bringSelectedForward()
+            }
+            onDocumentChanged?()
+            needsDisplay = true
+            return true
+        case "[", "{":
+            if event.modifierFlags.contains(.shift) {
+                document.sendSelectedToBack()
+            } else {
+                document.sendSelectedBackward()
+            }
+            onDocumentChanged?()
+            needsDisplay = true
+            return true
         default:
             return super.performKeyEquivalent(with: event)
         }
     }
 
     override func keyDown(with event: NSEvent) {
+        // Arrow keys nudge the selection by pixels (Shift = 10 px).
+        if let selected = document.selectedObject,
+            event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+        {
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            let delta: CGSize?
+            switch event.keyCode {
+            case 123: delta = CGSize(width: -step, height: 0)
+            case 124: delta = CGSize(width: step, height: 0)
+            case 125: delta = CGSize(width: 0, height: step)
+            case 126: delta = CGSize(width: 0, height: -step)
+            default: delta = nil
+            }
+            if let delta {
+                let old = selected.bounds
+                document.beginDrag()
+                document.moveObject(id: selected.id, by: delta)
+                onDocumentChanged?()
+                repaint(image: old.union(selected.bounds))
+                return
+            }
+        }
+
         switch event.keyCode {
         case 51, 117:  // Delete / forward delete
             document.removeSelected()

@@ -54,6 +54,10 @@ public final class RectangleObject: AnnotationObject, @unchecked Sendable {
         rect.origin.y += delta.height
     }
 
+    public func resize(to newBounds: CGRect) {
+        rect = newBounds
+    }
+
     public func copy() -> any AnnotationObject {
         let c = RectangleObject(rect: rect, style: style)
         c.cornerRadius = cornerRadius

@@ -49,6 +49,10 @@ public final class EllipseObject: AnnotationObject, @unchecked Sendable {
         rect.origin.y += delta.height
     }
 
+    public func resize(to newBounds: CGRect) {
+        rect = newBounds
+    }
+
     public func copy() -> any AnnotationObject {
         EllipseObject(rect: rect, style: style)
     }

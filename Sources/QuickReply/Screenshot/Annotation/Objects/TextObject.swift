@@ -83,6 +83,16 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
         (fillColor != nil || outlineColor != nil || glyphStrokeColor != nil) ? effectBounds : textBounds
     }
 
+    public var pathBounds: CGRect { textBounds }
+
+    public func resize(to newBounds: CGRect) {
+        let old = textBounds
+        let scale = old.height > 0 ? newBounds.height / old.height : 1
+        origin = newBounds.origin
+        boxSize = newBounds.size
+        fontSize = max(6, fontSize * scale)
+    }
+
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
         bounds.insetBy(dx: -threshold, dy: -threshold).contains(point)
     }

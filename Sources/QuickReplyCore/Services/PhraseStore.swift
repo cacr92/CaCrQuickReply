@@ -187,15 +187,18 @@ public final class PhraseStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    /// Flushes the pending debounce and waits for any in-flight background
-    /// write, so commit/termination still guarantees the file is current.
-    public func flushPendingSave() {
+    /// Flushes the pending debounce. Only termination/close need to wait for
+    /// the background write; interactive commits must not block the main thread
+    /// on encoding a large store.
+    public func flushPendingSave(waitForCompletion: Bool = true) {
         if pendingSave != nil {
             pendingSave?.cancel()
             pendingSave = nil
             writeScheduledSnapshot()
         }
-        writeQueue.sync {}
+        if waitForCompletion {
+            writeQueue.sync {}
+        }
     }
 
     /// Encodes and writes a snapshot on the serial queue. Kept off the main

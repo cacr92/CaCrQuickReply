@@ -692,6 +692,8 @@ extension Coordinator: NSWindowDelegate {
         guard let window = notification.object as? NSWindow else { return }
         if window === managerWindow {
             managerVM.commitDraft()
+            // Closing can afford the wait; the interactive commit above cannot.
+            store.flushPendingSave()
             window.contentView = nil
             managerWindow = nil
         } else if window === settingsWindow {

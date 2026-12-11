@@ -246,7 +246,9 @@ final class ManagerViewModel: ObservableObject {
 
     func commitDraft() {
         persistDraftIfNeeded()
-        store.flushPendingSave()
+        // Selection changes fire often; queueing the write keeps them off the
+        // main thread. Window close and termination still wait for completion.
+        store.flushPendingSave(waitForCompletion: false)
     }
 
     /// Explicit save for the toolbar button; edits already persist on change,

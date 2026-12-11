@@ -197,7 +197,7 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == copyId)
     }
 
-    @Test func draftEditsAreCoalescedUntilCommit() throws {
+    @Test func draftEditsAreCoalescedUntilCommit() async throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a", content: "old")
         viewModel.selectionChanged(to: phrase.id)
@@ -206,6 +206,9 @@ struct ManagerViewModelTests {
         #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "old")
 
         viewModel.commitDraft()
+        // The interactive commit queues the write instead of blocking; wait for
+        // it here to observe the persisted result.
+        await store.waitForPendingWrites()
         #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "new")
     }
 

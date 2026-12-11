@@ -647,7 +647,15 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     @objc private func copyTapped() { copyToPasteboard() }
     @objc private func saveTapped() { save() }
-    @objc private func closeTapped() { close() }
+    @objc private func closeTapped() {
+        // Esc while the properties popover is open should dismiss the popover,
+        // not throw away the whole annotated image.
+        if propertiesPopover.isShown {
+            propertiesPopover.performClose(nil)
+            return
+        }
+        close()
+    }
 
     private func presentSaveError(_ error: Error) {
         let alert = NSAlert()

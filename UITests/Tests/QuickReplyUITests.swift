@@ -829,7 +829,13 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             pattern.waitForExistence(timeout: 5),
             "the properties popover should expose the pattern control")
-        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        // Click the title bar instead of typeKey: synthesized keys make macOS
+        // ask to enable the user's input method, which blocks unattended runs.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+        XCTAssertTrue(
+            pattern.waitForNonExistence(timeout: 3),
+            "clicking outside should dismiss the properties popover")
+        XCTAssertTrue(window.exists, "dismissing the popover must not close the editor")
 
         // Click the arrow segment; the editor must stay open and responsive.
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()
@@ -937,7 +943,8 @@ final class QuickReplyUITests: XCTestCase {
         // Second round: Escape alone must cancel.
         postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
         XCTAssertTrue(overlay.waitForExistence(timeout: 10))
-        app.typeKey(.escape, modifierFlags: [])
+        // HID-level Escape avoids typeKey's input-method consent dialog.
+        postGlobalKeystroke(keyCode: 53, flags: [])
         XCTAssertFalse(
             overlay.waitForExistence(timeout: 3),
             "Escape must dismiss a hotkey-started capture")

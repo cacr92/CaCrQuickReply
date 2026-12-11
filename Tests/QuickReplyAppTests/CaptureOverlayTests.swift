@@ -620,6 +620,57 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// Undo/redo must work from the bar buttons and from ⌘Z / ⇧⌘Z, and a new
+    /// stroke after an undo must discard the redo history.
+    @Test func quickBarUndoesAndRedoesAnnotations() throws {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let undo = try #require(findButton("undo", in: bar))
+        let redo = try #require(findButton("redo", in: bar))
+        #expect(!undo.isEnabled)
+        #expect(!redo.isEnabled)
+
+        overlay.quickBarModel.select(.rectangle)
+        for (start, end) in [
+            (CGPoint(x: 150, y: 150), CGPoint(x: 250, y: 250)),
+            (CGPoint(x: 260, y: 200), CGPoint(x: 320, y: 280)),
+        ] {
+            overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+            overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay))
+            overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay))
+        }
+        #expect(overlay.annotations.count == 2)
+        #expect(undo.isEnabled)
+        #expect(!redo.isEnabled)
+
+        TestSupport.click(undo)
+        #expect(overlay.annotations.count == 1)
+        #expect(redo.isEnabled)
+        TestSupport.click(redo)
+        #expect(overlay.annotations.count == 2)
+        #expect(!redo.isEnabled)
+
+        // The shortcuts take the same path without the bar.
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
+        #expect(overlay.annotations.count == 1)
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: true)))
+        #expect(overlay.annotations.count == 2)
+
+        // A fresh stroke invalidates the redo stack.
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
+        #expect(redo.isEnabled)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 280, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 330, y: 200), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 330, y: 200), in: overlay))
+        #expect(overlay.annotations.count == 2)
+        #expect(!redo.isEnabled)
+        window.contentView = nil
+    }
+
     /// The selection origin is the annotation coordinate origin, so moving the
     /// selection must shift annotations the other way or a mosaic slides off
     /// the sensitive pixels it was covering.
@@ -1046,6 +1097,22 @@ struct CaptureOverlayTests {
             if let found = findView(identifier, in: subview) { return found }
         }
         return nil
+    }
+
+    /// ⌘Z / ⇧⌘Z as AppKit delivers them to `performKeyEquivalent`.
+    private func commandZ(shift: Bool) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: shift ? [.command, .shift] : [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0,
+            context: nil,
+            characters: "z",
+            charactersIgnoringModifiers: "z",
+            isARepeat: false,
+            keyCode: 6
+        )!
     }
 
     private func keyEvent(_ keyCode: UInt16) -> NSEvent {

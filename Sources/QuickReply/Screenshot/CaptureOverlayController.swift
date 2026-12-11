@@ -225,6 +225,9 @@ final class CaptureOverlayView: NSView {
     private var hoverRect: CGRect?
     private var draft: (any AnnotationObject)?
     private(set) var annotations: [any AnnotationObject] = []
+    /// Cleared whenever the user creates or changes something new, matching the
+    /// usual undo/redo contract.
+    private var redoAnnotations: [any AnnotationObject] = []
     /// Region painted last frame, so the next repaint can clear the old one.
     private var lastPaintedRect: CGRect = .zero
 
@@ -262,14 +265,8 @@ final class CaptureOverlayView: NSView {
             self?.commitTextEditing()
             self?.openEditor()
         }
-        quickBar.onUndo = { [weak self] in
-            guard let self else { return }
-            self.commitTextEditing()
-            if !self.annotations.isEmpty { self.annotations.removeLast() }
-            self.quickBarModel.canUndo = !self.annotations.isEmpty
-            self.quickBar.refresh()
-            self.repaintSelection()
-        }
+        quickBar.onUndo = { [weak self] in self?.undoAnnotation() }
+        quickBar.onRedo = { [weak self] in self?.redoAnnotation() }
         quickBar.onToolSelected = { [weak self] tool in
             guard let self else { return }
             self.commitTextEditing()
@@ -608,10 +605,14 @@ final class CaptureOverlayView: NSView {
             case .resize(let handle): dragMode = .resizing(handle)
             }
             selectionAtDragStart = selection
+            // Moving or resizing shifts annotation coordinates; earlier redo
+            // entries would land on the wrong pixels.
+            redoAnnotations.removeAll()
         } else {
             dragMode = .creating
             selection = .zero
             annotations.removeAll()
+            redoAnnotations.removeAll()
             quickBar.resetPositioning()
             syncUndoState()
             quickBar.isHidden = true
@@ -636,6 +637,7 @@ final class CaptureOverlayView: NSView {
                 minSize: CGSize(width: 1, height: 1)
             )
             annotations.removeAll()
+            redoAnnotations.removeAll()
         case .creating:
             if event.modifierFlags.contains(.shift) {
                 selection = CaptureSelectionGeometry.rect(
@@ -654,6 +656,7 @@ final class CaptureOverlayView: NSView {
                 )
             }
             annotations.removeAll()
+            redoAnnotations.removeAll()
         case .moving:
             let moved = CaptureSelectionGeometry.move(
                 selectionAtDragStart,
@@ -694,6 +697,7 @@ final class CaptureOverlayView: NSView {
         if case .annotating = dragMode {
             if let draft, draft.isMeaningful {
                 annotations.append(draft)
+                redoAnnotations.removeAll()
                 syncUndoState()
             }
             draft = nil
@@ -753,7 +757,39 @@ final class CaptureOverlayView: NSView {
 
     private func syncUndoState() {
         quickBarModel.canUndo = !annotations.isEmpty
+        quickBarModel.canRedo = !redoAnnotations.isEmpty
         quickBar.refresh()
+    }
+
+    /// ⌘Z while the overlay is key; the inline text field keeps its own undo.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !isEditingText else { return super.performKeyEquivalent(with: event) }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard flags.contains(.command),
+            event.charactersIgnoringModifiers?.lowercased() == "z"
+        else { return super.performKeyEquivalent(with: event) }
+        if flags.contains(.shift) {
+            redoAnnotation()
+        } else {
+            undoAnnotation()
+        }
+        return true
+    }
+
+    private func undoAnnotation() {
+        commitTextEditing()
+        guard let object = annotations.popLast() else { return }
+        redoAnnotations.append(object)
+        syncUndoState()
+        repaintSelection()
+    }
+
+    private func redoAnnotation() {
+        commitTextEditing()
+        guard let object = redoAnnotations.popLast() else { return }
+        annotations.append(object)
+        syncUndoState()
+        repaintSelection()
     }
 
     private func copyWithAnnotations() {
@@ -845,6 +881,7 @@ final class CaptureOverlayView: NSView {
                 style: quickBarModel.style
             )
         )
+        redoAnnotations.removeAll()
         syncUndoState()
         repaintSelection()
     }

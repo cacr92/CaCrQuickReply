@@ -10,6 +10,7 @@ final class CaptureQuickBarView: NSView {
     var onClose: (() -> Void)?
     var onEdit: (() -> Void)?
     var onUndo: (() -> Void)?
+    var onRedo: (() -> Void)?
     var onToolSelected: ((CaptureQuickBarModel.Tool) -> Void)?
 
     /// True once the user dragged the bar, so selection changes stop moving it.
@@ -192,6 +193,9 @@ final class CaptureQuickBarView: NSView {
             if tool == .undo {
                 button.isEnabled = model.canUndo
             }
+            if tool == .redo {
+                button.isEnabled = model.canRedo
+            }
         }
         for (color, button) in colorButtons {
             let selected = model.style.color == color
@@ -282,6 +286,8 @@ final class CaptureQuickBarView: NSView {
             onEdit?()
         case .undo:
             onUndo?()
+        case .redo:
+            onRedo?()
         default:
             onToolSelected?(tool)
             refresh()

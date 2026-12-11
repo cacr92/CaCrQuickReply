@@ -12,6 +12,7 @@ final class CaptureQuickBarModel {
         case pixelate
         case highlighter
         case undo
+        case redo
         case copy
         case edit
         case close
@@ -24,6 +25,7 @@ final class CaptureQuickBarModel {
             case .pixelate: "square.grid.3x3.fill"
             case .highlighter: "highlighter"
             case .undo: "arrow.uturn.backward"
+            case .redo: "arrow.uturn.forward"
             case .copy: "doc.on.doc"
             case .edit: "pencil.tip.crop.circle"
             case .close: "xmark"
@@ -38,6 +40,7 @@ final class CaptureQuickBarModel {
             case .pixelate: "马赛克"
             case .highlighter: "高亮"
             case .undo: "撤销"
+            case .redo: "重做"
             case .copy: "复制"
             case .edit: "标注"
             case .close: "取消"
@@ -47,7 +50,7 @@ final class CaptureQuickBarModel {
         var isDrawingTool: Bool {
             switch self {
             case .rectangle, .arrow, .text, .pixelate, .highlighter: true
-            case .undo, .copy, .edit, .close: false
+            case .undo, .redo, .copy, .edit, .close: false
             }
         }
 
@@ -59,15 +62,16 @@ final class CaptureQuickBarModel {
             case .text: .text
             case .pixelate: .pixelate
             case .highlighter: .highlighter
-            case .undo, .copy, .edit, .close: nil
+            case .undo, .redo, .copy, .edit, .close: nil
             }
         }
     }
 
     private(set) var activeTool: Tool?
     var style = StrokeStyle(color: .red, lineWidth: 3)
-    /// Mirror of the document's undo availability, pushed by the owner.
+    /// Mirrors of the document's history availability, pushed by the owner.
     var canUndo = false
+    var canRedo = false
 
     /// Returns the annotation tool to activate, or nil when the button is an action.
     @discardableResult

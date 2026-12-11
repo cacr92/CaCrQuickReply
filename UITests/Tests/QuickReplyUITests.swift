@@ -737,6 +737,33 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(overlay.waitForExistence(timeout: 3))
     }
 
+    /// A drawn annotation must be undoable and redoable straight from the
+    /// quick bar, without opening the editor.
+    func testScreenshotQuickBarUndoRedo() {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+
+        let rectangle = app.buttons["rectangle"]
+        XCTAssertTrue(rectangle.waitForExistence(timeout: 5))
+        rectangle.click()
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.33)).click(
+            forDuration: 0.1,
+            thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
+
+        let undo = app.buttons["undo"]
+        let redo = app.buttons["redo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "quick bar should offer undo")
+        XCTAssertTrue(undo.isEnabled, "drawing a rectangle should enable undo")
+        XCTAssertFalse(redo.isEnabled, "redo stays disabled until something is undone")
+
+        undo.click()
+        XCTAssertTrue(redo.isEnabled, "undo should enable redo")
+        redo.click()
+        XCTAssertFalse(redo.isEnabled, "redo should be consumed")
+
+        overlay.rightClick()
+    }
+
     /// The annotation editor must be usable right after capture: its toolbar
     /// and close button must respond (a background app used to open it non-key).
     func testScreenshotEditorOpensAndClosesFromItsToolbar() {

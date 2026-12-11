@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import QuickReplyCore
 import Testing
@@ -184,6 +185,28 @@ struct PhraseStoreTests {
         let addedLines = other.importLines("第一行\n\n  第二行  \n")
         #expect(addedLines == 2)
         #expect(other.phrases.count == 4)
+    }
+
+    @Test func bulkImportsPublishTheListOnce() throws {
+        let source = try makeStore()
+        source.addNew(title: "一", content: "1")
+        source.addNew(title: "二", content: "2")
+        source.addNew(title: "三", content: "3")
+        let json = try source.exportJSON()
+
+        let store = try makeStore()
+        var emissions = 0
+        let cancellable = store.$phrases.dropFirst().sink { _ in emissions += 1 }
+
+        #expect(try store.importJSON(json) == 3)
+        #expect(emissions == 1)
+
+        #expect(store.importLines("a\nb\nc") == 3)
+        #expect(emissions == 2)
+
+        #expect(store.importUnique([Phrase(title: "四", content: "4")]).added == 1)
+        #expect(emissions == 3)
+        withExtendedLifetime(cancellable) {}
     }
 
     @Test func invalidJSONImportThrows() throws {

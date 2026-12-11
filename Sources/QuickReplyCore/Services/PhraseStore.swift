@@ -374,35 +374,41 @@ public final class PhraseStore: ObservableObject {
         var existing = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded()
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
-        var added = 0
+        var additions: [Phrase] = []
         for var phrase in imported where !existing.contains(phrase.id) {
             maxOrder += 1
             phrase.sortOrder = maxOrder
             phrase.group = Self.normalizedGroup(phrase.group)
-            phrases.append(phrase)
+            additions.append(phrase)
             existing.insert(phrase.id)
-            added += 1
         }
-        if added > 0 { save() }
-        return added
+        // One @Published emission; subscribers would otherwise rescan the
+        // growing list once per imported row.
+        if !additions.isEmpty {
+            phrases.append(contentsOf: additions)
+            save()
+        }
+        return additions.count
     }
 
     @discardableResult
     public func importLines(_ text: String) -> Int {
         normalizeSortOrdersIfNeeded()
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
-        var added = 0
+        var additions: [Phrase] = []
         for line in text.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             maxOrder += 1
             var phrase = Phrase(content: trimmed)
             phrase.sortOrder = maxOrder
-            phrases.append(phrase)
-            added += 1
+            additions.append(phrase)
         }
-        if added > 0 { save() }
-        return added
+        if !additions.isEmpty {
+            phrases.append(contentsOf: additions)
+            save()
+        }
+        return additions.count
     }
 
     /// Appends phrases that are not already present (title + content + group),
@@ -412,7 +418,7 @@ public final class PhraseStore: ObservableObject {
         var keys = Set(phrases.map(Self.identityKey))
         normalizeSortOrdersIfNeeded()
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
-        var added = 0
+        var additions: [Phrase] = []
         var skipped = 0
         for var phrase in newPhrases {
             let key = Self.identityKey(phrase)
@@ -424,11 +430,13 @@ public final class PhraseStore: ObservableObject {
             maxOrder += 1
             phrase.sortOrder = maxOrder
             phrase.group = Self.normalizedGroup(phrase.group)
-            phrases.append(phrase)
-            added += 1
+            additions.append(phrase)
         }
-        if added > 0 { save() }
-        return ImportSummary(added: added, skipped: skipped)
+        if !additions.isEmpty {
+            phrases.append(contentsOf: additions)
+            save()
+        }
+        return ImportSummary(added: additions.count, skipped: skipped)
     }
 
     private static func identityKey(_ phrase: Phrase) -> String {

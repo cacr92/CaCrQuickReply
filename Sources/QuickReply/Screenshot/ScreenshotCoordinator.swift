@@ -71,7 +71,7 @@ final class ScreenshotCoordinator {
 
     func captureScrolling() {
         guard !isBusy, ensurePermission() else { return }
-        presentSelection { [weak self] result in
+        presentSelection(purpose: .scrollCapture) { [weak self] result in
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
@@ -83,11 +83,12 @@ final class ScreenshotCoordinator {
     }
 
     private func presentSelection(
+        purpose: CaptureOverlayPurpose = .screenshot,
         completion: @escaping (CaptureOverlayResult?) -> Void
     ) {
         let overlay = CaptureOverlayController()
         self.overlay = overlay
-        overlay.start { [weak self] result in
+        overlay.start(purpose: purpose) { [weak self] result in
             self?.overlay = nil
             completion(result)
         }

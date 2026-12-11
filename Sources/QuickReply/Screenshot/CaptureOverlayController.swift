@@ -19,6 +19,13 @@ enum CaptureOverlayResult {
     case scrollCapture(ScreenshotSelection)
 }
 
+/// What the overlay is being shown for. The scrolling flow reuses the same
+/// selection UI but has no annotations, and Return means "start stitching".
+enum CaptureOverlayPurpose {
+    case screenshot
+    case scrollCapture
+}
+
 /// Keyboard shortcuts of the overlay, kept pure so the mapping is testable.
 enum CaptureOverlayKey {
     enum Action {
@@ -49,7 +56,10 @@ final class CaptureOverlayController {
     private var completion: ((CaptureOverlayResult?) -> Void)?
     private var finished = false
 
-    func start(completion: @escaping (CaptureOverlayResult?) -> Void) {
+    func start(
+        purpose: CaptureOverlayPurpose = .screenshot,
+        completion: @escaping (CaptureOverlayResult?) -> Void
+    ) {
         guard windows.isEmpty else { return }
         self.completion = completion
         finished = false
@@ -59,6 +69,7 @@ final class CaptureOverlayController {
             let window = CaptureOverlayWindow(screen: screen)
             window.setAccessibilityIdentifier("captureOverlay")
             let view = CaptureOverlayView(screenFrame: screen.frame, scale: screen.backingScaleFactor)
+            view.purpose = purpose
 
             func selection(_ rect: CGRect) -> ScreenshotSelection {
                 ScreenshotSelection(
@@ -186,6 +197,9 @@ final class CaptureOverlayView: NSView {
     var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
     var onScrollCapture: ((CGRect) -> Void)?
     var onCancel: (() -> Void)?
+    var purpose: CaptureOverlayPurpose = .screenshot
+
+    var isQuickBarVisible: Bool { !quickBar.isHidden }
 
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
@@ -563,6 +577,10 @@ final class CaptureOverlayView: NSView {
         if event.clickCount >= 2, selection.width >= 8, selection.height >= 8,
             selection.contains(point)
         {
+            if purpose == .scrollCapture {
+                onScrollCapture?(selection)
+                return
+            }
             // Quick-bar drawings must reach the editor with the selection;
             // the plain confirm path would capture the untouched pixels.
             if annotations.isEmpty {
@@ -716,8 +734,10 @@ final class CaptureOverlayView: NSView {
 
         // A click on a suggested window selects it like a dragged region does:
         // the quick bar appears instead of jumping into the annotation editor.
-        layoutQuickBar()
-        quickBar.isHidden = false
+        if purpose == .screenshot {
+            layoutQuickBar()
+            quickBar.isHidden = false
+        }
         repaintSelection()
     }
 
@@ -736,6 +756,10 @@ final class CaptureOverlayView: NSView {
             onCancel?()
         case .confirm:
             guard selection.width >= 8, selection.height >= 8 else { return }
+            if purpose == .scrollCapture {
+                onScrollCapture?(selection)
+                return
+            }
             // Return copies straight away, matching the label; the editor only
             // opens from the bar's explicit edit button (or a double click).
             copyWithAnnotations()

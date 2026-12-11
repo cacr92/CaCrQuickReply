@@ -333,6 +333,43 @@ struct CaptureOverlayTests {
         #expect(model.makeObject(from: .zero, to: CGPoint(x: 10, y: 10)) == nil)
     }
 
+    // MARK: - Long-screenshot entry
+
+    /// The 长截图 menu/hotkey reuses the selection overlay; there Return and a
+    /// double click must start stitching, not copy or open the annotation editor.
+    @Test func scrollCapturePurposeTurnsConfirmAndDoubleClickIntoLongCapture() {
+        let (window, overlay) = makeOverlay()
+        overlay.purpose = .scrollCapture
+        var scrolls = 0
+        var copies = 0
+        var confirms = 0
+        var edits = 0
+        overlay.onScrollCapture = { _ in scrolls += 1 }
+        overlay.onQuickCopy = { _, _ in copies += 1 }
+        overlay.onConfirm = { _ in confirms += 1 }
+        overlay.onEdit = { _, _ in edits += 1 }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        #expect(!overlay.isQuickBarVisible, "a scrolling capture has no quick-annotation bar")
+
+        overlay.keyDown(with: keyEvent(36))
+        #expect(scrolls == 1)
+
+        overlay.mouseDown(
+            with: mouseEvent(
+                .leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
+        #expect(scrolls == 2)
+
+        #expect(copies == 0)
+        #expect(confirms == 0)
+        #expect(edits == 0)
+        window.contentView = nil
+    }
+
     // MARK: - Inline text
 
     @Test func textToolEditsInlineAndCommitsAtTheClickPoint() throws {

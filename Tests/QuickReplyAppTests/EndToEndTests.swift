@@ -186,6 +186,23 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "用户复制的内容")
     }
 
+    @Test func clipboardVariableIgnoresOurOwnPendingPaste() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "剪贴板：{clipboard}")
+        harness.setClipboard("用户复制的内容")
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：用户复制的内容")
+
+        // The first paste is still pending restore, so the live pasteboard holds
+        // our own text; the second fill must expand the user's clipboard instead.
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+
+        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：用户复制的内容")
+    }
+
     @Test func restoreDisabledLeavesPhraseOnClipboard() throws {
         let harness = try Harness(restoreClipboard: false)
         harness.store.addNew(content: "保留在剪贴板")

@@ -15,6 +15,11 @@ public struct PasteboardBackup {
 
     public var isEmpty: Bool { items.isEmpty }
 
+    /// Plain-text content of the first item, for template variables.
+    public var string: String? {
+        items.first?.values[.string].flatMap { String(data: $0, encoding: .utf8) }
+    }
+
     /// A clipboard larger than this is not snapshotted; callers refuse instead
     /// of risking the original. The cap must stay well above a full-screen
     /// screenshot: macOS exposes images as an uncompressed TIFF, so a 4K

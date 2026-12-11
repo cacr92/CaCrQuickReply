@@ -38,6 +38,16 @@ final class PasteService {
     /// Current clipboard text through the injected pasteboard (tests use a private one).
     var pasteboardString: String? { pasteboard.string(forType: .string) }
 
+    /// Clipboard text as the user left it. While our own paste is pending
+    /// restore the live pasteboard holds that phrase, so `{clipboard}` must
+    /// expand from the snapshot instead of feeding the previous fill back.
+    var clipboardTemplateString: String? {
+        if let pending = pendingRestore, pasteboard.changeCount == pending.changeCount {
+            return pending.backup.string
+        }
+        return pasteboard.string(forType: .string)
+    }
+
     init(
         pasteboard: NSPasteboard = .general,
         checkAccess: @escaping () -> Bool = { AccessibilityPermission.hasAccess() },

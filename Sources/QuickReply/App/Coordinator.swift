@@ -44,6 +44,9 @@ final class Coordinator: NSObject {
     /// Saves also happen outside the manager page; surface failures instead of
     /// letting the user believe the change reached disk.
     var showSaveError: (String) -> Void = Coordinator.presentSaveErrorAlert
+    /// The manager page shows a banner, but the user may never open it; tell
+    /// them once at startup that the library was rebuilt from a corrupt file.
+    var showRecoveryNotice: (String) -> Void = Coordinator.presentRecoveryNoticeAlert
 
     init(
         store: PhraseStore = PhraseStore(),
@@ -67,6 +70,11 @@ final class Coordinator: NSObject {
             .removeDuplicates()
             .compactMap { $0 }
             .sink { [weak self] message in self?.showSaveError(message) }
+            .store(in: &cancellables)
+        store.$recoveryNotice
+            .removeDuplicates()
+            .compactMap { $0 }
+            .sink { [weak self] message in self?.showRecoveryNotice(message) }
             .store(in: &cancellables)
     }
 
@@ -589,6 +597,14 @@ final class Coordinator: NSObject {
     }
 
     // MARK: - Save failures
+
+    private static func presentRecoveryNoticeAlert(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "数据文件已恢复"
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
+    }
 
     private static func presentSaveErrorAlert(_ message: String) {
         let alert = NSAlert()

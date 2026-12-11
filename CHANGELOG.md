@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 补上数据文件损坏恢复的启动提示：此前恢复提示只在管理页顶部横幅显示，用户不打开管理页就不知道原文件已被移到 `.corrupt` 并重建了示例数据；现在 `Coordinator` 订阅 `store.$recoveryNotice`，启动加载完成后主动弹窗说明原因与备份文件名，管理页横幅保留。新增「异步加载损坏文件、未打开管理页也能收到提示」的端到端回归测试，`EndToEndTests` 17 条通过。
 - 修复标注编辑器复制失败时丢失具体原因、只提示「请重试」的问题：`copyAction` 只返回 `Bool`，`ScreenshotService` 抛出的「原剪贴板超过 16 MB，无法安全备份，请先清空剪贴板」等原因被丢弃；现在 `copyAction` 返回 `Result<Void, Error>`，复制失败时弹窗直接显示 `localizedDescription`，用户能知道该先清空剪贴板而不是反复重试。新增失败原因保留的回归测试，`ScreenshotTests` 49 条通过。
 - 修复 `PhraseStore.waitForLoad()` 可能永久挂起的问题：此前先检查 `isLoaded`、再在 continuation 里二次检查后追加 waiter，两步之间若加载在主线程完成，`finishLoading()` 会清空空的 waiter 列表，随后追加的调用方再也收不到唤醒；现在用 `NSLock` 把「检查完成状态 + 入队」与「标记完成 + 取走 waiter」做成原子操作，任意任务并发调用都会立即返回或可靠唤醒。新增完成后立即返回、16 个并发 waiter 全部唤醒两条回归测试，`PhraseStoreTests` 37 条通过。
 - 修复截图标注编辑器被其他窗口遮住后难以找回的问题：应用是 `.accessory` 菜单栏应用，没有 Dock 与 ⌘Tab 条目，编辑器窗口被盖住后只能重新截图或进 Mission Control；现在编辑器打开期间临时切换到 `.regular`（出现 Dock/⌘Tab 入口），关闭时恢复原来的激活策略，应用其余时间仍是纯菜单栏形态。激活策略切换通过可注入 seam 测试，新增「打开设 regular、重复打开不覆盖、关闭恢复」的回归测试，`AnnotationEditorTests` 7 条通过。

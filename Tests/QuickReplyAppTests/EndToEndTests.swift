@@ -353,4 +353,27 @@ struct EndToEndTests {
         #expect(notices.count == 1)
         #expect(notices.first?.contains("保存失败") == true)
     }
+
+    /// A corrupt library is rebuilt during async startup; the user must hear
+    /// about it even if they never open the manager page.
+    @Test func corruptRecoveryOutsideTheManagerIsSurfaced() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("not json".utf8).write(to: url)
+        let store = PhraseStore(fileURL: url, loadsAsynchronously: true)
+        let coordinator = Coordinator(
+            store: store,
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        var notices: [String] = []
+        coordinator.showRecoveryNotice = { notices.append($0) }
+        #expect(notices.isEmpty)
+
+        await store.waitForLoad()
+
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("无法读取") == true)
+    }
 }

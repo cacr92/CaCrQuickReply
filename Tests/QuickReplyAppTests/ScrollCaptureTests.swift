@@ -45,14 +45,22 @@ struct ScrollStitcherTests {
             return nil
         }
 
-        let image = await withCheckedContinuation { done in
+        let result = await withCheckedContinuation { done in
             controller.start(
                 onProgress: { _ in },
-                onComplete: { image in done.resume(returning: image) }
+                onComplete: { image, failure in done.resume(returning: (image, failure)) }
             )
         }
         continuation.finish()
-        #expect(image == nil)
+        #expect(result.0 == nil)
+        #expect(result.1 == .timedOut)
+    }
+
+    @Test func captureFailuresKeepTheirCauseForTheUser() {
+        #expect(ScrollCaptureFailure(ScreenCaptureError.noDisplay) == .noDisplay)
+        #expect(ScrollCaptureFailure(ScreenCaptureError.permissionDenied) == .permissionDenied)
+        #expect(ScrollCaptureFailure(ScreenCaptureError.failed("boom")) == .failed("boom"))
+        #expect(ScrollCaptureFailure.timedOut.message == "系统截图长时间没有响应，请重试。")
     }
 
     @Test func lastFrameIsSkippedInsteadOfExceedingTheHeightLimit() {

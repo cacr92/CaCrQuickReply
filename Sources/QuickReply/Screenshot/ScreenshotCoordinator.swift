@@ -145,14 +145,15 @@ final class ScreenshotCoordinator {
     private func startScrolling(selection: ScreenshotSelection) {
         let hud = ScrollCaptureHUDController()
         self.hud = hud
-        hud.start(selection: selection) { [weak self] image, cancelled in
+        hud.start(selection: selection) { [weak self] image, failure, cancelled in
             guard let self else { return }
             self.hud = nil
             guard !cancelled else { return }
             guard let image else {
                 self.presentAlert(
                     title: "长截图失败",
-                    message: "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
+                    message: failure?.message
+                        ?? "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
                 )
                 return
             }

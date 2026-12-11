@@ -8,13 +8,13 @@ final class ScrollCaptureHUDController {
     private var scrollController: ScrollCaptureController?
     /// Second parameter is true when the user cancelled, so the caller can
     /// tell a deliberate cancel from a failed capture.
-    private var onComplete: ((CGImage?, Bool) -> Void)?
+    private var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool) -> Void)?
     private var progressLabel: NSTextField?
     private var finished = false
 
     func start(
         selection: ScreenshotSelection,
-        onComplete: @escaping (CGImage?, Bool) -> Void
+        onComplete: @escaping (CGImage?, ScrollCaptureFailure?, Bool) -> Void
     ) {
         self.onComplete = onComplete
         finished = false
@@ -33,8 +33,8 @@ final class ScrollCaptureHUDController {
             onProgress: { [weak self] progress in
                 Task { @MainActor in self?.update(progress) }
             },
-            onComplete: { [weak self] image in
-                Task { @MainActor in self?.finish(image) }
+            onComplete: { [weak self] image, failure in
+                Task { @MainActor in self?.finish(image, failure) }
             }
         )
     }
@@ -45,7 +45,7 @@ final class ScrollCaptureHUDController {
         scrollController?.stop()
         scrollController = nil
         closePanel()
-        onComplete?(nil, true)
+        onComplete?(nil, nil, true)
         onComplete = nil
     }
 
@@ -54,12 +54,12 @@ final class ScrollCaptureHUDController {
         scrollController?.stop()
     }
 
-    private func finish(_ image: CGImage?) {
+    private func finish(_ image: CGImage?, _ failure: ScrollCaptureFailure?) {
         guard !finished else { return }
         finished = true
         scrollController = nil
         closePanel()
-        onComplete?(image, false)
+        onComplete?(image, failure, false)
         onComplete = nil
     }
 

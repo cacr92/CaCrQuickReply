@@ -39,6 +39,35 @@ public struct ScrollCaptureProgress: Sendable {
     public let frameCount: Int
 }
 
+/// Why a scrolling capture stopped without an image, so the UI can show the
+/// real cause instead of always blaming the page for not scrolling.
+public enum ScrollCaptureFailure: Error, Equatable, Sendable {
+    case timedOut
+    case permissionDenied
+    case noDisplay
+    case failed(String)
+    case noContent
+
+    public init(_ error: Error) {
+        switch error {
+        case ScreenCaptureError.permissionDenied: self = .permissionDenied
+        case ScreenCaptureError.noDisplay: self = .noDisplay
+        case ScreenCaptureError.failed(let reason): self = .failed(reason)
+        default: self = .failed(error.localizedDescription)
+        }
+    }
+
+    public var message: String {
+        switch self {
+        case .timedOut: return "系统截图长时间没有响应，请重试。"
+        case .permissionDenied: return "未获得“屏幕录制”权限，请在系统设置中允许后重启应用。"
+        case .noDisplay: return "没有找到可截图的显示器。"
+        case .failed(let reason): return "系统截图失败：\(reason)"
+        case .noContent: return "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
+        }
+    }
+}
+
 /// Counts consecutive capture errors so a broken ScreenCaptureKit stream
 /// stops the loop instead of spinning forever with no user feedback.
 struct CaptureFailureCounter {
@@ -93,6 +122,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     private var alignmentFailures = AlignmentFailureCounter()
     private var captureFailures = CaptureFailureCounter()
+    private var lastFailure: ScrollCaptureFailure?
 
     /// A hung ScreenCaptureKit call must not keep `stop()` waiting forever;
     /// the loop re-checks cancellation after this bounded wait.
@@ -108,11 +138,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     public func start(
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void,
-        onComplete: @escaping @Sendable (CGImage?) -> Void
+        onComplete: @escaping @Sendable (CGImage?, ScrollCaptureFailure?) -> Void
     ) {
         Task.detached(priority: .utility) { [self] in
             let result = await self.runCaptureLoop(onProgress: onProgress)
-            onComplete(result)
+            onComplete(result.0, result.1)
         }
     }
 
@@ -134,10 +164,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     private func runCaptureLoop(
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void
-    ) async -> CGImage? {
+    ) async -> (CGImage?, ScrollCaptureFailure?) {
         // Capture initial frame
         guard let firstFrame = await captureFrame(), !isCancelled else {
-            return nil
+            return (nil, lastFailure)
         }
         stitcher.setInitialFrame(firstFrame)
         shotA = firstFrame
@@ -165,7 +195,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
             guard let shotB = await captureFrame() else {
                 // A persistent capture failure would otherwise loop silently.
-                if captureFailures.recordFailure() { return nil }
+                if captureFailures.recordFailure() {
+                    return (nil, lastFailure ?? .failed("连续截图失败"))
+                }
                 continue
             }
             captureFailures.recordSuccess()
@@ -215,7 +247,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
         }
 
-        return stitcher.mergedImage
+        let merged = stitcher.mergedImage
+        return (merged, merged == nil ? (lastFailure ?? .noContent) : nil)
     }
 
     /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision
@@ -260,6 +293,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 return image
             }
         } catch {
+            // A specific system error may already be recorded by the provider.
+            if lastFailure == nil { lastFailure = .timedOut }
             return nil
         }
     }
@@ -275,6 +310,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                         config.displayID, from: content.displays.map(\.displayID)),
                     let display = content.displays.first(where: { $0.displayID == selectedID })
                 else {
+                    lastFailure = .noDisplay
                     return nil
                 }
 
@@ -306,6 +342,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             guard let filter = cachedFilter, let cfg = cachedStreamConfig else {
+                lastFailure = .failed("无法创建屏幕捕获配置")
                 return nil
             }
 
@@ -314,6 +351,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 configuration: cfg
             )
         } catch {
+            lastFailure = ScrollCaptureFailure(ScreenCaptureService.classify(error))
             return nil
         }
     }

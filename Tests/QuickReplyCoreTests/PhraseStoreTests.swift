@@ -467,12 +467,14 @@ struct PhraseStoreTests {
         #expect(files.count == 7)
     }
 
-    @Test func repeatedSavesDoNotScanForBackupEveryTime() throws {
+    @Test func repeatedSavesDoNotScanForBackupEveryTime() async throws {
         let store = try makeStore()
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
 
         store.addNew(title: "a")
         store.addNew(title: "b")
+        // The automatic copy now runs off the main thread.
+        await store.waitForPendingWrites()
 
         let files = try FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil)

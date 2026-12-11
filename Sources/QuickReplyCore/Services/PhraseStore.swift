@@ -27,6 +27,8 @@ public final class PhraseStore: ObservableObject {
     /// Last day a backup was attempted; draft edits still save often, so avoid a
     /// directory scan per edit.
     private var lastBackupDay: Date?
+    /// Prevents a second backup being queued while the first is still copying.
+    private var backupInFlight = false
     /// Coalesces high-frequency draft writes; other mutations save immediately.
     private var pendingSave: DispatchWorkItem?
     /// Serializes scheduled writes with synchronous saves and keeps large
@@ -628,11 +630,20 @@ public final class PhraseStore: ObservableObject {
 
     private func createDailyBackupIfNeeded() {
         let day = Calendar.current.startOfDay(for: Date())
-        guard lastBackupDay != day else { return }
-        // Only remember the day once the snapshot really exists; otherwise a
-        // transient failure would suppress backups until tomorrow.
-        if createDailyBackup() {
-            lastBackupDay = day
+        guard lastBackupDay != day, !backupInFlight else { return }
+        backupInFlight = true
+        let url = fileURL
+        // Many attachment-heavy libraries make the JSON large; copying it on the
+        // main thread would stall the UI once per day.
+        writeQueue.async { [weak self] in
+            let created = Self.createDailyBackup(at: url, now: Date(), keep: 7)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.backupInFlight = false
+                // Only remember the day once the snapshot really exists; a
+                // transient failure must not suppress backups until tomorrow.
+                if created { self.lastBackupDay = day }
+            }
         }
     }
 
@@ -640,9 +651,13 @@ public final class PhraseStore: ObservableObject {
     /// Returns false when the snapshot could not be written.
     @discardableResult
     public func createDailyBackup(now: Date = Date(), keep: Int = 7) -> Bool {
+        Self.createDailyBackup(at: fileURL, now: now, keep: keep)
+    }
+
+    private static func createDailyBackup(at url: URL, now: Date, keep: Int) -> Bool {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else { return true }
-        let directory = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
+        guard fm.fileExists(atPath: url.path) else { return true }
+        let directory = url.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
@@ -655,7 +670,7 @@ public final class PhraseStore: ObservableObject {
         let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
         if !fm.fileExists(atPath: destination.path) {
             do {
-                try fm.copyItem(at: fileURL, to: destination)
+                try fm.copyItem(at: url, to: destination)
             } catch {
                 return false
             }

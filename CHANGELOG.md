@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 优化每日首次保存时在主线程同步复制整个 `phrases.json` 造成的一次性卡顿：`applyWriteResult` 与同步 `save()` 成功后都会调用 `createDailyBackupIfNeeded()`，其中 `FileManager.copyItem` 在主线程执行；短语库含多张 32 MB 图片附件时文件可达数百 MB，首次保存当天会出现明显停顿。现在自动备份整体移到已有的串行 `writeQueue`，用 `backupInFlight` 防止同一天重复排队，复制成功后再回主线程记录日期；公开的同步 `createDailyBackup(now:keep:)` 保持原契约供测试与显式调用。`repeatedSavesDoNotScanForBackupEveryTime` 改为等待在途写入后断言，`PhraseStoreTests` 34 条通过。
 - 优化管理页每次切换选中项/筛选都同步等待整库编码写盘造成的主线程卡顿：`ManagerViewModel.commitDraft()` 会调用 `flushPendingSave()`，后者在取消防抖后通过 `writeQueue.sync {}` 等整库编码与原子写入完成；编辑含图片附件的短语后立即点击另一条短语，主线程会停顿数百毫秒。现在 `flushPendingSave` 新增 `waitForCompletion` 参数，交互式提交只排队写入、不等待完成，关闭管理窗口与退出应用仍同步冲刷；草稿合并测试改为等待在途写入后断言。`ManagerViewModelTests` 55 条与 `PhraseStoreTests` 34 条通过。
 - 修复 UI 测试在点击后立即读取 `phrases.json`、却可能早于后台保存完成的问题：UI 测试版与正式版一样设置 `savesInBackground = true`，`store.save()` 只把快照投递到写队列就返回，`testManagerCreatesAndSavesPhraseToIsolatedStore`、拖拽排序、收藏、删除等用例随后立即读文件，结果依赖磁盘写入速度，存在偶发失败；现在 `AppDelegate` 在 `UITestMode` 下关闭后台保存，测试版点击返回时已同步落盘，正式版仍保持后台编码。全量单元测试通过；本机 XCUITest 两次均在 automation mode 初始化阶段超时，未能执行，需在可用的图形会话中补跑管理页持久化用例。
 - 修复剪贴板写入失败后回滚也失败时被静默吞掉、且提示指向错误原因的问题：`PasteService` 在 `clearContents()` 后写入失败会尝试恢复原剪贴板，但只处理了恢复成功分支；`ScreenshotService.copyToPasteboard` 同样忽略 `backup.restore` 的返回值并统一抛 `encodingFailed`，用户看到“截图编码失败，请重试”，实际原剪贴板已被清空且没有任何提示。现在 `PasteService` 新增 `onPasteRollbackFailed` 回调与专用提示（不再误报普通填入失败），`ScreenshotService` 新增 `ScreenshotError.clipboardRestoreFailed` 并明确说明剪贴板已被清空，`Coordinator` 接线新的提示；回滚成功时仍走原有“填入失败”路径。新增粘贴写失败+回滚失败、截图写失败+回滚失败两条回归测试，全量 502 条测试通过。

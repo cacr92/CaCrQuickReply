@@ -646,7 +646,7 @@ final class CaptureOverlayView: NSView {
             }
             annotations.removeAll()
         case .moving:
-            selection = CaptureSelectionGeometry.move(
+            let moved = CaptureSelectionGeometry.move(
                 selectionAtDragStart,
                 by: CGVector(
                     dx: current.x - dragStart.x,
@@ -654,14 +654,18 @@ final class CaptureOverlayView: NSView {
                 ),
                 in: bounds
             )
+            moveAnnotations(from: selection, to: moved)
+            selection = moved
         case .resizing(let handle):
-            selection = CaptureSelectionGeometry.resize(
+            let resized = CaptureSelectionGeometry.resize(
                 selectionAtDragStart,
                 handle: handle,
                 to: current,
                 in: bounds,
                 minSize: CGSize(width: 8, height: 8)
             )
+            moveAnnotations(from: selection, to: resized)
+            selection = resized
         case .annotating:
             draft = quickBarModel.makeObject(from: pixelPoint(dragStart), to: pixelPoint(current))
         }
@@ -759,6 +763,20 @@ final class CaptureOverlayView: NSView {
             x: (point.x - selection.minX) * scale,
             y: (point.y - selection.minY) * scale
         )
+    }
+
+    /// Annotations are stored relative to the selection origin, so when that
+    /// origin moves they must shift the other way to keep covering the same
+    /// screen content (e.g. a mosaic over sensitive text).
+    private func moveAnnotations(from oldSelection: CGRect, to newSelection: CGRect) {
+        let delta = CGSize(
+            width: (oldSelection.minX - newSelection.minX) * scale,
+            height: (oldSelection.minY - newSelection.minY) * scale
+        )
+        guard delta != .zero else { return }
+        for annotation in annotations {
+            annotation.move(by: delta)
+        }
     }
 
     /// Shows an editable field at the clicked spot in the final style, so the

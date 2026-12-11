@@ -548,6 +548,71 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The selection origin is the annotation coordinate origin, so moving the
+    /// selection must shift annotations the other way or a mosaic slides off
+    /// the sensitive pixels it was covering.
+    @Test func movingTheSelectionKeepsAnnotationsOverTheSameContent() throws {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.rectangle)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.quickBarModel.select(.rectangle)  // Toggle the drawing tool off.
+        let rectangle = try #require(overlay.annotations.first as? RectangleObject)
+        // 2x scale: (150,150) view point is (100,100) pixels into the capture.
+        #expect(rectangle.rect == CGRect(x: 100, y: 100, width: 200, height: 200))
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 250, y: 200), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 300, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 300, y: 250), in: overlay))
+
+        // The selection moved 50 points (100 pixels) right and down; the
+        // annotation moved the opposite way to stay on the same screen content.
+        #expect(rectangle.rect == CGRect(x: 0, y: 0, width: 200, height: 200))
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        try #require(findButton("copy", in: bar)).performClick(nil)
+        #expect(copied?.0 == CGRect(x: 150, y: 150, width: 300, height: 200))
+        #expect((copied?.1.first as? RectangleObject)?.rect == CGRect(x: 0, y: 0, width: 200, height: 200))
+        window.contentView = nil
+    }
+
+    @Test func resizingFromTheTopLeftKeepsAnnotationsOverTheSameContent() throws {
+        let (window, overlay) = makeOverlay()
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.rectangle)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.quickBarModel.select(.rectangle)  // Toggle the drawing tool off.
+        let rectangle = try #require(overlay.annotations.first as? RectangleObject)
+
+        // Drag the visual top-left corner outward by 10 points.
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 90, y: 90), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 90, y: 90), in: overlay))
+
+        // The origin moved 10 points (20 pixels) up-left, so the annotation
+        // moved 20 pixels down-right to keep its screen position.
+        #expect(rectangle.rect == CGRect(x: 120, y: 120, width: 200, height: 200))
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        try #require(findButton("copy", in: bar)).performClick(nil)
+        #expect(copied?.0 == CGRect(x: 90, y: 90, width: 310, height: 210))
+        window.contentView = nil
+    }
+
     @Test func rightClickCancelsTheCapture() {
         let (window, overlay) = makeOverlay()
         var cancelled = false

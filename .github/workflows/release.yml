@@ -52,10 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Lint and test
-        run: |
-          swift format lint --strict --recursive Sources Tests UITests
-          swift test
+      - name: Lint, test and coverage
+        # Release builds must not skip the coverage floor enforced by the gate.
+        run: ./Scripts/check.sh --coverage
 
       - name: Import self-signed identity
         env:

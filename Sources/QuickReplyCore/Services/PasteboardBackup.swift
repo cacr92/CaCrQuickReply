@@ -41,7 +41,9 @@ public struct PasteboardBackup {
         for item in pasteboard.pasteboardItems ?? [] {
             var values: [NSPasteboard.PasteboardType: Data] = [:]
             for type in item.types {
-                guard let data = item.data(forType: type) else { continue }
+                // A type the board lists but cannot hand over makes the snapshot
+                // incomplete; restoring it would silently drop that data.
+                guard let data = item.data(forType: type) else { return nil }
                 total += data.count
                 guard total <= limit else { return nil }
                 values[type] = data

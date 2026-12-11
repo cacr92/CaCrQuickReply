@@ -86,6 +86,21 @@ struct PasteboardBackupTests {
         #expect(attempts == 2)
     }
 
+    /// A type the board advertises but cannot supply means the snapshot is
+    /// incomplete; restoring it would silently drop that representation.
+    @Test func partialSnapshotIsRefused() {
+        let pasteboard = makePasteboard()
+        let item = NSPasteboardItem()
+        item.setDataProvider(PartialDataProvider(), forTypes: [.string, .rtf])
+        pasteboard.clearContents()
+        #expect(pasteboard.writeObjects([item]))
+
+        let stored = try? #require(pasteboard.pasteboardItems?.first)
+        #expect(stored?.types.contains(.rtf) == true)
+        #expect(stored?.data(forType: .rtf) == nil)
+        #expect(PasteboardBackup.capture(from: pasteboard) == nil)
+    }
+
     @Test func oversizedPasteboardIsNotSnapshotted() {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()
@@ -110,5 +125,15 @@ struct PasteboardBackupTests {
         let backup = try #require(PasteboardBackup.capture(from: pasteboard, limit: 10))
         #expect(backup.restore(to: pasteboard))
         #expect(pasteboard.data(forType: .png)?.count == 10)
+    }
+}
+
+/// Supplies plain text but not the RTF type it also advertises.
+private final class PartialDataProvider: NSObject, NSPasteboardItemDataProvider {
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        guard type == .string else { return }
+        item.setData(Data("text".utf8), forType: .string)
     }
 }

@@ -228,9 +228,12 @@ struct PeekViewModelTests {
     }
 
     @Test func clipboardPreviewIsBoundedAndSingleLine() {
-        let text = String(repeating: "a", count: 300) + "\n尾部"
+        // The newline must fall inside the 220-character prefix, otherwise the
+        // single-line assertion would pass without exercising the replacement.
+        let text = "第一行\n第二行 " + String(repeating: "a", count: 300)
         let preview = PeekViewModel.clipboardPreview(text)
         #expect(preview.count == 221)
+        #expect(preview.hasPrefix("第一行 第二行 "))
         #expect(!preview.contains("\n"))
         #expect(preview.hasSuffix("…"))
     }

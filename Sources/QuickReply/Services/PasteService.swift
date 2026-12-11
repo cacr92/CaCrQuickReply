@@ -150,7 +150,7 @@ final class PasteService {
             pendingRestore = nil
         }
 
-        postKey(Self.keyCode(for: "v") ?? 9, .maskCommand)  // ⌘V
+        postKey(Self.commandVKeyCode, .maskCommand)  // ⌘V
 
         var totalDelay = max(restoreDelay, 0.15)
         if pressEnter {
@@ -185,6 +185,10 @@ final class PasteService {
             pendingRestore = nil
         }
     }
+
+    /// ⌘V's key resolved from the active layout; ANSI 9 is the last resort.
+    /// Tests read this instead of hardcoding 9, so they follow the layout.
+    static let commandVKeyCode: CGKeyCode = keyCode(for: "v") ?? 9
 
     /// Virtual key codes are layout-dependent: code 9 is only V on a US
     /// layout. Resolve the character through the active keyboard layout, with

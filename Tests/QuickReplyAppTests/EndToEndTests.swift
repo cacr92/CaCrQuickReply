@@ -69,7 +69,7 @@ struct EndToEndTests {
         harness.settings.allowURLFill = true
         harness.coordinator.handle(url: url)
         harness.scheduler.advance(by: .milliseconds(120))
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
     }
 
@@ -89,7 +89,7 @@ struct EndToEndTests {
         harness.coordinator.wireFlows()
         harness.scheduler.advance(by: .milliseconds(120))
 
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
     }
 
@@ -124,7 +124,7 @@ struct EndToEndTests {
         #expect(harness.spy.keys.isEmpty)
 
         harness.scheduler.advance(by: .milliseconds(1))
-        #expect(harness.spy.keys == [9])  // ⌘V
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])  // ⌘V
         #expect(harness.spy.events.first?.flags == .maskCommand)
         #expect(harness.store.phrase(id: second.id)?.useCount == 1)
         #expect(harness.store.phrase(id: second.id)?.lastUsedAt != nil)
@@ -143,12 +143,12 @@ struct EndToEndTests {
 
         harness.coordinator.peekVM.confirmSelection()
         harness.scheduler.advance(by: .milliseconds(120))
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
 
         harness.scheduler.advance(by: .milliseconds(50))
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         harness.scheduler.advance(by: .milliseconds(20))  // 0.06 after ⌘V
-        #expect(harness.spy.keys == [9, 36])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode, 36])
         #expect(harness.spy.events.last?.flags == [])
     }
 
@@ -163,7 +163,7 @@ struct EndToEndTests {
 
         #expect(harness.pasteboard.string(forType: .string) == "格式文本")
         #expect(harness.pasteboard.data(forType: .rtf) == Data("rtf-payload".utf8))
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
     }
 
     @Test func commandEnterSkipsAutoReturn() throws {
@@ -173,7 +173,7 @@ struct EndToEndTests {
         harness.coordinator.panel.onCommandEnter?()
         harness.scheduler.advance(by: .seconds(5))
 
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
     }
 
     @Test func commandNumberFillsNthEntry() throws {
@@ -252,7 +252,7 @@ struct EndToEndTests {
         #expect(harness.spy.keys.isEmpty)
 
         harness.scheduler.advance(by: .milliseconds(120))
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         #expect(harness.pasteboard.string(forType: .string) == "您好 小明，今天是 周一")
     }
 
@@ -279,7 +279,7 @@ struct EndToEndTests {
         harness.coordinator.peekVM.confirmSelection()
         harness.scheduler.advance(by: .seconds(1))
 
-        #expect(harness.spy.keys == [9])
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
         #expect(harness.pasteboard.string(forType: .string) == "历史内容")
     }

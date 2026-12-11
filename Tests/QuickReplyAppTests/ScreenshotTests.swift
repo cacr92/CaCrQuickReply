@@ -74,9 +74,14 @@ struct ScreenshotTests {
         while timeout.action == nil { await Task.yield() }
         timeout.fire()
 
-        _ = await task.value
+        let result = await task.value
         continuation.finish()
         await Task.yield()
+        guard case .failure(let error) = result else {
+            Issue.record("a timed-out capture must not return an image")
+            return
+        }
+        #expect((error as? ScreenshotError) == .timedOut)
         #expect(cancelled.value)
     }
 

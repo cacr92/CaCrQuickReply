@@ -45,7 +45,7 @@ struct PasteServiceTests {
         service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
 
         #expect(pasteboard.string(forType: .string) == "短语内容")
-        #expect(spy.keys == [9])  // ⌘V
+        #expect(spy.keys == [PasteService.commandVKeyCode])  // ⌘V
         #expect(spy.events.first?.flags == .maskCommand)
 
         scheduler.advance(by: .milliseconds(240))
@@ -186,11 +186,11 @@ struct PasteServiceTests {
 
         service.fill("内容", pressEnter: true, restoreClipboard: true, restoreDelay: 0.2)
 
-        #expect(spy.keys == [9])
+        #expect(spy.keys == [PasteService.commandVKeyCode])
         scheduler.advance(by: .milliseconds(50))
-        #expect(spy.keys == [9])
+        #expect(spy.keys == [PasteService.commandVKeyCode])
         scheduler.advance(by: .milliseconds(20))  // 0.06
-        #expect(spy.keys == [9, 36])  // Return
+        #expect(spy.keys == [PasteService.commandVKeyCode, 36])  // Return
         #expect(spy.events.last?.flags == [])
 
         scheduler.advance(by: .milliseconds(180))  // 0.25
@@ -206,7 +206,7 @@ struct PasteServiceTests {
         scheduler.advance(by: .seconds(10))
 
         #expect(pasteboard.string(forType: .string) == "内容")
-        #expect(spy.keys == [9, 36])
+        #expect(spy.keys == [PasteService.commandVKeyCode, 36])
     }
 
     @Test func restoreDelayHasMinimum() {
@@ -333,7 +333,7 @@ struct PasteServiceTests {
 
         #expect(!blocked)
         #expect(pasteboard.string(forType: .string) == "新内容")
-        #expect(spy.keys == [9])
+        #expect(spy.keys == [PasteService.commandVKeyCode])
     }
 
     @Test func fillWritesRichTextAndImagePayloads() {
@@ -353,7 +353,7 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "格式文本")
         #expect(pasteboard.data(forType: .rtf) == rtf)
         #expect(pasteboard.data(forType: .tiff) == tiff)
-        #expect(spy.keys == [9])
+        #expect(spy.keys == [PasteService.commandVKeyCode])
     }
 
     @Test func richTextOnlyPhraseOmitsEmptyPlainText() {

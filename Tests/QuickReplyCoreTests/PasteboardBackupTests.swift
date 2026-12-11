@@ -94,6 +94,14 @@ struct PasteboardBackupTests {
         #expect(PasteboardBackup.capture(from: pasteboard, limit: 10) == nil)
     }
 
+    /// macOS exposes images as an uncompressed TIFF, so copying a full-screen
+    /// 4K Retina screenshot already puts ~33 MB on the pasteboard (PNG and
+    /// TIFF representations together). The old 16 MB cap rejected that normal
+    /// clipboard and blocked every fill; the production cap must stay above it.
+    @Test func productionLimitCoversAFullScreenScreenshot() {
+        #expect(PasteboardBackup.maxBytes >= 33_000_000)
+    }
+
     @Test func pasteboardExactlyAtTheLimitIsSnapshotted() throws {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()

@@ -237,7 +237,7 @@ struct ScreenshotTests {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         pasteboard.clearContents()
-        let payload = Data(repeating: 1, count: PasteboardBackup.maxBytes + 1)
+        let payload = Data(repeating: 1, count: 11)
         pasteboard.setData(payload, forType: .png)
         let image = TestSupport.makeImage()
 
@@ -245,10 +245,11 @@ struct ScreenshotTests {
             try ScreenshotService.copyToPasteboard(
                 image,
                 pasteboard: pasteboard,
+                limit: 10,
                 write: { _, _ in false }
             )
         }
-        #expect(pasteboard.data(forType: .png)?.count == PasteboardBackup.maxBytes + 1)
+        #expect(pasteboard.data(forType: .png) == payload)
     }
 
     @Test func saveWritesPNGFile() throws {

@@ -15,9 +15,11 @@ public struct PasteboardBackup {
 
     public var isEmpty: Bool { items.isEmpty }
 
-    /// A clipboard larger than this is not snapshotted; callers skip restore
-    /// instead of doubling memory for an image/file copy.
-    public static let maxBytes = 16_000_000
+    /// A clipboard larger than this is not snapshotted; callers refuse instead
+    /// of risking the original. The cap must stay well above a full-screen
+    /// screenshot: macOS exposes images as an uncompressed TIFF, so a 4K
+    /// Retina screen alone is ~33 MB. 16 MB rejected the app's everyday case.
+    public static let maxBytes = 256_000_000
 
     public init(items: [Item] = []) {
         self.items = items

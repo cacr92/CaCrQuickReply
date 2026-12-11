@@ -136,6 +136,7 @@ enum ScreenshotService {
     static func copyToPasteboard(
         _ image: CGImage,
         pasteboard: NSPasteboard = .general,
+        limit: Int = PasteboardBackup.maxBytes,
         restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
@@ -144,7 +145,7 @@ enum ScreenshotService {
         guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
         // Without a complete snapshot, clearing first could lose the original
         // clipboard if the write fails, so refuse instead.
-        guard let backup = PasteboardBackup.capture(from: pasteboard) else {
+        guard let backup = PasteboardBackup.capture(from: pasteboard, limit: limit) else {
             throw ScreenshotError.clipboardUnavailable
         }
         pasteboard.clearContents()

@@ -142,7 +142,9 @@ final class AnnotationCanvasView: NSView {
         }
         ctx.restoreGState()
 
-        if let selected = document.selectedObject {
+        // Handles and the dashed box belong to the select tool; drawing another
+        // shape must not look like the previous one is still selected.
+        if tool == .select, let selected = document.selectedObject {
             let viewRect = ScreenshotGeometry.viewRect(
                 fromImage: selected.pathBounds,
                 imageRect: rect,

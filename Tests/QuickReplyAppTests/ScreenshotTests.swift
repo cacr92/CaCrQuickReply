@@ -687,6 +687,22 @@ struct ScreenshotTests {
 
     // MARK: - Canvas interaction
 
+    /// Resize handles and the dashed box only work in the select tool; showing
+    /// them while drawing makes each new shape look selected and invites drags
+    /// that draw instead of resizing.
+    @Test func selectionAffordancesRenderOnlyWithSelectTool() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+        canvas.tool = .rectangle
+        let drawingTool = try canvasPNG(canvas)
+        canvas.tool = .select
+        let selectTool = try canvasPNG(canvas)
+
+        #expect(drawingTool != selectTool, "the select tool must add the selection affordances")
+        window.contentView = nil
+    }
+
     @Test func canvasSelectsAndClearsObjectOnClick() throws {
         let (canvas, window) = makeCanvasWindow()
         let object = RectangleObject(
@@ -925,6 +941,12 @@ struct ScreenshotTests {
         window.contentView = canvas
         canvas.layoutSubtreeIfNeeded()
         return (canvas, window)
+    }
+
+    private func canvasPNG(_ canvas: AnnotationCanvasView) throws -> Data {
+        let rep = try #require(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: rep)
+        return try #require(rep.representation(using: .png, properties: [:]))
     }
 
     private func viewPoint(_ imagePoint: CGPoint) -> CGPoint {

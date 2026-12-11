@@ -332,8 +332,10 @@ struct PhraseStoreTests {
         #expect(store.phrases.isEmpty)
         #expect(store.isReadOnly)
         #expect(store.recoveryNotice?.contains("已停止写入") == true)
-        #expect(store.saveError?.contains("备份失败") == true)
+        // One incident, one alert: only the recovery notice is raised here.
+        #expect(store.saveError == nil)
         #expect(store.save() == false)
+        #expect(store.saveError?.contains("只读") == true)
         #expect(try Data(contentsOf: url) == original)
     }
 

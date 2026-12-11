@@ -595,11 +595,13 @@ public final class PhraseStore: ObservableObject {
             recoveryNotice =
                 "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
         } catch {
-            // Never seed over the source when its only backup failed.
+            // Never seed over the source when its only backup failed. This is
+            // one incident, so report it through the recovery notice only;
+            // setting `saveError` too would raise a second alert for the same
+            // cause. Blocked writes still surface `saveError` when attempted.
             isReadOnly = true
-            saveError = "数据文件无法读取，且备份失败：\(error.localizedDescription)"
             recoveryNotice =
-                "数据文件无法读取，且无法备份原文件；为保护数据已停止写入，请先手动备份 \(fileURL.path)。"
+                "数据文件无法读取，且无法备份原文件（\(error.localizedDescription)）；为保护数据已停止写入，请先手动备份 \(fileURL.path)。"
             return
         }
         seed()

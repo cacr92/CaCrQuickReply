@@ -392,6 +392,37 @@ struct EndToEndTests {
         #expect(notices.first?.contains("保存失败") == true)
     }
 
+    /// A corrupt file whose backup also fails is one incident: the user must
+    /// get the recovery explanation once, not a save-error alert on top of it.
+    @Test func corruptBackupFailureSurfacesOneNoticeOnly() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("not json".utf8).write(to: url)
+        // Read-only directory: moving the corrupt file to .corrupt fails.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        }
+        let store = PhraseStore(fileURL: url, loadsAsynchronously: true)
+        let coordinator = Coordinator(
+            store: store,
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        var saveNotices: [String] = []
+        var recoveryNotices: [String] = []
+        coordinator.showSaveError = { saveNotices.append($0) }
+        coordinator.showRecoveryNotice = { recoveryNotices.append($0) }
+
+        await store.waitForLoad()
+
+        #expect(saveNotices.isEmpty)
+        #expect(recoveryNotices.count == 1)
+        #expect(recoveryNotices.first?.contains("已停止写入") == true)
+    }
+
     /// A corrupt library is rebuilt during async startup; the user must hear
     /// about it even if they never open the manager page.
     @Test func corruptRecoveryOutsideTheManagerIsSurfaced() async throws {

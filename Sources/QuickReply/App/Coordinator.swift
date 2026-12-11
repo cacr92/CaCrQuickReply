@@ -184,7 +184,9 @@ final class Coordinator: NSObject {
         paste.onClipboardRestoreFailed = { [weak self] in
             self?.showClipboardRestoreFailureNotice()
         }
-        paste.onWillWritePasteboard = { [weak self] in self?.history.suppress(for: 1.5) }
+        paste.onPasteboardWrite = { [weak self] changeCount in
+            self?.history.ignore(changeCount: changeCount)
+        }
     }
 
     /// Deleted phrases must release both their handler and their system hotkey;

@@ -60,16 +60,38 @@ struct ClipboardHistoryTests {
         #expect(history.items == ["A", "B"])
     }
 
-    @Test func suppressionIgnoresChanges() {
+    @Test func ignoresOwnWriteButRecordsAUserCopyRightAfter() {
         let pasteboard = makePasteboard()
         let history = ClipboardHistory(pasteboard: pasteboard)
-        history.suppress(for: 60)
 
         pasteboard.clearContents()
-        pasteboard.setString("被抑制", forType: .string)
+        pasteboard.setString("短语内容", forType: .string)
+        history.ignore(changeCount: pasteboard.changeCount)
+        history.refresh()
+        #expect(history.items.isEmpty)
+
+        // Previously a 1.5 s wall-clock window swallowed this user copy.
+        pasteboard.clearContents()
+        pasteboard.setString("用户复制", forType: .string)
+        history.refresh()
+        #expect(history.items == ["用户复制"])
+    }
+
+    @Test func aUserCopyBeforeTheNextPollIsStillRecorded() {
+        let pasteboard = makePasteboard()
+        let history = ClipboardHistory(pasteboard: pasteboard)
+
+        pasteboard.clearContents()
+        pasteboard.setString("短语内容", forType: .string)
+        history.ignore(changeCount: pasteboard.changeCount)
+
+        // The poll never sees our write; the ignored count must not hide the
+        // later user copy.
+        pasteboard.clearContents()
+        pasteboard.setString("用户复制", forType: .string)
         history.refresh()
 
-        #expect(history.items.isEmpty)
+        #expect(history.items == ["用户复制"])
     }
 
     @Test func ignoresEmptyStrings() {

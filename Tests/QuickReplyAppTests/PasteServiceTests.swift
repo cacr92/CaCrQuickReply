@@ -179,18 +179,19 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "原始")
     }
 
-    @Test func onWillWritePasteboardFiresBeforeWriting() {
-        let (service, pasteboard, _, _) = makeHarness()
-        var clipboardWhenNotified: String?
-        service.onWillWritePasteboard = {
-            clipboardWhenNotified = pasteboard.string(forType: .string)
-        }
+    @Test func reportsOwnWriteChangeCountsForHistory() {
+        let (service, pasteboard, _, scheduler) = makeHarness()
+        var counts: [Int] = []
+        service.onPasteboardWrite = { counts.append($0) }
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
 
-        service.fill("新内容", pressEnter: false, restoreClipboard: false, restoreDelay: 0.25)
+        service.fill("新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        #expect(counts == [pasteboard.changeCount])
 
-        #expect(clipboardWhenNotified == "原始")
+        scheduler.advance(by: .seconds(1))
+        #expect(counts.count == 2)
+        #expect(counts.last == pasteboard.changeCount)
     }
 
     @Test func blockedAccessRequestsPermissionWithoutTouchingPasteboard() {

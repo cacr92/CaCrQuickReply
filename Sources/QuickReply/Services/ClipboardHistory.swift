@@ -16,7 +16,8 @@ final class ClipboardHistory: ObservableObject {
     private let pasteboard: NSPasteboard
     private var timer: Timer?
     private var lastChangeCount: Int
-    private var suppressUntil = Date.distantPast
+    /// Change counts of our own pasteboard writes, which must not be recorded.
+    private var ignoredChangeCounts: Set<Int> = []
     private let maxItems = 50
     /// One huge log/export must not occupy the history for the rest of the session.
     static let maxItemBytes = 1_000_000
@@ -43,10 +44,10 @@ final class ClipboardHistory: ObservableObject {
         self.timer = timer
     }
 
-    /// Ignores pasteboard changes for a while (used while we paste a phrase,
-    /// so our own writes don't end up in the history).
-    func suppress(for seconds: TimeInterval) {
-        suppressUntil = Date().addingTimeInterval(seconds)
+    /// Skips exactly the given change count (used for our own paste and
+    /// restore writes); a user copy right after them is still recorded.
+    func ignore(changeCount: Int) {
+        ignoredChangeCounts.insert(changeCount)
     }
 
     func remove(_ text: String) {
@@ -63,7 +64,10 @@ final class ClipboardHistory: ObservableObject {
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChangeCount else { return }
         lastChangeCount = changeCount
-        guard Date() >= suppressUntil, shouldRecord() else { return }
+        let isOwnWrite = ignoredChangeCounts.contains(changeCount)
+        // Counts at or below the current one can never match again.
+        ignoredChangeCounts = ignoredChangeCounts.filter { $0 > changeCount }
+        guard !isOwnWrite, shouldRecord() else { return }
         let types = pasteboard.types ?? []
         guard !types.contains(Self.concealedType),
             !types.contains(Self.transientType),

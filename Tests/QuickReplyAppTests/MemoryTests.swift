@@ -83,7 +83,7 @@ struct MemoryTests {
         do {
             let service = PasteService()
             service.onPasteBlocked = {}
-            service.onWillWritePasteboard = {}
+            service.onPasteboardWrite = { _ in }
             weakService = service
         }
         #expect(weakService == nil)

@@ -13,7 +13,9 @@ final class PasteService {
     var onClipboardUnavailable: (() -> Void)?
     /// The paste succeeded but the original clipboard could not be restored.
     var onClipboardRestoreFailed: (() -> Void)?
-    var onWillWritePasteboard: (() -> Void)?
+    /// Reports the change count of each pasteboard write we make, so clipboard
+    /// history can skip exactly our own writes instead of a wall-clock window.
+    var onPasteboardWrite: ((Int) -> Void)?
 
     private let pasteboard: NSPasteboard
     private let checkAccess: () -> Bool
@@ -81,7 +83,6 @@ final class PasteService {
             onPasteBlocked?()
             return false
         }
-        onWillWritePasteboard?()
 
         // Capture even when the user disabled automatic restore: a failed write
         // must still put the original clipboard back instead of leaving it empty.
@@ -113,13 +114,16 @@ final class PasteService {
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
             // Put the user's clipboard back rather than leaving it cleared.
-            _ = restoreBackup(rollback, pasteboard)
+            if restoreBackup(rollback, pasteboard) {
+                onPasteboardWrite?(pasteboard.changeCount)
+            }
             onPasteFailed?()
             return false
         }
         // Remember our write so a later external change (screenshot copy, etc.)
         // wins over the scheduled restore instead of being clobbered.
         let writtenChangeCount = pasteboard.changeCount
+        onPasteboardWrite?(writtenChangeCount)
 
         postKey(Self.keyCode(for: "v") ?? 9, .maskCommand)  // ⌘V
 
@@ -135,9 +139,12 @@ final class PasteService {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(totalDelay))) {
                 [weak self] in
                 // Someone else replaced the clipboard while we waited; keep it.
-                guard pasteboard.changeCount == writtenChangeCount else { return }
-                guard !(self?.restoreBackup(backup, pasteboard) ?? false) else { return }
-                self?.onClipboardRestoreFailed?()
+                guard pasteboard.changeCount == writtenChangeCount, let self else { return }
+                if self.restoreBackup(backup, pasteboard) {
+                    self.onPasteboardWrite?(pasteboard.changeCount)
+                } else {
+                    self.onClipboardRestoreFailed?()
+                }
             }
         }
         return true

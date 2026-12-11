@@ -167,6 +167,26 @@ struct PeekViewModelTests {
         #expect(store.phrase(id: phrase.id)?.isFavorite == true)
     }
 
+    @Test func unfavoritingInFavoritesFilterClampsSelection() throws {
+        let store = try TestSupport.makeStore()
+        let first = store.addNew(title: "A", content: "a")
+        let second = store.addNew(title: "B", content: "b")
+        store.toggleFavorite(id: first.id)
+        store.toggleFavorite(id: second.id)
+
+        let viewModel = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        viewModel.filter = .favorites
+        #expect(viewModel.entries.count == 2)
+        viewModel.selectionIndex = 1
+        let selected = try #require(viewModel.entries.last?.phraseValue)
+        viewModel.toggleFavorite(.phrase(selected))
+
+        #expect(viewModel.entries.count == 1, "the unfavorited phrase leaves the filter")
+        #expect(viewModel.selectionIndex == 0, "selection must stay inside the remaining entries")
+        viewModel.confirmSelection()
+    }
+
     @Test func clipboardItemsCanBeRemovedAndCleared() throws {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let history = ClipboardHistory(pasteboard: pasteboard)

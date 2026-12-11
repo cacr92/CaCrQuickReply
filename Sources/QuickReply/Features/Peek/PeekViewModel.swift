@@ -264,6 +264,9 @@ final class PeekViewModel: ObservableObject {
     func toggleFavorite(_ entry: PeekEntry) {
         guard case .phrase(let phrase) = entry else { return }
         store.toggleFavorite(id: phrase.id)
+        // In the favorites filter the row disappears; leaving the index past
+        // the end would make Return silently do nothing.
+        clampSelection()
     }
 
     func removeClipboardItem(_ text: String) {

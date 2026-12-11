@@ -10,37 +10,71 @@ import Testing
 struct ScreenshotTests {
     @Test func captureWithTimeoutReturnsTheImage() async throws {
         let image = TestSupport.makeRowIndexedImage(height: 1)
-        let result = try await ScreenshotCoordinator.captureWithTimeout(1) { image }
+        let result = try await ScreenshotCoordinator.captureWithTimeout(
+            1,
+            scheduleTimeout: { _, _ in },
+            operation: { image }
+        )
         #expect(result.width == image.width)
     }
 
-    @Test func captureWithTimeoutFailsInsteadOfHanging() async {
-        do {
-            _ = try await ScreenshotCoordinator.captureWithTimeout(0.05) {
-                try await Task.sleep(for: .seconds(2))
-                return TestSupport.makeRowIndexedImage(height: 1)
+    @Test func captureWithTimeoutFailsWithoutRealWaiting() async {
+        let timeout = TimeoutActionBox()
+        let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
+        let task = Task { () -> Result<CGImage, Error> in
+            do {
+                let image = try await ScreenshotCoordinator.captureWithTimeout(
+                    60,
+                    scheduleTimeout: { _, action in timeout.store(action) },
+                    operation: {
+                        for await _ in frames {}
+                        return TestSupport.makeRowIndexedImage(height: 1)
+                    }
+                )
+                return .success(image)
+            } catch {
+                return .failure(error)
             }
-            Issue.record("expected the bounded wait to time out")
-        } catch {
-            #expect(error is ScreenshotError)
+        }
+        while timeout.action == nil { await Task.yield() }
+        timeout.fire()
+
+        let result = await task.value
+        continuation.finish()
+        switch result {
+        case .failure(let error): #expect(error is ScreenshotError)
+        case .success: Issue.record("expected the bounded wait to time out")
         }
     }
 
-    @Test func captureTimeoutCancelsTheInFlightOperation() async {
+    @Test func captureTimeoutCancelsWithoutRealWaiting() async {
+        let timeout = TimeoutActionBox()
         let cancelled = LockedFlag()
-        do {
-            _ = try await ScreenshotCoordinator.captureWithTimeout(0.05) {
-                try await withTaskCancellationHandler {
-                    try await Task.sleep(for: .seconds(2))
-                    return TestSupport.makeRowIndexedImage(height: 1)
-                } onCancel: {
-                    cancelled.set()
-                }
+        let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
+        let task = Task { () -> Result<CGImage, Error> in
+            do {
+                let image = try await ScreenshotCoordinator.captureWithTimeout(
+                    60,
+                    scheduleTimeout: { _, action in timeout.store(action) },
+                    operation: {
+                        try await withTaskCancellationHandler {
+                            for await _ in frames {}
+                            return TestSupport.makeRowIndexedImage(height: 1)
+                        } onCancel: {
+                            cancelled.set()
+                        }
+                    }
+                )
+                return .success(image)
+            } catch {
+                return .failure(error)
             }
-            Issue.record("expected the bounded wait to time out")
-        } catch {
-            #expect(error is ScreenshotError)
         }
+        while timeout.action == nil { await Task.yield() }
+        timeout.fire()
+
+        _ = await task.value
+        continuation.finish()
         await Task.yield()
         #expect(cancelled.value)
     }
@@ -838,5 +872,26 @@ private final class LockedFlag: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return stored
+    }
+}
+
+private final class TimeoutActionBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (@Sendable () -> Void)?
+
+    var action: (@Sendable () -> Void)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+
+    func store(_ action: @escaping @Sendable () -> Void) {
+        lock.lock()
+        stored = action
+        lock.unlock()
+    }
+
+    func fire() {
+        action?()
     }
 }

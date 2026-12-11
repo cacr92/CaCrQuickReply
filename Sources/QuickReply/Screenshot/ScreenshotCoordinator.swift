@@ -113,6 +113,10 @@ final class ScreenshotCoordinator {
     /// finish on its own because the system API offers no cancellation.
     nonisolated static func captureWithTimeout(
         _ seconds: TimeInterval,
+        scheduleTimeout: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = {
+            delay, action in
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
+        },
         operation: @escaping @Sendable () async throws -> CGImage
     ) async throws -> CGImage {
         try await withCheckedThrowingContinuation { continuation in
@@ -128,7 +132,7 @@ final class ScreenshotCoordinator {
             let operationTask = Task {
                 do { finish(.success(try await operation())) } catch { finish(.failure(error)) }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            scheduleTimeout(seconds) {
                 // The system API may ignore cancellation, but propagate it so
                 // cooperative work stops and retries do not stack up.
                 operationTask.cancel()

@@ -90,8 +90,9 @@ public final class PhraseStore: ObservableObject {
 
     // MARK: - Queries
 
-    public static let defaultGroups = ["常用", "问候", "工作", "客服"]
-
+    /// Groups are derived from the phrases that use them, so every surface
+    /// (sidebar, editor menu, peek chips, status menu) shows the same list and
+    /// an empty group disappears once its last phrase is moved away.
     public var groups: [String] {
         Array(
             Set(
@@ -100,15 +101,6 @@ public final class PhraseStore: ObservableObject {
                     return group.isEmpty ? nil : group
                 })
         ).sorted()
-    }
-
-    /// Defaults first, then groups already used by phrases.
-    public var groupSuggestions: [String] {
-        var result = Self.defaultGroups
-        for group in groups where !result.contains(group) {
-            result.append(group)
-        }
-        return result
     }
 
     public func sortedPhrases() -> [Phrase] {

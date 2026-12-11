@@ -160,18 +160,14 @@ struct PhraseStoreTests {
         #expect(store.groups == ["工作", "生活"])
     }
 
-    @Test func groupSuggestionsStartWithDefaultsAndDedupe() throws {
+    @Test func emptyGroupsAreNotInvented() throws {
         let store = try makeStore()
-        #expect(store.groupSuggestions == PhraseStore.defaultGroups)
+        #expect(store.groups.isEmpty)
 
-        store.addNew(title: "a", group: "工作")
-        store.addNew(title: "b", group: "售后")
-        #expect(
-            store.groupSuggestions.prefix(PhraseStore.defaultGroups.count)
-                .elementsEqual(PhraseStore.defaultGroups))
-        #expect(store.groupSuggestions.filter { $0 == "工作" }.count == 1)
-        #expect(store.groupSuggestions.contains("售后"))
-        #expect(store.groups.contains("售后"))
+        let phrase = store.addNew(title: "a", group: "常用")
+        store.deleteGroup("常用")
+        #expect(store.groups.isEmpty)
+        #expect(store.phrase(id: phrase.id)?.group == nil)
     }
 
     @Test func moveReordersVisibleSubset() throws {

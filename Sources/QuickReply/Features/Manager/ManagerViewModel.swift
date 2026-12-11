@@ -106,7 +106,6 @@ final class ManagerViewModel: ObservableObject {
     }
 
     var groups: [String] { store.groups }
-    var groupSuggestions: [String] { store.groupSuggestions }
 
     var ungroupedCount: Int { count(for: .ungrouped) }
 

@@ -165,22 +165,39 @@ struct MenuAndStatusBarTests {
         #expect(toggled)
     }
 
-    @Test func statusBarQuickPhrasesFillDirectly() {
+    @Test func statusBarQuickGroupsFillDirectly() {
         _ = NSApplication.shared
         let controller = StatusBarController()
         let id = UUID()
-        controller.quickPhrases = [(title: "问候", id: id)]
+        controller.quickGroups = [
+            QuickPhraseGroup(title: "常用", phrases: [(title: "问候", id: id)])
+        ]
         var filled: UUID?
         controller.onQuickFill = { filled = $0 }
 
         let menu = controller.makeContextMenu()
         let quickItem = menu.items.first { $0.title == "常用短语" }
         let submenu = quickItem?.submenu
-        let entry = submenu?.items.first
+        let group = submenu?.items.first
+        #expect(group?.title == "常用")
+        let entry = group?.submenu?.items.first
         #expect(entry?.title == "问候")
 
         invoke(entry)
         #expect(filled == id)
+    }
+
+    @Test func quickGroupsMirrorSidebarGroupsInManualOrder() throws {
+        let a = Phrase(title: "A", content: "a", group: "常用", sortOrder: 2)
+        let b = Phrase(title: "B", content: "b", group: "工作", sortOrder: 1)
+        let c = Phrase(title: "C", content: "c", group: "常用", sortOrder: 3)
+        let ungrouped = Phrase(title: "D", content: "d", sortOrder: 4)
+
+        let groups = Coordinator.quickGroups(for: [c, ungrouped, a, b])
+
+        #expect(groups.map(\.title) == ["工作", "常用", "未分组"])
+        #expect(groups[1].phrases.map(\.title) == ["A", "C"])
+        #expect(groups[2].phrases.map(\.title) == ["D"])
     }
 
     private func invoke(_ item: NSMenuItem?) {

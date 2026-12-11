@@ -863,13 +863,11 @@ struct ManagerViewModelTests {
     }
 
     @Test func importRejectsOversizedFileBeforeReading() async throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("oversized-\(UUID().uuidString).xlsx")
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("oversized.xlsx")
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: UInt64(ExcelImporter.maxFileSize + 1))
         try handle.close()
-        defer { try? FileManager.default.removeItem(at: url) }
 
         let (viewModel, _) = try makeViewModel()
 

@@ -7,11 +7,7 @@ import Testing
 @MainActor
 struct AppLaunchTests {
     @Test func startRunsAfterTheInitialSnapshotLoads() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AppLaunch-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
+        let directory = try TestSupport.makeTempDirectory()
         let url = directory.appendingPathComponent("phrases.json")
         let seed = PhraseStore(fileURL: url)
         seed.addNew(title: "标题", content: "内容")

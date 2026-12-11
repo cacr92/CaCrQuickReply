@@ -4,21 +4,8 @@ import QuickReplyCore
 import Testing
 
 struct PhraseStoreTests {
-    private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QuickReplyTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    private func makeStore() throws -> PhraseStore {
-        let url = try makeTempDirectory().appendingPathComponent("phrases.json")
-        try Data("[]".utf8).write(to: url)
-        return PhraseStore(fileURL: url)
-    }
-
     @Test func crudAndPersistenceRoundtrip() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         #expect(store.phrases.isEmpty)
 
         var phrase = Phrase(title: "测试", content: "内容", group: "工作")
@@ -38,7 +25,7 @@ struct PhraseStoreTests {
     }
 
     @Test func deferredDraftUpdateWritesOnlyWhenFlushed() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         var phrase = store.addNew(title: "a", content: "old")
         phrase.content = "new"
 
@@ -52,7 +39,7 @@ struct PhraseStoreTests {
     }
 
     @Test func importUniqueSkipsDuplicates() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "A", content: "one")
 
         let summary = store.importUnique([
@@ -70,7 +57,7 @@ struct PhraseStoreTests {
     /// The dedup key must keep fields apart even when their text contains the
     /// separator a joined key would use (U+001F appears in pasted text).
     @Test func importUniqueKeepsFieldsContainingTheUnitSeparatorApart() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let separator = "\u{1F}"
 
         let summary = store.importUnique([
@@ -85,7 +72,7 @@ struct PhraseStoreTests {
     }
 
     @Test func touchUpdatesUsage() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let phrase = store.addNew(content: "x")
         store.touch(id: phrase.id)
         #expect(store.phrases.first?.useCount == 1)
@@ -93,14 +80,14 @@ struct PhraseStoreTests {
     }
 
     @Test func touchDoesNotOverflowAnImportedMaxCount() throws {
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(content: "x")
         var phrase = try #require(source.phrases.first)
         phrase.useCount = Int.max
         source.update(phrase)
         let data = try source.exportJSON()
 
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         try store.importJSON(data)
         let imported = try #require(store.phrases.first)
         store.touch(id: imported.id)
@@ -109,7 +96,7 @@ struct PhraseStoreTests {
     }
 
     @Test func touchDefersPersistenceUntilFlushed() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let phrase = store.addNew(content: "x")
         store.touch(id: phrase.id)
 
@@ -122,7 +109,7 @@ struct PhraseStoreTests {
     }
 
     @Test func addRenumbersAnImportedMaxSortOrderInsteadOfOverflowing() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "a")
         var existing = try #require(store.phrases.first)
         existing.sortOrder = Int.max
@@ -135,13 +122,13 @@ struct PhraseStoreTests {
     }
 
     @Test func importRenumbersAnImportedMaxSortOrderInsteadOfOverflowing() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "base")
         var existing = try #require(store.phrases.first)
         existing.sortOrder = Int.max
         store.update(existing)
 
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(title: "imported")
 
         let added = try store.importJSON(source.exportJSON())
@@ -154,13 +141,13 @@ struct PhraseStoreTests {
     /// One increment away from `Int.max` is not enough headroom for a whole
     /// import, so the store must renumber before the loop, not just at the cap.
     @Test func importJSONNearMaxSortOrderDoesNotOverflow() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "base")
         var existing = try #require(store.phrases.first)
         existing.sortOrder = Int.max - 1
         store.update(existing)
 
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(title: "one")
         source.addNew(title: "two")
 
@@ -172,7 +159,7 @@ struct PhraseStoreTests {
     }
 
     @Test func importLinesNearMaxSortOrderDoesNotOverflow() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "base")
         var existing = try #require(store.phrases.first)
         existing.sortOrder = Int.max - 1
@@ -185,7 +172,7 @@ struct PhraseStoreTests {
     }
 
     @Test func importUniqueNearMaxSortOrderDoesNotOverflow() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "base")
         var existing = try #require(store.phrases.first)
         existing.sortOrder = Int.max - 1
@@ -201,7 +188,7 @@ struct PhraseStoreTests {
     }
 
     @Test func groupsAreDerivedFromPhrases() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "a", group: "工作")
         store.addNew(title: "b", group: "生活")
         store.addNew(title: "c", group: "工作")
@@ -210,7 +197,7 @@ struct PhraseStoreTests {
     }
 
     @Test func emptyGroupsAreNotInvented() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         #expect(store.groups.isEmpty)
 
         let phrase = store.addNew(title: "a", group: "常用")
@@ -220,7 +207,7 @@ struct PhraseStoreTests {
     }
 
     @Test func moveReordersVisibleSubset() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a")
         let b = store.addNew(title: "b")
         let c = store.addNew(title: "c")
@@ -234,12 +221,12 @@ struct PhraseStoreTests {
     }
 
     @Test func importExportRoundtrip() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "一", content: "1")
         store.addNew(title: "二", content: "2")
         let data = try store.exportJSON()
 
-        let other = try makeStore()
+        let other = try TestSupport.makeStore()
         let added = try other.importJSON(data)
         #expect(added == 2)
         #expect(other.phrases.map(\.title).sorted() == ["一", "二"])
@@ -250,13 +237,13 @@ struct PhraseStoreTests {
     }
 
     @Test func bulkImportsPublishTheListOnce() throws {
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(title: "一", content: "1")
         source.addNew(title: "二", content: "2")
         source.addNew(title: "三", content: "3")
         let json = try source.exportJSON()
 
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         var emissions = 0
         let cancellable = store.$phrases.dropFirst().sink { _ in emissions += 1 }
 
@@ -272,21 +259,21 @@ struct PhraseStoreTests {
     }
 
     @Test func invalidJSONImportThrows() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         #expect(throws: (any Error).self) {
             try store.importJSON(Data("not json".utf8))
         }
     }
 
     @Test func missingFileSeedsSamples() throws {
-        let url = try makeTempDirectory().appendingPathComponent("phrases.json")
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
         let store = PhraseStore(fileURL: url)
         #expect(store.phrases.count == 3)
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func corruptFileIsBackedUpAndReseeded() throws {
-        let url = try makeTempDirectory().appendingPathComponent("phrases.json")
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
         try Data("definitely not json {".utf8).write(to: url)
 
         let store = PhraseStore(fileURL: url)
@@ -298,7 +285,7 @@ struct PhraseStoreTests {
     @Test func unreadableFileIsNotTreatedAsCorrupt() throws {
         // A path that exists but cannot be read (here: a directory) is an I/O
         // failure; moving it aside and reseeding would destroy recoverable data.
-        let url = try makeTempDirectory().appendingPathComponent("phrases.json")
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
 
         let store = PhraseStore(fileURL: url)
@@ -311,9 +298,7 @@ struct PhraseStoreTests {
     }
 
     @Test func failedCorruptBackupBlocksWritesInsteadOfOverwriting() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phrase-corrupt-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try TestSupport.makeTempDirectory()
         defer {
             try? FileManager.default.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: directory.path)
@@ -340,7 +325,7 @@ struct PhraseStoreTests {
     }
 
     @Test func addAssignsNextOrderButKeepsExplicitOrder() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "a")
         let explicit = Phrase(title: "explicit", sortOrder: 50)
         store.add(explicit)
@@ -352,7 +337,7 @@ struct PhraseStoreTests {
     }
 
     @Test func moveKeepsFilteredSubsetSlots() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a")
         let b = store.addNew(title: "b")
         let c = store.addNew(title: "c")
@@ -365,7 +350,7 @@ struct PhraseStoreTests {
     }
 
     @Test func unknownIdsAreIgnored() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let phrase = store.addNew(title: "a")
         let ghost = UUID()
 
@@ -381,7 +366,7 @@ struct PhraseStoreTests {
     }
 
     @Test func groupsTrimWhitespaceAndDropBlanks() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "a", group: "  工作  ")
         store.addNew(title: "b", group: "   ")
 
@@ -403,7 +388,7 @@ struct PhraseStoreTests {
     }
 
     @Test func restoreReinsertsDeletedPhraseAtItsIndex() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a")
         let b = store.addNew(title: "b")
         let index = try #require(store.phrases.firstIndex(where: { $0.id == a.id }))
@@ -416,9 +401,7 @@ struct PhraseStoreTests {
     }
 
     @Test func saveFailureIsReported() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phrase-store-readonly-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("phrases.json")
         try Data("[]".utf8).write(to: file)
@@ -434,9 +417,7 @@ struct PhraseStoreTests {
     /// through `saveError` instead of blocking the main thread.
     @MainActor
     @Test func backgroundSaveReportsFailureAfterPendingWritesFinish() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phrase-store-background-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try TestSupport.makeTempDirectory()
         defer {
             try? FileManager.default.setAttributes(
                 [.posixPermissions: 0o755], ofItemAtPath: directory.path)
@@ -456,7 +437,7 @@ struct PhraseStoreTests {
 
     @MainActor
     @Test func backgroundSaveWritesTheSnapshotOffMain() async throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.savesInBackground = true
 
         store.addNew(title: "后台保存")
@@ -467,7 +448,7 @@ struct PhraseStoreTests {
 
     @MainActor
     @Test func asynchronousLoadPublishesTheSnapshot() async throws {
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(title: "已存在")
         let loaded = PhraseStore(fileURL: source.fileURL, loadsAsynchronously: true)
         #expect(!loaded.isLoaded)
@@ -479,14 +460,14 @@ struct PhraseStoreTests {
     }
 
     @Test func waitForLoadAfterCompletionReturnsImmediately() async throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         #expect(store.isLoaded)
         await store.waitForLoad()
     }
 
     @MainActor
     @Test func concurrentWaitForLoadWaitersAllResume() async throws {
-        let source = try makeStore()
+        let source = try TestSupport.makeStore()
         source.addNew(title: "已存在")
         let loaded = PhraseStore(fileURL: source.fileURL, loadsAsynchronously: true)
 
@@ -502,9 +483,7 @@ struct PhraseStoreTests {
     }
 
     @Test func dailyBackupFailureCanBeRetried() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("phrase-backup-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("phrases.json")
         try Data("[]".utf8).write(to: file)
@@ -520,7 +499,7 @@ struct PhraseStoreTests {
     }
 
     @Test func groupRenameMergeAndDelete() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a", group: "工作")
         let b = store.addNew(title: "b", group: "客服")
         let c = store.addNew(title: "c", group: "客服")
@@ -539,7 +518,7 @@ struct PhraseStoreTests {
     }
 
     @Test func setLastVariablesSkipsEmptyValuesAndPersists() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let phrase = store.addNew(title: "a", content: "{称呼}")
 
         store.setLastVariables(id: phrase.id, values: ["称呼": "张三", "空": ""])
@@ -550,7 +529,7 @@ struct PhraseStoreTests {
     }
 
     @Test func dailyBackupKeepsOneFilePerDayAndPrunes() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         store.addNew(title: "a")
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
         let calendar = Calendar(identifier: .gregorian)
@@ -570,7 +549,7 @@ struct PhraseStoreTests {
     }
 
     @Test func repeatedSavesDoNotScanForBackupEveryTime() async throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
 
         store.addNew(title: "a")
@@ -584,7 +563,7 @@ struct PhraseStoreTests {
     }
 
     @Test func exportSubsetWritesOnlyThosePhrases() throws {
-        let store = try makeStore()
+        let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a")
         store.addNew(title: "b")
 

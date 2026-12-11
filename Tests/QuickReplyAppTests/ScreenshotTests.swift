@@ -271,9 +271,7 @@ struct ScreenshotTests {
     }
 
     @Test func saveWritesPNGFile() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quickreply-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("shot.png")
         let image = TestSupport.makeImage()
         try ScreenshotService.save(image, to: url)
         let data = try Data(contentsOf: url)

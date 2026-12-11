@@ -167,7 +167,14 @@ final class AnnotationCanvasView: NSView {
         commitTextEditing()
         window?.makeFirstResponder(self)
         guard !wasEditingText else { return }
-        let point = imagePoint(for: event)
+        // The letterbox around a scaled image is background, not image edge.
+        guard let point = imagePointInBounds(for: event) else {
+            if tool == .select {
+                document.clearSelection()
+                repaint(image: .zero)
+            }
+            return
+        }
 
         switch tool {
         case .select:
@@ -309,7 +316,17 @@ final class AnnotationCanvasView: NSView {
     }
 
     private func imagePoint(for event: NSEvent) -> CGPoint {
+        clampedImagePoint(convert(event.locationInWindow, from: nil))
+    }
+
+    /// Nil when the click landed in the letterbox around the fitted image.
+    private func imagePointInBounds(for event: NSEvent) -> CGPoint? {
         let viewPoint = convert(event.locationInWindow, from: nil)
+        guard imageRect.contains(viewPoint) else { return nil }
+        return clampedImagePoint(viewPoint)
+    }
+
+    private func clampedImagePoint(_ viewPoint: CGPoint) -> CGPoint {
         let point = ScreenshotGeometry.imagePoint(
             fromView: viewPoint,
             imageRect: imageRect,

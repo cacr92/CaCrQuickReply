@@ -504,6 +504,23 @@ struct ScreenshotTests {
         #expect(canvas.document.selectedObjectID == nil)
     }
 
+    @Test func canvasLetterboxClickIsBackgroundNotImageEdge() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
+
+        canvas.tool = .select
+        click(canvas, window, imagePoint: CGPoint(x: 20, y: 20))
+        #expect(canvas.document.selectedObjectID != nil)
+
+        // (50, 150) is inside the 400×300 canvas but left of the centered image.
+        clickViewPoint(canvas, window, CGPoint(x: 50, y: 150))
+        #expect(canvas.document.selectedObjectID == nil)
+
+        canvas.tool = .rectangle
+        clickViewPoint(canvas, window, CGPoint(x: 50, y: 150))
+        #expect(canvas.document.objects.count == 1)
+    }
+
     @Test func canvasDragsSelectedObject() throws {
         let (canvas, window) = makeCanvasWindow()
         let object = RectangleObject(
@@ -707,6 +724,16 @@ struct ScreenshotTests {
         imagePoint: CGPoint
     ) {
         let location = canvas.convert(viewPoint(imagePoint), to: nil)
+        canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, location))
+        canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, location))
+    }
+
+    private func clickViewPoint(
+        _ canvas: AnnotationCanvasView,
+        _ window: NSWindow,
+        _ viewPoint: CGPoint
+    ) {
+        let location = canvas.convert(viewPoint, to: nil)
         canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, location))
         canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, location))
     }

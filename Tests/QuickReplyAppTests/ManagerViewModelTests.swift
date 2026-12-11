@@ -135,6 +135,25 @@ struct ManagerViewModelTests {
         #expect(secondStore.phrases.count == 4)
     }
 
+    @Test func importsJSONBackupLargerThanTheExcelLimit() throws {
+        let (viewModel, store) = try makeViewModel()
+        store.addNew(title: "带图", content: "备份")
+        var phrase = try #require(store.phrases.first)
+        // Base64 makes this JSON comfortably larger than the 20 MB Excel cap.
+        phrase.imageData = Data(repeating: 0, count: 16 * 1024 * 1024)
+        store.update(phrase)
+
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("backup.json")
+        #expect(viewModel.exportFile(to: file))
+        let size = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(size > ExcelImporter.maxFileSize)
+
+        let (restoredViewModel, restoredStore) = try makeViewModel()
+        #expect(restoredViewModel.importFile(at: file))
+        #expect(restoredStore.phrases.count == 1)
+        #expect(restoredStore.phrases.first?.imageData?.count == 16 * 1024 * 1024)
+    }
+
     @Test func newPhraseInheritsGroupAndEnterSetting() throws {
         let store = try TestSupport.makeStore()
         let settings = TestSupport.makeSettings()

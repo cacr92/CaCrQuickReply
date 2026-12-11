@@ -496,6 +496,13 @@ final class ManagerViewModel: ObservableObject {
 
     // MARK: - Import / Export (callers own the file dialogs)
 
+    /// JSON backups may embed images, so they are not bound by the Excel cap.
+    static let maxJSONImportBytes = 512 * 1024 * 1024
+
+    static func importLimit(forExtension ext: String) -> Int {
+        ext == "xlsx" ? ExcelImporter.maxFileSize : maxJSONImportBytes
+    }
+
     @discardableResult
     func importFile(at url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
@@ -505,9 +512,10 @@ final class ManagerViewModel: ObservableObject {
         }
         do {
             // Check the size before reading; ExcelImporter's own cap runs too late.
+            let limit = Self.importLimit(forExtension: ext)
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            if let size, size > ExcelImporter.maxFileSize {
-                statusMessage = "文件超过 \(ExcelImporter.maxFileSize / 1024 / 1024) MB，请拆分后重试"
+            if let size, size > limit {
+                statusMessage = "文件超过 \(limit / 1024 / 1024) MB，请拆分后重试"
                 return false
             }
             let data = try Data(contentsOf: url, options: .mappedIfSafe)

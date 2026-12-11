@@ -73,6 +73,28 @@ struct MenuAndStatusBarTests {
         #expect(redo?.action == NSSelectorFromString("redo:"))
     }
 
+    @Test func mainMenuRootTitlesMatchVisibleMenus() {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:))
+        )
+
+        let titles = (NSApp.mainMenu?.items ?? []).map(\.title)
+        #expect(titles == [AppInfo.displayName, "编辑", "窗口"])
+    }
+
     @Test func mainMenuIncludesScreenshotCommandsWhenProvided() {
         _ = NSApplication.shared
         let previousMainMenu = NSApp.mainMenu

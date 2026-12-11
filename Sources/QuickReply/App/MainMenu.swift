@@ -14,7 +14,7 @@ enum MainMenu {
     ) {
         let mainMenu = NSMenu()
 
-        let appMenuItem = NSMenuItem()
+        let appMenuItem = NSMenuItem(title: AppInfo.displayName, action: nil, keyEquivalent: "")
         mainMenu.addItem(appMenuItem)
         appMenuItem.submenu = makeAppMenu(
             target: target,
@@ -26,11 +26,11 @@ enum MainMenu {
             captureScrolling: captureScrolling
         )
 
-        let editMenuItem = NSMenuItem()
+        let editMenuItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
         mainMenu.addItem(editMenuItem)
         editMenuItem.submenu = makeEditMenu()
 
-        let windowMenuItem = NSMenuItem()
+        let windowMenuItem = NSMenuItem(title: "窗口", action: nil, keyEquivalent: "")
         mainMenu.addItem(windowMenuItem)
         let windowMenu = makeWindowMenu()
         windowMenuItem.submenu = windowMenu

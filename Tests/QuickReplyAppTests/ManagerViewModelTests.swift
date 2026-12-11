@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import KeyboardShortcuts
 import QuickReplyCore
 import Testing
 
@@ -263,6 +264,63 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == phrase.id)
         #expect(viewModel.editing?.id == phrase.id)
         #expect(!viewModel.canUndoDelete)
+    }
+
+    /// A combo reassigned while the phrase was deleted must not come back with
+    /// the restore, or a restart would register two phrases on one key press.
+    @Test func undoDeleteClearsShortcutAlreadyReassigned() throws {
+        let (viewModel, store) = try makeViewModel()
+        let deleted = store.addNew(title: "删除", content: "a")
+        let other = store.addNew(title: "占用", content: "b")
+        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
+        viewModel.getShortcut = { shortcuts[$0] }
+        viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
+
+        viewModel.delete(id: deleted.id)
+        shortcuts[.phrase(deleted.id)] = combo
+        shortcuts[.phrase(other.id)] = combo
+        viewModel.undoDelete()
+
+        #expect(shortcuts[.phrase(deleted.id)] == nil)
+        #expect(shortcuts[.phrase(other.id)] == combo)
+        #expect(store.phrase(id: deleted.id) != nil)
+        #expect(viewModel.statusMessage.contains("已清除"))
+    }
+
+    @Test func deletedPhraseShortcutSurvivesForUndoAndClearsWhenSuperseded() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "一", content: "a")
+        let second = store.addNew(title: "二", content: "b")
+        var cleared: [KeyboardShortcuts.Name] = []
+        viewModel.setShortcut = { shortcut, name in
+            if shortcut == nil { cleared.append(name) }
+        }
+
+        viewModel.delete(id: first.id)
+        #expect(viewModel.deletedPhraseID == first.id)
+        #expect(cleared.isEmpty)
+
+        // A second delete replaces the undo target; the first shortcut is
+        // now permanently orphaned and must be cleared.
+        viewModel.delete(id: second.id)
+        #expect(viewModel.deletedPhraseID == second.id)
+        #expect(cleared == [.phrase(first.id)])
+    }
+
+    @Test func batchDeleteClearsAllStoredShortcuts() throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "一", content: "a")
+        let second = store.addNew(title: "二", content: "b")
+        var cleared: Set<KeyboardShortcuts.Name> = []
+        viewModel.setShortcut = { shortcut, name in
+            if shortcut == nil { cleared.insert(name) }
+        }
+
+        viewModel.delete(ids: [first.id, second.id])
+
+        #expect(cleared == [.phrase(first.id), .phrase(second.id)])
+        #expect(viewModel.deletedPhraseID == nil)
     }
 
     @Test func sortingByRecentUsageAndTitle() throws {

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
 
@@ -68,6 +69,18 @@ final class ManagerViewModel: ObservableObject {
     private var visibleCache: [Phrase]?
     private var countsCache: [ManagerFilter: Int]?
     private var deleted: (phrase: Phrase, index: Int)?
+
+    /// The one phrase undo can restore; its stored shortcut must also block
+    /// reassignment or a restart would register two phrases on one combo.
+    var deletedPhraseID: UUID? { deleted?.phrase.id }
+
+    var getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = { name in
+        MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: name) }
+    }
+    var setShortcut: (KeyboardShortcuts.Shortcut?, KeyboardShortcuts.Name) -> Void = {
+        shortcut, name in
+        MainActor.assumeIsolated { KeyboardShortcuts.setShortcut(shortcut, for: name) }
+    }
 
     init(store: PhraseStore, settings: SettingsStore) {
         self.store = store
@@ -341,6 +354,11 @@ final class ManagerViewModel: ObservableObject {
         guard let phrase = store.phrase(id: id),
             let index = store.phrases.firstIndex(where: { $0.id == id })
         else { return }
+        // The previous undo target can no longer be restored, so its stored
+        // shortcut is now an orphan and should not linger in the defaults.
+        if let previous = deleted, previous.phrase.id != id {
+            setShortcut(nil, .phrase(previous.phrase.id))
+        }
         deleted = (phrase, index)
         store.delete(id: id)
         if selectedId == id {
@@ -352,16 +370,31 @@ final class ManagerViewModel: ObservableObject {
 
     func undoDelete() {
         guard let deleted else { return }
+        let id = deleted.phrase.id
+        // The combo may have been reassigned after the delete; restoring the
+        // stored shortcut would register two phrases on one key press.
+        let storedShortcut = getShortcut(.phrase(id))
+        let takenByAnother =
+            storedShortcut.map { shortcut in
+                store.phrases.contains { $0.id != id && getShortcut(.phrase($0.id)) == shortcut }
+            } ?? false
+        if takenByAnother {
+            setShortcut(nil, .phrase(id))
+        }
         store.restore(deleted.phrase, at: deleted.index)
         self.deleted = nil
         selectedId = deleted.phrase.id
         editing = store.phrase(id: deleted.phrase.id)
-        statusMessage = "已撤销删除"
+        statusMessage = takenByAnother ? "已撤销删除；原快捷键已被其他短语占用，已清除" : "已撤销删除"
     }
 
     func delete(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
         commitDraft()
+        // Batch delete discards undo, so none of these shortcuts can come back.
+        for id in ids {
+            setShortcut(nil, .phrase(id))
+        }
         deleted = nil
         store.delete(ids: ids)
         if let selectedId, ids.contains(selectedId) {

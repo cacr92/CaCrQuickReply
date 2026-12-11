@@ -604,6 +604,7 @@ struct ManagerView: View {
                                             for: shortcut,
                                             excluding: .phrase(phrase.id),
                                             phraseIDs: viewModel.store.phrases.map(\.id)
+                                                + [viewModel.deletedPhraseID].compactMap { $0 }
                                         )
                                     else { return }
                                     KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))

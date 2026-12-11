@@ -67,6 +67,27 @@ struct PasteServiceTests {
         #expect(spy.keys.isEmpty)
     }
 
+    @Test func writeAndRollbackFailureReportsTheLostClipboard() {
+        let (service, pasteboard, spy, _) = makeHarness(
+            write: { _, _ in false },
+            restoreBackup: { _, _ in false }
+        )
+        var rollbackFailed = false
+        var pasteFailed = false
+        service.onPasteRollbackFailed = { rollbackFailed = true }
+        service.onPasteFailed = { pasteFailed = true }
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(rollbackFailed)
+        #expect(!pasteFailed, "a failed rollback needs its own notice, not the fill-failure one")
+        #expect(spy.keys.isEmpty)
+    }
+
     @Test func oversizedClipboardIsNotClearedWhenWriteFails() {
         let (service, pasteboard, spy, _) = makeHarness(
             write: { _, _ in false },

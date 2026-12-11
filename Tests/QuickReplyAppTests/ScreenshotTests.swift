@@ -210,6 +210,25 @@ struct ScreenshotTests {
         #expect(pasteboard.string(forType: .string) == "keep")
     }
 
+    /// A failed write whose rollback also fails must not be reported as an
+    /// encoding problem: the clipboard is already gone.
+    @Test func copyFailureWithFailedRollbackReportsTheLostClipboard() {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("keep", forType: .string)
+        let image = TestSupport.makeImage()
+
+        #expect(throws: ScreenshotError.clipboardRestoreFailed) {
+            try ScreenshotService.copyToPasteboard(
+                image,
+                pasteboard: pasteboard,
+                restore: { _, _ in false },
+                write: { _, _ in false }
+            )
+        }
+    }
+
     /// Refusing is the only safe option: clearing an unbackupable clipboard and
     /// then failing the write would lose the original for good.
     @Test func copyRefusesToClearAnUnbackupableClipboard() {

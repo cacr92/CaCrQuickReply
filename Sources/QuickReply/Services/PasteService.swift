@@ -11,6 +11,9 @@ final class PasteService {
     var onPasteFailed: (() -> Void)?
     /// The clipboard could not be snapshotted, so filling would risk losing it.
     var onClipboardUnavailable: (() -> Void)?
+    /// Writing the phrase failed and restoring the snapshot failed too, so the
+    /// original clipboard is gone.
+    var onPasteRollbackFailed: (() -> Void)?
     /// The paste succeeded but the original clipboard could not be restored.
     var onClipboardRestoreFailed: (() -> Void)?
     /// Reports the change count of each pasteboard write we make, so clipboard
@@ -126,8 +129,11 @@ final class PasteService {
             // Put the user's clipboard back rather than leaving it cleared.
             if restoreBackup(rollback, pasteboard) {
                 onPasteboardWrite?(pasteboard.changeCount)
+                onPasteFailed?()
+            } else {
+                // Both writes failed: report the lost clipboard, not the fill.
+                onPasteRollbackFailed?()
             }
-            onPasteFailed?()
             return false
         }
         // Remember our write so a later external change (screenshot copy, etc.)

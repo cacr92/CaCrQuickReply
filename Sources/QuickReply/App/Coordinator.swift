@@ -216,6 +216,9 @@ final class Coordinator: NSObject {
         paste.onClipboardUnavailable = { [weak self] in
             self?.showClipboardUnavailableNotice()
         }
+        paste.onPasteRollbackFailed = { [weak self] in
+            self?.showPasteRollbackFailureNotice()
+        }
         paste.onClipboardRestoreFailed = { [weak self] in
             self?.showClipboardRestoreFailureNotice()
         }
@@ -636,6 +639,15 @@ final class Coordinator: NSObject {
         alert.messageText = "剪贴板内容过大，无法填入"
         alert.informativeText =
             "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请先清空剪贴板后重试。"
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
+    }
+
+    private func showPasteRollbackFailureNotice() {
+        let alert = NSAlert()
+        alert.messageText = "填入失败，且未能恢复剪贴板"
+        alert.informativeText =
+            "无法把要填入的内容写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
         alert.addButton(withTitle: "好")
         ModalAlertPresenter.present(alert)
     }

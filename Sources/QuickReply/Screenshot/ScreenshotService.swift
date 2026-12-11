@@ -136,6 +136,7 @@ enum ScreenshotService {
     static func copyToPasteboard(
         _ image: CGImage,
         pasteboard: NSPasteboard = .general,
+        restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
         guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
@@ -148,7 +149,9 @@ enum ScreenshotService {
         }
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
-            backup.restore(to: pasteboard)
+            guard restore(backup, pasteboard) else {
+                throw ScreenshotError.clipboardRestoreFailed
+            }
             throw ScreenshotError.encodingFailed
         }
     }
@@ -181,11 +184,14 @@ enum ScreenshotPermission {
 enum ScreenshotError: LocalizedError, Equatable {
     case encodingFailed
     case clipboardUnavailable
+    case clipboardRestoreFailed
     case timedOut
 
     var errorDescription: String? {
         switch self {
         case .encodingFailed: return "无法编码截图。"
+        case .clipboardRestoreFailed:
+            return "截图未能写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
         case .clipboardUnavailable:
             return
                 "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免复制失败时丢失原内容，本次未复制截图；请先清空剪贴板后重试。"

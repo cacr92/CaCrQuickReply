@@ -763,6 +763,73 @@ final class QuickReplyUITests: XCTestCase {
         overlay.rightClick()
     }
 
+    /// Every drawing tool and colour swatch in the quick bar must be a real,
+    /// clickable entry; only rectangle/text were covered before.
+    func testScreenshotQuickBarExercisesEveryToolAndColor() throws {
+        let saved = snapshotPasteboard()
+        defer { restorePasteboard(saved) }
+
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+
+        for tool in ["arrow", "pixelate", "highlighter"] {
+            let button = app.buttons[tool]
+            XCTAssertTrue(
+                button.waitForExistence(timeout: 5), "quick bar should offer the \(tool) tool")
+            button.click()
+        }
+        for color in ["red", "orange", "yellow", "green", "blue", "purple", "white", "black"] {
+            XCTAssertTrue(
+                app.buttons["color:\(color)"].waitForExistence(timeout: 3),
+                "quick bar should offer the \(color) swatch")
+        }
+
+        app.buttons["color:blue"].click()
+        app.buttons["rectangle"].click()
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.33)).click(
+            forDuration: 0.1,
+            thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
+        XCTAssertTrue(app.buttons["undo"].isEnabled, "a drawing should be undoable")
+
+        app.buttons["copy"].click()
+        let pngType = NSPasteboard.PasteboardType.png
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, NSPasteboard.general.data(forType: pngType) == nil {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertNotNil(
+            NSPasteboard.general.data(forType: pngType),
+            "copying after choosing a colour should put a PNG on the pasteboard")
+        XCTAssertFalse(overlay.exists, "copying should dismiss the overlay")
+    }
+
+    /// The editor toolbar exposes the tool picker plus the colour/line-width
+    /// controls; the previous test only opened and closed the window.
+    func testScreenshotEditorExposesToolStyleControls() {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
+
+        let tools = window.descendants(matching: .segmentedControl).firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout: 5), "editor should expose its tool picker")
+        XCTAssertTrue(
+            window.descendants(matching: .colorWell).firstMatch.waitForExistence(timeout: 5),
+            "editor should expose the annotation colour control")
+        XCTAssertTrue(
+            window.descendants(matching: .slider).firstMatch.waitForExistence(timeout: 5),
+            "editor should expose the line-width control")
+
+        // Click the arrow segment; the editor must stay open and responsive.
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()
+        XCTAssertTrue(window.exists)
+
+        window.buttons["关闭"].click()
+        XCTAssertFalse(window.waitForExistence(timeout: 3))
+    }
+
     /// The annotation editor must be usable right after capture: its toolbar
     /// and close button must respond (a background app used to open it non-key).
     func testScreenshotEditorOpensAndClosesFromItsToolbar() {

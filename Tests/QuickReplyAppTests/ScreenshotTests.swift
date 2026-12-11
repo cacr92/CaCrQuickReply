@@ -203,9 +203,11 @@ struct ScreenshotTests {
         let image = TestSupport.makeImage()
 
         #expect(throws: ScreenshotError.encodingFailed) {
-            try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
-                false
-            }
+            try ScreenshotService.copyToPasteboard(
+                image,
+                pasteboard: pasteboard,
+                write: { _, _ in false }
+            )
         }
         #expect(pasteboard.string(forType: .string) == "keep")
     }
@@ -240,9 +242,11 @@ struct ScreenshotTests {
         let image = TestSupport.makeImage()
 
         #expect(throws: ScreenshotError.clipboardUnavailable) {
-            try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
-                false
-            }
+            try ScreenshotService.copyToPasteboard(
+                image,
+                pasteboard: pasteboard,
+                write: { _, _ in false }
+            )
         }
         #expect(pasteboard.data(forType: .png)?.count == PasteboardBackup.maxBytes + 1)
     }

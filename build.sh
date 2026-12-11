@@ -44,12 +44,11 @@ ditto ".build/$CONFIG/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.frame
 SIGN_IDENTITY="QuickReply Self-Signed"
 if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
     SIGN="$SIGN_IDENTITY"
-elif [ "${CI:-}" = "true" ] || [ "${REQUIRE_SIGNING:-0}" = "1" ]; then
-    echo "错误: 要求签名但未找到证书 $SIGN_IDENTITY，拒绝回退 ad-hoc。运行 Scripts/setup-signing.sh 创建。" >&2
-    exit 1
 else
-    echo "提示: 未找到签名证书，回退 ad-hoc（重建后需重新授权）。运行 Scripts/setup-signing.sh 创建。"
-    SIGN="-"
+    # Ad-hoc changes the cdhash on every build and silently invalidates the
+    # accessibility grant, so a missing identity is a hard error.
+    echo "错误: 未找到签名证书 $SIGN_IDENTITY。请先运行 Scripts/setup-signing.sh 创建，再重新构建。" >&2
+    exit 1
 fi
 
 # Sparkle ships pre-signed with its own identity; re-sign nested code innermost

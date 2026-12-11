@@ -3,8 +3,8 @@
 ## 1.9.3
 
 - 修正 README 中不存在的“计数器”标注工具：`AnnotationTool` 只有选择、箭头、直线、矩形、椭圆、文字、画笔、马赛克、高亮与聚光灯，编辑器工具栏也没有计数器入口，用户按文档找不到该功能；现从标注编辑器说明中删除“计数器”，避免继续承诺未实现的工具。验证：`./Scripts/check.sh` 全绿（Core 111 + App 473 条测试，文档改动不影响用例）。
+- 清理文字标注的死代码：删除生产路径从未调用的 `AnnotationCanvasView.textFontSize(displayScale:)`，并把相关断言改为直接验证真实路径——内联输入框为 28 视点、2x 画布提交后的 `TextObject.fontSize` 为 56 像素；删除只覆盖该未使用函数的测试，避免假覆盖。验证：全仓库无 `textFontSize` 引用，`swift test` 全绿（Core 111 + App 472）。
 - 修复搜索只限制正文长度、标题与分组仍可被超长数据全量扫描的问题：`FuzzySearch.score` 对正文使用了 `maximumSearchLength`，但 `title` 与 `group` 直接参与 `matchScore`，导入超长标题/分组后每次按键都会做不设上限的 `range(of:)` 扫描；现在两处也按同一上限截断。新增标题与分组在边界内匹配、边界外不匹配的回归测试。验证：`./Scripts/check.sh` 全绿（Core 111 + App 472 条测试）。
-- 修正 README 标注工具列表：删除实现中不存在的“计数器”，使文档与 `AnnotationTool.allCases` 及编辑器工具栏一致。验证：全仓库检索无残留，全量测试通过。
 - 修复单行预览与兜底标题不处理 `\r` 的问题：`TextPreview.singleLine` 与 `Phrase.displayTitle` 只把 `\n` 替换为空格，来自 Windows/网页/Word 的 CRLF 文本会残留 `\r`，列表行与提示可能出现异常换行或控制符占位；现在两处依次折叠 `\r\n`、`\r`、`\n`，并补充 CRLF 与孤立 CR 的断言。验证：`./Scripts/check.sh` 全绿（Core 110 + App 472 条测试）。
 - 修复空字符串 `QUICKREPLY_SUPPORT_DIR` 被当作测试模式的问题：`UITestMode.isActive` 与 `defaultsSuite` 只用 `!= nil` 判断，变量为空串时会跳过 TCC 请求与首次引导，但 `PhraseStore` 认为未设置并落到真实的 `~/Library/Application Support/com.cacr92.quickreply`，测试版会直接读写生产短语库；现在两处都要求目录非空，与 `PhraseStore` 的判定一致，并在 `AutomationTests` 补充空串断言。验证：`./Scripts/check.sh` 全绿（Core 110 + App 472 条测试）。
 - 修复应用运行中再次打开无响应的问题：实现 `applicationShouldHandleReopen`，转交给 Coordinator 的 `handleReopen()`；搜索浮层不可见时直接显示浮层，已可见则不重复弹出，应用仍保持菜单栏常驻与原有焦点行为。新增端到端测试验证 reopen 后浮层可见。验证：`swift test` 全绿（Core 110 + App 473）。

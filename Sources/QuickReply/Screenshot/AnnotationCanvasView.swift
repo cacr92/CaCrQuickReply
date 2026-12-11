@@ -408,13 +408,6 @@ final class AnnotationCanvasView: NSView {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
-    /// 28 screen points converted to image pixels at the current display scale,
-    /// so text keeps the same visual size as the quick-bar prompt.
-    static func textFontSize(displayScale: CGFloat) -> CGFloat {
-        guard displayScale > 0 else { return 28 }
-        return 28 / displayScale
-    }
-
     private var spotlightDimActive: Bool {
         draft is SpotlightObject || document.objects.contains { $0 is SpotlightObject }
     }

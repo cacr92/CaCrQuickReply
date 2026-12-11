@@ -396,7 +396,7 @@ struct ScreenshotTests {
         canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
         let field = try #require(canvas.textEditorField)
         #expect(canvas.isEditingText)
-        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize(displayScale: 1))
+        #expect(field.font?.pointSize == 28)
         #expect(field.textColor == canvas.currentStyle.color.nsColor)
 
         canvas.setTextEditingValue("所见即所得")
@@ -408,7 +408,7 @@ struct ScreenshotTests {
         let text = try #require(canvas.document.objects.first as? TextObject)
         #expect(text.text == "所见即所得")
         #expect(text.origin == CGPoint(x: 20, y: 30))
-        #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 1))
+        #expect(text.fontSize == 28)
     }
 
     @Test func canvasCommitsMultilineTextWithABoundedBox() throws {
@@ -916,14 +916,6 @@ struct ScreenshotTests {
         #expect(changes == 2, "selecting and the first drag movement each refresh the toolbar")
         canvas.document.undo()
         #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 18.5, y: 18.5))
-    }
-
-    @Test func textFontSizeFollowsTheDisplayScale() {
-        #expect(AnnotationCanvasView.textFontSize(displayScale: 0.5) == 56)
-        #expect(AnnotationCanvasView.textFontSize(displayScale: 1) == 28)
-        #expect(AnnotationCanvasView.textFontSize(displayScale: 2) == 14)
-        // Before layout the scale is unknown; keep the old default.
-        #expect(AnnotationCanvasView.textFontSize(displayScale: 0) == 28)
     }
 
     @Test func scaledDownCanvasKeepsAnEightPointHitTarget() throws {

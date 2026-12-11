@@ -429,7 +429,7 @@ struct CaptureOverlayTests {
         let field = try #require(overlay.textEditorField)
         #expect(overlay.isEditingText)
         // What the field shows must match the final render: same size and colour.
-        #expect(field.font?.pointSize == AnnotationCanvasView.textFontSize(displayScale: 1))
+        #expect(field.font?.pointSize == 28)
         #expect(field.textColor == overlay.quickBarModel.style.color.nsColor)
 
         overlay.setTextEditingValue("  标注  ")
@@ -441,7 +441,7 @@ struct CaptureOverlayTests {
         #expect(text.text == "标注")
         // The overlay is 2x; (200,150) in view space is (200,100) in pixels.
         #expect(text.origin == CGPoint(x: 200, y: 100))
-        #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 0.5))
+        #expect(text.fontSize == 56)
         window.contentView = nil
     }
 

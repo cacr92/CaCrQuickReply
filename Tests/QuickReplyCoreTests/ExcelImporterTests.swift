@@ -70,6 +70,47 @@ struct ExcelImporterTests {
         }
     }
 
+    @Test func rejectsArchiveWhoseDeclaredSizeHidesActualExpansion() throws {
+        let payload = Data(repeating: 7, count: 100)
+        let archive = try Archive(data: Data(), accessMode: .create)
+        try archive.addEntry(
+            with: "xl/worksheets/sheet1.xml",
+            type: .file,
+            uncompressedSize: Int64(payload.count),
+            compressionMethod: .deflate
+        ) { position, size in
+            payload.subdata(in: Int(position)..<(Int(position) + size))
+        }
+        var data = try #require(archive.data)
+        let centralDirectorySignature = Data([0x50, 0x4b, 0x01, 0x02])
+        let centralDirectoryEntry = try #require(data.range(of: centralDirectorySignature))
+        let declaredSizeRange = (centralDirectoryEntry.lowerBound + 24)..<(centralDirectoryEntry.lowerBound + 28)
+        data.replaceSubrange(declaredSizeRange, with: Data(repeating: 0, count: 4))
+
+        let tamperedArchive = try Archive(data: data, accessMode: .read)
+        #expect(tamperedArchive.map(\.uncompressedSize) == [0])
+        #expect(throws: ExcelImportError.tooLarge) {
+            try ExcelImporter.parse(data: data, maxUncompressedSize: 50)
+        }
+    }
+
+    @Test func rejectsArchivesWithTooManyEntries() throws {
+        let archive = try Archive(data: Data(), accessMode: .create)
+        for index in 0...4_096 {
+            try archive.addEntry(
+                with: "xl/worksheets/sheet\(index).xml",
+                type: .file,
+                uncompressedSize: Int64(0),
+                compressionMethod: .none
+            ) { _, _ in Data() }
+        }
+        let data = try #require(archive.data)
+
+        #expect(throws: ExcelImportError.tooLarge) {
+            try ExcelImporter.parse(data: data)
+        }
+    }
+
     @Test func declaredSizeSumCannotWrapPastTheLimit() {
         #expect(!ExcelImporter.expandedSizeWithinLimit([UInt64.max, 1], limit: 1024))
         #expect(!ExcelImporter.expandedSizeWithinLimit([UInt64.max], limit: Int.max))

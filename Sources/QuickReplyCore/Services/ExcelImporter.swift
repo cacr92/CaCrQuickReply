@@ -38,9 +38,9 @@ public enum ExcelImporter {
     }
 
     public static let maxFileSize = 20 * 1024 * 1024
-    /// A 20 MB zip can expand to gigabytes of XML; cap the declared sizes
-    /// before CoreXLSX decompresses every entry into memory.
+    /// A 20 MB zip can expand to gigabytes of XML; cap declared and actual output before CoreXLSX parses it.
     public static let maxUncompressedSize = 64 * 1024 * 1024
+    private static let maxArchiveEntryCount = 4_096
 
     public static func parse(
         data: Data,
@@ -54,10 +54,7 @@ public enum ExcelImporter {
         } catch {
             throw ExcelImportError.unreadable
         }
-        guard expandedSizeWithinLimit(archive.map(\.uncompressedSize), limit: maxUncompressedSize)
-        else {
-            throw ExcelImportError.tooLarge
-        }
+        try validateArchive(archive, maxUncompressedSize: maxUncompressedSize)
 
         let file: XLSXFile
         do {
@@ -84,6 +81,36 @@ public enum ExcelImporter {
             }
         }
         throw foundSheet ? ExcelImportError.empty : ExcelImportError.unreadable
+    }
+
+    private static func validateArchive(_ archive: Archive, maxUncompressedSize: Int) throws {
+        guard maxUncompressedSize >= 0 else { throw ExcelImportError.tooLarge }
+        var declaredSizes: [UInt64] = []
+        var entryCount = 0
+
+        for entry in archive {
+            entryCount += 1
+            guard entryCount <= maxArchiveEntryCount else { throw ExcelImportError.tooLarge }
+            declaredSizes.append(entry.uncompressedSize)
+        }
+        guard expandedSizeWithinLimit(declaredSizes, limit: maxUncompressedSize) else {
+            throw ExcelImportError.tooLarge
+        }
+
+        var actualSize = 0
+        do {
+            for entry in archive {
+                _ = try archive.extract(entry, bufferSize: 16 * 1024, skipCRC32: true) { chunk in
+                    let (sum, overflow) = actualSize.addingReportingOverflow(chunk.count)
+                    guard !overflow, sum <= maxUncompressedSize else { throw ExcelImportError.tooLarge }
+                    actualSize = sum
+                }
+            }
+        } catch let error as ExcelImportError {
+            throw error
+        } catch {
+            throw ExcelImportError.unreadable
+        }
     }
 
     /// A ZIP64 header can declare sizes whose sum wraps; check for overflow

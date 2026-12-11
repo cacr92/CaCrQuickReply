@@ -37,9 +37,11 @@ struct CaptureOverlayTests {
 
     @Test func hitTestPicksTheFrontmostWindowUnderThePoint() {
         let front = DetectedWindow(
-            id: 1, frame: CGRect(x: 0, y: 0, width: 200, height: 200), title: nil, appName: nil)
+            id: 1, frame: CGRect(x: 0, y: 0, width: 200, height: 200), title: nil, appName: nil,
+            ownerPID: nil)
         let back = DetectedWindow(
-            id: 2, frame: CGRect(x: 0, y: 0, width: 400, height: 400), title: nil, appName: nil)
+            id: 2, frame: CGRect(x: 0, y: 0, width: 400, height: 400), title: nil, appName: nil,
+            ownerPID: nil)
         #expect(WindowDetector.hitTest([front, back], at: CGPoint(x: 50, y: 50))?.id == 1)
         #expect(WindowDetector.hitTest([front, back], at: CGPoint(x: 300, y: 300))?.id == 2)
         #expect(WindowDetector.hitTest([front, back], at: CGPoint(x: 900, y: 900)) == nil)
@@ -96,6 +98,105 @@ struct CaptureOverlayTests {
                 screenFrame: screenFrame,
                 bounds: bounds
             ) == nil)
+    }
+
+    @Test func regionLookupRetriesAfterThePointerHasNoAccessibleElement() {
+        let window = DetectedWindow(
+            id: 3,
+            frame: CGRect(x: 100, y: 50, width: 600, height: 400),
+            title: nil,
+            appName: nil,
+            ownerPID: 9
+        )
+        let provider = RegionProviderStub(result: .noElement)
+        var lookup = WindowRegionLookup()
+
+        #expect(
+            lookup.region(
+                at: CGPoint(x: 200, y: 200), in: window, forceWindow: false, provider: provider)
+                == window.frame)
+        let subregion = CGRect(x: 150, y: 100, width: 200, height: 150)
+        provider.result = .region(subregion)
+        #expect(
+            lookup.region(
+                at: CGPoint(x: 250, y: 250), in: window, forceWindow: false, provider: provider)
+                == subregion,
+            "a later pointer location in the same window must retry AX hit testing")
+        #expect(provider.calls == 2)
+    }
+
+    @Test func unavailableRegionLookupCachesTheWholeWindowFallback() {
+        let window = DetectedWindow(
+            id: 5,
+            frame: CGRect(x: 100, y: 50, width: 600, height: 400),
+            title: nil,
+            appName: nil,
+            ownerPID: 9
+        )
+        let provider = RegionProviderStub(result: .unavailable)
+        var lookup = WindowRegionLookup()
+
+        #expect(
+            lookup.region(at: .zero, in: window, forceWindow: false, provider: provider)
+                == window.frame)
+        provider.result = .region(CGRect(x: 150, y: 100, width: 200, height: 150))
+        #expect(
+            lookup.region(
+                at: CGPoint(x: 200, y: 200), in: window, forceWindow: false, provider: provider)
+                == window.frame)
+        #expect(provider.calls == 1)
+    }
+
+    @Test func optionBypassesTheRegionLookup() {
+        let window = DetectedWindow(
+            id: 4,
+            frame: CGRect(x: 100, y: 50, width: 600, height: 400),
+            title: nil,
+            appName: nil,
+            ownerPID: 9
+        )
+        let provider = RegionProviderStub(
+            result: .region(CGRect(x: 150, y: 100, width: 200, height: 150)))
+        var lookup = WindowRegionLookup()
+
+        #expect(
+            lookup.region(at: .zero, in: window, forceWindow: true, provider: provider)
+                == window.frame)
+        #expect(provider.calls == 0)
+    }
+
+    @Test func axMissesAreRetriedButUnsupportedAndTimedOutLookupsAreUnavailable() {
+        #expect(
+            AccessibilityWindowRegionProvider.failureResult(for: .noValue) == .noElement)
+        #expect(
+            AccessibilityWindowRegionProvider.failureResult(for: .notImplemented) == .unavailable)
+        #expect(
+            AccessibilityWindowRegionProvider.failureResult(for: .apiDisabled) == .unavailable)
+        #expect(
+            AccessibilityWindowRegionProvider.failureResult(for: .cannotComplete) == .unavailable)
+    }
+
+    @Test func elementRegionIsClippedToItsWindowAndTinyOnesAreRejected() {
+        let windowRect = CGRect(x: 100, y: 100, width: 400, height: 300)
+
+        let pane = CGRect(x: 120, y: 140, width: 200, height: 150)
+        #expect(AccessibilityWindowRegionProvider.clippedRegion(pane, in: windowRect) == pane)
+
+        // A region hanging off the window edge is clipped instead of captured outside.
+        let edge = CGRect(x: 400, y: 140, width: 200, height: 100)
+        #expect(
+            AccessibilityWindowRegionProvider.clippedRegion(edge, in: windowRect)
+                == CGRect(x: 400, y: 140, width: 100, height: 100))
+
+        // Glyph-sized elements climb to a parent rather than becoming a sliver.
+        #expect(
+            AccessibilityWindowRegionProvider.clippedRegion(
+                CGRect(x: 150, y: 150, width: 10, height: 10), in: windowRect) == nil)
+
+        // Mostly outside the window: another window of the same app owns it.
+        #expect(
+            AccessibilityWindowRegionProvider.clippedRegion(
+                CGRect(x: 450, y: 100, width: 300, height: 300), in: windowRect) == nil)
     }
 
     // MARK: - Keyboard
@@ -471,7 +572,8 @@ struct CaptureOverlayTests {
                 id: 1,
                 frame: CGRect(x: 0, y: 0, width: 1200, height: primaryMaxY),
                 title: nil,
-                appName: nil
+                appName: nil,
+                ownerPID: nil
             )
         ]
         let point = CGPoint(x: 300, y: 300)
@@ -501,7 +603,8 @@ struct CaptureOverlayTests {
                 id: 1,
                 frame: CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY),
                 title: nil,
-                appName: nil
+                appName: nil,
+                ownerPID: nil
             )
         ]
         let start = CGPoint(x: 300, y: 300)
@@ -519,6 +622,87 @@ struct CaptureOverlayTests {
         let copy = try #require(findButton("copy", in: bar))
         copy.performClick(nil)
         #expect(copied?.0 == overlay.bounds)
+        window.contentView = nil
+    }
+
+    @Test func hoveringSuggestsTheSubregionUnderThePointer() throws {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let provider = RegionProviderStub(result: .region(subregion))
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.detectedWindows = [
+            DetectedWindow(
+                id: 1,
+                frame: screenFrame,
+                title: nil,
+                appName: nil,
+                ownerPID: 7
+            )
+        ]
+        let point = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(
+            copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame),
+            "the hovered element region, not the whole window, should be captured")
+        window.contentView = nil
+    }
+
+    @Test func optionKeepsTheWholeWindowSuggested() throws {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let provider = RegionProviderStub(result: .region(CGRect(x: 100, y: 100, width: 300, height: 200)))
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.detectedWindows = [
+            DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
+        ]
+        let point = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(
+            with: mouseEvent(.mouseMoved, at: point, in: overlay, modifierFlags: [.option]))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(copied?.0 == overlay.bounds, "Option must force the whole window")
+        window.contentView = nil
+    }
+
+    @Test func releasingOptionReturnsToTheSubregion() throws {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let provider = RegionProviderStub(result: .region(subregion))
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        overlay.detectedWindows = [
+            DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
+        ]
+        let point = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(
+            with: mouseEvent(.mouseMoved, at: point, in: overlay, modifierFlags: [.option]))
+        // The pointer stays put; toggling the modifier must refresh the hover.
+        overlay.flagsChanged(
+            with: flagsEvent(modifierFlags: [], in: overlay))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let copy = try #require(findButton("copy", in: bar))
+        copy.performClick(nil)
+        #expect(copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame))
         window.contentView = nil
     }
 
@@ -655,11 +839,14 @@ struct CaptureOverlayTests {
 
     // MARK: - Interaction helpers
 
-    private func makeOverlay() -> (NSWindow, CaptureOverlayView) {
+    private func makeOverlay(
+        regionProvider: any WindowRegionProviding = RegionProviderStub(result: .noElement)
+    ) -> (NSWindow, CaptureOverlayView) {
         _ = NSApplication.shared
         // The view height tracks the primary display so the CG flip matches production.
         let frame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
-        let overlay = CaptureOverlayView(screenFrame: frame, scale: 2)
+        let overlay = CaptureOverlayView(
+            screenFrame: frame, scale: 2, regionProvider: regionProvider)
         let window = NSWindow(
             contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = overlay
@@ -669,18 +856,40 @@ struct CaptureOverlayTests {
 
     /// Synthesises a mouse event at a point in the overlay's flipped view space.
     private func mouseEvent(
-        _ type: NSEvent.EventType, at point: CGPoint, in view: NSView, clickCount: Int = 1
+        _ type: NSEvent.EventType,
+        at point: CGPoint,
+        in view: NSView,
+        clickCount: Int = 1,
+        modifierFlags: NSEvent.ModifierFlags = []
     ) -> NSEvent {
         NSEvent.mouseEvent(
             with: type,
             location: view.convert(point, to: nil),
-            modifierFlags: [],
+            modifierFlags: modifierFlags,
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: view.window?.windowNumber ?? 0,
             context: nil,
             eventNumber: 0,
             clickCount: clickCount,
             pressure: 1
+        )!
+    }
+
+    /// Synthesises a modifier-flag change, which carries no pointer location.
+    private func flagsEvent(
+        modifierFlags: NSEvent.ModifierFlags, in view: NSView
+    ) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .flagsChanged,
+            location: .zero,
+            modifierFlags: modifierFlags,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: view.window?.windowNumber ?? 0,
+            context: nil,
+            characters: "",
+            charactersIgnoringModifiers: "",
+            isARepeat: false,
+            keyCode: 58
         )!
     }
 
@@ -732,5 +941,21 @@ struct CaptureOverlayTests {
         return 0.2126 * linear(srgb.redComponent)
             + 0.7152 * linear(srgb.greenComponent)
             + 0.0722 * linear(srgb.blueComponent)
+    }
+}
+
+/// Test double for the accessibility lookup; tests must never touch the real
+/// AX tree, which depends on the machine's accessibility grant.
+private final class RegionProviderStub: WindowRegionProviding {
+    var result: WindowRegionResult
+    private(set) var calls = 0
+
+    init(result: WindowRegionResult) {
+        self.result = result
+    }
+
+    func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
+        calls += 1
+        return result
     }
 }

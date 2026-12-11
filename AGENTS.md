@@ -118,7 +118,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 - `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、剪贴板备份（PasteboardBackup）。
 - `Sources/QuickReply/` — 可执行目标，AppKit/SwiftUI 组装层：App（Coordinator/AppDelegate/SettingsStore/HotKeys）、MenuBar（StatusBar/FloatingPanel/PanelController）、Features（Peek/Manager/Settings 的 View + ViewModel）、Services（PasteService/ClipboardHistory）、Screenshot（选区浮层、标注编辑器、长截图 HUD 与流程编排）。
-- `Sources/QuickReply/Screenshot/Capture/` — 项目内截图引擎：区域捕获（ScreenCaptureKit）、选区几何、长截图拼接（Vision 偏移检测）；`Annotation/` — 标注对象模型与渲染器。改编自 Capso（MIT），文件头保留来源注释，可直接修改。
+- `Sources/QuickReply/Screenshot/Capture/` — 项目内截图引擎：区域捕获（ScreenCaptureKit）、选区几何、窗口子区域命中（Accessibility）、长截图拼接（Vision 偏移检测）；`Annotation/` — 标注对象模型与渲染器。改编自 Capso（MIT），文件头保留来源注释，可直接修改。
 - `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）、内存测试与共享 fixture（`TestSupport`）。
 - `UITests/` — XCUITest 真机端到端测试与 XcodeGen 工程描述 `project.yml`（生成的 `.xcodeproj` 在 `UITests/`，已 gitignore，不入库）；由 `Scripts/ui-test.sh` 驱动。
 
@@ -133,7 +133,7 @@ swift format --in-place --recursive Sources Tests UITests
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，失败时调用 `CGRequestScreenCaptureAccess()` 并**以它的返回值为准**（已授权时直接返回 true、不弹框；preflight 可能滞后），仍拒绝再引导去系统设置（授权后需重启应用），不得静默失败。
 7. 长截图固定用 `ScrollMode.manual`：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
-8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮窗口区域（单击即选中该窗口并显示快捷标注栏）、文字标注在点击处**内联输入**（所见即所得，回车提交、Esc 取消，不弹输入框）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
+8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。框选浮层支持：鼠标悬停自动推荐并高亮**指针下的窗口子区域**（Accessibility 命中测试窗格/列表/控件，最小 24pt；未授权辅助功能或无 AX 树时退化为整个窗口，按住 ⌥ 强制整窗；单击即选中并显示快捷标注栏）、文字标注在点击处**内联输入**（所见即所得，回车提交、Esc 取消，不弹输入框）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
 
 ## 代码约定
 
@@ -202,7 +202,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
 | 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
-| 截图（选区几何/窗口推荐/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
+| 截图（选区几何/窗口推荐/窗口子区域/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
 
 ## 自动更新与 CI 发布
 
@@ -218,6 +218,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 - **TCC preflight 会滞后**：`CGPreflight…Access()` 可能在实际已授权时返回 false。必须以 `CGRequest…Access()` 的返回值为准（已授权时直接返回 true、不弹框）；忽略返回值会让用户每次都被要求重新授权（截图与填入都踩过）。`UITestMode` 下禁止发起真实 TCC 请求，测试断言引导路径。
 - **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「CaCrQuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
+- **窗口子区域识别必须用 App 作用域的 AX 命中测试**：`AXUIElementCopyElementAtPosition` 要传目标窗口所属 App 的 AX 元素（`AXUIElementCreateApplication(ownerPID)`），传 system-wide 会命中最上层的全屏截图浮层自己。该能力依赖辅助功能权限，未授权时静默退化为整窗，**不得**在截图流程里发起 TCC 请求；无响应 App 需限制 AX messaging timeout，避免卡住悬停。
 - **应用级主题用 `NSApp.appearance`**：一个赋值覆盖所有窗口/面板，这是系统机制；不要逐窗口传 `NSAppearance` 另造主题管线。用户说「主题」默认指整个应用（曾只做截图主题被纠正）。`NSColor.cgColor` 会把动态色固化，layer 背景必须在 `viewDidChangeEffectiveAppearance` 或 `draw` 时重新解析。
 - **XCUITest 拖动浮层内自定义控件**：对无边框浮层里的自定义 AX 元素直接 `press(forDuration:thenDragTo:)` 会被当成 ScrollView 而失败（`Failed to swipe ... Descendants matching type ScrollView -> Group`）；macOS 27 上它甚至一个事件都不投递。用 `coordinate(withNormalizedOffset:)` 算好起点，改用 `click(forDuration:thenDragTo:)`（仓库里拖拽排序的写法）。
 - **SourceKit/LSP 诊断有索引延迟**：刚改完代码常报「no member / cannot convert」等假错误；以 `swift build`、`swift test` 的结果为准，不要为假诊断回退正确改动。

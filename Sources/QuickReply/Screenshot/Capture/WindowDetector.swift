@@ -9,6 +9,8 @@ struct DetectedWindow: Equatable, Sendable {
     let frame: CGRect
     let title: String?
     let appName: String?
+    /// The owning process, used to ask its accessibility tree for sub-regions.
+    let ownerPID: pid_t?
 }
 
 /// Window list used for "click a window to capture it", adapted from
@@ -115,7 +117,8 @@ enum WindowDetector {
                 id: window.windowID,
                 frame: window.frame,
                 title: window.title,
-                appName: window.owningApplication?.applicationName
+                appName: window.owningApplication?.applicationName,
+                ownerPID: window.owningApplication?.processID
             )
         }
         return sortedFrontToBack(candidates, id: \.id, zOrder: frontToBackWindowIDs())

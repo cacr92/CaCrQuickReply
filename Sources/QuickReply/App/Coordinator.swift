@@ -36,6 +36,11 @@ final class Coordinator: NSObject {
     /// can run deterministically. Production keeps the defaults.
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
+    /// Deleting a phrase disables its shortcut name in KeyboardShortcuts, so
+    /// re-registering one (undo) must enable it again.
+    var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = {
+        KeyboardShortcuts.enable($0)
+    }
 
     init(
         store: PhraseStore = PhraseStore(),
@@ -191,7 +196,7 @@ final class Coordinator: NSObject {
 
     /// Deleted phrases must release both their handler and their system hotkey;
     /// the stored shortcut itself stays so undo can re-register it.
-    private func reconcilePhraseShortcuts(_ phrases: [Phrase]) {
+    func reconcilePhraseShortcuts(_ phrases: [Phrase]) {
         for id in Self.removedShortcutIDs(
             registered: registeredPhraseShortcuts, phrases: phrases)
         {
@@ -213,6 +218,9 @@ final class Coordinator: NSObject {
     private func registerPhraseShortcuts(_ phrases: [Phrase]) {
         for phrase in phrases where registeredPhraseShortcuts.insert(phrase.id).inserted {
             let id = phrase.id
+            // A name disabled by an earlier delete stays disabled in memory,
+            // which would leave the undone phrase's shortcut dead until relaunch.
+            enablePhraseShortcut(.phrase(id))
             KeyboardShortcuts.onKeyUp(for: .phrase(id)) { [weak self] in
                 guard let self, let phrase = self.store.phrase(id: id) else { return }
                 self.fillPhrase(phrase, pressEnterOverride: nil)

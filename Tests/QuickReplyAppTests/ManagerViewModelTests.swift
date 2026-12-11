@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import QuickReplyCore
 import Testing
@@ -431,6 +432,31 @@ struct ManagerViewModelTests {
         #expect(store.phrase(id: id)?.content == "格式文本")
         #expect(store.phrase(id: id)?.rtfData == rtf)
         #expect(viewModel.selectedId == id)
+    }
+
+    @Test func createPhraseFromPasteboardPublishesOnce() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let item = NSPasteboardItem()
+        item.setString("一次写入", forType: .string)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        var emissions = 0
+        let cancellable = store.$phrases.dropFirst().sink { _ in emissions += 1 }
+
+        _ = viewModel.createPhraseFromPasteboard(pasteboard)
+
+        #expect(emissions == 1)
+        withExtendedLifetime(cancellable) {}
+    }
+
+    @Test func imageAttachmentIsCappedAtBoundary() {
+        let limit = ManagerViewModel.maxImageAttachmentBytes
+        #expect(ManagerViewModel.acceptedImageAttachment(Data(count: limit))?.count == limit)
+        #expect(ManagerViewModel.acceptedImageAttachment(Data(count: limit + 1)) == nil)
+        #expect(ManagerViewModel.acceptedImageAttachment(nil) == nil)
     }
 
     @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() throws {

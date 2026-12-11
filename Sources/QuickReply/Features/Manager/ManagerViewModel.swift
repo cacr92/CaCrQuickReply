@@ -282,31 +282,51 @@ final class ManagerViewModel: ObservableObject {
         return attributed.string
     }
 
+    /// Keeps pasted images bounded so one clipboard item cannot bloat the store.
+    static let maxImageAttachmentBytes = 32 * 1024 * 1024
+
+    static func acceptedImageAttachment(_ data: Data?) -> Data? {
+        guard let data, data.count <= maxImageAttachmentBytes else { return nil }
+        return data
+    }
+
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
     func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
         commitDraft()
         let text = pasteboard.string(forType: .string) ?? ""
         let rtf = pasteboard.data(forType: .rtf)
-        let image = NSImage(pasteboard: pasteboard)?.tiffRepresentation
+        let rawImage = NSImage(pasteboard: pasteboard)?.tiffRepresentation
+        let image = Self.acceptedImageAttachment(rawImage)
+        let imageRejected = rawImage != nil && image == nil
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.
         let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text
         guard !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
-        else { return nil }
+        else {
+            if imageRejected {
+                statusMessage =
+                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语"
+            }
+            return nil
+        }
 
-        var phrase = store.addNew(
+        let phrase = Phrase(
             title: "",
             content: plainText,
             group: currentGroupName,
-            pressEnterAfter: settings.pressEnterByDefault
+            pressEnterAfter: settings.pressEnterByDefault,
+            rtfData: rtf,
+            imageData: image
         )
-        phrase.rtfData = rtf
-        phrase.imageData = image
-        store.update(phrase)
+        // One append + one save; a second update could leave a half-written draft.
+        store.add(phrase)
         selectedId = phrase.id
         editing = store.phrase(id: phrase.id)
-        if image != nil {
+        if imageRejected {
+            statusMessage =
+                "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容"
+        } else if image != nil {
             statusMessage = "已从剪贴板新建图片短语"
         } else if rtf != nil {
             statusMessage = "已从剪贴板新建格式短语"

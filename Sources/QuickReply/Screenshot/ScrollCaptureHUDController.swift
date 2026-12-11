@@ -75,6 +75,7 @@ final class ScrollCaptureHUDController {
     }
 
     private func update(_ progress: ScrollCaptureProgress) {
+        doneButton?.isEnabled = true
         if progress.reachedLimit {
             reachedLimit = true
             progressLabel?.stringValue = "已达到高度/像素上限，结果可能不完整"
@@ -118,7 +119,7 @@ final class ScrollCaptureHUDController {
         hint.textColor = .secondaryLabelColor
         content.addArrangedSubview(hint)
 
-        let progress = NSTextField(labelWithString: "已截取 0 px · 1 帧")
+        let progress = NSTextField(labelWithString: "准备中…")
         progress.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         progress.textColor = .secondaryLabelColor
         progress.setAccessibilityIdentifier("scrollCaptureProgress")
@@ -133,6 +134,8 @@ final class ScrollCaptureHUDController {
             NSButton(title: "取消", target: self, action: #selector(cancelTapped))
         )
         let done = NSButton(title: "完成", target: self, action: #selector(doneTapped))
+        // Finishing before the first frame would return an empty capture.
+        done.isEnabled = false
         doneButton = done
         buttons.addArrangedSubview(done)
         buttons.translatesAutoresizingMaskIntoConstraints = false

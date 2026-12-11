@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复长截图 HUD 在第一帧到达前就允许点击「完成」、返回空图或极短图的问题：面板构建时「完成」可立即点击，而捕获控制器在第一帧之前没有任何进度，用户手快会得到一张只有起始画面的长图，且无法区分“还没开始”与“没有内容”；现在「完成」初始禁用，收到第一条进度后才启用，进度标签初始显示「准备中…」而不是「已截取 0 px · 1 帧」，HUD 测试新增禁用状态与初始文案断言，`ScrollCaptureHUDTests` 2 条通过。
 - 补上截图快捷标注栏与标注编辑器的 XCUITest 覆盖：此前快捷栏只测了复制与拖动，标注编辑器只测了开关，矩形/箭头/马赛克/高亮/颜色切换、编辑器工具栏样式控件都没有真实界面路径；现在新增 `testScreenshotQuickBarExercisesEveryToolAndColor`（逐个点击全部工具与 8 个颜色、选中蓝色、画矩形、断言撤销可用、复制并关闭浮层）与 `testScreenshotEditorExposesToolStyleControls`（断言分段控件、颜色井、线宽滑杆，切换箭头工具后关闭）。两条用例已通过 `xcodebuild build-for-testing` 编译，本机执行仍在 automation mode 初始化阶段超时，需在可用图形会话补跑。同时修复第二项修复引入的尾随闭包弃用警告（`copyToPasteboard` 测试改用显式 `write:` 标签），全量单元测试通过。
 - 优化每日首次保存时在主线程同步复制整个 `phrases.json` 造成的一次性卡顿：`applyWriteResult` 与同步 `save()` 成功后都会调用 `createDailyBackupIfNeeded()`，其中 `FileManager.copyItem` 在主线程执行；短语库含多张 32 MB 图片附件时文件可达数百 MB，首次保存当天会出现明显停顿。现在自动备份整体移到已有的串行 `writeQueue`，用 `backupInFlight` 防止同一天重复排队，复制成功后再回主线程记录日期；公开的同步 `createDailyBackup(now:keep:)` 保持原契约供测试与显式调用。`repeatedSavesDoNotScanForBackupEveryTime` 改为等待在途写入后断言，`PhraseStoreTests` 34 条通过。
 - 优化管理页每次切换选中项/筛选都同步等待整库编码写盘造成的主线程卡顿：`ManagerViewModel.commitDraft()` 会调用 `flushPendingSave()`，后者在取消防抖后通过 `writeQueue.sync {}` 等整库编码与原子写入完成；编辑含图片附件的短语后立即点击另一条短语，主线程会停顿数百毫秒。现在 `flushPendingSave` 新增 `waitForCompletion` 参数，交互式提交只排队写入、不等待完成，关闭管理窗口与退出应用仍同步冲刷；草稿合并测试改为等待在途写入后断言。`ManagerViewModelTests` 55 条与 `PhraseStoreTests` 34 条通过。

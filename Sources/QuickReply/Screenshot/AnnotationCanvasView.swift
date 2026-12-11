@@ -61,13 +61,15 @@ final class AnnotationCanvasView: NSView {
     /// Inline text entry shown where the user clicked, so what they type is what
     /// the annotation renders. A modal alert cannot appear above the screen-level
     /// capture overlay and swallows mouse clicks.
-    private var textEditor: NSTextField?
+    private var textEditor: AnnotationInlineTextView?
     private var textEditorImageOrigin: CGPoint = .zero
     private var isFinishingText = false
 
     var isEditingText: Bool { textEditor != nil }
     /// Test seam: the inline field, so tests can type and commit without events.
-    var textEditorField: NSTextField? { textEditor }
+    var textEditorField: AnnotationInlineTextView? { textEditor }
+    /// Point size used for new text and the text-size toolbar control.
+    var textPointSize: CGFloat = 28
 
     var imageSize: CGSize {
         CGSize(width: sourceImage.width, height: sourceImage.height)
@@ -548,22 +550,23 @@ final class AnnotationCanvasView: NSView {
         guard rect.width > 0, rect.height > 0 else { return }
 
         let displayScale = rect.width / imageSize.width
-        let font = NSFont.systemFont(
-            ofSize: Self.textFontSize(displayScale: displayScale) * displayScale, weight: .medium)
+        let font = NSFont.systemFont(ofSize: textPointSize, weight: .medium)
         let origin = CGPoint(
             x: rect.minX + point.x * displayScale,
             y: rect.minY + point.y * displayScale
         )
-        let height = ceil(font.ascender - font.descender + font.leading)
-        let width = max(40, min(240, rect.maxX - origin.x))
-        let field = NSTextField(frame: CGRect(x: origin.x, y: origin.y, width: width, height: height))
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = font
-        field.textColor = currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity)
-        field.delegate = self
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let remainingHeight = max(lineHeight, rect.maxY - origin.y)
+        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
+        let width = max(60, min(320, rect.maxX - origin.x))
+        let field = AnnotationInlineTextView.make(
+            frame: CGRect(x: origin.x, y: origin.y, width: width, height: height),
+            font: font,
+            textColor: currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity)
+        )
+        field.maxHeight = remainingHeight
+        field.onCommit = { [weak self] in self?.commitTextEditing() }
+        field.onCancel = { [weak self] in self?.cancelTextEditing() }
         field.setAccessibilityIdentifier("annotationTextEditor")
         addSubview(field)
 
@@ -576,25 +579,47 @@ final class AnnotationCanvasView: NSView {
     func commitTextEditing() {
         guard !isFinishingText, let field = textEditor else { return }
         isFinishingText = true
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
         let origin = textEditorImageOrigin
+        let viewWidth = field.frame.width
         textEditor = nil
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
         isFinishingText = false
 
         guard !text.isEmpty else { return }
-        let displayScale = imageSize.width > 0 ? imageRect.width / imageSize.width : 0
+        let displayScale = imageSize.width > 0 ? imageRect.width / imageSize.width : 1
+        let fontSize = displayScale > 0 ? textPointSize / displayScale : textPointSize
+        let boxSize =
+            text.contains("\n")
+            ? Self.textBoxSize(
+                text: text,
+                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+                maxWidth: viewWidth / max(displayScale, 0.001)
+            )
+            : nil
         document.addObject(
             TextObject(
                 text: text,
                 origin: origin,
-                fontSize: Self.textFontSize(displayScale: displayScale),
+                boxSize: boxSize,
+                fontSize: fontSize,
                 style: currentStyle
             )
         )
         onDocumentChanged?()
         needsDisplay = true
+    }
+
+    /// Bounding box for a multi-line label, in image pixels. `TextObject` adds
+    /// 4 px padding on each side when it draws into `boxSize`.
+    static func textBoxSize(text: String, font: NSFont, maxWidth: CGFloat) -> CGSize {
+        let measured = (text as NSString).boundingRect(
+            with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return CGSize(width: ceil(measured.width) + 8, height: ceil(measured.height) + 8)
     }
 
     /// Drops the inline text, leaving the document untouched.
@@ -609,27 +634,6 @@ final class AnnotationCanvasView: NSView {
 
     /// Test seam: types into the inline field, as the field editor would.
     func setTextEditingValue(_ text: String) {
-        textEditor?.stringValue = text
-    }
-}
-
-extension AnnotationCanvasView: NSTextFieldDelegate {
-    func control(
-        _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
-    ) -> Bool {
-        switch commandSelector {
-        case #selector(NSResponder.insertNewline(_:)):
-            commitTextEditing()
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            cancelTextEditing()
-            return true
-        default:
-            return false
-        }
-    }
-
-    func controlTextDidEndEditing(_ obj: Notification) {
-        commitTextEditing()
+        textEditor?.string = text
     }
 }

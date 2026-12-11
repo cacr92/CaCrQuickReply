@@ -1,0 +1,60 @@
+import AppKit
+
+/// Inline annotation text entry shared by the capture overlay and the editor:
+/// Return commits, Shift+Return inserts a line break, Esc cancels. It grows
+/// vertically so multi-line labels stay visible while typing.
+@MainActor
+final class AnnotationInlineTextView: NSTextView {
+    var onCommit: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var minHeight: CGFloat = 0
+    var maxHeight: CGFloat = .greatestFiniteMagnitude
+
+    static func make(frame: CGRect, font: NSFont, textColor: NSColor) -> AnnotationInlineTextView {
+        let view = AnnotationInlineTextView(frame: frame)
+        view.isRichText = false
+        view.drawsBackground = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.font = font
+        view.textColor = textColor
+        view.insertionPointColor = textColor
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = NSSize(
+            width: frame.width, height: .greatestFiniteMagnitude)
+        view.minHeight = frame.height
+        view.maxHeight = frame.height
+        return view
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 76:  // Return / keypad Enter
+            if event.modifierFlags.contains(.shift) {
+                insertText("\n", replacementRange: selectedRange())
+            } else {
+                onCommit?()
+            }
+        case 53:  // Esc
+            onCancel?()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        resizeToFit()
+    }
+
+    private func resizeToFit() {
+        guard let layoutManager, let textContainer else { return }
+        layoutManager.ensureLayout(for: textContainer)
+        let used = layoutManager.usedRect(for: textContainer)
+        var frame = self.frame
+        frame.size.height = min(max(minHeight, ceil(used.height) + 2), maxHeight)
+        self.frame = frame
+    }
+}

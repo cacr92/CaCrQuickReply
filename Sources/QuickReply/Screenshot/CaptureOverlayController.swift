@@ -236,7 +236,7 @@ final class CaptureOverlayView: NSView {
     private var lastPaintedRect: CGRect = .zero
 
     /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
-    private var textEditor: NSTextField?
+    private var textEditor: AnnotationInlineTextView?
     private var textEditorViewOrigin: CGPoint = .zero
     private var isFinishingText = false
     /// The overlay normally sits at `.screenSaver` so it covers the menu bar and
@@ -246,7 +246,7 @@ final class CaptureOverlayView: NSView {
 
     var isEditingText: Bool { textEditor != nil }
     /// Test seam: the inline field, so tests can type and commit without events.
-    var textEditorField: NSTextField? { textEditor }
+    var textEditorField: AnnotationInlineTextView? { textEditor }
 
     init(
         screenFrame: CGRect,
@@ -848,19 +848,20 @@ final class CaptureOverlayView: NSView {
 
         // The annotation is stored in image pixels; the inline field lives in
         // view points, one `scale`-th of a pixel per point.
-        let fontSize = AnnotationCanvasView.textFontSize(displayScale: 1 / scale)
-        let font = NSFont.systemFont(ofSize: fontSize / scale, weight: .medium)
-        let height = ceil(font.ascender - font.descender + font.leading)
-        let width = max(40, min(240, bounds.maxX - point.x))
-        let field = NSTextField(frame: CGRect(x: point.x, y: point.y, width: width, height: height))
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.font = font
-        field.textColor = quickBarModel.style.color.nsColor
-            .withAlphaComponent(quickBarModel.style.opacity)
-        field.delegate = self
+        let font = NSFont.systemFont(ofSize: 28, weight: .medium)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let remainingHeight = max(lineHeight, bounds.maxY - point.y)
+        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
+        let width = max(60, min(320, bounds.maxX - point.x))
+        let field = AnnotationInlineTextView.make(
+            frame: CGRect(x: point.x, y: point.y, width: width, height: height),
+            font: font,
+            textColor: quickBarModel.style.color.nsColor
+                .withAlphaComponent(quickBarModel.style.opacity)
+        )
+        field.maxHeight = remainingHeight
+        field.onCommit = { [weak self] in self?.commitTextEditing() }
+        field.onCancel = { [weak self] in self?.cancelTextEditing() }
         field.setAccessibilityIdentifier("annotationTextEditor")
         addSubview(field)
 
@@ -873,8 +874,9 @@ final class CaptureOverlayView: NSView {
     func commitTextEditing() {
         guard !isFinishingText, let field = textEditor else { return }
         isFinishingText = true
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
         let origin = pixelPoint(textEditorViewOrigin)
+        let viewWidth = field.frame.width
         textEditor = nil
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
@@ -882,11 +884,21 @@ final class CaptureOverlayView: NSView {
         restoreWindowLevelAfterTextEditing()
 
         guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
+        let fontSize = AnnotationCanvasView.textFontSize(displayScale: 1 / scale)
+        let boxSize =
+            text.contains("\n")
+            ? AnnotationCanvasView.textBoxSize(
+                text: text,
+                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+                maxWidth: viewWidth * scale
+            )
+            : nil
         annotations.append(
             TextObject(
                 text: text,
                 origin: origin,
-                fontSize: AnnotationCanvasView.textFontSize(displayScale: 1 / scale),
+                boxSize: boxSize,
+                fontSize: fontSize,
                 style: quickBarModel.style
             )
         )
@@ -914,27 +926,6 @@ final class CaptureOverlayView: NSView {
 
     /// Test seam: types into the inline field, as the field editor would.
     func setTextEditingValue(_ text: String) {
-        textEditor?.stringValue = text
-    }
-}
-
-extension CaptureOverlayView: NSTextFieldDelegate {
-    func control(
-        _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
-    ) -> Bool {
-        switch commandSelector {
-        case #selector(NSResponder.insertNewline(_:)):
-            commitTextEditing()
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            cancelTextEditing()
-            return true
-        default:
-            return false
-        }
-    }
-
-    func controlTextDidEndEditing(_ obj: Notification) {
-        commitTextEditing()
+        textEditor?.string = text
     }
 }

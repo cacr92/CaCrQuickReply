@@ -382,10 +382,8 @@ struct ScreenshotTests {
         #expect(field.textColor == canvas.currentStyle.color.nsColor)
 
         canvas.setTextEditingValue("所见即所得")
-        // Return commits through the field's delegate, exactly as typing does.
-        let handled = canvas.control(
-            field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
-        #expect(handled)
+        // Return commits, exactly as typing does.
+        field.keyDown(with: keyEvent(nil, characters: "\r", keyCode: 36))
 
         #expect(!canvas.isEditingText)
         #expect(canvas.textEditorField == nil)
@@ -393,6 +391,31 @@ struct ScreenshotTests {
         #expect(text.text == "所见即所得")
         #expect(text.origin == CGPoint(x: 20, y: 30))
         #expect(text.fontSize == AnnotationCanvasView.textFontSize(displayScale: 1))
+    }
+
+    @Test func canvasCommitsMultilineTextWithABoundedBox() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        let field = try #require(canvas.textEditorField)
+
+        canvas.setTextEditingValue("第一行")
+        field.setSelectedRange(NSRange(location: (field.string as NSString).length, length: 0))
+        // Shift+Return inserts a line break and keeps editing.
+        field.keyDown(with: keyEvent(nil, characters: "\r", keyCode: 36, modifiers: [.shift]))
+        field.insertText("第二行", replacementRange: field.selectedRange())
+        #expect(canvas.isEditingText)
+        #expect(field.string.contains("\n"))
+
+        field.keyDown(with: keyEvent(nil, characters: "\r", keyCode: 36))
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(text.text == "第一行\n第二行")
+        let box = try #require(text.boxSize)
+        #expect(box.height > text.fontSize)
     }
 
     /// The click that finishes a label must not immediately start the next one.
@@ -423,9 +446,7 @@ struct ScreenshotTests {
         canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
         let field = try #require(canvas.textEditorField)
         canvas.setTextEditingValue("discard")
-        let handled = canvas.control(
-            field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
-        #expect(handled)
+        field.keyDown(with: keyEvent(nil, characters: "\u{1b}", keyCode: 53))
 
         #expect(!canvas.isEditingText)
         #expect(canvas.document.objects.isEmpty)
@@ -905,7 +926,7 @@ struct ScreenshotTests {
     }
 
     private func keyEvent(
-        _ window: NSWindow,
+        _ window: NSWindow?,
         characters: String,
         keyCode: UInt16,
         modifiers: NSEvent.ModifierFlags = []
@@ -915,7 +936,7 @@ struct ScreenshotTests {
             location: .zero,
             modifierFlags: modifiers,
             timestamp: 0,
-            windowNumber: window.windowNumber,
+            windowNumber: window?.windowNumber ?? 0,
             context: nil,
             characters: characters,
             charactersIgnoringModifiers: characters,

@@ -61,12 +61,23 @@ run_tests --enable-code-coverage
 
 BIN=".build/debug/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
 PROFILE=".build/debug/codecov/default.profdata"
+# Core and app tests are separate bundles sharing one profile; without the
+# extra objects the gate would silently ignore QuickReplyCore's coverage.
+COVERAGE_OBJECTS=()
+for bundle in .build/debug/*.xctest; do
+    name=$(basename "$bundle" .xctest)
+    executable="$bundle/Contents/MacOS/$name"
+    if [ "$executable" != "$BIN" ] && [ -x "$executable" ]; then
+        COVERAGE_OBJECTS+=(-object "$executable")
+    fi
+done
 if [ ! -x "$BIN" ] || [ ! -f "$PROFILE" ]; then
     echo "找不到覆盖率数据：$BIN / $PROFILE" >&2
     exit 1
 fi
 
-xcrun llvm-cov report "$BIN" -instr-profile="$PROFILE" \
+xcrun llvm-cov report "$BIN" ${COVERAGE_OBJECTS[@]+"${COVERAGE_OBJECTS[@]}"} \
+    -instr-profile="$PROFILE" \
     -ignore-filename-regex='(Tests|\.build)/' > .build/coverage.txt
 tail -1 .build/coverage.txt
 

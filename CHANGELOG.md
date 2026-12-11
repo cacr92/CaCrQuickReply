@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复覆盖率门槛只统计 `QuickReplyAppTests` 二进制、完全漏掉 `QuickReplyCoreTests` 的问题：`Scripts/check.sh --coverage` 生成的 `llvm-cov` 报告没有 `QuickReplyCore` 源码行，Core 模块即使测试覆盖很低也不会影响 65% 下限；现在遍历 `.build/debug/*.xctest`，把其他测试包以 `-object` 一并传给 `llvm-cov report`，报告包含两套测试贡献的覆盖率；已实际运行 `./Scripts/check.sh --coverage` 全量验证（94 + 398 条测试通过，行覆盖率 76.48% ≥ 65%，`TemplateEngine`、`PhraseStore` 等 Core 文件出现在报告中）。
 - 补上 Swift 包依赖的 Dependabot 更新：`.github/dependabot.yml` 此前只跟踪 `github-actions` 的 SHA 固定，`Package.swift` / `Package.resolved` 中的 KeyboardShortcuts、CoreXLSX、CombineSchedulers、Sparkle 只能靠人工发现新版本；新增 `swift` 生态的每周检查（目录 `/`），YAML 校验通过。
 - 修复发布工作流下载 Sparkle 工具包后不校验完整性、直接执行其中 `generate_appcast` 的问题：下载地址固定为 Sparkle 2.10.1 的 SPM zip，现在新增 `SPARKLE_TOOLS_SHA256`（从 GitHub Release 资产摘要核对，并本地下载实算确认），解压前用 `shasum -a 256 -c` 校验，校验失败即中止，避免被替换的工具包接触签名私钥与发布产物。
 - 收敛发布工作流的最小权限：`.github/workflows/release.yml` 原先在顶层给 `contents: write`，连只做版本比较、`gh release view` 读取的 `check` 任务也拿到写权限；现在顶层改为 `contents: read`，只有真正创建 release 并上传产物的 `release` 任务单独声明 `contents: write`，YAML 校验通过。

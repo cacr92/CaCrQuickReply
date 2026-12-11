@@ -1,13 +1,13 @@
 // swift-tools-version: 5.9
 // Root package stays in Swift 5 language mode; dependency manifests
-// (combine-schedulers 1.2.2, KeyboardShortcuts 2.4) require a Swift 6.4 toolchain.
+// (combine-schedulers 1.2.2, KeyboardShortcuts 3.1) require a Swift 6.4 toolchain.
 import PackageDescription
 
 let package = Package(
     name: "CaCrQuickReply",
     platforms: [.macOS("15.0")],
     dependencies: [
-        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.0.0"),
+        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.1.0"),
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
         // Already in the graph through CoreXLSX; used to bound zip expansion.
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21"),

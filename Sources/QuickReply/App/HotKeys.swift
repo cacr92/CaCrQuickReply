@@ -114,8 +114,12 @@ enum HotKeys {
     /// never overridden. Separate from the peek shortcut so each can be cleared.
     static func installScreenshotDefaultIfNeeded(
         defaults: UserDefaults = .standard,
-        getShortcut: () -> KeyboardShortcuts.Shortcut? = { KeyboardShortcuts.getShortcut(for: .screenshot) },
-        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { KeyboardShortcuts.setShortcut($0, for: .screenshot) }
+        getShortcut: () -> KeyboardShortcuts.Shortcut? = {
+            MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: .screenshot) }
+        },
+        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { shortcut in
+            MainActor.assumeIsolated { KeyboardShortcuts.setShortcut(shortcut, for: .screenshot) }
+        }
     ) {
         let flagKey = "didInstallDefaultScreenshotHotKey"
         guard !defaults.bool(forKey: flagKey) else { return }
@@ -129,8 +133,12 @@ enum HotKeys {
     /// Finder-conflicting default once. A user's custom shortcut is never overridden.
     static func installDefaultIfNeeded(
         defaults: UserDefaults = .standard,
-        getShortcut: () -> KeyboardShortcuts.Shortcut? = { KeyboardShortcuts.getShortcut(for: .togglePeek) },
-        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { KeyboardShortcuts.setShortcut($0, for: .togglePeek) }
+        getShortcut: () -> KeyboardShortcuts.Shortcut? = {
+            MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: .togglePeek) }
+        },
+        setShortcut: (KeyboardShortcuts.Shortcut?) -> Void = { shortcut in
+            MainActor.assumeIsolated { KeyboardShortcuts.setShortcut(shortcut, for: .togglePeek) }
+        }
     ) {
         let flagKey = "didInstallDefaultHotKey"
         if !defaults.bool(forKey: flagKey) {
@@ -156,8 +164,8 @@ enum HotKeys {
         for shortcut: KeyboardShortcuts.Shortcut,
         excluding name: KeyboardShortcuts.Name,
         phraseIDs: [UUID],
-        getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = {
-            KeyboardShortcuts.getShortcut(for: $0)
+        getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = { name in
+            MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: name) }
         }
     ) -> String? {
         if name.rawValue != KeyboardShortcuts.Name.togglePeek.rawValue,

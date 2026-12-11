@@ -793,6 +793,38 @@ final class QuickReplyUITests: XCTestCase {
             "settings should expose the screenshot shortcut recorder")
     }
 
+    /// A shortcut that is currently registered as a global hotkey must still
+    /// reach a focused recorder. Before KeyboardShortcuts 3.1 the Carbon hotkey
+    /// stayed registered while recording and swallowed the keystroke, so it
+    /// could never be re-recorded. Needs the runner's one-time Accessibility
+    /// grant to post the HID event.
+    func testShortcutRecorderCapturesACurrentlyRegisteredShortcut() throws {
+        try XCTSkipUnless(
+            CGPreflightPostEventAccess(),
+            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        openSettings()
+        let window = app.windows["\(appDisplayName) 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let recorder = window.descendants(matching: .any)["screenshotShortcutRecorder"]
+        XCTAssertTrue(recorder.waitForExistence(timeout: 3))
+        recorder.click()
+        // Let becomeFirstResponder pause the hotkeys before posting.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+        // The test build registers ⌃⌥⌘K for the peek hotkey (launch arguments).
+        // Recording it as the screenshot shortcut must trigger the conflict
+        // warning — proof the recorder received an event the hotkey would have
+        // consumed before 3.1.
+        postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+
+        XCTAssertTrue(
+            window.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3),
+            "recording a registered hotkey should reach the recorder and report the conflict")
+        XCTAssertFalse(
+            app.textFields["搜索短语"].exists,
+            "the peek hotkey must stay paused while a recorder is recording")
+    }
+
     /// The app theme picker must persist the chosen appearance.
     func testSettingsAppThemePersists() {
         openSettings()

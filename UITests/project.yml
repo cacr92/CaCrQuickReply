@@ -16,7 +16,7 @@ settings:
 packages:
   KeyboardShortcuts:
     url: https://github.com/sindresorhus/KeyboardShortcuts
-    exactVersion: 2.4.0
+    exactVersion: 3.1.0
   CombineSchedulers:
     url: https://github.com/pointfreeco/combine-schedulers
     exactVersion: 1.2.2

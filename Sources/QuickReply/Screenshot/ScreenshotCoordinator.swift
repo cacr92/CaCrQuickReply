@@ -125,10 +125,13 @@ final class ScreenshotCoordinator {
                 finished = true
                 continuation.resume(with: result)
             }
-            Task {
+            let operationTask = Task {
                 do { finish(.success(try await operation())) } catch { finish(.failure(error)) }
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                // The system API may ignore cancellation, but propagate it so
+                // cooperative work stops and retries do not stack up.
+                operationTask.cancel()
                 finish(.failure(ScreenshotError.timedOut))
             }
         }

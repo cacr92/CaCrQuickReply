@@ -26,6 +26,25 @@ struct ScreenshotTests {
         }
     }
 
+    @Test func captureTimeoutCancelsTheInFlightOperation() async {
+        let cancelled = LockedFlag()
+        do {
+            _ = try await ScreenshotCoordinator.captureWithTimeout(0.05) {
+                try await withTaskCancellationHandler {
+                    try await Task.sleep(for: .seconds(2))
+                    return TestSupport.makeRowIndexedImage(height: 1)
+                } onCancel: {
+                    cancelled.set()
+                }
+            }
+            Issue.record("expected the bounded wait to time out")
+        } catch {
+            #expect(error is ScreenshotError)
+        }
+        await Task.yield()
+        #expect(cancelled.value)
+    }
+
     // MARK: - Geometry
 
     @Test func imageRectFitsAndCentersWithoutUpscaling() {
@@ -802,5 +821,22 @@ struct ScreenshotTests {
             isARepeat: false,
             keyCode: keyCode
         )!
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+
+    func set() {
+        lock.lock()
+        stored = true
+        lock.unlock()
+    }
+
+    var value: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
     }
 }

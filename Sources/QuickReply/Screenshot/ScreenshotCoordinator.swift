@@ -122,13 +122,11 @@ final class ScreenshotCoordinator {
         operation: @escaping @Sendable () async throws -> CGImage
     ) async throws -> CGImage {
         try await withCheckedThrowingContinuation { continuation in
-            let lock = NSLock()
-            var finished = false
-            func finish(_ result: Result<CGImage, Error>) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
+            // The operation and the timeout race; the flag keeps resume single
+            // without capturing a shared mutable var in @Sendable closures.
+            let once = OneShotFlag()
+            let finish: @Sendable (Result<CGImage, Error>) -> Void = { result in
+                guard once.claim() else { return }
                 continuation.resume(with: result)
             }
             let operationTask = Task {
@@ -243,5 +241,19 @@ enum ModalAlertPresenter {
         let previousApp = frontmost()
         _ = run(alert)
         activate(previousApp)
+    }
+}
+
+/// Locked one-shot flag shared by the racing capture completion paths.
+private final class OneShotFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !claimed else { return false }
+        claimed = true
+        return true
     }
 }

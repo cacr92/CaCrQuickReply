@@ -553,6 +553,9 @@ final class AnnotationCanvasView: NSView {
     /// the user types directly on the image instead of into a modal dialog.
     func beginTextEditing(at point: CGPoint) {
         commitTextEditing()
+        // The inline field owns the edit now: keeping an older selection would
+        // let toolbar style changes restyle that object while the user types.
+        document.clearSelection()
         let rect = imageRect
         guard rect.width > 0, rect.height > 0 else { return }
 

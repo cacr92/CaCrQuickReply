@@ -61,6 +61,28 @@ struct AnnotationEditorTests {
         #expect(document.undoDepth == depth, "no selection means no annotation to restyle")
     }
 
+    @Test func inlineTextEditingClearsSelectionBeforeToolbarRestyling() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        let document = editor.canvas.document
+        let rectangle = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(rectangle)
+        #expect(document.selectedObject === rectangle)
+
+        editor.canvas.tool = .text
+        editor.canvas.beginTextEditing(at: CGPoint(x: 40, y: 40))
+        #expect(document.selectedObject == nil, "the pending text, not the old object, owns the edit")
+
+        editor.applyColor(.blue)
+        editor.applyLineWidth(9)
+        #expect(rectangle.style.color == .red)
+        #expect(rectangle.style.lineWidth == 3)
+        #expect(editor.canvas.currentStyle.color == .blue)
+        #expect(editor.canvas.currentStyle.lineWidth == 9)
+    }
+
     @Test func propertiesPopoverRestylesTheSelectionAndStaysUndoable() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

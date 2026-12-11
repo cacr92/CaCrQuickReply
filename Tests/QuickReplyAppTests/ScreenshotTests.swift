@@ -202,7 +202,9 @@ struct ScreenshotTests {
         pasteboard.setString("keep", forType: .string)
         let image = TestSupport.makeImage()
 
-        #expect(throws: ScreenshotError.encodingFailed) {
+        // The PNG encoded fine; only the clipboard write failed, so the error
+        // must not claim an encoding problem.
+        #expect(throws: ScreenshotError.clipboardWriteFailed) {
             try ScreenshotService.copyToPasteboard(
                 image,
                 pasteboard: pasteboard,
@@ -268,6 +270,7 @@ struct ScreenshotTests {
         #expect(ScreenCaptureError.permissionDenied.errorDescription == "未获得“屏幕录制”权限。")
         #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
         #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
+        #expect(ScreenshotError.clipboardWriteFailed.errorDescription?.contains("剪贴板") == true)
     }
 
     @Test func captureErrorsClassifyBySystemCodeNotPreflight() {

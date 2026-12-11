@@ -153,7 +153,7 @@ enum ScreenshotService {
             guard restore(backup, pasteboard) else {
                 throw ScreenshotError.clipboardRestoreFailed
             }
-            throw ScreenshotError.encodingFailed
+            throw ScreenshotError.clipboardWriteFailed
         }
     }
 
@@ -184,6 +184,7 @@ enum ScreenshotPermission {
 
 enum ScreenshotError: LocalizedError, Equatable {
     case encodingFailed
+    case clipboardWriteFailed
     case clipboardUnavailable
     case clipboardRestoreFailed
     case timedOut
@@ -191,6 +192,7 @@ enum ScreenshotError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .encodingFailed: return "无法编码截图。"
+        case .clipboardWriteFailed: return "截图未能写入剪贴板（原剪贴板内容已恢复），请重试。"
         case .clipboardRestoreFailed:
             return "截图未能写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
         case .clipboardUnavailable:

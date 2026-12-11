@@ -50,12 +50,13 @@ enum MainMenu {
     ) -> NSMenu {
         let menu = NSMenu()
 
-        let about = NSMenuItem(title: "关于 \(AppInfo.displayName)", action: showAbout, keyEquivalent: "")
+        let about = NSMenuItem(title: AppMenuCommand.about.title, action: showAbout, keyEquivalent: "")
         about.target = target
         menu.addItem(about)
 
         if let checkForUpdates {
-            let updates = NSMenuItem(title: "检查更新…", action: checkForUpdates, keyEquivalent: "")
+            let updates = NSMenuItem(
+                title: AppMenuCommand.checkForUpdates.title, action: checkForUpdates, keyEquivalent: "")
             updates.target = target
             menu.addItem(updates)
         }
@@ -69,12 +70,14 @@ enum MainMenu {
         menu.addItem(.separator())
 
         if let captureArea {
-            let capture = NSMenuItem(title: "截图…", action: captureArea, keyEquivalent: "")
+            let capture = NSMenuItem(
+                title: AppMenuCommand.captureArea.title, action: captureArea, keyEquivalent: "")
             capture.target = target
             menu.addItem(capture)
         }
         if let captureScrolling {
-            let scrolling = NSMenuItem(title: "长截图…", action: captureScrolling, keyEquivalent: "")
+            let scrolling = NSMenuItem(
+                title: AppMenuCommand.captureScrolling.title, action: captureScrolling, keyEquivalent: "")
             scrolling.target = target
             menu.addItem(scrolling)
         }
@@ -82,11 +85,11 @@ enum MainMenu {
             menu.addItem(.separator())
         }
 
-        let manager = NSMenuItem(title: "管理短语…", action: openManager, keyEquivalent: "")
+        let manager = NSMenuItem(title: AppMenuCommand.manage.title, action: openManager, keyEquivalent: "")
         manager.target = target
         menu.addItem(manager)
 
-        let settings = NSMenuItem(title: "设置…", action: openSettings, keyEquivalent: ",")
+        let settings = NSMenuItem(title: AppMenuCommand.settings.title, action: openSettings, keyEquivalent: ",")
         settings.target = target
         menu.addItem(settings)
 
@@ -102,7 +105,8 @@ enum MainMenu {
 
         menu.addItem(.separator())
         menu.addItem(
-            withTitle: "退出 \(AppInfo.displayName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: AppMenuCommand.quit.title, action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
         return menu
     }
 

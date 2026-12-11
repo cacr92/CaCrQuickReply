@@ -53,6 +53,10 @@ final class StatusBarController: NSObject {
         return item
     }
 
+    private func menuItem(_ command: AppMenuCommand, _ action: Selector) -> NSMenuItem {
+        menuItem(command.title, action, symbol: command.symbol)
+    }
+
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
         let showTitle = triggerDescription()
@@ -80,20 +84,19 @@ final class StatusBarController: NSObject {
             menu.addItem(quickItem)
         }
         menu.addItem(.separator())
-        menu.addItem(menuItem("截图…", #selector(captureAreaClicked), symbol: "camera.viewfinder"))
-        menu.addItem(menuItem("长截图…", #selector(captureScrollingClicked), symbol: "arrow.down.to.line"))
+        menu.addItem(menuItem(.captureArea, #selector(captureAreaClicked)))
+        menu.addItem(menuItem(.captureScrolling, #selector(captureScrollingClicked)))
         menu.addItem(.separator())
-        menu.addItem(menuItem("管理短语…", #selector(manageClicked), symbol: "list.bullet.rectangle"))
-        menu.addItem(menuItem("设置…", #selector(settingsClicked), symbol: "gearshape"))
+        menu.addItem(menuItem(.manage, #selector(manageClicked)))
+        menu.addItem(menuItem(.settings, #selector(settingsClicked)))
         menu.addItem(.separator())
         menu.addItem(menuItem("打开数据文件夹", #selector(openDataFolderClicked), symbol: "folder"))
-        menu.addItem(menuItem("关于 \(AppInfo.displayName)", #selector(aboutClicked), symbol: "info.circle"))
+        menu.addItem(menuItem(.about, #selector(aboutClicked)))
         if onCheckForUpdates != nil {
-            menu.addItem(
-                menuItem("检查更新…", #selector(checkForUpdatesClicked), symbol: "arrow.triangle.2.circlepath"))
+            menu.addItem(menuItem(.checkForUpdates, #selector(checkForUpdatesClicked)))
         }
         menu.addItem(.separator())
-        menu.addItem(menuItem("退出 \(AppInfo.displayName)", #selector(quitClicked), symbol: "power"))
+        menu.addItem(menuItem(.quit, #selector(quitClicked)))
         return menu
     }
 

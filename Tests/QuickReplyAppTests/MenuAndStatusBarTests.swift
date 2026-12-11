@@ -8,6 +8,13 @@ import Testing
 
 @MainActor
 struct MenuAndStatusBarTests {
+    /// Both the main menu and the status menu read these labels, so a missing
+    /// or duplicated title would silently rename one surface.
+    @Test func appMenuCommandsHaveUniqueTitlesAndIcons() {
+        #expect(AppMenuCommand.allCases.allSatisfy { !$0.title.isEmpty && !$0.symbol.isEmpty })
+        #expect(Set(AppMenuCommand.allCases.map(\.title)).count == AppMenuCommand.allCases.count)
+    }
+
     @Test func mainMenuContainsStandardCommands() {
         _ = NSApplication.shared
         let previousMainMenu = NSApp.mainMenu

@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 收敛主菜单与状态栏菜单重复的命令文案：截图、长截图、管理短语、设置、关于、检查更新与退出在两个菜单里分别硬编码标题，状态栏还各自配上符号名，改文案或图标要记得改两处，漏改会让同一个命令在两处显示不同名称；现在新增 `AppMenuCommand` 统一提供 `title` 与 `symbol`，`MainMenu` 与 `StatusBarController` 都从它取值（主菜单仍不显示图标，视觉不变），新增标题唯一且符号非空的单元测试，全量 95 + 413 条测试通过。
 - 提取搜索浮层与管理页重复的空状态图标：`PeekView` 与管理页编辑区各自内联了一份完全相同的 24pt 符号、56pt 渐变圆角底与描边叠加，改配色或圆角需要同步两处；现在新增共享 `EmptyStateIcon`，两处只传符号名，视觉不变；新增离屏渲染测试，全量 95 + 412 条测试通过。
 - 收敛辅助功能权限的判定、请求与设置入口：`PasteService`、`SettingsView`、`OnboardingView` 各自复制 `CGPreflightPostEventAccess` + `CGRequestPostEventAccess` + `UITestMode` 守卫，三处设置页 URL 也分别硬编码；只要有一处漏掉 UI 测试守卫就会在无人值守跑测时弹出 TCC 对话框，漏掉 request 返回值则会在已授权时误报未授权。现在 `AccessibilityPermission` 新增 `hasAccess(environment:)`、`requestIfNeeded(environment:)`、`settingsURL` 与 `openSettings()`，三个调用方统一复用；设置页与引导页的初始状态也改走同一入口，UI 测试下固定授权状态对设置页同样生效；新增设置 URL 与 UI 测试静默请求的单元测试，全量 95 + 411 条测试通过。
 - 收敛“未分组”与手动排序的重复实现：`PeekViewModel`、`ManagerViewModel`、`ManagerView` 各自用 `($0.group ?? "").trimmingCharacters(...).isEmpty` 判断未分组，`PhraseStore`、`PeekViewModel`、`Coordinator` 又各自复制同一段 `sortOrder`/`createdAt` 比较器；其中 `PeekView`、`ManagerView` 直接用 `(group ?? "").isEmpty`，只含空白的分组会被当成有分组显示空白胶囊，编辑器的分组勾选也会漏判。现在 `PhraseStore` 新增 `isUngrouped(_:)`、`isOrderedBefore(_:_:)` 与 `manualOrdered(_:)`，`sortedPhrases()`、`groups`、搜索浮层与管理页的未分组筛选、状态栏分组菜单、两处视图标签统一改用这些入口；新增未分组判定与排序稳定性的单元测试，全量 95 + 409 条测试通过。

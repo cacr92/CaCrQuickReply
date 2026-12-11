@@ -54,12 +54,9 @@ public enum ExcelImporter {
         } catch {
             throw ExcelImportError.unreadable
         }
-        var expanded: UInt64 = 0
-        for entry in archive {
-            expanded += entry.uncompressedSize
-            guard expanded <= UInt64(maxUncompressedSize) else {
-                throw ExcelImportError.tooLarge
-            }
+        guard expandedSizeWithinLimit(archive.map(\.uncompressedSize), limit: maxUncompressedSize)
+        else {
+            throw ExcelImportError.tooLarge
         }
 
         let file: XLSXFile
@@ -87,6 +84,19 @@ public enum ExcelImporter {
             }
         }
         throw foundSheet ? ExcelImportError.empty : ExcelImportError.unreadable
+    }
+
+    /// A ZIP64 header can declare sizes whose sum wraps; check for overflow
+    /// before adding and reject negative limits instead of trapping in UInt64.
+    static func expandedSizeWithinLimit(_ sizes: [UInt64], limit: Int) -> Bool {
+        let maxSize = UInt64(clamping: limit)
+        var expanded: UInt64 = 0
+        for size in sizes {
+            let (sum, overflow) = expanded.addingReportingOverflow(size)
+            guard !overflow, sum <= maxSize else { return false }
+            expanded = sum
+        }
+        return true
     }
 
     private static func parse(worksheet: Worksheet, sharedStrings: SharedStrings?) -> ExcelImportResult? {

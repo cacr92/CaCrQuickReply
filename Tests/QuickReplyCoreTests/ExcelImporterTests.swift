@@ -1,7 +1,8 @@
 import Foundation
-import QuickReplyCore
 import Testing
 import ZIPFoundation
+
+@testable import QuickReplyCore
 
 struct ExcelImporterTests {
     private func fixture(_ name: String) throws -> Data {
@@ -67,6 +68,18 @@ struct ExcelImporterTests {
         #expect(throws: ExcelImportError.tooLarge) {
             try ExcelImporter.parse(data: data, maxUncompressedSize: 50)
         }
+    }
+
+    @Test func declaredSizeSumCannotWrapPastTheLimit() {
+        #expect(!ExcelImporter.expandedSizeWithinLimit([UInt64.max, 1], limit: 1024))
+        #expect(!ExcelImporter.expandedSizeWithinLimit([UInt64.max], limit: Int.max))
+        #expect(ExcelImporter.expandedSizeWithinLimit([512, 512], limit: 1024))
+        #expect(!ExcelImporter.expandedSizeWithinLimit([512, 513], limit: 1024))
+    }
+
+    @Test func negativeExpandedLimitIsRejectedWithoutTrapping() {
+        #expect(!ExcelImporter.expandedSizeWithinLimit([1], limit: -1))
+        #expect(ExcelImporter.expandedSizeWithinLimit([], limit: -1))
     }
 
     @Test func rejectsWorkbookWithoutPhrases() throws {

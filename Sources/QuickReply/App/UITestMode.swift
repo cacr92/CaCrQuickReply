@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// UI tests launch with an isolated support dir. Anything that would block an
@@ -26,5 +27,41 @@ enum UITestMode {
         case "denied": return false
         default: return nil
         }
+    }
+
+    /// Scrolling capture normally needs ScreenCaptureKit and real scrolling, so
+    /// UI-test mode feeds a still synthetic frame instead; `fail` exercises the
+    /// HUD's error path. Returns nil outside UI-test mode.
+    static func scrollCaptureFrameProvider(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> (@Sendable () async -> CGImage?)? {
+        guard isActive(environment: environment) else { return nil }
+        if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "fail" {
+            return { nil }
+        }
+        let frame = syntheticScrollFrame(width: 320, height: 240)
+        return { frame }
+    }
+
+    private static func syntheticScrollFrame(width: Int, height: Int) -> CGImage? {
+        guard
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
+        context.setFillColor(CGColor(red: 0.95, green: 0.97, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: 0.2, green: 0.45, blue: 0.8, alpha: 1))
+        for row in stride(from: 16, to: height - 8, by: 24) {
+            context.fill(CGRect(x: 16, y: row, width: width - 32, height: 8))
+        }
+        return context.makeImage()
     }
 }

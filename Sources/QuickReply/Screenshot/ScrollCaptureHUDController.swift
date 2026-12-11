@@ -26,6 +26,10 @@ final class ScrollCaptureHUDController {
             maxHeight: 30_000
         )
         let controller = ScrollCaptureController(config: config)
+        // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).
+        if let provider = UITestMode.scrollCaptureFrameProvider() {
+            controller.captureFrameOverride = provider
+        }
         scrollController = controller
         buildPanel(selection: selection)
 
@@ -100,6 +104,7 @@ final class ScrollCaptureHUDController {
         let progress = NSTextField(labelWithString: "已截取 0 px · 1 帧")
         progress.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         progress.textColor = .secondaryLabelColor
+        progress.setAccessibilityIdentifier("scrollCaptureProgress")
         progressLabel = progress
         content.addArrangedSubview(progress)
 

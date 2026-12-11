@@ -57,7 +57,7 @@ struct ScreenshotTests {
                     60,
                     scheduleTimeout: { _, action in timeout.store(action) },
                     operation: {
-                        try await withTaskCancellationHandler {
+                        await withTaskCancellationHandler {
                             for await _ in frames {}
                             return TestSupport.makeRowIndexedImage(height: 1)
                         } onCancel: {

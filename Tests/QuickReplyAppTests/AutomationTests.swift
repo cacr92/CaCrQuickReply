@@ -33,6 +33,21 @@ struct AutomationTests {
         #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_UITEST_ACCESSIBILITY": "granted"]) == nil)
     }
 
+    @Test func uiTestModeFeedsSyntheticScrollFrames() async {
+        let environment = ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]
+        let provider = UITestMode.scrollCaptureFrameProvider(environment: environment)
+        let frame = await provider?()
+        #expect(frame?.width == 320)
+        #expect(frame?.height == 240)
+        #expect(UITestMode.scrollCaptureFrameProvider(environment: [:]) == nil)
+
+        let failing = UITestMode.scrollCaptureFrameProvider(
+            environment: [
+                "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_SCROLL_CAPTURE": "fail",
+            ])
+        #expect(await failing?() == nil)
+    }
+
     @Test func parsesFillURL() {
         let id = UUID()
         let url = URL(string: "quickreply://fill?id=\(id.uuidString)")!

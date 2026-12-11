@@ -469,14 +469,28 @@ final class QuickReplyUITests: XCTestCase {
 
     /// XCUITest occasionally delivers the click twice (open then close) or the
     /// inactive agent loses key right after opening; retry before failing.
-    /// Relaunches the app with the Accessibility grant pinned, so both the
-    /// guide and the granted fill path are deterministic on every machine.
-    private func relaunch(accessibility: String) {
+    /// Relaunches the app with pinned test-mode behavior, so both permission
+    /// branches and the scrolling HUD run deterministically on every machine.
+    private func relaunch(
+        accessibility: String = "denied",
+        additionalEnvironment: [String: String] = [:]
+    ) {
         app.terminate()
         app.launchEnvironment["QUICKREPLY_UITEST_ACCESSIBILITY"] = accessibility
+        for (key, value) in additionalEnvironment {
+            app.launchEnvironment[key] = value
+        }
         app.launch()
         XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+    }
+
+    /// Opens the overlay from the status menu's scrolling-capture entry.
+    private func openScrollingCaptureOverlay() -> XCUIElement {
+        statusMenuItem("captureScrollingClicked", name: "scrolling screenshot").click()
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 10), "scrolling capture overlay should open")
+        return overlay
     }
 
     private func openPeek() {
@@ -658,6 +672,64 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5), "editor toolbar should offer close")
         close.click()
         XCTAssertFalse(window.waitForExistence(timeout: 3), "close must dismiss the editor")
+    }
+
+    /// The scrolling HUD must work end to end in UI-test mode: the injected
+    /// still frame keeps ScreenCaptureKit and TCC out of the run, and 完成 must
+    /// hand the merged image to the annotation editor.
+    func testScrollCaptureDoneOpensEditor() {
+        let overlay = openScrollingCaptureOverlay()
+        dragSelection(in: overlay)
+        // Double-click inside the selection confirms it without key events.
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
+
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "scrolling capture should show its HUD")
+        let progress = app.staticTexts["scrollCaptureProgress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5), "the HUD should expose its progress")
+        let firstFrame = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "240 px", "240 px"),
+            object: progress
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [firstFrame], timeout: 10), .completed,
+            "the HUD should report the first captured frame")
+        done.click()
+
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10), "完成 should open the editor with the merged image")
+        editor.buttons["关闭"].click()
+        XCTAssertFalse(editor.waitForExistence(timeout: 3))
+    }
+
+    /// Cancelling must close the HUD and never open the editor.
+    func testScrollCaptureCancelDismissesHUDWithoutEditor() {
+        let overlay = openScrollingCaptureOverlay()
+        dragSelection(in: overlay)
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
+
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "scrolling capture should show its HUD")
+        cancel.click()
+        XCTAssertFalse(cancel.waitForExistence(timeout: 3), "cancel should close the HUD")
+        XCTAssertFalse(
+            app.windows["\(appDisplayName) · 截图标注"].exists,
+            "cancel must not open the editor")
+    }
+
+    /// A capture that yields no frame must explain the failure instead of
+    /// leaving the HUD spinning; `fail` pins that branch in UI-test mode.
+    func testScrollCaptureFailureShowsAlert() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCROLL_CAPTURE": "fail"])
+        let overlay = openScrollingCaptureOverlay()
+        dragSelection(in: overlay)
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
+
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "a failed scrolling capture should explain itself")
+        XCTAssertTrue(alert.staticTexts["长截图失败"].exists)
+        alert.buttons["好"].click()
+        XCTAssertFalse(alert.waitForExistence(timeout: 3))
     }
 
     /// A capture started by the global hotkey runs while the app is in the

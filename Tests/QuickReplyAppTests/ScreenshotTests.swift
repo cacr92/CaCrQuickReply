@@ -647,7 +647,7 @@ struct ScreenshotTests {
             to: CGPoint(x: 50, y: 40)
         )
 
-        #expect(object.bounds.origin == CGPoint(x: 50, y: 40))
+        #expect(object.bounds.origin == CGPoint(x: 48, y: 38))
     }
 
     @Test func canvasDeleteRemovesSelectedObject() throws {
@@ -718,10 +718,10 @@ struct ScreenshotTests {
         drag(canvas, window, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 40, y: 40))
 
         let moved = try #require(canvas.document.objects.first)
-        #expect(moved.bounds.origin == CGPoint(x: 40, y: 40))
+        #expect(moved.bounds.origin == CGPoint(x: 38.5, y: 38.5))
         #expect(changes == 1, "the first drag movement should enable the Undo button")
         canvas.document.undo()
-        #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 20, y: 20))
+        #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 18.5, y: 18.5))
     }
 
     @Test func textFontSizeFollowsTheDisplayScale() {

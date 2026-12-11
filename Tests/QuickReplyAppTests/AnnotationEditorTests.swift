@@ -83,6 +83,37 @@ struct AnnotationEditorTests {
         #expect(editor.canvas.currentStyle.lineWidth == 9)
     }
 
+    @Test func editorStartsWithAndPersistsTheSavedStyle() {
+        _ = NSApplication.shared
+        var saved: StrokeStyle?
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(),
+            style: StrokeStyle(color: .blue, lineWidth: 8),
+            onStyleChange: { saved = $0 }
+        )
+        defer { editor.close() }
+
+        #expect(editor.canvas.currentStyle.color == .blue)
+        #expect(editor.canvas.currentStyle.lineWidth == 8)
+        #expect(editor.lineWidthSlider?.doubleValue == 8)
+
+        editor.applyColor(.green)
+        editor.applyLineWidth(6)
+        #expect(saved?.color == .green)
+        #expect(saved?.lineWidth == 6)
+    }
+
+    @Test func quickBarPersistsColorChanges() {
+        let model = CaptureQuickBarModel()
+        var saved: StrokeStyle?
+        model.style = StrokeStyle(color: .red, lineWidth: 3)
+        model.onStyleChanged = { saved = $0 }
+
+        model.selectColor(.purple)
+        #expect(model.style.color == .purple)
+        #expect(saved?.color == .purple)
+    }
+
     @Test func propertiesPopoverRestylesTheSelectionAndStaysUndoable() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

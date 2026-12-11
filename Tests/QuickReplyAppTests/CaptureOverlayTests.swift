@@ -299,6 +299,17 @@ struct CaptureOverlayTests {
         #expect(model.activeTool == .arrow)
     }
 
+    @Test func overlayQuickBarStartsWithSavedStyle() {
+        let view = CaptureOverlayView(
+            screenFrame: CGRect(x: 0, y: 0, width: 1200, height: 900),
+            scale: 2,
+            style: StrokeStyle(color: .green, lineWidth: 7),
+            regionProvider: RegionProviderStub(result: .noElement)
+        )
+        #expect(view.quickBarModel.style.color == .green)
+        #expect(view.quickBarModel.style.lineWidth == 7)
+    }
+
     @Test func quickBarBuildsTheObjectEachToolDraws() {
         let model = CaptureQuickBarModel()
         let start = CGPoint(x: 20, y: 30)

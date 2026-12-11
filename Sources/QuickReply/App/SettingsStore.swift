@@ -35,6 +35,9 @@ final class SettingsStore: ObservableObject {
     /// User-defined order of the peek panel's filter chips; empty means the
     /// default order (groups first, then the built-in filters).
     @Published var peekFilterOrder: [String] { didSet { persist() } }
+    /// Last annotation color/width; new captures start with the user's choice.
+    @Published var annotationColor: AnnotationColor { didSet { persist() } }
+    @Published var annotationLineWidth: Double { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -56,6 +59,20 @@ final class SettingsStore: ObservableObject {
             defaults.string(forKey: "appTheme").flatMap(AppTheme.init(rawValue:)) ?? .system
         allowURLFill = defaults.bool(forKey: "allowURLFill")
         peekFilterOrder = defaults.stringArray(forKey: "peekFilterOrder") ?? []
+        annotationColor =
+            defaults.string(forKey: "annotationColor").flatMap(AnnotationColor.init(rawValue:))
+            ?? .red
+        let storedLineWidth = defaults.object(forKey: "annotationLineWidth") as? Double ?? 3
+        annotationLineWidth = min(max(storedLineWidth, 1), 12)
+    }
+
+    var annotationStyle: StrokeStyle {
+        StrokeStyle(color: annotationColor, lineWidth: CGFloat(annotationLineWidth))
+    }
+
+    func updateAnnotationStyle(_ style: StrokeStyle) {
+        annotationColor = style.color
+        annotationLineWidth = min(max(Double(style.lineWidth), 1), 12)
     }
 
     private func persist() {
@@ -69,5 +86,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(appTheme.rawValue, forKey: "appTheme")
         defaults.set(allowURLFill, forKey: "allowURLFill")
         defaults.set(peekFilterOrder, forKey: "peekFilterOrder")
+        defaults.set(annotationColor.rawValue, forKey: "annotationColor")
+        defaults.set(annotationLineWidth, forKey: "annotationLineWidth")
     }
 }

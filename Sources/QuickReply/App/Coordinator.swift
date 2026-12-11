@@ -13,7 +13,7 @@ final class Coordinator: NSObject {
 
     private let statusBar = StatusBarController()
     private let paste: PasteService
-    private let screenshot = ScreenshotCoordinator()
+    private let screenshot: ScreenshotCoordinator
     let peekVM: PeekViewModel
     let managerVM: ManagerViewModel
     let panel: PanelController
@@ -58,6 +58,7 @@ final class Coordinator: NSObject {
         self.settings = settings
         self.history = history
         self.paste = paste
+        screenshot = ScreenshotCoordinator(settings: settings)
         let peekViewModel = PeekViewModel(store: store, history: history, settings: settings)
         peekVM = peekViewModel
         managerVM = ManagerViewModel(store: store, settings: settings)

@@ -55,6 +55,13 @@ final class CaptureOverlayController {
     private var views: [CaptureOverlayView] = []
     private var completion: ((CaptureOverlayResult?) -> Void)?
     private var finished = false
+    private let style: StrokeStyle
+    private let onStyleChanged: ((StrokeStyle) -> Void)?
+
+    init(style: StrokeStyle = StrokeStyle(), onStyleChanged: ((StrokeStyle) -> Void)? = nil) {
+        self.style = style
+        self.onStyleChanged = onStyleChanged
+    }
 
     func start(
         purpose: CaptureOverlayPurpose = .screenshot,
@@ -68,8 +75,15 @@ final class CaptureOverlayController {
             guard let displayID = screen.displayID else { continue }
             let window = CaptureOverlayWindow(screen: screen)
             window.setAccessibilityIdentifier("captureOverlay")
-            let view = CaptureOverlayView(screenFrame: screen.frame, scale: screen.backingScaleFactor)
+            let view = CaptureOverlayView(
+                screenFrame: screen.frame,
+                scale: screen.backingScaleFactor,
+                style: style
+            )
             view.purpose = purpose
+            view.onStyleChanged = { [weak self] style in
+                self?.onStyleChanged?(style)
+            }
 
             func selection(_ rect: CGRect) -> ScreenshotSelection {
                 ScreenshotSelection(
@@ -200,6 +214,7 @@ final class CaptureOverlayView: NSView {
     var purpose: CaptureOverlayPurpose = .screenshot
 
     var isQuickBarVisible: Bool { !quickBar.isHidden }
+    var onStyleChanged: ((StrokeStyle) -> Void)?
 
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
@@ -269,12 +284,17 @@ final class CaptureOverlayView: NSView {
     init(
         screenFrame: CGRect,
         scale: CGFloat,
+        style: StrokeStyle = StrokeStyle(),
         regionProvider: any WindowRegionProviding = AccessibilityWindowRegionProvider()
     ) {
         self.screenFrame = screenFrame
         self.scale = scale
         self.regionProvider = regionProvider
         super.init(frame: NSRect(origin: .zero, size: screenFrame.size))
+        quickBarModel.style = style
+        quickBarModel.onStyleChanged = { [weak self] style in
+            self?.onStyleChanged?(style)
+        }
         setAccessibilityIdentifier("captureOverlay")
         addSubview(quickBar)
         quickBar.isHidden = true

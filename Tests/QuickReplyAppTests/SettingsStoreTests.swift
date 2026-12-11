@@ -17,6 +17,8 @@ struct SettingsStoreTests {
         #expect(store.appTheme == .system)
         #expect(store.allowURLFill == false)
         #expect(store.peekFilterOrder == [])
+        #expect(store.annotationColor == .red)
+        #expect(store.annotationLineWidth == 3)
     }
 
     @Test func restoreDelayIsClampedToTheSliderRange() {
@@ -49,6 +51,8 @@ struct SettingsStoreTests {
         store.appTheme = .dark
         store.allowURLFill = true
         store.peekFilterOrder = ["clipboard", "all", "group:工作"]
+        store.annotationColor = .blue
+        store.annotationLineWidth = 7
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
@@ -61,6 +65,8 @@ struct SettingsStoreTests {
         #expect(reloaded.appTheme == .dark)
         #expect(reloaded.allowURLFill == true)
         #expect(reloaded.peekFilterOrder == ["clipboard", "all", "group:工作"])
+        #expect(reloaded.annotationColor == .blue)
+        #expect(reloaded.annotationLineWidth == 7)
     }
 
     @Test func invalidStoredValuesFallBackToDefaults() {
@@ -70,10 +76,14 @@ struct SettingsStoreTests {
         defaults.set("nonsense", forKey: "hotKeyTrigger")
         defaults.set("nonsense", forKey: "doubleTapModifier")
         defaults.set("nonsense", forKey: "appTheme")
+        defaults.set("not-a-color", forKey: "annotationColor")
+        defaults.set(99.0, forKey: "annotationLineWidth")
 
         let store = SettingsStore(defaults: defaults)
         #expect(store.hotKeyTrigger == .shortcut)
         #expect(store.doubleTapModifier == .control)
         #expect(store.appTheme == .system)
+        #expect(store.annotationColor == .red)
+        #expect(store.annotationLineWidth == 12)
     }
 }

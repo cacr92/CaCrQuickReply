@@ -298,7 +298,7 @@ final class CaptureQuickBarView: NSView {
         guard let raw = sender.identifier?.rawValue,
             let color = AnnotationColor(rawValue: String(raw.dropFirst("color:".count)))
         else { return }
-        model.style.color = color
+        model.selectColor(color)
         refresh()
     }
 }

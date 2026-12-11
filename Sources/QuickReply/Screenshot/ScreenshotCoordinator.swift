@@ -13,6 +13,11 @@ final class ScreenshotCoordinator {
     private var editor: AnnotationEditorController?
     private var hud: ScrollCaptureHUDController?
     private var isCapturing = false
+    private let settings: SettingsStore
+
+    init(settings: SettingsStore = SettingsStore()) {
+        self.settings = settings
+    }
 
     /// Test seams: replace the capture and timeout to exercise the bounded wait.
     var captureImage: @Sendable (ScreenshotSelection) async throws -> CGImage = {
@@ -86,7 +91,9 @@ final class ScreenshotCoordinator {
         purpose: CaptureOverlayPurpose = .screenshot,
         completion: @escaping (CaptureOverlayResult?) -> Void
     ) {
-        let overlay = CaptureOverlayController()
+        let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
+            self?.settings.updateAnnotationStyle(style)
+        }
         self.overlay = overlay
         overlay.start(purpose: purpose) { [weak self] result in
             self?.overlay = nil
@@ -177,7 +184,13 @@ final class ScreenshotCoordinator {
     }
 
     private func showEditor(image: CGImage) {
-        let editor = AnnotationEditorController(image: image)
+        let editor = AnnotationEditorController(
+            image: image,
+            style: settings.annotationStyle,
+            onStyleChange: { [weak self] style in
+                self?.settings.updateAnnotationStyle(style)
+            }
+        )
         self.editor = editor
         editor.onClose = { [weak self] in self?.editor = nil }
         editor.show()

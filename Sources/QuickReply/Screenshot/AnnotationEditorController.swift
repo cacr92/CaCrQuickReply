@@ -63,6 +63,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     let window: NSWindow
     let canvas: AnnotationCanvasView
     var onClose: (() -> Void)?
+    /// Persists the user's last color/width for the next capture.
+    var onStyleChange: ((StrokeStyle) -> Void)?
     /// Seams for the clipboard failure path; tests replace them to avoid a
     /// modal alert while still asserting the editor stays open.
     var copyAction: (Data) -> Result<Void, Error> = { data in
@@ -117,8 +119,13 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         return popover
     }()
 
-    init(image: CGImage) {
-        canvas = AnnotationCanvasView(sourceImage: image)
+    init(
+        image: CGImage,
+        style: StrokeStyle = StrokeStyle(),
+        onStyleChange: ((StrokeStyle) -> Void)? = nil
+    ) {
+        canvas = AnnotationCanvasView(sourceImage: image, style: style)
+        self.onStyleChange = onStyleChange
 
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         let pointSize = NSSize(
@@ -335,7 +342,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         self.colorWell = colorWell
 
         let lineWidth = NSSlider(
-            value: 3,
+            value: canvas.currentStyle.lineWidth,
             minValue: 1,
             maxValue: 12,
             target: self,
@@ -551,6 +558,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func applyColor(_ color: AnnotationColor) {
         canvas.currentStyle.color = color
         canvas.document.updateSelectedStyle { $0.color = color }
+        onStyleChange?(canvas.currentStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
@@ -558,6 +566,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func applyLineWidth(_ width: CGFloat) {
         canvas.currentStyle.lineWidth = width
         canvas.document.updateSelectedStyle { $0.lineWidth = width }
+        onStyleChange?(canvas.currentStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
     }

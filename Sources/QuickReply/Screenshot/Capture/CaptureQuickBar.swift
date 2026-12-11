@@ -69,6 +69,8 @@ final class CaptureQuickBarModel {
 
     private(set) var activeTool: Tool?
     var style = StrokeStyle(color: .red, lineWidth: 3)
+    /// Persists the last chosen color so the next capture starts with it.
+    var onStyleChanged: ((StrokeStyle) -> Void)?
     /// Mirrors of the document's history availability, pushed by the owner.
     var canUndo = false
     var canRedo = false
@@ -79,6 +81,12 @@ final class CaptureQuickBarModel {
         guard tool.isDrawingTool else { return nil }
         activeTool = activeTool == tool ? nil : tool
         return activeTool?.annotationTool
+    }
+
+    func selectColor(_ color: AnnotationColor) {
+        guard style.color != color else { return }
+        style.color = color
+        onStyleChanged?(style)
     }
 
     /// Builds the object a drag inside the selection produces.

@@ -38,7 +38,7 @@ final class AnnotationCanvasView: NSView {
             window?.invalidateCursorRects(for: self)
         }
     }
-    var currentStyle = StrokeStyle(color: .red, lineWidth: 3)
+    var currentStyle: StrokeStyle
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     /// Fires after any document mutation so the toolbar can refresh undo state.
@@ -80,8 +80,9 @@ final class AnnotationCanvasView: NSView {
         imageSize.width > 0 ? imageRect.width / imageSize.width : 1
     }
 
-    init(sourceImage: CGImage) {
+    init(sourceImage: CGImage, style: StrokeStyle = StrokeStyle()) {
         self.sourceImage = sourceImage
+        currentStyle = style
         document = AnnotationDocument(
             imageSize: CGSize(width: sourceImage.width, height: sourceImage.height)
         )

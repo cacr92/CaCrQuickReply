@@ -156,6 +156,21 @@ struct ManagerViewModelTests {
         #expect(restoredStore.phrases.first?.imageData?.count == 16 * 1024 * 1024)
     }
 
+    /// The "新增分组…" prompt writes the typed name through `groupBinding`; this
+    /// covers creation, which XCUITest cannot type (IME consent dialog).
+    @Test func newGroupPromptNameBecomesARealGroup() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        let id = try #require(viewModel.editing?.id)
+        viewModel.editing?.content = "内容"
+
+        viewModel.groupBinding.wrappedValue = "售后"
+
+        #expect(viewModel.editing?.group == "售后")
+        #expect(store.phrase(id: id)?.group == "售后")
+        #expect(store.groups == ["售后"])
+    }
+
     @Test func newPhraseInheritsGroupAndEnterSetting() throws {
         let store = try TestSupport.makeStore()
         let settings = TestSupport.makeSettings()

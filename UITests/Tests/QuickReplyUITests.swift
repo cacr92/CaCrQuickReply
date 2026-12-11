@@ -49,7 +49,7 @@ final class QuickReplyUITests: XCTestCase {
         try? FileManager.default.removeItem(atPath: supportDir.path)
     }
 
-    func testStatusItemOpensPanelAndEscapeClosesIt() {
+    func testStatusItemTogglesPanelClosed() {
         openPeek()
 
         let search = app.textFields["搜索短语"]
@@ -59,6 +59,30 @@ final class QuickReplyUITests: XCTestCase {
         // consent dialog for the machine's input source.
         statusItem().click()
         XCTAssertFalse(search.waitForExistence(timeout: 2), "clicking the status item again should close the panel")
+    }
+
+    /// Unit tests inspect the NSMenu tree; this drives the real menu bar that
+    /// appears once the app has a window (the app is LSUIElement otherwise).
+    func testMainMenuBarExposesEditAndWindowMenus() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        // The test build is LSUIElement, so its menu bar never becomes hittable
+        // (the item stays 0×0 while another app owns the system menu bar).
+        // Assert the AX tree instead: the real app installed app/edit/window
+        // menus with the expected commands; actions are covered by the unit
+        // menu tests.
+        app.activate()
+        let menuBar = app.menuBars.firstMatch
+        XCTAssertTrue(menuBar.waitForExistence(timeout: 5), "manager window should install the app's main menu")
+        XCTAssertTrue(
+            menuBar.menuBarItems[appDisplayName].waitForExistence(timeout: 3),
+            "app menu should be titled with the display name")
+        XCTAssertTrue(menuBar.menuBarItems["编辑"].waitForExistence(timeout: 3))
+        XCTAssertTrue(menuBar.menuBarItems["窗口"].exists)
+        // Submenu contents are only published once a menu opens, which an
+        // accessory app cannot do here; MenuAndStatusBarTests covers them.
     }
 
     func testStatusMenuQuickPhrasesMirrorGroups() {
@@ -163,10 +187,10 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(greeting["isFavorite"] as? Bool, false)
     }
 
-    /// Group naming itself is covered by ManagerViewModelTests; synthesized text
+    /// Typing the name is covered by ManagerViewModelTests; synthesized text
     /// input would trip the system IME permission dialog, so this covers the
-    /// dropdown wiring and the new-group prompt path only.
-    func testManagerGroupDropdownAddsNewGroup() throws {
+    /// dropdown wiring plus cancelling the prompt without changing the store.
+    func testManagerGroupDropdownPromptsForNewGroupAndCancels() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -186,7 +210,12 @@ final class QuickReplyUITests: XCTestCase {
             app.textFields["例如：售后"].waitForExistence(timeout: 3),
             "new-group prompt should offer a name field")
         let cancel = app.buttons["取消"]
-        if cancel.waitForExistence(timeout: 2) { cancel.click() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 2))
+        cancel.click()
+
+        XCTAssertFalse(app.textFields["例如：售后"].waitForExistence(timeout: 2), "cancel should close the prompt")
+        let groups = Set(try storedPhrases().compactMap { $0["group"] as? String })
+        XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
 
     func testManagerSidebarGroupDeletesGroup() throws {

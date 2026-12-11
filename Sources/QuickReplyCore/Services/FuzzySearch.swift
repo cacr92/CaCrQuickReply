@@ -45,24 +45,25 @@ public enum FuzzySearch {
         return score(query, phrase: phrase)
     }
 
+    /// Content can be a pasted document of megabytes; searching all of it on
+    /// every keystroke blocks typing. 16K characters keeps ordinary phrases
+    /// fully searchable while bounding the scan.
+    public static let maximumSearchLength = 16_384
+
     public static func score(_ query: PreparedQuery, phrase: Phrase) -> Int? {
-        // Compare without lowercasing the whole content: a pasted document can
-        // be megabytes, and this runs for every phrase on every keystroke.
+        // One case-insensitive scan per field; an anchored match is just a
+        // match at index zero, so asking twice would double the work.
         var best = 0
-        if !phrase.title.isEmpty {
-            if contains(phrase.title, query.text, anchored: true) {
-                best = max(best, 120)
-            } else if contains(phrase.title, query.text) {
-                best = max(best, 100)
-            }
-        }
-        if contains(phrase.content, query.text, anchored: true) {
-            best = max(best, 90)
-        } else if contains(phrase.content, query.text) {
-            best = max(best, 80)
-        }
-        if let group = phrase.group, !group.isEmpty, contains(group, query.text) {
-            best = max(best, 40)
+        best = max(
+            best,
+            matchScore(phrase.title, query.text, anchored: 120, substring: 100))
+        best = max(
+            best,
+            matchScore(
+                phrase.content.prefix(Self.maximumSearchLength), query.text,
+                anchored: 90, substring: 80))
+        if let group = phrase.group, !group.isEmpty {
+            best = max(best, matchScore(group, query.text, anchored: 40, substring: 40))
         }
 
         // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).
@@ -75,10 +76,11 @@ public enum FuzzySearch {
         return best > 0 ? best : nil
     }
 
-    private static func contains(_ text: String, _ query: String, anchored: Bool = false) -> Bool {
-        var options: String.CompareOptions = [.caseInsensitive]
-        if anchored { options.insert(.anchored) }
-        return text.range(of: query, options: options) != nil
+    private static func matchScore<S: StringProtocol>(
+        _ text: S, _ query: String, anchored: Int, substring: Int
+    ) -> Int {
+        guard let range = text.range(of: query, options: .caseInsensitive) else { return 0 }
+        return range.lowerBound == text.startIndex ? anchored : substring
     }
 
     /// Pinyin only needs a bounded prefix; transforming an entire pasted

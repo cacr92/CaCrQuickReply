@@ -233,6 +233,32 @@ struct PeekViewModelTests {
         #expect(!PeekViewModel.clipboardPreview(text).contains("needle"))
     }
 
+    @Test func clipboardSearchIsBoundedToTheScanLimit() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let history = ClipboardHistory(pasteboard: pasteboard)
+        let limit = FuzzySearch.maximumSearchLength
+        let within = String(repeating: "a", count: limit - 10) + "needle"
+        let beyond = String(repeating: "b", count: limit) + "needle"
+        for text in [within, beyond] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            history.refresh()
+        }
+
+        let viewModel = PeekViewModel(
+            store: try TestSupport.makeStore(), history: history, settings: TestSupport.makeSettings())
+        viewModel.filter = .clipboard
+        viewModel.searchText = "NEEDLE"
+
+        #expect(viewModel.entries.count == 1)
+        guard case .clipboard(let text) = viewModel.entries.first else {
+            Issue.record("expected a clipboard entry")
+            return
+        }
+        #expect(text == within)
+    }
+
     @Test func resetClearsSearchFilterAndSelection() throws {
         let store = try TestSupport.makeStore()
         let viewModel = PeekViewModel(

@@ -175,8 +175,8 @@ final class PeekViewModel: ObservableObject {
         return entries
     }
 
-    /// Clipboard entries can be arbitrarily large. Search still uses the full
-    /// text, but the row and its tooltip only build a bounded preview.
+    /// Clipboard entries can be arbitrarily large, so both the row/tooltip and
+    /// the search scan are bounded; see `FuzzySearch.maximumSearchLength`.
     static func clipboardPreview(_ text: String, limit: Int = 220) -> String {
         TextPreview.singleLine(text, limit: limit)
     }
@@ -185,9 +185,13 @@ final class PeekViewModel: ObservableObject {
         if filter == .clipboard {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return history.items
-                // Non-localized case-insensitive range avoids a locale-aware
-                // scan of every (possibly huge) clipboard item per keystroke.
-                .filter { query.isEmpty || $0.range(of: query, options: .caseInsensitive) != nil }
+                // Non-localized range avoids locale-aware comparison; the
+                // prefix keeps a 50 x 1 MB history from stalling each keystroke.
+                .filter {
+                    query.isEmpty
+                        || $0.prefix(FuzzySearch.maximumSearchLength)
+                            .range(of: query, options: .caseInsensitive) != nil
+                }
                 .map { .clipboard($0) }
         }
 

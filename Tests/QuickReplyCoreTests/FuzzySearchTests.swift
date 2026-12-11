@@ -73,4 +73,14 @@ struct FuzzySearchTests {
         let phrase = Phrase(title: String(repeating: "A", count: 5_000) + "Needle")
         #expect(FuzzySearch.score(query: "needle", phrase: phrase) == 100)
     }
+
+    @Test func contentSearchIsBoundedToTheScanLimit() {
+        let limit = FuzzySearch.maximumSearchLength
+        let within = Phrase(
+            content: String(repeating: "a", count: limit - 10) + "needle")
+        let beyond = Phrase(
+            content: String(repeating: "a", count: limit) + "needle")
+        #expect(FuzzySearch.score(query: "needle", phrase: within) != nil)
+        #expect(FuzzySearch.score(query: "needle", phrase: beyond) == nil)
+    }
 }

@@ -41,6 +41,9 @@ final class Coordinator: NSObject {
     var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = {
         KeyboardShortcuts.enable($0)
     }
+    /// Saves also happen outside the manager page; surface failures instead of
+    /// letting the user believe the change reached disk.
+    var showSaveError: (String) -> Void = Coordinator.presentSaveErrorAlert
 
     init(
         store: PhraseStore = PhraseStore(),
@@ -60,6 +63,11 @@ final class Coordinator: NSObject {
             rootView: PeekView(viewModel: peekViewModel)
         )
         super.init()
+        store.$saveError
+            .removeDuplicates()
+            .compactMap { $0 }
+            .sink { [weak self] message in self?.showSaveError(message) }
+            .store(in: &cancellables)
     }
 
     func start() {
@@ -553,6 +561,17 @@ final class Coordinator: NSObject {
                 attributes: [.font: NSFont.systemFont(ofSize: 11)]
             ),
         ])
+    }
+
+    // MARK: - Save failures
+
+    private static func presentSaveErrorAlert(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "短语保存失败"
+        alert.informativeText =
+            "\(message)\n\n请检查磁盘空间与数据文件的读写权限；本次改动可能尚未写入磁盘。"
+        alert.addButton(withTitle: "好")
+        ModalAlertPresenter.present(alert)
     }
 
     // MARK: - Permissions

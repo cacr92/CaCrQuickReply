@@ -328,4 +328,29 @@ struct EndToEndTests {
         #expect(store.phrase(id: work.id)?.isFavorite == true)
         #expect(viewModel.count(for: .favorites) == 2)
     }
+
+    /// Use-count updates and other saves happen without the manager page open;
+    /// a failed write must still reach the user.
+    @Test func saveFailureOutsideTheManagerIsSurfaced() throws {
+        let store = try TestSupport.makeStore()
+        let coordinator = Coordinator(
+            store: store,
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        var notices: [String] = []
+        coordinator.showSaveError = { notices.append($0) }
+
+        let directory = store.fileURL.deletingLastPathComponent()
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+
+        #expect(store.save() == false)
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("保存失败") == true)
+    }
 }

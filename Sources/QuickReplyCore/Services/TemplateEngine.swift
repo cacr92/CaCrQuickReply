@@ -83,9 +83,10 @@ public enum TemplateEngine {
     }
 
     /// Cheap check so callers do not read the whole pasteboard for templates
-    /// that never use `{clipboard}`.
+    /// that never use `{clipboard}`. `{clipboard:…}` is accepted by `expand`,
+    /// so it must count too or the placeholder silently expands to nothing.
     public static func usesClipboard(_ template: String) -> Bool {
-        template.contains("{clipboard}")
+        template.contains("{clipboard}") || template.contains("{clipboard:")
     }
 
     private static func parseBuiltin(_ raw: String) -> (name: String, format: String?)? {

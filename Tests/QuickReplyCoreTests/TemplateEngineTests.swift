@@ -37,6 +37,7 @@ struct TemplateEngineTests {
     @Test func detectsClipboardUsageWithoutExpanding() {
         #expect(TemplateEngine.usesClipboard("内容：{clipboard}"))
         #expect(TemplateEngine.usesClipboard("{clipboard}"))
+        #expect(TemplateEngine.usesClipboard("{clipboard:plain}"))
         #expect(!TemplateEngine.usesClipboard("今天 {date}"))
         #expect(!TemplateEngine.usesClipboard("{clipboard2}"))
         #expect(!TemplateEngine.usesClipboard("clipboard"))
@@ -46,6 +47,7 @@ struct TemplateEngineTests {
         let result = TemplateEngine.expand("内容：{clipboard}", clipboard: "剪贴板文字")
         #expect(result.text == "内容：剪贴板文字")
         #expect(TemplateEngine.expand("[{clipboard}]").text == "[]")
+        #expect(TemplateEngine.expand("{clipboard:plain}", clipboard: "文字").text == "文字")
     }
 
     @Test func customVariablesReportedThenReplaced() {

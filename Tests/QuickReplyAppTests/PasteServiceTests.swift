@@ -15,6 +15,9 @@ struct PasteServiceTests {
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
         captureBackup: @escaping (NSPasteboard) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0)
+        },
+        restoreBackup: @escaping (PasteboardBackup, NSPasteboard) -> Bool = {
+            $0.restore(to: $1)
         }
     ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
         let pasteboard = NSPasteboard(
@@ -28,6 +31,7 @@ struct PasteServiceTests {
             postKey: { key, flags in spy.record(key, flags) },
             write: write,
             captureBackup: captureBackup,
+            restoreBackup: restoreBackup,
             scheduler: scheduler.eraseToAnyScheduler()
         )
         return (service, pasteboard, spy, scheduler)
@@ -94,6 +98,21 @@ struct PasteServiceTests {
         #expect(spy.keys.isEmpty)
         scheduler.advance(by: .seconds(1))
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    /// The scheduled restore used to ignore the failure result, silently
+    /// leaving the clipboard cleared after a successful paste.
+    @Test func scheduledRestoreFailureNotifiesTheUser() {
+        let (service, pasteboard, _, scheduler) = makeHarness(restoreBackup: { _, _ in false })
+        var restoreFailed = false
+        service.onClipboardRestoreFailed = { restoreFailed = true }
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        #expect(!restoreFailed)
+        scheduler.advance(by: .seconds(1))
+        #expect(restoreFailed)
     }
 
     @Test func externalClipboardChangeWinsOverScheduledRestore() {

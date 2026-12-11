@@ -54,6 +54,38 @@ struct PasteboardBackupTests {
         #expect(items.first?.data(forType: .png) == Data([1, 2, 3]))
     }
 
+    @Test func restoreRetriesOnceAfterAWriteFailure() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("原始内容", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+
+        var attempts = 0
+        let restored = backup.restore(to: pasteboard) { _, _ in
+            attempts += 1
+            return attempts == 2
+        }
+
+        #expect(restored)
+        #expect(attempts == 2)
+    }
+
+    @Test func restoreReportsFailureAfterRetrying() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("原始内容", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+
+        var attempts = 0
+        let restored = backup.restore(to: pasteboard) { _, _ in
+            attempts += 1
+            return false
+        }
+
+        #expect(!restored)
+        #expect(attempts == 2)
+    }
+
     @Test func oversizedPasteboardIsNotSnapshotted() {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()

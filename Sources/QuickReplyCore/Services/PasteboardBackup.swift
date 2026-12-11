@@ -45,22 +45,36 @@ public struct PasteboardBackup {
     }
 
     /// Returns false when the snapshot could not be rebuilt or written.
+    /// `write` is injectable so callers can lock down the failure path.
     @discardableResult
-    public func restore(to pasteboard: NSPasteboard) -> Bool {
+    public func restore(
+        to pasteboard: NSPasteboard,
+        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
+    ) -> Bool {
         guard !items.isEmpty else {
             pasteboard.clearContents()
             return true
         }
-        let restored = items.compactMap { item -> NSPasteboardItem? in
+        // A failed write leaves the clipboard cleared. Rebuild and try once
+        // more; a second failure is reported so the caller can tell the user.
+        for _ in 0..<2 {
+            // Build first: a failed rebuild must not destroy the current clipboard.
+            guard let restored = Self.rebuild(items) else { return false }
+            pasteboard.clearContents()
+            if write(pasteboard, restored) { return true }
+        }
+        return false
+    }
+
+    private static func rebuild(_ items: [Item]) -> [NSPasteboardItem]? {
+        var restored: [NSPasteboardItem] = []
+        for item in items {
             let pasteboardItem = NSPasteboardItem()
             for (type, data) in item.values {
                 guard pasteboardItem.setData(data, forType: type) else { return nil }
             }
-            return pasteboardItem
+            restored.append(pasteboardItem)
         }
-        // Build first: a failed rebuild must not destroy the current clipboard.
-        guard restored.count == items.count else { return false }
-        pasteboard.clearContents()
-        return pasteboard.writeObjects(restored)
+        return restored
     }
 }

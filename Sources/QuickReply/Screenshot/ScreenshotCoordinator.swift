@@ -48,8 +48,10 @@ final class ScreenshotCoordinator {
                         self.presentCaptureError(ScreenshotError.encodingFailed)
                         return
                     }
-                    guard ScreenshotService.copyToPasteboard(flattened) else {
-                        self.presentCaptureError(ScreenshotError.encodingFailed)
+                    do {
+                        try ScreenshotService.copyToPasteboard(flattened)
+                    } catch {
+                        self.presentCaptureError(error)
                         return
                     }
                 }

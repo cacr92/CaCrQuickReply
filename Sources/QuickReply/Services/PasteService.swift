@@ -11,6 +11,8 @@ final class PasteService {
     var onPasteFailed: (() -> Void)?
     /// The clipboard could not be snapshotted, so filling would risk losing it.
     var onClipboardUnavailable: (() -> Void)?
+    /// The paste succeeded but the original clipboard could not be restored.
+    var onClipboardRestoreFailed: (() -> Void)?
     var onWillWritePasteboard: (() -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -19,6 +21,7 @@ final class PasteService {
     private let postKey: (CGKeyCode, CGEventFlags) -> Void
     private let write: (NSPasteboard, [NSPasteboardItem]) -> Bool
     private let captureBackup: (NSPasteboard) -> PasteboardBackup?
+    private let restoreBackup: (PasteboardBackup, NSPasteboard) -> Bool
     private let scheduler: AnySchedulerOf<DispatchQueue>
 
     var hasPostEventAccess: Bool { checkAccess() }
@@ -48,6 +51,9 @@ final class PasteService {
         captureBackup: @escaping (NSPasteboard) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0)
         },
+        restoreBackup: @escaping (PasteboardBackup, NSPasteboard) -> Bool = {
+            $0.restore(to: $1)
+        },
         scheduler: AnySchedulerOf<DispatchQueue> = .main
     ) {
         self.pasteboard = pasteboard
@@ -56,6 +62,7 @@ final class PasteService {
         self.postKey = postKey
         self.write = write
         self.captureBackup = captureBackup
+        self.restoreBackup = restoreBackup
         self.scheduler = scheduler
     }
 
@@ -106,7 +113,7 @@ final class PasteService {
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
             // Put the user's clipboard back rather than leaving it cleared.
-            rollback.restore(to: pasteboard)
+            _ = restoreBackup(rollback, pasteboard)
             onPasteFailed?()
             return false
         }
@@ -126,9 +133,11 @@ final class PasteService {
         if let backup {
             let pasteboard = pasteboard
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(totalDelay))) {
+                [weak self] in
                 // Someone else replaced the clipboard while we waited; keep it.
                 guard pasteboard.changeCount == writtenChangeCount else { return }
-                backup.restore(to: pasteboard)
+                guard !(self?.restoreBackup(backup, pasteboard) ?? false) else { return }
+                self?.onClipboardRestoreFailed?()
             }
         }
         return true

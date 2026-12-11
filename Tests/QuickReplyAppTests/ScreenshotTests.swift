@@ -1,4 +1,5 @@
 import AppKit
+import QuickReplyCore
 import ScreenCaptureKit
 import Testing
 
@@ -186,11 +187,11 @@ struct ScreenshotTests {
         #expect(ScreenshotCoordinator.flatten(image, [pixelate]) == nil)
     }
 
-    @Test func copyToPasteboardWritesPNG() {
+    @Test func copyToPasteboardWritesPNG() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let image = TestSupport.makeImage()
-        #expect(ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard))
+        try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard)
         #expect(pasteboard.data(forType: .png) != nil)
     }
 
@@ -201,12 +202,30 @@ struct ScreenshotTests {
         pasteboard.setString("keep", forType: .string)
         let image = TestSupport.makeImage()
 
-        let copied = ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
-            false
+        #expect(throws: ScreenshotError.encodingFailed) {
+            try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
+                false
+            }
         }
-
-        #expect(!copied)
         #expect(pasteboard.string(forType: .string) == "keep")
+    }
+
+    /// Refusing is the only safe option: clearing an unbackupable clipboard and
+    /// then failing the write would lose the original for good.
+    @Test func copyRefusesToClearAnUnbackupableClipboard() {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        let payload = Data(repeating: 1, count: PasteboardBackup.maxBytes + 1)
+        pasteboard.setData(payload, forType: .png)
+        let image = TestSupport.makeImage()
+
+        #expect(throws: ScreenshotError.clipboardUnavailable) {
+            try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard) { _, _ in
+                false
+            }
+        }
+        #expect(pasteboard.data(forType: .png)?.count == PasteboardBackup.maxBytes + 1)
     }
 
     @Test func saveWritesPNGFile() throws {
@@ -754,7 +773,7 @@ struct ScreenshotTests {
         let rendered = try #require(editor.render())
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
-        #expect(ScreenshotService.copyToPasteboard(rendered, pasteboard: pasteboard))
+        try ScreenshotService.copyToPasteboard(rendered, pasteboard: pasteboard)
 
         let data = try #require(pasteboard.data(forType: .png))
         let rep = try #require(NSBitmapImageRep(data: data))

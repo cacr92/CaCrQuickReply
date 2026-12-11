@@ -65,7 +65,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
     /// Seams for the clipboard failure path; tests replace them to avoid a
     /// modal alert while still asserting the editor stays open.
-    var copyAction: (CGImage) -> Bool = { ScreenshotService.copyToPasteboard($0) }
+    var copyAction: (CGImage) -> Bool = { (try? ScreenshotService.copyToPasteboard($0)) != nil }
     var onCopyFailure: (() -> Void)?
     /// Test seams for the focus hand-back path.
     var frontmostApplication: () -> NSRunningApplication? = {

@@ -133,21 +133,24 @@ enum ScreenshotService {
         return image
     }
 
-    @discardableResult
     static func copyToPasteboard(
         _ image: CGImage,
         pasteboard: NSPasteboard = .general,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
-    ) -> Bool {
-        guard let data = pngData(from: image) else { return false }
+    ) throws {
+        guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
         let item = NSPasteboardItem()
-        guard item.setData(data, forType: .png) else { return false }
-        // Clearing first would lose the user's clipboard if the write fails.
-        let backup = PasteboardBackup.capture(from: pasteboard)
+        guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
+        // Without a complete snapshot, clearing first could lose the original
+        // clipboard if the write fails, so refuse instead.
+        guard let backup = PasteboardBackup.capture(from: pasteboard) else {
+            throw ScreenshotError.clipboardUnavailable
+        }
         pasteboard.clearContents()
-        if write(pasteboard, [item]) { return true }
-        backup?.restore(to: pasteboard)
-        return false
+        guard write(pasteboard, [item]) else {
+            backup.restore(to: pasteboard)
+            throw ScreenshotError.encodingFailed
+        }
     }
 
     static func save(_ image: CGImage, to url: URL) throws {
@@ -175,13 +178,17 @@ enum ScreenshotPermission {
     }
 }
 
-enum ScreenshotError: LocalizedError {
+enum ScreenshotError: LocalizedError, Equatable {
     case encodingFailed
+    case clipboardUnavailable
     case timedOut
 
     var errorDescription: String? {
         switch self {
         case .encodingFailed: return "无法编码截图。"
+        case .clipboardUnavailable:
+            return
+                "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免复制失败时丢失原内容，本次未复制截图；请先清空剪贴板后重试。"
         case .timedOut: return "截图超时，请重试。"
         }
     }

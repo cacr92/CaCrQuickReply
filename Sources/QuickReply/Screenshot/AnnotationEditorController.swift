@@ -225,6 +225,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         )
         tools.segmentStyle = .texturedRounded
         tools.selectedSegment = 0
+        tools.setAccessibilityIdentifier("annotationToolPicker")
         for (index, tool) in Self.tools.enumerated() {
             tools.setToolTip(tool.name, forSegment: index)
             tools.setWidth(26, forSegment: index)
@@ -241,6 +242,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         colorWell.widthAnchor.constraint(equalToConstant: 36).isActive = true
         colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
         colorWell.toolTip = "标注颜色"
+        colorWell.setAccessibilityIdentifier("annotationColorWell")
         toolbar.addArrangedSubview(colorWell)
         self.colorWell = colorWell
 
@@ -254,6 +256,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         lineWidth.translatesAutoresizingMaskIntoConstraints = false
         lineWidth.widthAnchor.constraint(equalToConstant: 90).isActive = true
         lineWidth.toolTip = "线宽"
+        lineWidth.setAccessibilityIdentifier("annotationLineWidth")
         toolbar.addArrangedSubview(lineWidth)
         lineWidthSlider = lineWidth
 

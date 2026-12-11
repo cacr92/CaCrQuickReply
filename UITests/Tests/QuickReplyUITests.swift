@@ -813,13 +813,13 @@ final class QuickReplyUITests: XCTestCase {
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
 
-        let tools = window.descendants(matching: .segmentedControl).firstMatch
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
         XCTAssertTrue(tools.waitForExistence(timeout: 5), "editor should expose its tool picker")
         XCTAssertTrue(
-            window.descendants(matching: .colorWell).firstMatch.waitForExistence(timeout: 5),
+            window.descendants(matching: .any)["annotationColorWell"].exists,
             "editor should expose the annotation colour control")
         XCTAssertTrue(
-            window.descendants(matching: .slider).firstMatch.waitForExistence(timeout: 5),
+            window.descendants(matching: .any)["annotationLineWidth"].exists,
             "editor should expose the line-width control")
 
         // Click the arrow segment; the editor must stay open and responsive.

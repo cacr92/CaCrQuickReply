@@ -110,7 +110,11 @@ struct MemoryTests {
         _ = NSApplication.shared
         weak var weakCoordinator: ScreenshotCoordinator?
         do {
-            weakCoordinator = ScreenshotCoordinator()
+            // Hold it through the scope: assigning a temporary straight to the
+            // weak var deallocates it immediately and can never fail.
+            let coordinator = ScreenshotCoordinator()
+            coordinator.onPermissionDenied = {}
+            weakCoordinator = coordinator
         }
         #expect(weakCoordinator == nil)
     }

@@ -422,6 +422,23 @@ struct ScreenshotTests {
         #expect(box.height > text.fontSize)
     }
 
+    @Test func inlineTextEditingSupportsUndo() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        let field = try #require(canvas.textEditorField)
+        #expect(field.allowsUndo)
+
+        field.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+        #expect(field.string == "abc")
+        let undoManager = try #require(field.undoManager)
+        #expect(undoManager.canUndo)
+
+        undoManager.undo()
+        #expect(field.string.isEmpty)
+        window.contentView = nil
+    }
+
     /// The click that finishes a label must not immediately start the next one.
     @Test func canvasClickFinishingTextDoesNotOpenAnotherEditor() throws {
         let (canvas, window) = makeCanvasWindow()

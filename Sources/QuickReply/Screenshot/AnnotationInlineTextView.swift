@@ -13,6 +13,7 @@ final class AnnotationInlineTextView: NSTextView {
     static func make(frame: CGRect, font: NSFont, textColor: NSColor) -> AnnotationInlineTextView {
         let view = AnnotationInlineTextView(frame: frame)
         view.isRichText = false
+        view.allowsUndo = true
         view.drawsBackground = false
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0

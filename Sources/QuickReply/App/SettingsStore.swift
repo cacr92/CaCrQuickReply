@@ -38,6 +38,8 @@ final class SettingsStore: ObservableObject {
     /// Last annotation color/width; new captures start with the user's choice.
     @Published var annotationColor: AnnotationColor { didSet { persist() } }
     @Published var annotationLineWidth: Double { didSet { persist() } }
+    @Published var annotationPattern: StrokePattern { didSet { persist() } }
+    @Published var annotationArrowHead: ArrowHeadStyle { didSet { persist() } }
 
     private let defaults: UserDefaults
 
@@ -64,15 +66,27 @@ final class SettingsStore: ObservableObject {
             ?? .red
         let storedLineWidth = defaults.object(forKey: "annotationLineWidth") as? Double ?? 3
         annotationLineWidth = min(max(storedLineWidth, 1), 12)
+        annotationPattern =
+            defaults.string(forKey: "annotationPattern").flatMap(StrokePattern.init(rawValue:))
+            ?? .solid
+        annotationArrowHead =
+            defaults.string(forKey: "annotationArrowHead").flatMap(ArrowHeadStyle.init(rawValue:))
+            ?? .standard
     }
 
     var annotationStyle: StrokeStyle {
-        StrokeStyle(color: annotationColor, lineWidth: CGFloat(annotationLineWidth))
+        StrokeStyle(
+            color: annotationColor,
+            lineWidth: CGFloat(annotationLineWidth),
+            pattern: annotationPattern,
+            arrowHead: annotationArrowHead)
     }
 
     func updateAnnotationStyle(_ style: StrokeStyle) {
         annotationColor = style.color
         annotationLineWidth = min(max(Double(style.lineWidth), 1), 12)
+        annotationPattern = style.pattern
+        annotationArrowHead = style.arrowHead
     }
 
     private func persist() {
@@ -88,5 +102,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(peekFilterOrder, forKey: "peekFilterOrder")
         defaults.set(annotationColor.rawValue, forKey: "annotationColor")
         defaults.set(annotationLineWidth, forKey: "annotationLineWidth")
+        defaults.set(annotationPattern.rawValue, forKey: "annotationPattern")
+        defaults.set(annotationArrowHead.rawValue, forKey: "annotationArrowHead")
     }
 }

@@ -77,6 +77,22 @@ struct AnnotationEditorTests {
         #expect(document.undoDepth == depth, "no selection means no annotation to restyle")
     }
 
+    @Test func patternAndArrowChangesAreReportedForPersistence() {
+        _ = NSApplication.shared
+        var reported: [StrokeStyle] = []
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(),
+            onStyleChange: { reported.append($0) }
+        )
+        defer { editor.close() }
+
+        editor.applyPattern(.dotted)
+        editor.applyArrowHead(.tapered)
+
+        #expect(reported.last?.pattern == .dotted)
+        #expect(reported.last?.arrowHead == .tapered)
+    }
+
     @Test func inlineTextEditingClearsSelectionBeforeToolbarRestyling() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

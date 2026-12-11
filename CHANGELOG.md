@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复标注线型与箭头样式不持久化的问题：SettingsStore 新增 `annotationPattern`、`annotationArrowHead` 并纳入 `annotationStyle` 与 `UserDefaults` 读写；编辑器的 `applyPattern`/`applyArrowHead` 现在会通过 `onStyleChange` 回写设置，下次截图与新建标注继续使用用户上次选择。新增设置往返与编辑器回调测试。验证：`swift test` 全绿（Core 109 + App 465）。
 - 修复副屏截图后标注编辑器落在主屏的问题：编辑器现在接收截图 selection 的 `displayID` 与 `scale`，初始窗口尺寸按截图屏的 backing scale 计算，并在该屏 `visibleFrame` 居中；主屏行为保持不变。新增 `editorContentSize` 单测覆盖 1x/2x/非法 scale。验证：`swift test` 全绿（Core 109 + App 464）。
 - 收敛测试临时资源的创建方式：Core 测试此前由 `PhraseStoreTests` 私有的 `makeTempDirectory`/`makeStore` 再加四处内联的 `FileManager.temporaryDirectory` 拼路径，App 测试也残留三处绕过 `TestSupport` 的内联临时目录，目录命名与清理方式各写各的；现在 Core 新增 `Tests/QuickReplyCoreTests/TestSupport.swift`（单次运行根目录 + `atexit` 统一删除，提供 `makeTempDirectory` 与 `makeStore`），`PhraseStoreTests` 与 App 的 `AppLaunchTests`、`ScreenshotTests`、`ManagerViewModelTests` 全部改用共享 fixture，删除重复的建目录/清理代码。验证：实测一次 Core 测试运行前后 `QuickReplyCoreTests-*` 根目录数量均为 0；`./Scripts/check.sh` 全绿（Core 109 + App 463 条测试）。
 - 统一 ScreenCaptureKit 的截图配置：区域截图与长截图各自新建 `SCStreamConfiguration` 并重复设置 `captureResolution`、`showsCursor`、`sourceRect` 以及按 `pointPixelScale` 换算的宽高，长截图那份还漏了 `max(1, …)` 的下限保护；现抽出 `ScreenCaptureService.configuration(rect:filter:)` 与可单测的 `pixelSize(for:scale:)`，两处共用同一份配置，宽高统一四舍五入且至少为 1 像素，避免极小选区产生 0 宽高配置。新增像素尺寸换算测试（非整数宽度取整、空选区不塌缩为 0）。验证：截图/长截图相关 119 条测试、截图复制与长截图 XCUITest 通过，`./Scripts/check.sh` 全绿（Core 109 + App 463 条测试）。

@@ -594,6 +594,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func applyPattern(_ pattern: StrokePattern) {
         canvas.currentStyle.pattern = pattern
         canvas.document.updateSelectedStyle { $0.pattern = pattern }
+        onStyleChange?(canvas.currentStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
@@ -601,6 +602,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func applyArrowHead(_ style: ArrowHeadStyle) {
         canvas.currentStyle.arrowHead = style
         canvas.document.updateSelectedStyle { $0.arrowHead = style }
+        onStyleChange?(canvas.currentStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
     }

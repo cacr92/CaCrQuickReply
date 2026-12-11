@@ -19,6 +19,8 @@ struct SettingsStoreTests {
         #expect(store.peekFilterOrder == [])
         #expect(store.annotationColor == .red)
         #expect(store.annotationLineWidth == 3)
+        #expect(store.annotationPattern == .solid)
+        #expect(store.annotationArrowHead == .standard)
     }
 
     @Test func restoreDelayIsClampedToTheSliderRange() {
@@ -53,6 +55,8 @@ struct SettingsStoreTests {
         store.peekFilterOrder = ["clipboard", "all", "group:工作"]
         store.annotationColor = .blue
         store.annotationLineWidth = 7
+        store.annotationPattern = .dashed
+        store.annotationArrowHead = .double
 
         let reloaded = SettingsStore(defaults: defaults)
         #expect(reloaded.restoreClipboard == false)
@@ -67,6 +71,8 @@ struct SettingsStoreTests {
         #expect(reloaded.peekFilterOrder == ["clipboard", "all", "group:工作"])
         #expect(reloaded.annotationColor == .blue)
         #expect(reloaded.annotationLineWidth == 7)
+        #expect(reloaded.annotationPattern == .dashed)
+        #expect(reloaded.annotationArrowHead == .double)
     }
 
     @Test func invalidStoredValuesFallBackToDefaults() {

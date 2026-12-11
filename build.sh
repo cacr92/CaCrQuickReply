@@ -13,7 +13,19 @@ cp "Resources/Info.plist" "$APP/Contents/Info.plist"
 # Sparkle compares CFBundleVersion, so derive it from the display version
 # (1.2.3 → 1002003): bumping CFBundleShortVersionString is all a release needs.
 APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-IFS=. read -r MAJOR MINOR PATCH <<< "$APP_VERSION"
+# The build number formula packs three components; a missing or non-numeric
+# segment would either trap in `10#` or silently collide with another version.
+if [[ ! "$APP_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+    echo "错误: CFBundleShortVersionString 必须是三段数字（如 1.9.3），当前为 \"$APP_VERSION\"" >&2
+    exit 1
+fi
+MAJOR=${BASH_REMATCH[1]}
+MINOR=${BASH_REMATCH[2]}
+PATCH=${BASH_REMATCH[3]}
+if ((10#$MAJOR > 999 || 10#$MINOR > 999 || 10#$PATCH > 999)); then
+    echo "错误: 版本号每段必须在 0–999 之间（CFBundleVersion 由三段拼接），当前为 \"$APP_VERSION\"" >&2
+    exit 1
+fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $((10#$MAJOR * 1000000 + 10#$MINOR * 1000 + 10#$PATCH))" \
     "$APP/Contents/Info.plist"
 cp "Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"

@@ -168,3 +168,15 @@ public protocol AnnotationObject: AnyObject, Sendable {
     func move(by delta: CGSize)
     func copy() -> any AnnotationObject
 }
+
+extension AnnotationObject {
+    /// The drawn path's own rect, without the stroke `bounds` covers. Minimum-
+    /// size checks use this so a click with no drag cannot commit a stroke dot.
+    public var pathBounds: CGRect {
+        switch self {
+        case let rectangle as RectangleObject: return rectangle.rect
+        case let ellipse as EllipseObject: return ellipse.rect
+        default: return bounds
+        }
+    }
+}

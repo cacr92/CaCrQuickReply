@@ -100,7 +100,7 @@ struct AnnotationDocumentTests {
         #expect(document.objects.count == 2)
         let duplicate = try #require(document.selectedObject)
         #expect(duplicate.id != object.id)
-        #expect(duplicate.bounds == CGRect(x: 20, y: 15, width: 20, height: 20))
+        #expect(duplicate.bounds == CGRect(x: 18.5, y: 13.5, width: 23, height: 23))
     }
 
     @Test func duplicateWithoutSelectionFails() {
@@ -126,7 +126,7 @@ struct AnnotationDocumentTests {
 
         document.moveObject(id: object.id, by: CGSize(width: 15, height: -5))
 
-        #expect(object.bounds == CGRect(x: 25, y: 5, width: 20, height: 20))
+        #expect(object.bounds == CGRect(x: 23.5, y: 3.5, width: 23, height: 23))
     }
 
     @Test func beginDragMakesMoveUndoable() {
@@ -136,10 +136,10 @@ struct AnnotationDocumentTests {
 
         document.beginDrag()
         document.moveObject(id: object.id, by: CGSize(width: 30, height: 30))
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 40, y: 40))
+        #expect(document.objects[0].bounds.origin == CGPoint(x: 38.5, y: 38.5))
 
         document.undo()
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 10, y: 10))
+        #expect(document.objects[0].bounds.origin == CGPoint(x: 8.5, y: 8.5))
     }
 
     @Test func updateImageSizePreservingObjectsShiftsObjects() {
@@ -153,7 +153,7 @@ struct AnnotationDocumentTests {
         )
 
         #expect(document.imageSize == CGSize(width: 300, height: 200))
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 15, y: 15))
+        #expect(document.objects[0].bounds.origin == CGPoint(x: 13.5, y: 13.5))
     }
 
 }
@@ -279,6 +279,6 @@ struct AnnotationObjectTests {
         #expect(copy.style.color == .green)
 
         copy.move(by: CGSize(width: 100, height: 100))
-        #expect(rectangle.bounds.origin == CGPoint(x: 10, y: 10))
+        #expect(rectangle.bounds.origin == CGPoint(x: 7.5, y: 7.5))
     }
 }

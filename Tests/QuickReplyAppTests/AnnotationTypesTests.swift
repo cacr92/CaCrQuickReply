@@ -61,6 +61,28 @@ struct AnnotationTypesTests {
         }
     }
 
+    @Test func strokedRectanglesAndEllipsesIncludeTheStrokeInBounds() {
+        let rect = CGRect(x: 10, y: 10, width: 20, height: 20)
+        let stroked = rect.insetBy(dx: -2.5, dy: -2.5)
+
+        let rectangle = RectangleObject(rect: rect, style: StrokeStyle(lineWidth: 5))
+        let ellipse = EllipseObject(rect: rect, style: StrokeStyle(lineWidth: 5))
+        #expect(rectangle.bounds == stroked)
+        #expect(ellipse.bounds == stroked)
+        // Minimum-size checks ignore the stroke.
+        #expect(rectangle.pathBounds == rect)
+        #expect(ellipse.pathBounds == rect)
+        // A filled shape has no stroke outside the path.
+        #expect(
+            RectangleObject(rect: rect, style: StrokeStyle(lineWidth: 5, filled: true)).bounds == rect)
+        #expect(EllipseObject(rect: rect, style: StrokeStyle(lineWidth: 5, filled: true)).bounds == rect)
+
+        let arrow = ArrowObject(
+            start: CGPoint(x: 1, y: 2), end: CGPoint(x: 3, y: 4),
+            style: StrokeStyle(lineWidth: 5))
+        #expect(arrow.pathBounds == arrow.bounds)
+    }
+
     @Test func annotationToolCoversEditorTools() {
         let tools = Set(AnnotationTool.allCases)
         #expect(tools.contains(.select))

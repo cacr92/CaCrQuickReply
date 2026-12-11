@@ -278,7 +278,7 @@ struct CaptureOverlayTests {
         model.select(.rectangle)
         let rectangle = model.makeObject(from: start, to: end)
         #expect(rectangle is RectangleObject)
-        #expect(rectangle?.bounds == CGRect(x: 20, y: 30, width: 40, height: 60))
+        #expect((rectangle as? RectangleObject)?.rect == CGRect(x: 20, y: 30, width: 40, height: 60))
 
         model.select(.arrow)
         #expect(model.makeObject(from: start, to: end) is ArrowObject)

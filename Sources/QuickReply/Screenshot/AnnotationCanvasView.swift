@@ -379,7 +379,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     private func isMeaningful(_ object: any AnnotationObject) -> Bool {
-        let bounds = object.bounds
+        let bounds = object.pathBounds
         return bounds.width >= 1 || bounds.height >= 1
     }
 

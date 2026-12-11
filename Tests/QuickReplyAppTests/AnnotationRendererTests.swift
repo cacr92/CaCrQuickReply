@@ -55,6 +55,37 @@ struct AnnotationRendererTests {
         #expect(canvas == CGRect(x: 0, y: 0, width: 200, height: 100))
     }
 
+    /// A stroke is centered on its path, so half of it lies outside the
+    /// shape's rect; the canvas must grow or export clips the edge stroke.
+    @Test func strokedShapesAtTheImageEdgeGrowTheCanvasForTheirStroke() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let objects: [any AnnotationObject] = [
+            RectangleObject(rect: rect, style: StrokeStyle(lineWidth: 6)),
+            EllipseObject(rect: rect, style: StrokeStyle(lineWidth: 6)),
+        ]
+        for object in objects {
+            let canvas = AnnotationRenderer.canvasRect(
+                imageSize: CGSize(width: 200, height: 100), objects: [object])
+            #expect(canvas.minX < 0, "the left edge stroke would be clipped")
+            #expect(canvas.minY < 0, "the top edge stroke would be clipped")
+            #expect(canvas.width > 200)
+            #expect(canvas.height > 100)
+        }
+    }
+
+    @Test func filledShapesAtTheImageEdgeKeepTheCanvas() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let objects: [any AnnotationObject] = [
+            RectangleObject(rect: rect, style: StrokeStyle(lineWidth: 6, filled: true)),
+            EllipseObject(rect: rect, style: StrokeStyle(lineWidth: 6, filled: true)),
+        ]
+        for object in objects {
+            let canvas = AnnotationRenderer.canvasRect(
+                imageSize: CGSize(width: 200, height: 100), objects: [object])
+            #expect(canvas == CGRect(x: 0, y: 0, width: 200, height: 100))
+        }
+    }
+
     @Test func filledRectangleChangesPixelsInsideOnly() throws {
         let rectangle = RectangleObject(
             rect: CGRect(x: 10, y: 10, width: 20, height: 20),

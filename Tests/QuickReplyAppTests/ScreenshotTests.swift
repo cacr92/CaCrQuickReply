@@ -312,7 +312,7 @@ struct ScreenshotTests {
         canvas.tool = .rectangle
         let rectangle = canvas.makeObject(from: start, to: end)
         #expect(rectangle is RectangleObject)
-        #expect(rectangle?.bounds == CGRect(x: 10, y: 20, width: 50, height: 50))
+        #expect((rectangle as? RectangleObject)?.rect == CGRect(x: 10, y: 20, width: 50, height: 50))
 
         canvas.tool = .ellipse
         #expect(canvas.makeObject(from: start, to: end) is EllipseObject)
@@ -617,6 +617,19 @@ struct ScreenshotTests {
         canvas.tool = .rectangle
         clickViewPoint(canvas, window, CGPoint(x: 50, y: 150))
         #expect(canvas.document.objects.count == 1)
+    }
+
+    /// A click with no drag must not leave a dot: shape bounds include the
+    /// stroke, but the minimum-size check must look at the path itself.
+    @Test func canvasClickWithoutDragAddsNoShape() throws {
+        let (canvas, window) = makeCanvasWindow()
+        canvas.tool = .rectangle
+        click(canvas, window, imagePoint: CGPoint(x: 60, y: 60))
+        #expect(canvas.document.objects.isEmpty)
+
+        canvas.tool = .ellipse
+        click(canvas, window, imagePoint: CGPoint(x: 90, y: 70))
+        #expect(canvas.document.objects.isEmpty)
     }
 
     @Test func canvasDragsSelectedObject() throws {

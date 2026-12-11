@@ -7,6 +7,7 @@ struct AutomationTests {
     @Test func uiTestModeKeysOffTheIsolatedSupportDir() {
         #expect(UITestMode.isActive(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]))
         #expect(!UITestMode.isActive(environment: [:]))
+        #expect(!UITestMode.isActive(environment: ["QUICKREPLY_SUPPORT_DIR": ""]))
     }
 
     @Test func uiTestModeDefaultsSuiteIsPerRun() {
@@ -15,6 +16,7 @@ struct AutomationTests {
         #expect(first == "com.cacr92.quickreply.uitest.defaults.QuickReplyUITest-A")
         #expect(first != second)
         #expect(UITestMode.defaultsSuite(environment: [:]) == nil)
+        #expect(UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
     }
 
     @Test func uiTestModePinsAccessibilityOnlyWhenActive() {

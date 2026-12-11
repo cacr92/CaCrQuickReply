@@ -5,14 +5,17 @@ import Foundation
 /// unattended run — system TCC consent prompts, onboarding — keys off this.
 enum UITestMode {
     static func isActive(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        environment["QUICKREPLY_SUPPORT_DIR"] != nil
+        // An empty value is not a usable isolated directory; PhraseStore falls
+        // back to the real support folder in that case, so tests must not be
+        // treated as active while they write production data.
+        environment["QUICKREPLY_SUPPORT_DIR"]?.isEmpty == false
     }
 
     /// The test app keeps one fixed bundle-id defaults domain across runs, so a
     /// toggle left on by one run leaks into the next. Deriving the suite from the
     /// per-run support dir gives every run factory settings.
     static func defaultsSuite(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        guard let dir = environment["QUICKREPLY_SUPPORT_DIR"] else { return nil }
+        guard let dir = environment["QUICKREPLY_SUPPORT_DIR"], !dir.isEmpty else { return nil }
         return "com.cacr92.quickreply.uitest.defaults." + URL(fileURLWithPath: dir).lastPathComponent
     }
 

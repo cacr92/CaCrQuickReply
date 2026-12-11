@@ -333,6 +333,40 @@ struct CaptureOverlayTests {
         #expect(model.makeObject(from: .zero, to: CGPoint(x: 10, y: 10)) == nil)
     }
 
+    // MARK: - Multi-display focus
+
+    /// Each screen has its own overlay window; only the one under the pointer
+    /// is key at first. Clicking or typing on another display must move key
+    /// status there, or Return/Esc and inline text keep going to the first one.
+    @Test func interactingWithAnOverlayMakesItsWindowKey() throws {
+        let (firstHost, firstOverlay) = makeOverlay()
+        let (secondHost, secondOverlay) = makeOverlay()
+        let firstWindow = try #require(firstHost as? KeyRecordingWindow)
+        let secondWindow = try #require(secondHost as? KeyRecordingWindow)
+
+        // Click-drag on the second display: its window must take key status so
+        // Return/Esc and inline typing reach this overlay, not the first one.
+        secondOverlay.mouseDown(
+            with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: secondOverlay))
+        secondOverlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: secondOverlay))
+        secondOverlay.mouseUp(
+            with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: secondOverlay))
+
+        #expect(secondWindow.didMakeKey, "clicking a display must move key status there")
+        #expect(secondWindow.firstResponder === secondOverlay)
+
+        secondOverlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        #expect(secondWindow.firstResponder === secondOverlay.textEditorField)
+        secondOverlay.cancelTextEditing()
+
+        firstOverlay.mouseDown(
+            with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: firstOverlay))
+        #expect(firstWindow.didMakeKey, "the other display must be able to take focus back")
+        firstWindow.contentView = nil
+        secondWindow.contentView = nil
+    }
+
     // MARK: - Long-screenshot entry
 
     /// The 长截图 menu/hotkey reuses the selection overlay; there Return and a
@@ -1146,7 +1180,7 @@ struct CaptureOverlayTests {
         let frame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let overlay = CaptureOverlayView(
             screenFrame: frame, scale: 2, regionProvider: regionProvider)
-        let window = NSWindow(
+        let window = KeyRecordingWindow(
             contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = overlay
         overlay.layoutSubtreeIfNeeded()
@@ -1295,5 +1329,16 @@ private final class ThreadRecordingRegionProvider: WindowRegionProviding, @unche
             onMain = Thread.isMainThread
         }
         return result
+    }
+}
+
+/// Records the AppKit call that gives a window keyboard focus; `isKeyWindow`
+/// is unreliable in an inactive test host.
+private final class KeyRecordingWindow: NSWindow {
+    private(set) var didMakeKey = false
+
+    override func makeKey() {
+        didMakeKey = true
+        super.makeKey()
     }
 }

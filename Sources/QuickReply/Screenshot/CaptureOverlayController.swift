@@ -594,6 +594,11 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // Every display has its own overlay window but only the one under the
+        // pointer is key; otherwise Return/Esc and inline typing keep going to
+        // the first display.
+        window?.makeKey()
+        window?.makeFirstResponder(self)
         // The click that finishes inline text is consumed. Otherwise it would
         // start another empty label, or clear the selection and every
         // annotation when it lands outside the selection.
@@ -920,6 +925,7 @@ final class CaptureOverlayView: NSView {
 
         textEditor = field
         textEditorViewOrigin = point
+        window?.makeKey()
         window?.makeFirstResponder(field)
     }
 

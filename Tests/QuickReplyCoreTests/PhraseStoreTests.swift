@@ -374,6 +374,16 @@ struct PhraseStoreTests {
         #expect(store.phrases.first?.group == "工作")
     }
 
+    @Test func loadingNormalizesLegacyPaddedGroups() throws {
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
+        let legacy = Phrase(title: "旧数据", content: "原文", group: " 工作 ")
+        try PhraseStore.encodeJSON([legacy]).write(to: url)
+
+        let store = PhraseStore(fileURL: url)
+
+        #expect(store.phrases.first?.group == "工作")
+    }
+
     @Test func ungroupedAndManualOrderRulesAreShared() {
         #expect(PhraseStore.isUngrouped(nil))
         #expect(PhraseStore.isUngrouped(" \n "))

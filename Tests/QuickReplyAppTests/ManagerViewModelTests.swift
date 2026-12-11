@@ -47,6 +47,22 @@ struct ManagerViewModelTests {
         #expect(store.phrases.count == 2)
     }
 
+    @Test func editingPhraseWithLegacyPaddedGroupDoesNotRecurse() throws {
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
+        let legacy = Phrase(title: "旧数据", content: "原文", group: " 工作 ")
+        try PhraseStore.encodeJSON([legacy]).write(to: url)
+        let store = PhraseStore(fileURL: url)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        let phrase = try #require(store.phrases.first)
+
+        viewModel.select(id: phrase.id)
+        viewModel.editing?.content = "新内容"
+
+        #expect(store.phrase(id: phrase.id)?.content == "新内容")
+        #expect(store.phrase(id: phrase.id)?.group == "工作")
+        #expect(viewModel.editing?.group == "工作")
+    }
+
     @Test func deleteRemovesPhraseAndClearsSelection() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

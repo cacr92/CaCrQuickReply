@@ -564,7 +564,13 @@ public final class PhraseStore: ObservableObject {
         case .missing:
             seed()
         case .phrases(let loaded):
-            phrases = loaded
+            // Older files may still carry untrimmed group names; normalize on
+            // load so drafts and the stored copy never disagree forever.
+            phrases = loaded.map { phrase in
+                var phrase = phrase
+                phrase.group = Self.normalizedGroup(phrase.group)
+                return phrase
+            }
         case .corrupt:
             recoverCorruptFile()
         case .readFailed(let message):

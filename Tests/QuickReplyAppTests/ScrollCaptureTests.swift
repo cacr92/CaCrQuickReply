@@ -45,6 +45,18 @@ struct ScrollStitcherTests {
         #expect(controller.isCancelled)
     }
 
+    @Test func unchangedFramesCompareEqualAcrossSampledRows() {
+        let first = TestSupport.makeRowIndexedImage(width: 32, height: 64, firstRow: 0)
+        let same = TestSupport.makeRowIndexedImage(width: 32, height: 64, firstRow: 0)
+        #expect(ScrollCaptureController.framesLookIdentical(first, same))
+
+        let changed = TestSupport.makeRowIndexedImage(width: 32, height: 64, firstRow: 1)
+        #expect(!ScrollCaptureController.framesLookIdentical(first, changed))
+
+        let taller = TestSupport.makeRowIndexedImage(width: 32, height: 65, firstRow: 0)
+        #expect(!ScrollCaptureController.framesLookIdentical(first, taller))
+    }
+
     @Test func hungFrameCaptureTimesOutInsteadOfBlockingForever() async {
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(

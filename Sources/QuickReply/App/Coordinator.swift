@@ -602,11 +602,10 @@ final class Coordinator: NSObject {
     }
 
     private func showAbout() {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: AppInfo.displayName,
-            .applicationVersion: version,
+            .applicationVersion: AppInfo.version,
             .credits: NSAttributedString(
                 string: "快捷短语，一点即填\nhttps://github.com/cacr92/CaCrQuickReply",
                 attributes: [.font: NSFont.systemFont(ofSize: 11)]

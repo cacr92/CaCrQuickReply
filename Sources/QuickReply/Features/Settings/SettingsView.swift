@@ -175,7 +175,7 @@ struct SettingsView: View {
             }
 
             Section("关于") {
-                LabeledContent("版本", value: appVersion)
+                LabeledContent("版本", value: AppInfo.version)
                 LabeledContent("项目主页") {
                     Link(
                         "github.com/cacr92/CaCrQuickReply",
@@ -241,17 +241,13 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("v\(appVersion)")
+                Text("v\(AppInfo.version)")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
         }
-    }
-
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
 
     private func openAccessibilitySettings() {

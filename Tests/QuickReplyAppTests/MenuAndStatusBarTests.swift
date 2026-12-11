@@ -8,6 +8,11 @@ import Testing
 
 @MainActor
 struct MenuAndStatusBarTests {
+    @Test func appInfoVersionIsNeverEmpty() {
+        #expect(!AppInfo.version.isEmpty)
+        #expect(!AppInfo.displayName.isEmpty)
+    }
+
     /// Both the main menu and the status menu read these labels, so a missing
     /// or duplicated title would silently rename one surface.
     @Test func appMenuCommandsHaveUniqueTitlesAndIcons() {

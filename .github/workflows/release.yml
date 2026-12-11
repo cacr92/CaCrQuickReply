@@ -32,13 +32,25 @@ jobs:
           version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
           latest=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "v$version" = "$latest" ]; then
+          if [ -z "$latest" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "首次发布：v$version"
+            exit 0
+          fi
+          latest_version="${latest#v}"
+          if [ "$version" = "$latest_version" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "版本未变化（$version），跳过构建。"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "版本变化：${latest:-无历史版本} → v$version"
+            exit 0
           fi
+          highest=$(printf '%s\n%s\n' "$version" "$latest_version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+          if [ "$highest" != "$version" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "版本 $version 不高于最新 release $latest，跳过构建。"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "版本提升：$latest → v$version"
 
   release:
     needs: check

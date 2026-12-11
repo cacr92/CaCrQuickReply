@@ -180,7 +180,7 @@ swift format --in-place --recursive Sources Tests UITests
 - **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图在 `UITestMode` 下完全不触碰 TCC：`ensurePermission` 直接放行、`WindowDetector` 跳过 `SCShareableContent`、`ScreenshotService.capture` 返回合成图，所以截图浮层/快捷栏/编辑器/标注复制的 XCUITest 无需**屏幕录制**权限即可全自动跑通，也不会弹出系统授权框（真实截图/长截图走单元测试与人工验证）。**授权是一次性人工步骤，不是跳过测试的理由**。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
-- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。CI 仅在版本号变化（或手动触发）时运行 `./Scripts/check.sh --coverage`，普通推送只做版本比较。
+- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。CI 仅在版本号高于最新 release（或手动触发）时运行 `./Scripts/check.sh --coverage`，普通推送只做版本比较。
 - 覆盖率下限：全量测试行覆盖率不得低于 65%（`./Scripts/check.sh --coverage` 强制）；新增或修改逻辑应补测试，而不是调低 `MIN_COVERAGE`。
 
 ### 功能 → 测试清单（新增功能时同步扩充）
@@ -204,11 +204,17 @@ swift format --in-place --recursive Sources Tests UITests
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
 | 截图（选区几何/窗口推荐/窗口子区域/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
 
+## 版本号规则（最高优先级）
+
+- `Resources/Info.plist` 的 `CFBundleShortVersionString` 只能由用户明确要求时修改；当前软件版本保持 `1.0.0`。
+- 禁止根据 `CHANGELOG.md` 的版本标题或条目、提交记录、发布说明、最新 release 自行提升、同步或回退软件版本号。
+- 需要发版时，先得到用户明确指定的版本号，再修改 plist；`CHANGELOG.md` 只记录变更，不驱动版本号。
+
 ## 自动更新与 CI 发布
 
 - 自动更新用 Sparkle（`Sources/QuickReply/App/AppUpdater.swift` 是唯一接触 Sparkle 的地方）；信息源是 `Resources/Info.plist` 的 `SUFeedURL`（`releases/latest/download/appcast.xml`）与 `SUPublicEDKey`。Bundle 没有 `SUFeedURL` 时更新器不启动。
-- `CFBundleVersion` 由 `build.sh` 从 `CFBundleShortVersionString` 推导（1.2.3 → 1002003）；发版只需改 `Resources/Info.plist` 的 `CFBundleShortVersionString`。
-- CI（`.github/workflows/release.yml`）只在版本号与最新 release tag 不同时构建：测试 → 打包 → `generate_appcast` 签名 → `gh release create` 上传 DMG、zip 与 appcast.xml。普通推送只跑版本比较 job。
+- `CFBundleVersion` 由 `build.sh` 从 `CFBundleShortVersionString` 推导（1.2.3 → 1002003）；版本号修改必须遵守上面的「版本号规则」。
+- CI（`.github/workflows/release.yml`）只在版本号高于最新 release tag 时构建：测试 → 打包 → `generate_appcast` 签名 → `gh release create` 上传 DMG、zip 与 appcast.xml。相同或更低一律跳过，避免误发或回退发布；普通推送只跑版本比较 job。
 - 所需 secrets：`SPARKLE_PRIVATE_KEY`（EdDSA 私钥，`generate_keys -x` 导出）、`SIGNING_CERT_P12` + `SIGNING_CERT_PASSWORD`（`QuickReply Self-Signed` 身份）。私钥与证书绝不入库；缺失时 CI 明确失败或警告，不回退 ad-hoc 交付更新包。
 - 更新包必须是 zip（`ditto`），保留 `Sparkle.framework` 符号链接与签名；`build.sh` 从内到外重签嵌套代码（XPC services → Updater.app → Autoupdate → framework → App），不要用 `--deep`。
 

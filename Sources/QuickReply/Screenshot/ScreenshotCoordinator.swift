@@ -154,7 +154,8 @@ final class ScreenshotCoordinator {
     private func startScrolling(selection: ScreenshotSelection) {
         let hud = ScrollCaptureHUDController()
         self.hud = hud
-        hud.start(selection: selection) { [weak self] image, failure, cancelled in
+        hud.start(selection: selection) {
+            [weak self] image, failure, cancelled, reachedLimit in
             guard let self else { return }
             self.hud = nil
             guard !cancelled else { return }
@@ -167,6 +168,12 @@ final class ScreenshotCoordinator {
                 return
             }
             self.showEditor(image: image)
+            if reachedLimit {
+                self.presentAlert(
+                    title: "长图已达上限",
+                    message: "已达到高度或像素上限，后续滚动内容未被截取，结果可能不完整。"
+                )
+            }
         }
     }
 

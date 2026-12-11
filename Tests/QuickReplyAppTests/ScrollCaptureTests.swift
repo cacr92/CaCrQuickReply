@@ -61,12 +61,15 @@ struct ScrollStitcherTests {
         let result = await withCheckedContinuation { done in
             controller.start(
                 onProgress: { _ in },
-                onComplete: { image, failure in done.resume(returning: (image, failure)) }
+                onComplete: { image, failure, reachedLimit in
+                    done.resume(returning: (image, failure, reachedLimit))
+                }
             )
         }
         continuation.finish()
         #expect(result.0 == nil)
         #expect(result.1 == .timedOut)
+        #expect(result.2 == false)
     }
 
     @Test func captureFailuresKeepTheirCauseForTheUser() {
@@ -81,6 +84,34 @@ struct ScrollStitcherTests {
         #expect(!ScrollCaptureController.appendedHeightFits(current: 29_990, offset: 20, limit: 30_000))
         #expect(!ScrollCaptureController.appendedHeightFits(current: 30_000, offset: 1, limit: 30_000))
         #expect(!ScrollCaptureController.appendedHeightFits(current: 1, offset: Int.max, limit: 2))
+    }
+
+    /// Stopping at the cap must be reported, otherwise the UI hands back a
+    /// silently truncated image with no explanation.
+    @Test func stoppingAtTheHeightLimitIsReportedToTheCaller() async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1,
+                maxHeight: 100
+            ))
+        controller.captureFrameOverride = {
+            TestSupport.makeRowIndexedImage(height: 100, firstRow: 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.0 != nil)
+        #expect(result.1 == nil)
+        #expect(result.2)
     }
 
     @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
@@ -145,18 +176,20 @@ struct ScrollStitcherTests {
                 - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
         }
 
-        let result: (CGImage?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
             controller.start(
                 onProgress: { progress in
                     if progress.frameCount == 3 { controller.stop() }
                 },
-                onComplete: { image, failure in
-                    continuation.resume(returning: (image, failure))
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
                 }
             )
         }
 
         #expect(result.1 == nil)
+        #expect(result.2 == false)
         let merged = try #require(result.0)
         #expect(merged.height == 155)
         for row in [0, 99, 100, 149, 150, 154] {
@@ -184,18 +217,20 @@ struct ScrollStitcherTests {
                 - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
         }
 
-        let result: (CGImage?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
             controller.start(
                 onProgress: { progress in
                     if progress.frameCount == 4 { controller.stop() }
                 },
-                onComplete: { image, failure in
-                    continuation.resume(returning: (image, failure))
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
                 }
             )
         }
 
         #expect(result.1 == nil)
+        #expect(result.2 == false)
         let merged = try #require(result.0)
         #expect(merged.height == 300)
         let expected: [(row: Int, value: UInt8)] = [

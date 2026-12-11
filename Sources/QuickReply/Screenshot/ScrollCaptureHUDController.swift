@@ -6,18 +6,21 @@ import AppKit
 final class ScrollCaptureHUDController {
     private var panel: NSPanel?
     private var scrollController: ScrollCaptureController?
-    /// Second parameter is true when the user cancelled, so the caller can
-    /// tell a deliberate cancel from a failed capture.
-    private var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool) -> Void)?
+    /// Third parameter is true when the user cancelled, so the caller can tell
+    /// a deliberate cancel from a failed capture; the fourth reports that the
+    /// height/pixel cap stopped the capture early.
+    private var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void)?
     private var progressLabel: NSTextField?
+    private var reachedLimit = false
     private var finished = false
 
     func start(
         selection: ScreenshotSelection,
-        onComplete: @escaping (CGImage?, ScrollCaptureFailure?, Bool) -> Void
+        onComplete: @escaping (CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void
     ) {
         self.onComplete = onComplete
         finished = false
+        reachedLimit = false
 
         let config = ScrollCaptureConfig(
             captureRect: selection.rect,
@@ -37,8 +40,8 @@ final class ScrollCaptureHUDController {
             onProgress: { [weak self] progress in
                 Task { @MainActor in self?.update(progress) }
             },
-            onComplete: { [weak self] image, failure in
-                Task { @MainActor in self?.finish(image, failure) }
+            onComplete: { [weak self] image, failure, reachedLimit in
+                Task { @MainActor in self?.finish(image, failure, reachedLimit: reachedLimit) }
             }
         )
     }
@@ -49,7 +52,7 @@ final class ScrollCaptureHUDController {
         scrollController?.stop()
         scrollController = nil
         closePanel()
-        onComplete?(nil, nil, true)
+        onComplete?(nil, nil, true, false)
         onComplete = nil
     }
 
@@ -58,18 +61,27 @@ final class ScrollCaptureHUDController {
         scrollController?.stop()
     }
 
-    private func finish(_ image: CGImage?, _ failure: ScrollCaptureFailure?) {
+    private func finish(
+        _ image: CGImage?,
+        _ failure: ScrollCaptureFailure?,
+        reachedLimit: Bool
+    ) {
         guard !finished else { return }
         finished = true
         scrollController = nil
         closePanel()
-        onComplete?(image, failure, false)
+        onComplete?(image, failure, false, reachedLimit)
         onComplete = nil
     }
 
     private func update(_ progress: ScrollCaptureProgress) {
-        progressLabel?.stringValue =
-            "已截取 \(progress.currentHeight) px · \(progress.frameCount) 帧"
+        if progress.reachedLimit {
+            reachedLimit = true
+            progressLabel?.stringValue = "已达到高度/像素上限，结果可能不完整"
+        } else {
+            progressLabel?.stringValue =
+                "已截取 \(progress.currentHeight) px · \(progress.frameCount) 帧"
+        }
     }
 
     private func buildPanel(selection: ScreenshotSelection) {
@@ -143,7 +155,8 @@ final class ScrollCaptureHUDController {
     }
 
     @objc private func doneTapped() {
-        progressLabel?.stringValue = "正在生成…"
+        progressLabel?.stringValue =
+            reachedLimit ? "已达到高度/像素上限，结果可能不完整" : "正在生成…"
         scrollController?.stop()
     }
 

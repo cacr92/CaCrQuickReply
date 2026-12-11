@@ -37,6 +37,8 @@ public struct ScrollCaptureProgress: Sendable {
     public let currentHeight: Int
     public let maxHeight: Int
     public let frameCount: Int
+    /// True once the capture stopped because it reached the height/pixel cap.
+    public let reachedLimit: Bool
 }
 
 /// Why a scrolling capture stopped without an image, so the UI can show the
@@ -161,11 +163,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     public func start(
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void,
-        onComplete: @escaping @Sendable (CGImage?, ScrollCaptureFailure?) -> Void
+        onComplete: @escaping @Sendable (CGImage?, ScrollCaptureFailure?, Bool) -> Void
     ) {
         Task.detached(priority: .utility) { [self] in
             let result = await self.runCaptureLoop(onProgress: onProgress)
-            onComplete(result.0, result.1)
+            onComplete(result.0, result.1, result.2)
         }
     }
 
@@ -187,10 +189,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     private func runCaptureLoop(
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void
-    ) async -> (CGImage?, ScrollCaptureFailure?) {
+    ) async -> (CGImage?, ScrollCaptureFailure?, Bool) {
         // Capture initial frame
         guard let firstFrame = await captureFrame(), !isCancelled else {
-            return (nil, lastFailure)
+            return (nil, lastFailure, false)
         }
         stitcher.setInitialFrame(firstFrame)
         shotA = firstFrame
@@ -205,8 +207,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
             ScrollCaptureProgress(
                 currentHeight: stitcher.totalHeight,
                 maxHeight: heightLimit,
-                frameCount: frameCount
+                frameCount: frameCount,
+                reachedLimit: false
             ))
+
+        var reachedLimit = false
 
         /// Returns false when appending the rebased frame would exceed the
         /// pixel budget, so the loop must stop instead of silently dropping it.
@@ -220,7 +225,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     ScrollCaptureProgress(
                         currentHeight: stitcher.totalHeight,
                         maxHeight: heightLimit,
-                        frameCount: frameCount
+                        frameCount: frameCount,
+                        reachedLimit: false
                     ))
                 return true
             case .limitReached:
@@ -231,7 +237,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
         // Main capture loop — runs until user clicks Done (isCancelled)
         // or max height is reached. No auto-stop on pause/jitter.
         captureLoop: while !isCancelled {
-            if stitcher.totalHeight >= heightLimit { break }
+            if stitcher.totalHeight >= heightLimit {
+                reachedLimit = true
+                break
+            }
 
             try? await Task.sleep(for: .milliseconds(150))
             guard !isCancelled else { break }
@@ -239,7 +248,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             guard let shotB = await captureFrame() else {
                 // A persistent capture failure would otherwise loop silently.
                 if captureFailures.recordFailure() {
-                    return (nil, lastFailure ?? .failed("连续截图失败"))
+                    return (nil, lastFailure ?? .failed("连续截图失败"), false)
                 }
                 continue
             }
@@ -267,7 +276,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
             case .stitch(let detected):
                 offset = detected
             case .stalled:
-                guard handleStall(shotB, regions: regions) else { break captureLoop }
+                guard handleStall(shotB, regions: regions) else {
+                    reachedLimit = true
+                    break captureLoop
+                }
                 continue
             case .reversedScroll:
                 // Keep the last stitched frame as the baseline. Adopting the
@@ -287,7 +299,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
             guard
                 Self.appendedHeightFits(
                     current: stitcher.totalHeight, offset: offset, limit: heightLimit)
-            else { break }
+            else {
+                reachedLimit = true
+                break
+            }
 
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
                 alignmentFailures.recordSuccess()
@@ -297,15 +312,30 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     ScrollCaptureProgress(
                         currentHeight: stitcher.totalHeight,
                         maxHeight: heightLimit,
-                        frameCount: frameCount
+                        frameCount: frameCount,
+                        reachedLimit: false
                     ))
             } else {
-                guard handleStall(shotB, regions: regions) else { break captureLoop }
+                guard handleStall(shotB, regions: regions) else {
+                    reachedLimit = true
+                    break captureLoop
+                }
             }
         }
 
+        if reachedLimit {
+            // The final progress tells the HUD why the image may be cut off.
+            onProgress(
+                ScrollCaptureProgress(
+                    currentHeight: stitcher.totalHeight,
+                    maxHeight: heightLimit,
+                    frameCount: frameCount,
+                    reachedLimit: true
+                ))
+        }
+
         let merged = stitcher.mergedImage
-        return (merged, merged == nil ? (lastFailure ?? .noContent) : nil)
+        return (merged, merged == nil ? (lastFailure ?? .noContent) : nil, reachedLimit)
     }
 
     /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision

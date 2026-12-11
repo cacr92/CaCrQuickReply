@@ -6,12 +6,14 @@ import Foundation
 /// The dimming is drawn once for all spotlights by `renderDim`, so several
 /// spotlights share one shade instead of stacking.
 public final class SpotlightObject: AnnotationObject, @unchecked Sendable {
-    public static let dimOpacity: CGFloat = 0.55
-    public static let cornerRadius: CGFloat = 8
+    public static let defaultDimOpacity: CGFloat = 0.55
+    public static let defaultCornerRadius: CGFloat = 8
 
     public let id = ObjectID()
     public var style: StrokeStyle
     public var rect: CGRect
+    public var dimOpacity: CGFloat = SpotlightObject.defaultDimOpacity
+    public var cornerRadius: CGFloat = SpotlightObject.defaultCornerRadius
 
     public init(rect: CGRect, style: StrokeStyle = StrokeStyle()) {
         self.rect = rect
@@ -37,23 +39,37 @@ public final class SpotlightObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func copy() -> any AnnotationObject {
-        SpotlightObject(rect: rect, style: style)
+        let copy = SpotlightObject(rect: rect, style: style)
+        copy.dimOpacity = dimOpacity
+        copy.cornerRadius = cornerRadius
+        return copy
     }
 
     /// Dims `canvas` except inside every spotlight among `objects` (plus `extra`, e.g. one being drawn).
     public static func renderDim(
         for objects: [any AnnotationObject], extra: CGRect? = nil, canvas: CGRect, in ctx: CGContext
     ) {
-        let holes = objects.compactMap { ($0 as? SpotlightObject)?.rect } + (extra.map { [$0] } ?? [])
-        guard !holes.isEmpty else { return }
+        let spots = objects.compactMap { $0 as? SpotlightObject }
+        guard !spots.isEmpty || extra != nil else { return }
+        // One shared dim layer; the strongest requested opacity wins.
+        let opacity = spots.map(\.dimOpacity).max() ?? defaultDimOpacity
         ctx.saveGState()
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        ctx.setFillColor(CGColor(gray: 0, alpha: dimOpacity))
+        ctx.setFillColor(CGColor(gray: 0, alpha: opacity))
         ctx.fill(canvas)
         ctx.setBlendMode(.clear)
-        for hole in holes {
+        for spot in spots {
             ctx.addPath(
-                CGPath(roundedRect: hole, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil))
+                CGPath(
+                    roundedRect: spot.rect, cornerWidth: spot.cornerRadius,
+                    cornerHeight: spot.cornerRadius, transform: nil))
+            ctx.fillPath()
+        }
+        if let extra {
+            ctx.addPath(
+                CGPath(
+                    roundedRect: extra, cornerWidth: defaultCornerRadius,
+                    cornerHeight: defaultCornerRadius, transform: nil))
             ctx.fillPath()
         }
         ctx.endTransparencyLayer()

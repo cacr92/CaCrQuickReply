@@ -78,6 +78,22 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private var redoButton: NSButton?
     private(set) var colorWell: NSColorWell?
     private(set) var lineWidthSlider: NSSlider?
+    private var propertiesButton: NSButton?
+    private(set) var patternPopUp: NSPopUpButton?
+    private(set) var arrowHeadPopUp: NSPopUpButton?
+    private(set) var textSizeSlider: NSSlider?
+    private(set) var cornerRadiusSlider: NSSlider?
+    private(set) var pixelateBlockSlider: NSSlider?
+    private(set) var spotlightDimSlider: NSSlider?
+    private(set) var spotlightRadiusSlider: NSSlider?
+    private lazy var propertiesPopover: NSPopover = {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        let controller = NSViewController()
+        controller.view = makePropertiesView()
+        popover.contentViewController = controller
+        return popover
+    }()
 
     init(image: CGImage) {
         canvas = AnnotationCanvasView(sourceImage: image)
@@ -130,6 +146,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             canvas.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         window.contentView = container
+        // Build the popover up front so its controls exist from the first refresh.
+        _ = propertiesPopover
     }
 
     func show() {
@@ -263,6 +281,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         toolbar.addArrangedSubview(lineWidth)
         lineWidthSlider = lineWidth
 
+        let properties = iconButton(
+            "slider.horizontal.3", name: "标注属性", action: #selector(propertiesTapped(_:)))
+        properties.setAccessibilityIdentifier("annotationProperties")
+        propertiesButton = properties
+        toolbar.addArrangedSubview(properties)
+
         toolbar.addArrangedSubview(separator())
 
         let undo = iconButton(
@@ -288,6 +312,87 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             textButton("关闭", action: #selector(closeTapped), keyEquivalent: "\u{1b}")
         )
         return toolbar
+    }
+
+    /// Controls that only apply to some object types live in a popover so the
+    /// toolbar stays within the minimum window width.
+    private func makePropertiesView() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        stack.widthAnchor.constraint(equalToConstant: 230).isActive = true
+
+        let pattern = NSPopUpButton()
+        pattern.addItems(withTitles: ["实线", "虚线", "点线"])
+        pattern.target = self
+        pattern.action = #selector(patternChanged(_:))
+        pattern.setAccessibilityIdentifier("annotationPattern")
+        patternPopUp = pattern
+        stack.addArrangedSubview(row("线型", pattern))
+
+        let arrowHead = NSPopUpButton()
+        arrowHead.addItems(withTitles: ["标准", "实心", "双向", "锥形"])
+        arrowHead.target = self
+        arrowHead.action = #selector(arrowHeadChanged(_:))
+        arrowHead.setAccessibilityIdentifier("annotationArrowHead")
+        arrowHeadPopUp = arrowHead
+        stack.addArrangedSubview(row("箭头", arrowHead))
+
+        let textSize = makeSlider(
+            28, 12, 72, action: #selector(textSizeChanged(_:)), identifier: "annotationTextSize")
+        textSizeSlider = textSize
+        stack.addArrangedSubview(row("字号", textSize))
+
+        let corner = makeSlider(
+            0, 0, 40, action: #selector(cornerRadiusChanged(_:)), identifier: "annotationCorner")
+        cornerRadiusSlider = corner
+        stack.addArrangedSubview(row("圆角", corner))
+
+        let block = makeSlider(
+            12, 4, 40, action: #selector(pixelateBlockChanged(_:)), identifier: "annotationBlock")
+        pixelateBlockSlider = block
+        stack.addArrangedSubview(row("马赛克", block))
+
+        let dim = makeSlider(
+            0.55, 0.2, 0.9, action: #selector(spotlightDimChanged(_:)), identifier: "annotationDim")
+        spotlightDimSlider = dim
+        stack.addArrangedSubview(row("聚光强度", dim))
+
+        let radius = makeSlider(
+            8, 0, 30, action: #selector(spotlightRadiusChanged(_:)), identifier: "annotationRadius")
+        spotlightRadiusSlider = radius
+        stack.addArrangedSubview(row("聚光圆角", radius))
+
+        return stack
+    }
+
+    private func row(_ title: String, _ control: NSView) -> NSView {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        let row = NSStackView(views: [label, control])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        return row
+    }
+
+    private func makeSlider(
+        _ value: Double, _ minValue: Double, _ maxValue: Double, action: Selector,
+        identifier: String
+    ) -> NSSlider {
+        let slider = NSSlider(
+            value: value, minValue: minValue, maxValue: maxValue, target: self, action: action)
+        // One undo step per gesture, consistent with the toolbar controls.
+        slider.isContinuous = false
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        slider.setAccessibilityIdentifier(identifier)
+        return slider
     }
 
     private func separator() -> NSView {
@@ -328,6 +433,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let index = sender.selectedSegment
         guard Self.tools.indices.contains(index) else { return }
         canvas.tool = Self.tools[index].tool
+        refreshStyleControls()
     }
 
     @objc private func colorChanged(_ sender: NSColorWell) {
@@ -336,6 +442,41 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     @objc private func lineWidthChanged(_ sender: NSSlider) {
         applyLineWidth(CGFloat(sender.doubleValue))
+    }
+
+    @objc private func propertiesTapped(_ sender: NSButton) {
+        refreshStyleControls()
+        propertiesPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+    }
+
+    @objc private func patternChanged(_ sender: NSPopUpButton) {
+        guard StrokePattern.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        applyPattern(StrokePattern.allCases[sender.indexOfSelectedItem])
+    }
+
+    @objc private func arrowHeadChanged(_ sender: NSPopUpButton) {
+        guard ArrowHeadStyle.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        applyArrowHead(ArrowHeadStyle.allCases[sender.indexOfSelectedItem])
+    }
+
+    @objc private func textSizeChanged(_ sender: NSSlider) {
+        applyTextSize(CGFloat(sender.doubleValue))
+    }
+
+    @objc private func cornerRadiusChanged(_ sender: NSSlider) {
+        applyCornerRadius(CGFloat(sender.doubleValue))
+    }
+
+    @objc private func pixelateBlockChanged(_ sender: NSSlider) {
+        applyPixelateBlock(CGFloat(sender.doubleValue))
+    }
+
+    @objc private func spotlightDimChanged(_ sender: NSSlider) {
+        applySpotlightDim(CGFloat(sender.doubleValue))
+    }
+
+    @objc private func spotlightRadiusChanged(_ sender: NSSlider) {
+        applySpotlightCornerRadius(CGFloat(sender.doubleValue))
     }
 
     /// Internal so tests can exercise the toolbar without a color panel.
@@ -353,14 +494,107 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         refreshUndoButtons()
     }
 
+    func applyPattern(_ pattern: StrokePattern) {
+        canvas.currentStyle.pattern = pattern
+        canvas.document.updateSelectedStyle { $0.pattern = pattern }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applyArrowHead(_ style: ArrowHeadStyle) {
+        canvas.currentStyle.arrowHead = style
+        canvas.document.updateSelectedStyle { $0.arrowHead = style }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    /// `size` is in screen points; new text and the selected label both use it.
+    func applyTextSize(_ size: CGFloat) {
+        canvas.textPointSize = size
+        canvas.document.updateSelectedTextSize(size / canvasPointScale)
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applyCornerRadius(_ radius: CGFloat) {
+        guard canvas.document.selectedObject is RectangleObject else { return }
+        canvas.document.updateSelectedObject { ($0 as? RectangleObject)?.cornerRadius = radius }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applyPixelateBlock(_ size: CGFloat) {
+        guard canvas.document.selectedObject is PixelateObject else { return }
+        canvas.document.updateSelectedObject { ($0 as? PixelateObject)?.blockSize = size }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applySpotlightDim(_ value: CGFloat) {
+        guard canvas.document.selectedObject is SpotlightObject else { return }
+        canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.dimOpacity = value }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applySpotlightCornerRadius(_ radius: CGFloat) {
+        guard canvas.document.selectedObject is SpotlightObject else { return }
+        canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.cornerRadius = radius }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
     /// Mirrors the selected object's style into the toolbar; with no selection
-    /// the controls keep the style used for the next object.
+    /// the controls keep the defaults used for the next object.
     func refreshStyleControls() {
-        guard let object = canvas.document.selectedObject else { return }
-        let style = object.style
-        canvas.currentStyle = style
+        let selected = canvas.document.selectedObject
+        if let selected { canvas.currentStyle = selected.style }
+        let style = canvas.currentStyle
         colorWell?.color = style.color.nsColor
         lineWidthSlider?.doubleValue = style.lineWidth
+        patternPopUp?.selectItem(
+            at: StrokePattern.allCases.firstIndex(of: style.pattern) ?? 0)
+        arrowHeadPopUp?.selectItem(
+            at: ArrowHeadStyle.allCases.firstIndex(of: style.arrowHead) ?? 0)
+        textSizeSlider?.doubleValue = Double(
+            (selected as? TextObject).map { $0.fontSize * canvasPointScale }
+                ?? canvas.textPointSize)
+        cornerRadiusSlider?.doubleValue = Double(
+            (selected as? RectangleObject)?.cornerRadius ?? 0)
+        pixelateBlockSlider?.doubleValue = Double(
+            (selected as? PixelateObject)?.blockSize ?? 12)
+        spotlightDimSlider?.doubleValue = Double(
+            (selected as? SpotlightObject)?.dimOpacity ?? SpotlightObject.defaultDimOpacity)
+        spotlightRadiusSlider?.doubleValue = Double(
+            (selected as? SpotlightObject)?.cornerRadius ?? SpotlightObject.defaultCornerRadius)
+
+        patternPopUp?.isEnabled = patternIsApplicable
+        arrowHeadPopUp?.isEnabled = canvas.tool == .arrow || selected is ArrowObject
+        textSizeSlider?.isEnabled = canvas.tool == .text || selected is TextObject
+        cornerRadiusSlider?.isEnabled = selected is RectangleObject
+        pixelateBlockSlider?.isEnabled = selected is PixelateObject
+        spotlightDimSlider?.isEnabled = selected is SpotlightObject
+        spotlightRadiusSlider?.isEnabled = selected is SpotlightObject
+    }
+
+    /// Points per image pixel; 1:1 before the canvas has been laid out.
+    private var canvasPointScale: CGFloat {
+        let scale = canvas.displayScale
+        return scale > 0 ? scale : 1
+    }
+
+    private var patternIsApplicable: Bool {
+        if let selected = canvas.document.selectedObject {
+            return selected is ArrowObject || selected is LineObject
+                || selected is RectangleObject || selected is EllipseObject
+                || selected is FreehandObject
+        }
+        switch canvas.tool {
+        case .arrow, .line, .rectangle, .ellipse, .freehand, .highlighter:
+            return true
+        default:
+            return false
+        }
     }
 
     @objc private func undoTapped() {

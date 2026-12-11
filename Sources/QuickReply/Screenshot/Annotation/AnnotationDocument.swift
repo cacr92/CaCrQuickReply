@@ -152,6 +152,23 @@ public final class AnnotationDocument {
         object.style = style
     }
 
+    /// Applies a type-specific property (corner radius, block size, …) to the
+    /// selected object as one undo step.
+    public func updateSelectedObject(_ update: (any AnnotationObject) -> Void) {
+        guard let object = selectedObject else { return }
+        pushUndo()
+        update(object)
+    }
+
+    /// Font size is stored in image pixels; the toolbar converts from points.
+    public func updateSelectedTextSize(_ size: CGFloat) {
+        guard let text = selectedObject as? TextObject else { return }
+        let clamped = max(6, size)
+        guard text.fontSize != clamped else { return }
+        pushUndo()
+        text.fontSize = clamped
+    }
+
     /// Updates the backing image size while keeping annotation coordinates meaningful.
     /// Used when the visible canvas grows or shifts around already-created objects.
     public func updateImageSizePreservingObjects(size: CGSize, objectOffset: CGSize = .zero) {

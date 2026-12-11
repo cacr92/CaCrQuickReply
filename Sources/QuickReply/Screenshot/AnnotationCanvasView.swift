@@ -75,6 +75,11 @@ final class AnnotationCanvasView: NSView {
         CGSize(width: sourceImage.width, height: sourceImage.height)
     }
 
+    /// View points per image pixel; the toolbar converts text points with it.
+    var displayScale: CGFloat {
+        imageSize.width > 0 ? imageRect.width / imageSize.width : 1
+    }
+
     init(sourceImage: CGImage) {
         self.sourceImage = sourceImage
         document = AnnotationDocument(

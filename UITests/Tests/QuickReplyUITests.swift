@@ -822,6 +822,15 @@ final class QuickReplyUITests: XCTestCase {
             window.descendants(matching: .any)["annotationLineWidth"].exists,
             "editor should expose the line-width control")
 
+        let properties = window.buttons["annotationProperties"]
+        XCTAssertTrue(properties.waitForExistence(timeout: 5), "editor should offer style properties")
+        properties.click()
+        let pattern = app.descendants(matching: .any)["annotationPattern"]
+        XCTAssertTrue(
+            pattern.waitForExistence(timeout: 5),
+            "the properties popover should expose the pattern control")
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+
         // Click the arrow segment; the editor must stay open and responsive.
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()
         XCTAssertTrue(window.exists)

@@ -52,9 +52,92 @@ struct AnnotationEditorTests {
 
         editor.applyColor(.green)
         editor.applyLineWidth(8)
+        editor.applyPattern(.dotted)
+        editor.applyArrowHead(.double)
         #expect(editor.canvas.currentStyle.color == .green)
         #expect(editor.canvas.currentStyle.lineWidth == 8)
+        #expect(editor.canvas.currentStyle.pattern == .dotted)
+        #expect(editor.canvas.currentStyle.arrowHead == .double)
         #expect(document.undoDepth == depth, "no selection means no annotation to restyle")
+    }
+
+    @Test func propertiesPopoverRestylesTheSelectionAndStaysUndoable() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let document = editor.canvas.document
+        #expect(editor.patternPopUp?.numberOfItems == StrokePattern.allCases.count)
+        #expect(editor.arrowHeadPopUp?.numberOfItems == ArrowHeadStyle.allCases.count)
+        #expect(editor.cornerRadiusSlider?.isContinuous == false)
+        #expect(editor.spotlightDimSlider?.isContinuous == false)
+
+        let rectangle = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(rectangle)
+        editor.applyPattern(.dashed)
+        editor.applyArrowHead(.tapered)
+        editor.applyCornerRadius(7)
+        #expect(rectangle.style.pattern == .dashed)
+        #expect(rectangle.style.arrowHead == .tapered)
+        #expect(rectangle.cornerRadius == 7)
+
+        editor.refreshStyleControls()
+        #expect(editor.patternPopUp?.indexOfSelectedItem == StrokePattern.allCases.firstIndex(of: .dashed))
+        #expect(
+            editor.arrowHeadPopUp?.indexOfSelectedItem == ArrowHeadStyle.allCases.firstIndex(of: .tapered))
+        #expect(editor.cornerRadiusSlider?.doubleValue == 7)
+        #expect(editor.cornerRadiusSlider?.isEnabled == true)
+        #expect(editor.arrowHeadPopUp?.isEnabled == false)
+        #expect(editor.patternPopUp?.isEnabled == true)
+        #expect(editor.spotlightDimSlider?.isEnabled == false)
+        #expect(editor.textSizeSlider?.isEnabled == false)
+        #expect(document.undoDepth == 4, "add + three property changes")
+
+        document.undo()
+        let restored = document.objects.first as? RectangleObject
+        #expect(restored?.cornerRadius == 0)
+        #expect(restored?.style.pattern == .dashed)
+    }
+
+    @Test func propertiesCoverSpotlightPixelateAndText() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let document = editor.canvas.document
+
+        let spotlight = SpotlightObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(spotlight)
+        editor.applySpotlightDim(0.65)
+        editor.applySpotlightCornerRadius(18)
+        #expect(spotlight.dimOpacity == 0.65)
+        #expect(spotlight.cornerRadius == 18)
+        editor.refreshStyleControls()
+        #expect(editor.spotlightDimSlider?.isEnabled == true)
+        #expect(editor.spotlightDimSlider?.doubleValue == 0.65)
+        #expect(editor.spotlightRadiusSlider?.doubleValue == 18)
+        #expect(editor.cornerRadiusSlider?.isEnabled == false)
+        #expect(editor.patternPopUp?.isEnabled == false)
+
+        let pixelate = PixelateObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(pixelate)
+        editor.applyPixelateBlock(20)
+        #expect(pixelate.blockSize == 20)
+        editor.refreshStyleControls()
+        #expect(editor.pixelateBlockSlider?.isEnabled == true)
+        #expect(editor.pixelateBlockSlider?.doubleValue == 20)
+        #expect(editor.spotlightDimSlider?.isEnabled == false)
+
+        let text = TextObject(text: "hi", origin: .zero, fontSize: 20)
+        document.addObject(text)
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        let scale = editor.canvas.displayScale > 0 ? editor.canvas.displayScale : 1
+        // Stay clear of both the slider range and the 6px minimum font clamp.
+        let pointSize = min(60, max(20, 8 * scale))
+        editor.applyTextSize(pointSize)
+        #expect(abs(text.fontSize - pointSize / scale) < 0.001)
+        editor.refreshStyleControls()
+        #expect(editor.textSizeSlider?.isEnabled == true)
+        #expect(abs((editor.textSizeSlider?.doubleValue ?? 0) - Double(pointSize)) < 0.001)
+        #expect(editor.patternPopUp?.isEnabled == false)
     }
 
     @Test func canvasResizeGripDragsTheSelectedObject() {

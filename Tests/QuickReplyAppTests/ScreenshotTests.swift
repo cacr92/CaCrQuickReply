@@ -757,6 +757,30 @@ struct ScreenshotTests {
         #expect(canvas.document.selectedObjectID == nil)
     }
 
+    @Test func optionClickCyclesThroughOverlappingObjects() throws {
+        let (canvas, window) = makeCanvasWindow()
+        let bottom = RectangleObject(
+            rect: CGRect(x: 20, y: 20, width: 80, height: 60),
+            style: StrokeStyle(filled: true)
+        )
+        let top = RectangleObject(
+            rect: CGRect(x: 30, y: 30, width: 80, height: 60),
+            style: StrokeStyle(filled: true)
+        )
+        canvas.document.addObject(bottom)
+        canvas.document.addObject(top)
+        canvas.tool = .select
+        #expect(canvas.document.selectedObjectID == top.id)
+
+        clickViewPoint(
+            canvas, window, viewPoint(CGPoint(x: 60, y: 50)), modifiers: [.option])
+        #expect(canvas.document.selectedObjectID == bottom.id)
+
+        clickViewPoint(
+            canvas, window, viewPoint(CGPoint(x: 60, y: 50)), modifiers: [.option])
+        #expect(canvas.document.selectedObjectID == top.id)
+    }
+
     @Test func canvasLetterboxClickIsBackgroundNotImageEdge() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
@@ -1004,11 +1028,12 @@ struct ScreenshotTests {
     private func clickViewPoint(
         _ canvas: AnnotationCanvasView,
         _ window: NSWindow,
-        _ viewPoint: CGPoint
+        _ viewPoint: CGPoint,
+        modifiers: NSEvent.ModifierFlags = []
     ) {
         let location = canvas.convert(viewPoint, to: nil)
-        canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, location))
-        canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, location))
+        canvas.mouseDown(with: mouseEvent(window, .leftMouseDown, location, modifiers: modifiers))
+        canvas.mouseUp(with: mouseEvent(window, .leftMouseUp, location, modifiers: modifiers))
     }
 
     private func drag(
@@ -1027,12 +1052,13 @@ struct ScreenshotTests {
     private func mouseEvent(
         _ window: NSWindow,
         _ type: NSEvent.EventType,
-        _ location: CGPoint
+        _ location: CGPoint,
+        modifiers: NSEvent.ModifierFlags = []
     ) -> NSEvent {
         NSEvent.mouseEvent(
             with: type,
             location: location,
-            modifierFlags: [],
+            modifierFlags: modifiers,
             timestamp: 0,
             windowNumber: window.windowNumber,
             context: nil,

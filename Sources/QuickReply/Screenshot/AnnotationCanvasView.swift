@@ -204,6 +204,18 @@ final class AnnotationCanvasView: NSView {
 
     // MARK: - Interaction
 
+    /// Option-click cycles front-to-back through objects under the pointer.
+    private func nextOverlappingObject(
+        after hit: any AnnotationObject,
+        at point: CGPoint
+    ) -> any AnnotationObject {
+        let hits = document.objectsAt(point: point, threshold: hitThreshold)
+        guard let selected = document.selectedObject,
+            let index = hits.firstIndex(where: { $0.id == selected.id })
+        else { return hit }
+        return hits[(index + 1) % hits.count]
+    }
+
     override func mouseDown(with event: NSEvent) {
         // The click that finishes an inline label is consumed: reusing it would
         // commit the text and immediately open another empty editor.
@@ -224,7 +236,10 @@ final class AnnotationCanvasView: NSView {
 
         switch tool {
         case .select:
-            if let selected = document.selectedObject,
+            let optionClick =
+                event.modifierFlags.intersection([.command, .option, .control, .shift])
+                == .option
+            if !optionClick, let selected = document.selectedObject,
                 let handle = resizeHandle(atViewPoint: viewPoint)
             {
                 resizeHandle = handle
@@ -234,8 +249,9 @@ final class AnnotationCanvasView: NSView {
                 return
             }
             if let hit = document.objectAt(point: point, threshold: hitThreshold) {
-                document.selectObject(id: hit.id)
-                draggedObjectID = hit.id
+                let target = optionClick ? nextOverlappingObject(after: hit, at: point) : hit
+                document.selectObject(id: target.id)
+                draggedObjectID = target.id
                 lastDragPoint = point
                 dragUndoStarted = false
             } else {

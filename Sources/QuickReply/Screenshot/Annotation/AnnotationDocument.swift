@@ -71,12 +71,12 @@ public final class AnnotationDocument {
     }
 
     public func objectAt(point: CGPoint, threshold: CGFloat = 8) -> (any AnnotationObject)? {
-        for object in objects.reversed() {
-            if object.hitTest(point: point, threshold: threshold) {
-                return object
-            }
-        }
-        return nil
+        objectsAt(point: point, threshold: threshold).first
+    }
+
+    /// Front-to-back hits at a point; used to cycle overlapping annotations.
+    public func objectsAt(point: CGPoint, threshold: CGFloat = 8) -> [any AnnotationObject] {
+        objects.reversed().filter { $0.hitTest(point: point, threshold: threshold) }
     }
 
     public func moveObject(id: ObjectID, by delta: CGSize) {

@@ -92,9 +92,12 @@ public final class AnnotationDocument {
     /// Records one undo step when there is a selection; otherwise a no-op.
     public func updateSelectedStyle(_ update: (inout StrokeStyle) -> Void) {
         guard let object = selectedObject else { return }
-        pushUndo()
         var style = object.style
         update(&style)
+        // Programmatic refreshes and unchanged control values must not consume
+        // one of the 50 undo steps.
+        guard style != object.style else { return }
+        pushUndo()
         object.style = style
     }
 

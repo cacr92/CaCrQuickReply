@@ -238,6 +238,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         colorWell.color = NSColor(cgColor: canvas.currentStyle.color.cgColor) ?? .systemRed
         colorWell.target = self
         colorWell.action = #selector(colorChanged(_:))
+        // One undo step per gesture; continuous updates would fill the history.
+        colorWell.isContinuous = false
         colorWell.translatesAutoresizingMaskIntoConstraints = false
         colorWell.widthAnchor.constraint(equalToConstant: 36).isActive = true
         colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
@@ -253,6 +255,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             target: self,
             action: #selector(lineWidthChanged(_:))
         )
+        lineWidth.isContinuous = false
         lineWidth.translatesAutoresizingMaskIntoConstraints = false
         lineWidth.widthAnchor.constraint(equalToConstant: 90).isActive = true
         lineWidth.toolTip = "线宽"

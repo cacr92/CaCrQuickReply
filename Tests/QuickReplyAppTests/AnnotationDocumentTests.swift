@@ -50,6 +50,10 @@ struct AnnotationDocumentTests {
         #expect(object.style.lineWidth == 9)
         #expect(document.undoDepth == depth + 1)
 
+        // Re-applying the same value must not consume another undo step.
+        document.updateSelectedStyle { $0.lineWidth = 9 }
+        #expect(document.undoDepth == depth + 1)
+
         document.undo()
         let restored = document.objects.first as? RectangleObject
         #expect(restored?.style.color == .red)

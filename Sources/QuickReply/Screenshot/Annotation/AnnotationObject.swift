@@ -12,7 +12,7 @@ public struct ObjectID: Hashable, Sendable {
     public init() { self.value = UUID() }
 }
 
-public enum StrokePattern: String, Codable, CaseIterable, Sendable {
+public enum StrokePattern: String, Codable, CaseIterable, Equatable, Sendable {
     case solid
     case dashed
     case dotted
@@ -29,7 +29,7 @@ public enum StrokePattern: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public enum ArrowHeadStyle: String, Codable, CaseIterable, Sendable {
+public enum ArrowHeadStyle: String, Codable, CaseIterable, Equatable, Sendable {
     /// Open "V" head.
     case standard
     /// Solid triangle head.
@@ -40,7 +40,7 @@ public enum ArrowHeadStyle: String, Codable, CaseIterable, Sendable {
     case tapered
 }
 
-public struct StrokeStyle: Sendable {
+public struct StrokeStyle: Equatable, Sendable {
     public var color: AnnotationColor
     public var lineWidth: CGFloat
     public var opacity: CGFloat

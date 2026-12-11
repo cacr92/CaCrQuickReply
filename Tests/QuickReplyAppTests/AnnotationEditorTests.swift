@@ -12,6 +12,9 @@ struct AnnotationEditorTests {
         let editor = AnnotationEditorController(image: TestSupport.makeImage())
         defer { editor.close() }
         let document = editor.canvas.document
+        // Continuous controls would push one undo step per drag tick.
+        #expect(editor.colorWell?.isContinuous == false)
+        #expect(editor.lineWidthSlider?.isContinuous == false)
         let object = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
         document.addObject(object)
 

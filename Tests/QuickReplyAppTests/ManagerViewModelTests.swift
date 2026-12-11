@@ -227,6 +227,31 @@ struct ManagerViewModelTests {
         #expect(reloaded.phrases.first?.content == "保存的内容")
     }
 
+    @MainActor
+    @Test func backgroundSaveFailureIsNotReportedAsSaved() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: url)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        }
+        let store = PhraseStore(fileURL: url)
+        store.savesInBackground = true
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        viewModel.newPhrase()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+
+        viewModel.save()
+        #expect(viewModel.statusMessage == "正在保存…")
+        await store.waitForPendingWrites()
+        for _ in 0..<20 where viewModel.statusMessage == "正在保存…" {
+            await Task.yield()
+        }
+        #expect(viewModel.statusMessage.contains("保存失败"))
+        #expect(store.saveError != nil)
+    }
+
     @Test func toggleFavoriteUpdatesTheEditingDraft() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

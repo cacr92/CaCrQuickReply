@@ -262,10 +262,20 @@ final class ManagerViewModel: ObservableObject {
     /// so this only rewrites the file and confirms.
     func save() {
         commitDraft()
-        if store.save() {
-            statusMessage = "已保存"
-        } else {
+        guard store.save() else {
             statusMessage = store.saveError ?? "保存失败"
+            return
+        }
+        // In background mode `save()` only queues the write, so claiming success
+        // here would hide a later disk failure.
+        guard store.savesInBackground else {
+            statusMessage = "已保存"
+            return
+        }
+        statusMessage = "正在保存…"
+        Task { @MainActor [weak self, store] in
+            await store.waitForPendingWrites()
+            self?.statusMessage = store.saveError ?? "已保存"
         }
     }
 

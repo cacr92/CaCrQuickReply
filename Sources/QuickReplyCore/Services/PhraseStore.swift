@@ -619,6 +619,9 @@ public final class PhraseStore: ObservableObject {
     /// immediately visible.
     public var savesInBackground = false
 
+    /// Returns false when the write was refused or failed synchronously. With
+    /// `savesInBackground` a true result only means the snapshot was queued;
+    /// failures surface later through `saveError`.
     @discardableResult
     public func save() -> Bool {
         guard !isReadOnly else {

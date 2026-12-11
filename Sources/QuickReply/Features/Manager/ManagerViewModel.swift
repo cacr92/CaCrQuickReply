@@ -556,8 +556,16 @@ final class ManagerViewModel: ObservableObject {
         ext == "xlsx" ? ExcelImporter.maxFileSize : maxJSONImportBytes
     }
 
+    private enum ParsedImport: Sendable {
+        case json([Phrase])
+        case unique([Phrase])
+        /// nil means the encoding was not recognised.
+        case text(String?)
+    }
+
+    @MainActor
     @discardableResult
-    func importFile(at url: URL) -> Bool {
+    func importFile(at url: URL) async -> Bool {
         let ext = url.pathExtension.lowercased()
         guard ext != "xls" else {
             statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
@@ -571,20 +579,30 @@ final class ManagerViewModel: ObservableObject {
                 statusMessage = "文件超过 \(limit / 1024 / 1024) MB，请拆分后重试"
                 return false
             }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            switch ext {
-            case "json":
-                let added = try store.importJSON(data)
-                statusMessage = "已导入 \(added) 条短语"
-            case "xlsx":
-                let result = try ExcelImporter.parse(data: data)
-                let summary = store.importUnique(result.phrases)
-                statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
-            default:
-                guard let text = Self.decodeText(data) else {
-                    statusMessage = "无法识别文本编码，请将文件另存为 UTF-8 后重试"
-                    return false
+            // Backups can be hundreds of MB; parse them off the main thread.
+            let parsed = try await Task.detached(priority: .userInitiated) {
+                () throws -> ParsedImport in
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                switch ext {
+                case "json":
+                    return .json(try PhraseStore.decodeJSON(data))
+                case "xlsx":
+                    return .unique(try ExcelImporter.parse(data: data).phrases)
+                default:
+                    return .text(ManagerViewModel.decodeText(data))
                 }
+            }.value
+            switch parsed {
+            case .json(let phrases):
+                let added = store.importParsed(phrases)
+                statusMessage = "已导入 \(added) 条短语"
+            case .unique(let phrases):
+                let summary = store.importUnique(phrases)
+                statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
+            case .text(nil):
+                statusMessage = "无法识别文本编码，请将文件另存为 UTF-8 后重试"
+                return false
+            case .text(let text?):
                 let added = store.importLines(text)
                 statusMessage = "已导入 \(added) 条短语"
             }
@@ -596,12 +614,16 @@ final class ManagerViewModel: ObservableObject {
     }
 
     /// Exports all phrases by default, or an explicit subset (current filter).
+    @MainActor
     @discardableResult
-    func exportFile(to url: URL, phrases: [Phrase]? = nil) -> Bool {
+    func exportFile(to url: URL, phrases: [Phrase]? = nil) async -> Bool {
+        let subset = phrases ?? store.sortedPhrases()
         do {
-            let data = try store.exportJSON(phrases ?? store.sortedPhrases())
-            try data.write(to: url, options: .atomic)
-            statusMessage = "已导出 \(phrases?.count ?? store.phrases.count) 条到 \(url.lastPathComponent)"
+            try await Task.detached(priority: .userInitiated) {
+                let data = try PhraseStore.encodeJSON(subset)
+                try data.write(to: url, options: .atomic)
+            }.value
+            statusMessage = "已导出 \(subset.count) 条到 \(url.lastPathComponent)"
             return true
         } catch {
             statusMessage = "导出失败：\(error.localizedDescription)"

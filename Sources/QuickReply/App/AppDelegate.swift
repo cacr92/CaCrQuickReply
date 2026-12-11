@@ -1,12 +1,13 @@
 import AppKit
+import QuickReplyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let coordinator = Coordinator()
-        // UI saves can carry image/RTF attachments; keep their encoding off
-        // the main thread. Quit still flushes before the process exits.
+        // Large libraries (image/RTF attachments) decode at launch and encode
+        // on save; neither should block the main thread.
+        let coordinator = Coordinator(store: PhraseStore(loadsAsynchronously: true))
         coordinator.store.savesInBackground = true
         coordinator.start()
         self.coordinator = coordinator

@@ -853,7 +853,7 @@ struct ManagerView: View {
         ]
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        viewModel.importFile(at: url)
+        Task { @MainActor in await viewModel.importFile(at: url) }
     }
 
     private func chooseExportFile(phrases: [Phrase]?) {
@@ -862,6 +862,6 @@ struct ManagerView: View {
         panel.nameFieldStringValue =
             phrases == nil ? "\(AppInfo.displayName) 短语.json" : "\(AppInfo.displayName) 筛选短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        viewModel.exportFile(to: url, phrases: phrases)
+        Task { @MainActor in await viewModel.exportFile(to: url, phrases: phrases) }
     }
 }

@@ -37,9 +37,32 @@ public final class PhraseStore: ObservableObject {
     private var writeGeneration = 0
     public static let draftSaveDelay: TimeInterval = 0.3
 
-    public init(fileURL: URL? = nil) {
+    /// True once the initial snapshot has been applied (immediately for the
+    /// default synchronous init).
+    public private(set) var isLoaded = false
+    private var loadWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// `loadsAsynchronously` keeps startup decoding off the main thread; the
+    /// app uses it, while tests and core callers keep the synchronous contract.
+    public init(fileURL: URL? = nil, loadsAsynchronously: Bool = false) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
-        load()
+        if loadsAsynchronously {
+            loadInBackground()
+        } else {
+            load()
+        }
+    }
+
+    /// Awaits the initial snapshot when it is loaded asynchronously.
+    public func waitForLoad() async {
+        guard !isLoaded else { return }
+        await withCheckedContinuation { continuation in
+            if isLoaded {
+                continuation.resume()
+            } else {
+                loadWaiters.append(continuation)
+            }
+        }
     }
 
     deinit {
@@ -365,12 +388,26 @@ public final class PhraseStore: ObservableObject {
 
     /// Exports an explicit subset (e.g. the current filter) without reordering.
     public func exportJSON(_ phrases: [Phrase]) throws -> Data {
-        try Self.encoder.encode(phrases)
+        try Self.encodeJSON(phrases)
+    }
+
+    /// Decoding is static so importers can parse large backups off the main thread.
+    public static func decodeJSON(_ data: Data) throws -> [Phrase] {
+        try decoder.decode([Phrase].self, from: data)
+    }
+
+    public static func encodeJSON(_ phrases: [Phrase]) throws -> Data {
+        try encoder.encode(phrases)
     }
 
     @discardableResult
     public func importJSON(_ data: Data) throws -> Int {
-        let imported = try Self.decoder.decode([Phrase].self, from: data)
+        try importParsed(Self.decodeJSON(data))
+    }
+
+    /// Applies already-decoded phrases, keeping the JSON import dedupe rules.
+    @discardableResult
+    public func importParsed(_ imported: [Phrase]) -> Int {
         var existing = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded()
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
@@ -470,33 +507,73 @@ public final class PhraseStore: ObservableObject {
         return decoder
     }()
 
+    private enum LoadOutcome {
+        case missing
+        case phrases([Phrase])
+        case unavailable
+    }
+
+    private static func readSnapshot(at url: URL) -> LoadOutcome {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
+        do {
+            let data = try Data(contentsOf: url)
+            return .phrases(try decoder.decode([Phrase].self, from: data))
+        } catch {
+            return .unavailable
+        }
+    }
+
+    private func loadInBackground() {
+        let url = fileURL
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let outcome = Self.readSnapshot(at: url)
+            await MainActor.run { [weak self] in
+                self?.apply(outcome)
+            }
+        }
+    }
+
     private func load() {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else {
+        apply(Self.readSnapshot(at: fileURL))
+    }
+
+    private func apply(_ outcome: LoadOutcome) {
+        defer { finishLoading() }
+        switch outcome {
+        case .missing:
             seed()
+        case .phrases(let loaded):
+            phrases = loaded
+        case .unavailable:
+            recoverCorruptFile()
+        }
+    }
+
+    private func finishLoading() {
+        isLoaded = true
+        let waiters = loadWaiters
+        loadWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func recoverCorruptFile() {
+        let fm = FileManager.default
+        // Keep the unreadable file for manual recovery, then start fresh.
+        let backup = fileURL.appendingPathExtension("corrupt")
+        do {
+            try? fm.removeItem(at: backup)
+            try fm.moveItem(at: fileURL, to: backup)
+            recoveryNotice =
+                "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
+        } catch {
+            // Never seed over the source when its only backup failed.
+            isReadOnly = true
+            saveError = "数据文件无法读取，且备份失败：\(error.localizedDescription)"
+            recoveryNotice =
+                "数据文件无法读取，且无法备份原文件；为保护数据已停止写入，请先手动备份 \(fileURL.path)。"
             return
         }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            phrases = try Self.decoder.decode([Phrase].self, from: data)
-        } catch {
-            // Keep the unreadable file for manual recovery, then start fresh.
-            let backup = fileURL.appendingPathExtension("corrupt")
-            do {
-                try? fm.removeItem(at: backup)
-                try fm.moveItem(at: fileURL, to: backup)
-                recoveryNotice =
-                    "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
-            } catch {
-                // Never seed over the source when its only backup failed.
-                isReadOnly = true
-                saveError = "数据文件无法读取，且备份失败：\(error.localizedDescription)"
-                recoveryNotice =
-                    "数据文件无法读取，且无法备份原文件；为保护数据已停止写入，请先手动备份 \(fileURL.path)。"
-                return
-            }
-            seed()
-        }
+        seed()
     }
 
     private func seed() {

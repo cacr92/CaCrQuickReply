@@ -390,6 +390,19 @@ struct PhraseStoreTests {
         #expect(PhraseStore(fileURL: store.fileURL).phrases.map(\.title) == ["后台保存"])
     }
 
+    @MainActor
+    @Test func asynchronousLoadPublishesTheSnapshot() async throws {
+        let source = try makeStore()
+        source.addNew(title: "已存在")
+        let loaded = PhraseStore(fileURL: source.fileURL, loadsAsynchronously: true)
+        #expect(!loaded.isLoaded)
+
+        await loaded.waitForLoad()
+
+        #expect(loaded.isLoaded)
+        #expect(loaded.phrases.map(\.title) == ["已存在"])
+    }
+
     @Test func dailyBackupFailureCanBeRetried() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("phrase-backup-\(UUID().uuidString)", isDirectory: true)

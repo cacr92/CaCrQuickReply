@@ -258,7 +258,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private func rebaseIfStalled(to frame: CGImage) {
         guard alignmentFailures.recordFailure() else { return }
         shotA = frame
-        fixedRegions = nil
+        // Keep the detected header/footer: the stitcher accepted its footer once
+        // and detection must ignore the same rows, or stitched offsets drift.
     }
 
     /// Rows the stitched image may reach without exceeding the pixel budget.

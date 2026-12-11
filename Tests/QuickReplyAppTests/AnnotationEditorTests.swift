@@ -273,6 +273,36 @@ struct AnnotationEditorTests {
         #expect(editor.patternPopUp?.isEnabled == false)
     }
 
+    @Test func unchangedPropertiesDoNotPushUndoSteps() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let document = editor.canvas.document
+
+        let rectangle = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(rectangle)
+        editor.applyCornerRadius(8)
+        let afterFirst = document.undoDepth
+        editor.applyCornerRadius(8)
+        #expect(document.undoDepth == afterFirst)
+
+        let pixelate = PixelateObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(pixelate)
+        editor.applyPixelateBlock(20)
+        let afterBlock = document.undoDepth
+        editor.applyPixelateBlock(20)
+        #expect(document.undoDepth == afterBlock)
+
+        let spotlight = SpotlightObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        document.addObject(spotlight)
+        editor.applySpotlightDim(0.65)
+        editor.applySpotlightCornerRadius(18)
+        let afterSpotlight = document.undoDepth
+        editor.applySpotlightDim(0.65)
+        editor.applySpotlightCornerRadius(18)
+        #expect(document.undoDepth == afterSpotlight)
+    }
+
     @Test func canvasResizeGripDragsTheSelectedObject() {
         _ = NSApplication.shared
         let window = NSWindow(

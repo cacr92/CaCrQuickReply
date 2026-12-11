@@ -616,28 +616,40 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func applyCornerRadius(_ radius: CGFloat) {
-        guard canvas.document.selectedObject is RectangleObject else { return }
+        guard
+            let rectangle = canvas.document.selectedObject as? RectangleObject,
+            rectangle.cornerRadius != radius
+        else { return }
         canvas.document.updateSelectedObject { ($0 as? RectangleObject)?.cornerRadius = radius }
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
 
     func applyPixelateBlock(_ size: CGFloat) {
-        guard canvas.document.selectedObject is PixelateObject else { return }
+        guard
+            let pixelate = canvas.document.selectedObject as? PixelateObject,
+            pixelate.blockSize != size
+        else { return }
         canvas.document.updateSelectedObject { ($0 as? PixelateObject)?.blockSize = size }
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
 
     func applySpotlightDim(_ value: CGFloat) {
-        guard canvas.document.selectedObject is SpotlightObject else { return }
+        guard
+            let spotlight = canvas.document.selectedObject as? SpotlightObject,
+            spotlight.dimOpacity != value
+        else { return }
         canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.dimOpacity = value }
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
 
     func applySpotlightCornerRadius(_ radius: CGFloat) {
-        guard canvas.document.selectedObject is SpotlightObject else { return }
+        guard
+            let spotlight = canvas.document.selectedObject as? SpotlightObject,
+            spotlight.cornerRadius != radius
+        else { return }
         canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.cornerRadius = radius }
         canvas.needsDisplay = true
         refreshUndoButtons()

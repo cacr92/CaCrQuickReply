@@ -215,9 +215,12 @@ enum ModalAlertPresenter {
         _ alert: NSAlert,
         frontmost: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
         activate: (NSRunningApplication?) -> Void = { $0?.activate() },
-        run: (NSAlert) -> NSApplication.ModalResponse = {
-            NSApp.activate()
-            return $0.runModal()
+        run: (NSAlert) -> NSApplication.ModalResponse = { alert in
+            // Default arguments are evaluated outside the main actor; present() runs on it.
+            MainActor.assumeIsolated {
+                NSApp.activate()
+                return alert.runModal()
+            }
         }
     ) {
         let previousApp = frontmost()

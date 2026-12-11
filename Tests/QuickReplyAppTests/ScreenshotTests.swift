@@ -544,7 +544,7 @@ struct ScreenshotTests {
         #expect(outside.blueComponent < 0.6)
     }
 
-    @Test func copyFailureKeepsEditorOpen() {
+    @Test func copyFailureKeepsEditorOpen() async {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(
             image: TestSupport.makeImage(width: 100, height: 80))
@@ -555,6 +555,7 @@ struct ScreenshotTests {
         editor.onCopyFailure = { reportedFailure = true }
 
         editor.copyToPasteboard()
+        await editor.exportTask?.value
 
         #expect(reportedFailure)
         #expect(!closed, "a failed clipboard write must not close the editor")
@@ -562,6 +563,31 @@ struct ScreenshotTests {
             AnnotationEditorController.copyFailureMessage(for: ScreenshotError.clipboardUnavailable)
                 .contains("清空剪贴板"),
             "the alert must keep the actionable reason, not a generic retry hint")
+        editor.close()
+    }
+
+    /// A 5K canvas with pixelate effects can take long enough to freeze the
+    /// editor, so rendering and PNG encoding must happen off the main thread.
+    @Test func exportRendersAndEncodesOffTheMainThread() async {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(width: 100, height: 80))
+        let probe = ExportThreadProbe()
+        editor.exportAction = { image, _ in
+            probe.exportedOnMain = Thread.isMainThread
+            return ScreenshotService.pngData(from: image)
+        }
+        editor.copyAction = { _ in
+            probe.copiedOnMain = Thread.isMainThread
+            return .failure(ScreenshotError.clipboardUnavailable)
+        }
+        editor.onCopyFailure = {}
+
+        editor.copyToPasteboard()
+        await editor.exportTask?.value
+
+        #expect(probe.exportedOnMain == false, "render + PNG encode must leave the main thread")
+        #expect(probe.copiedOnMain, "the pasteboard write stays on the main thread")
         editor.close()
     }
 
@@ -1013,4 +1039,10 @@ private final class TimeoutActionBox: @unchecked Sendable {
     func fire() {
         action?()
     }
+}
+
+/// Records the threads used by the editor's export halves.
+private final class ExportThreadProbe: @unchecked Sendable {
+    var exportedOnMain = true
+    var copiedOnMain = false
 }

@@ -141,6 +141,19 @@ enum ScreenshotService {
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
         guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
+        try copyPNGDataToPasteboard(
+            data, pasteboard: pasteboard, limit: limit, restore: restore, write: write)
+    }
+
+    /// Pasteboard half of `copyToPasteboard`, so callers can encode PNG off the
+    /// main thread and only touch the pasteboard here.
+    static func copyPNGDataToPasteboard(
+        _ data: Data,
+        pasteboard: NSPasteboard = .general,
+        limit: Int = PasteboardBackup.maxBytes,
+        restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
+        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
+    ) throws {
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
         // Without a complete snapshot, clearing first could lose the original
@@ -164,7 +177,7 @@ enum ScreenshotService {
         try data.write(to: url, options: .atomic)
     }
 
-    private static func pngData(from image: CGImage) -> Data? {
+    nonisolated static func pngData(from image: CGImage) -> Data? {
         NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 }

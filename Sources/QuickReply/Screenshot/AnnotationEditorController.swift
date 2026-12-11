@@ -65,9 +65,20 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
     /// Seams for the clipboard failure path; tests replace them to avoid a
     /// modal alert while still asserting the editor stays open.
-    var copyAction: (CGImage) -> Result<Void, Error> = { image in
-        Result { try ScreenshotService.copyToPasteboard(image) }
+    var copyAction: (Data) -> Result<Void, Error> = { data in
+        Result { try ScreenshotService.copyPNGDataToPasteboard(data) }
     }
+    /// Renders and PNG-encodes a snapshot; runs off the main thread so a large
+    /// image (pixelate, 5K canvas) cannot freeze the editor.
+    var exportAction: @Sendable (CGImage, [any AnnotationObject]) -> Data? = { image, objects in
+        guard
+            let rendered = AnnotationRenderer.render(
+                sourceImage: image, objects: objects, expandsCanvas: true)
+        else { return nil }
+        return ScreenshotService.pngData(from: rendered)
+    }
+    private(set) var exportTask: Task<Void, Never>?
+    private var isExporting = false
     var onCopyFailure: (() -> Void)?
     /// Test seams for the focus hand-back path.
     var frontmostApplication: () -> NSRunningApplication? = {
@@ -204,41 +215,69 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func copyToPasteboard() {
-        canvas.commitTextEditing()
-        guard let rendered = render() else {
-            presentRenderError()
-            return
-        }
-        switch copyAction(rendered) {
-        case .success:
-            close()
-        case .failure(let error):
-            if let onCopyFailure {
-                onCopyFailure()
-            } else {
-                presentCopyError(error)
-            }
-        }
+        guard
+            startExport({ [weak self] data in
+                guard let self else { return }
+                guard let data else {
+                    self.presentRenderError()
+                    return
+                }
+                switch self.copyAction(data) {
+                case .success:
+                    self.close()
+                case .failure(let error):
+                    if let onCopyFailure = self.onCopyFailure {
+                        onCopyFailure()
+                    } else {
+                        self.presentCopyError(error)
+                    }
+                }
+            })
+        else { return }
     }
 
     func save() {
+        guard
+            startExport({ [weak self] data in
+                guard let self else { return }
+                guard let data else {
+                    self.presentRenderError()
+                    return
+                }
+                let panel = NSSavePanel()
+                panel.allowedContentTypes = [.png]
+                panel.nameFieldStringValue = "\(AppInfo.displayName)-截图-\(Self.timestamp()).png"
+                panel.beginSheetModal(for: self.window) { [weak self] response in
+                    guard response == .OK, let url = panel.url else { return }
+                    do {
+                        try data.write(to: url, options: .atomic)
+                        self?.close()
+                    } catch {
+                        self?.presentSaveError(error)
+                    }
+                }
+            })
+        else { return }
+    }
+
+    /// Freezes the document, renders and PNG-encodes off the main thread, then
+    /// calls back on the main thread. Returns false when an export is in flight.
+    @discardableResult
+    private func startExport(_ completion: @escaping (Data?) -> Void) -> Bool {
+        guard !isExporting else { return false }
         canvas.commitTextEditing()
-        guard let rendered = render() else {
-            presentRenderError()
-            return
-        }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "\(AppInfo.displayName)-截图-\(Self.timestamp()).png"
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do {
-                try ScreenshotService.save(rendered, to: url)
-                self?.close()
-            } catch {
-                self?.presentSaveError(error)
+        isExporting = true
+        let source = canvas.sourceImage
+        let objects = canvas.document.objects.map { $0.copy() }
+        let action = exportAction
+        exportTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let data = action(source, objects)
+            await MainActor.run { [weak self] in
+                self?.isExporting = false
+                completion(data)
             }
         }
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {

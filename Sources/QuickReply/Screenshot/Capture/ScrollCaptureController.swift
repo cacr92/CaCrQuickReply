@@ -124,11 +124,28 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private var captureFailures = CaptureFailureCounter()
     private var lastFailure: ScrollCaptureFailure?
 
+    /// A reverse scroll is a deliberate move, not a stalled baseline: rebasing
+    /// would make the next downward scroll append rows already in the result.
+    enum AlignmentDecision: Equatable {
+        case stitch(Int)
+        case stalled
+        case reversedScroll
+    }
+
+    static func alignmentDecision(offset: Int?, frameHeight: Int, footer: Int) -> AlignmentDecision {
+        guard let offset else { return .stalled }
+        guard offset >= 0 else { return .reversedScroll }
+        guard offset >= 3, offset < frameHeight - footer else { return .stalled }
+        return .stitch(offset)
+    }
+
     /// A hung ScreenCaptureKit call must not keep `stop()` waiting forever;
     /// the loop re-checks cancellation after this bounded wait.
     var frameCaptureTimeout: TimeInterval = 3
     /// Test seam; production captures through ScreenCaptureKit.
     var captureFrameOverride: (@Sendable () async -> CGImage?)?
+    /// Test seam; production measures the offset with Vision.
+    var verticalOffsetOverride: (@Sendable (CGImage, CGImage, FixedRegions) -> Int?)?
 
     public var currentMergedImage: CGImage? { stitcher.mergedImage }
 
@@ -212,11 +229,25 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
-            guard let offset = Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions),
-                offset >= 3,
-                offset < shotB.height - regions.footer
-            else {
+            let detectedOffset =
+                verticalOffsetOverride?(shotA!, shotB, regions)
+                ?? Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions)
+            let offset: Int
+            switch Self.alignmentDecision(
+                offset: detectedOffset,
+                frameHeight: shotB.height,
+                footer: regions.footer
+            ) {
+            case .stitch(let detected):
+                offset = detected
+            case .stalled:
                 rebaseIfStalled(to: shotB)
+                continue
+            case .reversedScroll:
+                // Keep the last stitched frame as the baseline. Adopting the
+                // reverse frame would make the next downward scroll append
+                // rows already present in the merged image.
+                alignmentFailures.recordSuccess()
                 continue
             }
 

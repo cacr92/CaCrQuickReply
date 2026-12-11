@@ -3,6 +3,19 @@ import Testing
 
 @testable import QuickReply
 
+private actor ScrollCaptureFrameQueue {
+    private var frames: [CGImage]
+
+    init(_ frames: [CGImage]) {
+        self.frames = frames
+    }
+
+    func next() -> CGImage? {
+        guard !frames.isEmpty else { return nil }
+        return frames.removeFirst()
+    }
+}
+
 /// Pixel compositing for scrolling capture: only new rows are appended, the
 /// sticky footer is excluded from the body and added once at the bottom.
 struct ScrollStitcherTests {
@@ -97,6 +110,51 @@ struct ScrollStitcherTests {
         #expect(counter.recordFailure() == false)
         counter.recordSuccess()
         #expect(counter.recordFailure() == false)
+    }
+
+    @Test func reverseScrollIsNotTreatedAsAStalledBaseline() {
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: -20, frameHeight: 100, footer: 0)
+                == .reversedScroll)
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: 20, frameHeight: 100, footer: 0)
+                == .stitch(20))
+    }
+
+    @Test func reverseScrollKeepsTheStitchedBaseline() async throws {
+        let positions = [0, 50, 0, 55]
+        let frames = positions.map { TestSupport.makeRowIndexedImage(height: 100, firstRow: $0) }
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { await frameQueue.next() }
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+            controller.start(
+                onProgress: { progress in
+                    if progress.frameCount == 3 { controller.stop() }
+                },
+                onComplete: { image, failure in
+                    continuation.resume(returning: (image, failure))
+                }
+            )
+        }
+
+        #expect(result.1 == nil)
+        let merged = try #require(result.0)
+        #expect(merged.height == 155)
+        for row in [0, 99, 100, 149, 150, 154] {
+            #expect(abs(red(merged, row: row) - CGFloat(row) / 255) < 0.01)
+        }
     }
 
     @Test func pixelBudgetCapsWideCaptures() {

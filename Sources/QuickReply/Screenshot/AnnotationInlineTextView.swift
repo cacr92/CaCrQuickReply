@@ -30,6 +30,13 @@ final class AnnotationInlineTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // While an input method is composing, Return confirms the candidate and
+        // Esc cancels the composition; consuming them would commit or discard
+        // the whole annotation instead.
+        guard !hasMarkedText() else {
+            super.keyDown(with: event)
+            return
+        }
         switch event.keyCode {
         case 36, 76:  // Return / keypad Enter
             if event.modifierFlags.contains(.shift) {

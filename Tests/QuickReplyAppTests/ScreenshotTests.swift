@@ -453,6 +453,29 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.isEmpty)
     }
 
+    /// Return belongs to the input method while a candidate is being composed;
+    /// stealing it drops the candidate and commits the annotation early.
+    @Test func returnDuringImeCompositionDoesNotCommitTheAnnotation() throws {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(
+            sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+        canvas.layoutSubtreeIfNeeded()
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 30))
+        let field = try #require(canvas.textEditorField)
+        field.setMarkedText(
+            "候选",
+            selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: 0, length: 0))
+        #expect(field.hasMarkedText())
+
+        field.keyDown(with: keyEvent(nil, characters: "\r", keyCode: 36))
+
+        #expect(canvas.isEditingText, "Return while composing must stay with the input method")
+        #expect(canvas.document.objects.isEmpty)
+    }
+
     @Test func canvasRendersOffscreen() {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(

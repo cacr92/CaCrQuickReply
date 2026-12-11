@@ -25,6 +25,7 @@ public final class ScrollStitcher: @unchecked Sendable {
     /// its new rows.
     private var segments: [CGImage] = []
     private var lastFrame: CGImage?
+    private var headerHeight = 0
     private var footerHeight = 0
     private var appliedFooterHeight: Int?
     private var bodyHeight = 0
@@ -51,26 +52,33 @@ public final class ScrollStitcher: @unchecked Sendable {
     public func setInitialFrame(_ frame: CGImage) {
         segments = [frame]
         lastFrame = frame
+        headerHeight = 0
         footerHeight = 0
         appliedFooterHeight = nil
         bodyHeight = frame.height
         totalHeight = frame.height
     }
 
-    /// Excludes the bottom `height` rows of every frame from the stitched body.
-    /// Called once, right after the initial frame and before any stitch; kept
+    /// Excludes the bottom `footer` rows of every frame from the stitched body
+    /// and keeps `header` rows at the top out of stitched crop regions. Called
+    /// once, right after the initial frame and before any stitch; kept
     /// idempotent because a rebase may re-detect the fixed regions.
-    func setFooterHeight(_ height: Int) {
-        guard appliedFooterHeight == nil, height > 0, height < bodyHeight,
+    func setFixedHeights(header: Int = 0, footer: Int) {
+        guard appliedFooterHeight == nil, footer > 0, footer < bodyHeight,
             let first = segments.first,
             let trimmed = first.cropping(
-                to: CGRect(x: 0, y: 0, width: first.width, height: first.height - height))
+                to: CGRect(x: 0, y: 0, width: first.width, height: first.height - footer))
         else { return }
-        footerHeight = height
-        appliedFooterHeight = height
+        headerHeight = min(max(0, header), bodyHeight - footer)
+        footerHeight = footer
+        appliedFooterHeight = footer
         segments[0] = trimmed
-        bodyHeight -= height
+        bodyHeight -= footer
         totalHeight = bodyHeight + footerHeight
+    }
+
+    func setFooterHeight(_ height: Int) {
+        setFixedHeights(header: headerHeight, footer: height)
     }
 
     /// Append a whole scrolling area after alignment failed. The overlap with
@@ -102,7 +110,10 @@ public final class ScrollStitcher: @unchecked Sendable {
         guard detectedOffset > 0 else { return detectedOffset < 0 ? .reversedScroll : .noChange }
 
         let contentBottom = newFrame.height - footerHeight
-        guard detectedOffset < contentBottom,
+        // A sticky header reduces the rows a scroll can produce; an offset that
+        // only fits by starting the crop inside the header must not stitch.
+        let scrollingHeight = contentBottom - headerHeight
+        guard scrollingHeight > 0, detectedOffset < scrollingHeight,
             let newRows = newFrame.cropping(
                 to: CGRect(
                     x: 0, y: contentBottom - detectedOffset,

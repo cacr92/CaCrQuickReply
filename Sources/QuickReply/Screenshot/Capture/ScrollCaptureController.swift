@@ -143,10 +143,15 @@ public final class ScrollCaptureController: @unchecked Sendable {
         case limitReached
     }
 
-    static func alignmentDecision(offset: Int?, frameHeight: Int, footer: Int) -> AlignmentDecision {
+    static func alignmentDecision(
+        offset: Int?, frameHeight: Int, header: Int = 0, footer: Int = 0
+    ) -> AlignmentDecision {
         guard let offset else { return .stalled }
         guard offset >= 0 else { return .reversedScroll }
-        guard offset >= 1, offset < frameHeight - footer else { return .stalled }
+        // A sticky header shrinks the scrolling area, so its height must be
+        // subtracted too; otherwise a jump crops rows out of the header.
+        let scrollingHeight = frameHeight - header - footer
+        guard scrollingHeight > 0, offset >= 1, offset < scrollingHeight else { return .stalled }
         return .stitch(offset)
     }
 
@@ -271,6 +276,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             switch Self.alignmentDecision(
                 offset: detectedOffset,
                 frameHeight: shotB.height,
+                header: regions.header,
                 footer: regions.footer
             ) {
             case .stitch(let detected):
@@ -291,7 +297,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
             if fixedRegions == nil {
                 fixedRegions = regions
-                stitcher.setFooterHeight(regions.footer)
+                stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
             }
 
             // Stop before a full frame would push the merged image past the
@@ -359,7 +365,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         // and detection must ignore the same rows, or stitched offsets drift.
         if fixedRegions == nil {
             fixedRegions = regions
-            stitcher.setFooterHeight(regions.footer)
+            stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
         }
         guard let area = regions.scrollingArea(in: frame) else {
             shotA = frame

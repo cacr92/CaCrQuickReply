@@ -178,6 +178,11 @@ struct ScrollStitcherTests {
         #expect(
             ScrollCaptureController.alignmentDecision(offset: 2, frameHeight: 100, footer: 0)
                 == .stitch(2))
+        // Sticky header + footer shrink the scrolling area; an offset that only
+        // fits by cropping into the header must stall instead.
+        #expect(
+            ScrollCaptureController.alignmentDecision(
+                offset: 70, frameHeight: 100, header: 20, footer: 20) == .stalled)
     }
 
     @Test func reverseScrollKeepsTheStitchedBaseline() async throws {
@@ -440,6 +445,26 @@ struct ScrollStitcherTests {
         #expect(abs(red(merged, row: 99) - 129.0 / 255.0) < 0.01)
         #expect(abs(red(merged, row: 100) - 130.0 / 255.0) < 0.01)
         #expect(abs(red(merged, row: 119) - 149.0 / 255.0) < 0.01)
+    }
+
+    /// A sticky header sits above the scrolling area. A jump so large that
+    /// the "new rows" crop would start inside the header must be rejected;
+    /// stitching them would put the header into the page body.
+    @Test func offsetReachingIntoTheHeaderIsRejected() {
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))
+        stitcher.setFixedHeights(header: 20, footer: 20)
+
+        // 60 rows scroll (100 - 20 header - 20 footer); 70 would crop from row 10.
+        let result = stitcher.stitch(
+            newFrame: TestSupport.makeRowIndexedImage(height: 100, firstRow: 60),
+            detectedOffset: 70
+        )
+        guard case .alignmentFailed = result else {
+            Issue.record("an offset reaching into the header must not stitch, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 100)
     }
 
     @Test func rebasedFrameAppendsItsWholeScrollingArea() throws {

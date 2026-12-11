@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修复长截图滚动跳跃过大时把顶部固定 header 裁进正文的问题：新帧只按 `contentBottom - offset` 裁出新行，`alignmentDecision` 也只减去 footer，检测到顶部固定区域后仍然允许 offset 落在 `height - footer` 与真实滚动区高度之间，裁出的行会包含 header 像素并拼进页面；现在 `FixedRegions.header` 同时参与判定与裁剪，`ScrollStitcher.setFixedHeights(header:footer:)` 以 header 为滚动区上界，超出滚动区高度的偏移统一判为 `.alignmentFailed`，由停滞兜底整屏追加，避免把固定栏缝进正文。新增「offset 伸进 header 必须拒绝」与「header+footer 下超大 offset 必须 stalled」两条回归测试，长截图 XCUITest 通过，全量 101 + 457 条测试通过。
 - 修复应用未运行时通过 `quickreply://` URL 唤起、填入/搜索命令被静默丢弃的问题：冷启动由 URL scheme 触发时，`application(_:open:)` 可能在 `AppDelegate` 创建 `Coordinator` 之前或短语库异步加载、状态栏接线完成之前到达，原实现直接执行或对 nil 调用，短语尚未载入时 `store.phrase(id:)` 返回 nil，用户看不到任何反应；现在 `AppDelegate` 缓存早到的 URL，`Coordinator` 新增 `URLCommandQueue` 把接线完成前的命令按到达顺序入队，`wireFlows()` 结束时统一重放，搜索命令也因此在状态栏就绪后执行。新增队列顺序/只重放一次与「接线前收到 URL 不执行、接线后完成填入」两条回归测试，全量 101 + 447 条测试通过。
 - 修复多显示器截图时只有指针初始所在屏幕的浮层窗口拥有键盘焦点的问题：每个屏幕各有一个浮层窗口，启动时只对活动屏幕 `makeKeyAndOrderFront` 并设置 first responder，用户在另一块屏幕框选后按 ↵/Esc/L 或输入文字标注，按键仍发给第一块屏幕的浮层，回车无效、内联输入无法打字；现在任一浮层收到鼠标按下都会把自己的窗口设为 key 并成为 first responder，开始内联文字输入时也会先取 key，确保键盘事件落在正在操作的那块屏幕。新增「第二块屏幕的浮层点击后 makeKey、内联输入获得 first responder」的回归测试，截图选区 XCUITest 通过，全量 101 + 445 条测试通过。需有双屏环境时人工确认跨屏按键路由。
 - 修复每次截图都回到红色、3px 线宽、需要重新选标注样式的问题：`SettingsStore` 新增 `annotationColor` 与 `annotationLineWidth`（加载时校验颜色、线宽夹到 1–12），`ScreenshotCoordinator` 把保存的样式注入标注编辑器与选区快捷栏；在编辑器改颜色/线宽或在快捷栏换颜色都会写回设置，下次截图直接沿用。新增设置持久化、非法值回退、编辑器初始/回写样式、快捷栏初始/回写颜色五条回归测试。

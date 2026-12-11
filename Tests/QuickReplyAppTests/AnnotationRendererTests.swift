@@ -144,6 +144,10 @@ struct AnnotationRendererTests {
         let first = try #require(TestSupport.color(of: rendered, x: 2, y: 2))
         let second = try #require(TestSupport.color(of: rendered, x: 8, y: 8))
         #expect(abs(first.redComponent - second.redComponent) < 0.01)
+
+        // Row 18 is the next 10-pixel block and must not be averaged into row 8.
+        let third = try #require(TestSupport.color(of: rendered, x: 2, y: 18))
+        #expect(abs(first.redComponent - third.redComponent) > 0.01)
     }
 
     @Test func renderPreservesSourceColorSpace() throws {

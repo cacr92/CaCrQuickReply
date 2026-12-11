@@ -140,39 +140,7 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         else { return nil }
         downsampledContext.interpolationQuality = .low
         downsampledContext.draw(image, in: CGRect(x: 0, y: 0, width: tinyWidth, height: tinyHeight))
-        guard let downsampled = downsampledContext.makeImage() else { return nil }
-
-        let chunkyWidth = max(1, tinyWidth / 2)
-        let chunkyHeight = max(1, tinyHeight / 2)
-        guard
-            let chunkyContext = CGContext(
-                data: nil,
-                width: chunkyWidth,
-                height: chunkyHeight,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
-        else { return nil }
-        chunkyContext.interpolationQuality = .low
-        chunkyContext.draw(downsampled, in: CGRect(x: 0, y: 0, width: chunkyWidth, height: chunkyHeight))
-        guard let chunky = chunkyContext.makeImage() else { return nil }
-
-        guard
-            let outputContext = CGContext(
-                data: nil,
-                width: max(1, image.width),
-                height: max(1, image.height),
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
-        else { return nil }
-        outputContext.interpolationQuality = .none
-        outputContext.draw(chunky, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return outputContext.makeImage()
+        return downsampledContext.makeImage()
     }
 
     public func move(by delta: CGSize) {

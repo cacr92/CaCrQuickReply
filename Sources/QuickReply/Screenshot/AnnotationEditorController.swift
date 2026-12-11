@@ -76,6 +76,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var previousApplication: NSRunningApplication?
     private var undoButton: NSButton?
     private var redoButton: NSButton?
+    private(set) var colorWell: NSColorWell?
+    private(set) var lineWidthSlider: NSSlider?
 
     init(image: CGImage) {
         canvas = AnnotationCanvasView(sourceImage: image)
@@ -106,7 +108,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
         canvas.onCopy = { [weak self] in self?.copyToPasteboard() }
         canvas.onSave = { [weak self] in self?.save() }
-        canvas.onDocumentChanged = { [weak self] in self?.refreshUndoButtons() }
+        canvas.onDocumentChanged = { [weak self] in
+            self?.refreshUndoButtons()
+            self?.refreshStyleControls()
+        }
 
         let container = NSView()
         let toolbar = makeToolbar()
@@ -237,6 +242,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
         colorWell.toolTip = "标注颜色"
         toolbar.addArrangedSubview(colorWell)
+        self.colorWell = colorWell
 
         let lineWidth = NSSlider(
             value: 3,
@@ -249,6 +255,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         lineWidth.widthAnchor.constraint(equalToConstant: 90).isActive = true
         lineWidth.toolTip = "线宽"
         toolbar.addArrangedSubview(lineWidth)
+        lineWidthSlider = lineWidth
 
         toolbar.addArrangedSubview(separator())
 
@@ -318,23 +325,50 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func colorChanged(_ sender: NSColorWell) {
-        canvas.currentStyle.color = AnnotationColor(nsColor: sender.color)
+        applyColor(AnnotationColor(nsColor: sender.color))
     }
 
     @objc private func lineWidthChanged(_ sender: NSSlider) {
-        canvas.currentStyle.lineWidth = CGFloat(sender.doubleValue)
+        applyLineWidth(CGFloat(sender.doubleValue))
+    }
+
+    /// Internal so tests can exercise the toolbar without a color panel.
+    func applyColor(_ color: AnnotationColor) {
+        canvas.currentStyle.color = color
+        canvas.document.updateSelectedStyle { $0.color = color }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    func applyLineWidth(_ width: CGFloat) {
+        canvas.currentStyle.lineWidth = width
+        canvas.document.updateSelectedStyle { $0.lineWidth = width }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    /// Mirrors the selected object's style into the toolbar; with no selection
+    /// the controls keep the style used for the next object.
+    func refreshStyleControls() {
+        guard let object = canvas.document.selectedObject else { return }
+        let style = object.style
+        canvas.currentStyle = style
+        colorWell?.color = style.color.nsColor
+        lineWidthSlider?.doubleValue = style.lineWidth
     }
 
     @objc private func undoTapped() {
         canvas.document.undo()
         canvas.needsDisplay = true
         refreshUndoButtons()
+        refreshStyleControls()
     }
 
     @objc private func redoTapped() {
         canvas.document.redo()
         canvas.needsDisplay = true
         refreshUndoButtons()
+        refreshStyleControls()
     }
 
     private func refreshUndoButtons() {

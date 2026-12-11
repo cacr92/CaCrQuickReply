@@ -29,6 +29,37 @@ struct AnnotationDocumentTests {
         #expect(!document.canRedo)
     }
 
+    @Test func styleUpdateRestylesSelectionAndUndoesOnce() {
+        let document = makeDocument()
+        let object = makeRectangle()
+        document.addObject(object)
+        document.clearSelection()
+
+        // No selection: the toolbar must not rewrite the document or history.
+        let depth = document.undoDepth
+        document.updateSelectedStyle { $0.lineWidth = 9 }
+        #expect(object.style.lineWidth == 3)
+        #expect(document.undoDepth == depth)
+
+        document.selectObject(id: object.id)
+        document.updateSelectedStyle {
+            $0.color = .blue
+            $0.lineWidth = 9
+        }
+        #expect(object.style.color == .blue)
+        #expect(object.style.lineWidth == 9)
+        #expect(document.undoDepth == depth + 1)
+
+        document.undo()
+        let restored = document.objects.first as? RectangleObject
+        #expect(restored?.style.color == .red)
+        #expect(restored?.style.lineWidth == 3)
+        #expect(document.canRedo)
+
+        document.redo()
+        #expect((document.objects.first as? RectangleObject)?.style.color == .blue)
+    }
+
     @Test func undoHistoryIsBounded() {
         let document = AnnotationDocument(imageSize: CGSize(width: 200, height: 200))
         for index in 0..<(AnnotationDocument.historyLimit + 10) {

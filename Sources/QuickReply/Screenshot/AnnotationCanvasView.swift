@@ -171,6 +171,7 @@ final class AnnotationCanvasView: NSView {
         guard let point = imagePointInBounds(for: event) else {
             if tool == .select {
                 document.clearSelection()
+                onDocumentChanged?()
                 repaint(image: .zero)
             }
             return
@@ -186,6 +187,8 @@ final class AnnotationCanvasView: NSView {
             } else {
                 document.clearSelection()
             }
+            // The toolbar mirrors the selected object's style.
+            onDocumentChanged?()
             repaint(image: document.selectedObject?.bounds ?? .zero)
         case .text:
             beginTextEditing(at: point)

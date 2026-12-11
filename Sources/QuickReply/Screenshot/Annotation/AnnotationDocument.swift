@@ -88,6 +88,16 @@ public final class AnnotationDocument {
         pushUndo()
     }
 
+    /// Toolbar edits apply to the selected annotation, not only to future ones.
+    /// Records one undo step when there is a selection; otherwise a no-op.
+    public func updateSelectedStyle(_ update: (inout StrokeStyle) -> Void) {
+        guard let object = selectedObject else { return }
+        pushUndo()
+        var style = object.style
+        update(&style)
+        object.style = style
+    }
+
     /// Updates the backing image size while keeping annotation coordinates meaningful.
     /// Used when the visible canvas grows or shifts around already-created objects.
     public func updateImageSizePreservingObjects(size: CGSize, objectOffset: CGSize = .zero) {

@@ -719,7 +719,7 @@ struct ScreenshotTests {
 
         let moved = try #require(canvas.document.objects.first)
         #expect(moved.bounds.origin == CGPoint(x: 38.5, y: 38.5))
-        #expect(changes == 1, "the first drag movement should enable the Undo button")
+        #expect(changes == 2, "selecting and the first drag movement each refresh the toolbar")
         canvas.document.undo()
         #expect(canvas.document.objects.first?.bounds.origin == CGPoint(x: 18.5, y: 18.5))
     }

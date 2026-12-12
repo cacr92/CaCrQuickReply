@@ -69,12 +69,18 @@ final class ScreenshotCoordinator {
                     }
                 }
             case .edit(let selection, let objects):
-                self.capture(selection) { image in
-                    guard let flattened = Self.flatten(image, objects) else {
-                        self.presentCaptureError(ScreenshotError.encodingFailed)
-                        return
+                self.capture(selection) { [weak self] image in
+                    guard let self else { return }
+                    self.renderOffMain(
+                        image, objects, transform: { Self.flatten($0, $1) }
+                    ) { [weak self] flattened in
+                        guard let self else { return }
+                        guard let flattened else {
+                            self.presentCaptureError(ScreenshotError.encodingFailed)
+                            return
+                        }
+                        self.showEditor(image: flattened, selection: selection)
                     }
-                    self.showEditor(image: flattened, selection: selection)
                 }
             case .scrollCapture(let selection):
                 self.startScrolling(selection: selection)
@@ -157,10 +163,28 @@ final class ScreenshotCoordinator {
         }
     }
 
+    /// A 5K/6K flatten plus PNG encode can stall the main thread; snapshot the
+    /// annotations, render off-main, and hand the result back on main.
+    private func renderOffMain<T: Sendable>(
+        _ image: CGImage,
+        _ objects: [any AnnotationObject],
+        transform: @escaping @Sendable (CGImage, [any AnnotationObject]) -> T,
+        then handle: @escaping @MainActor (T) -> Void
+    ) {
+        let snapshot = objects.map { $0.copy() }
+        Task.detached(priority: .userInitiated) {
+            let result = transform(image, snapshot)
+            await MainActor.run { handle(result) }
+        }
+    }
+
     /// Burns the quick-bar annotations into the captured pixels. The output
     /// stays the exact selection size; annotations that stick out are clipped
     /// instead of growing transparent margins.
-    nonisolated static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
+    nonisolated static func flatten(
+        _ image: CGImage,
+        _ objects: [any AnnotationObject]
+    ) -> CGImage? {
         guard !objects.isEmpty else { return image }
         return AnnotationRenderer.render(sourceImage: image, objects: objects)
     }

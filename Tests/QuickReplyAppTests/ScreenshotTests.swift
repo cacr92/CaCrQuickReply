@@ -48,8 +48,8 @@ struct ScreenshotTests {
                 return .failure(error)
             }
         }
-        while timeout.action == nil { await Task.yield() }
-        timeout.fire()
+        let fireTimeout = await timeout.waitForAction()
+        fireTimeout()
 
         let result = await task.value
         continuation.finish()
@@ -58,7 +58,6 @@ struct ScreenshotTests {
         case .success: Issue.record("expected the bounded wait to time out")
         }
     }
-
     @Test func captureTimeoutCancelsWithoutRealWaiting() async {
         let timeout = TimeoutActionBox()
         let cancelled = LockedFlag()
@@ -82,8 +81,8 @@ struct ScreenshotTests {
                 return .failure(error)
             }
         }
-        while timeout.action == nil { await Task.yield() }
-        timeout.fire()
+        let fireTimeout = await timeout.waitForAction()
+        fireTimeout()
 
         let result = await task.value
         continuation.finish()
@@ -1128,21 +1127,29 @@ private final class LockedFlag: @unchecked Sendable {
 private final class TimeoutActionBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: (@Sendable () -> Void)?
+    private var waiters: [CheckedContinuation<(@Sendable () -> Void), Never>] = []
 
-    var action: (@Sendable () -> Void)? {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
+    /// Waits without spinning until the coordinator schedules its timeout.
+    func waitForAction() async -> @Sendable () -> Void {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let stored {
+                lock.unlock()
+                continuation.resume(returning: stored)
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
     }
 
     func store(_ action: @escaping @Sendable () -> Void) {
         lock.lock()
         stored = action
+        let pending = waiters
+        waiters.removeAll()
         lock.unlock()
-    }
-
-    func fire() {
-        action?()
+        for waiter in pending { waiter.resume(returning: action) }
     }
 }
 

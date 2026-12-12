@@ -37,10 +37,9 @@ final class QuickReplyUITests: XCTestCase {
             #""{"carbonKeyCode":7,"carbonModifiers":6400}""#,
         ]
         app.launch()
-        // Let the status item settle into the menu bar before interacting;
-        // clicking while it is still being laid out is unreliable.
-        XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10))
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        // Wait until the status item is hittable; clicking a not-yet-settled
+        // item lands outside it.
+        _ = statusItem()
     }
 
     override func tearDownWithError() throws {
@@ -236,9 +235,7 @@ final class QuickReplyUITests: XCTestCase {
         ungrouped.click()
 
         // Draft saves are debounced (PhraseStore.draftSaveDelay).
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        var rows = try storedPhrases()
-        let greeting = try XCTUnwrap(rows.first { ($0["title"] as? String) == "问候开场" })
+        let greeting = try XCTUnwrap(try waitForStoredGroup(of: "问候开场", toEqual: nil))
         XCTAssertNil(greeting["group"], "one click should assign 未分组")
 
         // One click back onto a real group applies it as well.
@@ -247,9 +244,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(common.waitForExistence(timeout: 3))
         common.click()
 
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        rows = try storedPhrases()
-        let updated = try XCTUnwrap(rows.first { ($0["title"] as? String) == "问候开场" })
+        let updated = try XCTUnwrap(try waitForStoredGroup(of: "问候开场", toEqual: "常用"))
         XCTAssertEqual(updated["group"] as? String, "常用", "one click should assign the group")
     }
 
@@ -650,8 +645,7 @@ final class QuickReplyUITests: XCTestCase {
             app.launchEnvironment[key] = value
         }
         app.launch()
-        XCTAssertTrue(app.statusItems.firstMatch.waitForExistence(timeout: 10))
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        _ = statusItem()
     }
 
     /// Opens the overlay from the status menu's scrolling-capture entry.
@@ -669,7 +663,10 @@ final class QuickReplyUITests: XCTestCase {
             // A late panel opened on the second click; toggle it closed. Clicking
             // the status item avoids typeKey, which trips the IME consent dialog.
             statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            let dismissed = Date().addingTimeInterval(2)
+            while app.textFields["搜索短语"].exists && Date() < dismissed {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            }
         }
         XCTFail("peek panel should show its search field")
     }
@@ -687,7 +684,10 @@ final class QuickReplyUITests: XCTestCase {
             if item.waitForExistence(timeout: 3) { return item }
             // Clicking the status item dismisses a stray menu without typeKey.
             statusItem().click()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            let dismissed = Date().addingTimeInterval(2)
+            while app.menuItems.firstMatch.exists && Date() < dismissed {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            }
         }
         XCTFail("context menu should list \(name) entry")
         return item
@@ -701,6 +701,19 @@ final class QuickReplyUITests: XCTestCase {
 
     private func storedUseCount(of title: String) throws -> Int? {
         try storedPhrases().first { ($0["title"] as? String) == title }?["useCount"] as? Int
+    }
+
+    /// Draft saves are debounced, so poll the file until the row shows the value.
+    private func waitForStoredGroup(
+        of title: String, toEqual expected: String?, timeout: TimeInterval = 3
+    ) throws -> [String: Any]? {
+        let deadline = Date().addingTimeInterval(timeout)
+        var row = try storedPhrases().first { ($0["title"] as? String) == title }
+        while Date() < deadline, (row?["group"] as? String) != expected {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            row = try storedPhrases().first { ($0["title"] as? String) == title }
+        }
+        return row
     }
 
     private func statusItem() -> XCUIElement {
@@ -1091,7 +1104,9 @@ final class QuickReplyUITests: XCTestCase {
         let recorder = window.descendants(matching: .any)["screenshotShortcutRecorder"]
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
         recorder.click()
-        // Let becomeFirstResponder pause the hotkeys before posting.
+        // Let becomeFirstResponder pause the hotkeys before posting. macOS
+        // exposes no focus attribute on XCUIElement, so this stays a short
+        // fixed settle rather than a condition wait.
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
 
         // The test build registers ⌃⌥⌘K for the peek hotkey (launch arguments).
@@ -1279,7 +1294,9 @@ final class QuickReplyUITests: XCTestCase {
         let recorder = window.searchFields["phraseShortcutRecorder"]
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
         recorder.click()
-        // Let becomeFirstResponder pause the hotkeys before posting.
+        // Let becomeFirstResponder pause the hotkeys before posting. macOS
+        // exposes no focus attribute on XCUIElement, so this stays a short
+        // fixed settle rather than a condition wait.
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
 
         // The test build registers ⌃⌥⌘K for the peek hotkey.

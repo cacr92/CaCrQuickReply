@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import QuickReply
@@ -574,6 +575,28 @@ struct HeaderDetectorTests {
 
         let narrow = TestSupport.makeRowIndexedImage(width: 16, height: 100)
         #expect(HeaderDetector.detectHeaderHeight(frame1: narrow, frame2: narrow) == 0)
+    }
+
+    @Test func nonRGBFramesDetectNothing() throws {
+        let bytes = Data(repeating: 0, count: 64 * 100)
+        let provider = try #require(CGDataProvider(data: bytes as CFData))
+        let gray = try #require(
+            CGImage(
+                width: 64,
+                height: 100,
+                bitsPerComponent: 8,
+                bitsPerPixel: 8,
+                bytesPerRow: 64,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent))
+
+        // Reading RGB bytes from a 1-byte-per-pixel image would run out of bounds.
+        #expect(HeaderDetector.detectHeaderHeight(frame1: gray, frame2: gray) == 0)
+        #expect(HeaderDetector.detectFooterHeight(frame1: gray, frame2: gray) == 0)
     }
 
     @Test func toleranceAbsorbsSubPixelDifferences() {

@@ -33,8 +33,12 @@ enum HeaderDetector {
             let data2 = frame2.dataProvider?.data
         else { return 0 }
 
-        let ptr1 = CFDataGetBytePtr(data1)!
-        let ptr2 = CFDataGetBytePtr(data2)!
+        guard let ptr1 = CFDataGetBytePtr(data1),
+            let ptr2 = CFDataGetBytePtr(data2),
+            frame1.bitsPerPixel >= 24,
+            frame2.bitsPerPixel == frame1.bitsPerPixel
+        else { return 0 }
+
         let bpr1 = frame1.bytesPerRow
         let bpr2 = frame2.bytesPerRow
         let bpp = frame1.bitsPerPixel / 8

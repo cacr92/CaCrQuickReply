@@ -60,11 +60,16 @@ enum TestSupport {
         return PhraseStore(fileURL: url)
     }
 
-    /// SettingsStore backed by an isolated UserDefaults suite.
-    static func makeSettings() -> SettingsStore {
+    /// Isolated UserDefaults suite, removed when `swift test` exits.
+    static func makeDefaults() -> UserDefaults {
         let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
         testRunResources.recordDefaultsSuite(suite)
-        return SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        return UserDefaults(suiteName: suite)!
+    }
+
+    /// SettingsStore backed by an isolated UserDefaults suite.
+    static func makeSettings() -> SettingsStore {
+        SettingsStore(defaults: makeDefaults())
     }
 
     /// ClipboardHistory backed by a private pasteboard.

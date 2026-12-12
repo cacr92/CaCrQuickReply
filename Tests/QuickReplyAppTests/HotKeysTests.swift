@@ -7,19 +7,15 @@ import Testing
 
 @MainActor
 struct HotKeysTests {
-    private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "com.cacr92.quickreply.tests.\(UUID().uuidString)")!
-    }
-
     @Test func installsDefaultOnFirstLaunch() {
-        let defaults = makeDefaults()
+        let defaults = TestSupport.makeDefaults()
         var shortcut: KeyboardShortcuts.Shortcut?
         HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
         #expect(shortcut == HotKeys.defaultShortcut)
     }
 
     @Test func keepsExistingShortcutOnFirstLaunch() {
-        let defaults = makeDefaults()
+        let defaults = TestSupport.makeDefaults()
         let custom = KeyboardShortcuts.Shortcut(.k, modifiers: [.option, .command])
         var shortcut: KeyboardShortcuts.Shortcut? = custom
         HotKeys.installDefaultIfNeeded(defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
@@ -34,7 +30,7 @@ struct HotKeysTests {
     }
 
     @Test func migratesLegacyFinderConflictOnce() {
-        let defaults = makeDefaults()
+        let defaults = TestSupport.makeDefaults()
         defaults.set(true, forKey: "didInstallDefaultHotKey")
         var shortcut: KeyboardShortcuts.Shortcut? = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
 
@@ -49,7 +45,7 @@ struct HotKeysTests {
     }
 
     @Test func installsDefaultScreenshotShortcutOnce() {
-        let defaults = makeDefaults()
+        let defaults = TestSupport.makeDefaults()
         var shortcut: KeyboardShortcuts.Shortcut?
         HotKeys.installScreenshotDefaultIfNeeded(
             defaults: defaults,
@@ -69,7 +65,7 @@ struct HotKeysTests {
     }
 
     @Test func keepsCustomScreenshotShortcut() {
-        let defaults = makeDefaults()
+        let defaults = TestSupport.makeDefaults()
         let custom = KeyboardShortcuts.Shortcut(.j, modifiers: [.option, .command])
         var shortcut: KeyboardShortcuts.Shortcut? = custom
         HotKeys.installScreenshotDefaultIfNeeded(

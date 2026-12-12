@@ -28,6 +28,35 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == viewModel.editing?.id)
     }
 
+    @Test func newPhraseClearsFilterThatWouldHideIt() throws {
+        let (viewModel, _) = try makeViewModel()
+        viewModel.filter = .favorites
+        viewModel.searchText = "不匹配"
+
+        viewModel.newPhrase()
+
+        #expect(viewModel.filter == .all)
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.visiblePhrases.contains { $0.id == viewModel.selectedId })
+    }
+
+    @Test func clipboardPhraseClearsFilterThatWouldHideIt() throws {
+        let (viewModel, store) = try makeViewModel()
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("来自剪贴板", forType: .string)
+        viewModel.filter = .favorites
+        viewModel.searchText = "不匹配"
+
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+
+        #expect(viewModel.filter == .all)
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.visiblePhrases.contains { $0.id == id })
+        #expect(store.phrase(id: id)?.content == "来自剪贴板")
+    }
+
     @Test func commitDraftPersistsEdits() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

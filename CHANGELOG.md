@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修正筛选/搜索状态下新建短语后列表与编辑器不一致：在“收藏”“最近”“未分组”或带搜索词时，`newPhrase` 与“从剪贴板新建”都会把新短语设为选中并打开编辑器，但新短语不满足当前筛选，列表里看不到它，选中状态指向不可见行。现创建后统一走现有 `select(id:)`，清空筛选与搜索并确保选中行可见；从 Peek 新建原本就经 `openManager(selecting:)` 重置，不受影响。新增新建与剪贴板新建两条可见性测试。验证：`swift build` 通过，`swift test` 全绿（482 条测试、29 个套件）。
 - 优化快速复制与进入编辑器的截图处理：这两条路径原本在 `@MainActor` 的截图完成回调里直接做标注合成与 PNG 编码，6K 图会短暂卡住界面；标注编辑器的导出早已放到后台。现在快速复制新增 `quickCopyPNGData`，在 `Task.detached` 中完成合成与 PNG 编码（`flatten` 标记 `nonisolated`），进入编辑器只把合成移到后台，均在完成后回主线程写剪贴板或开窗；标注对象先复制快照，避免后台渲染与界面共享可变状态。新增 `quickCopyEncodesAnnotatedPNG` 单测（带矩形标注的图编码后可解码且尺寸不变）。验证：`swift test` 全绿（482 条测试、29 个套件），`testScreenshotSelectionShowsQuickBarAndCopies` 与 `testScreenshotEditorOpensAndClosesFromItsToolbar` XCUITest 通过。
 - 修正双击修饰键模式未授权时静默无效：选择“双击修饰键”后原实现直接启动全局监听，但 `NSEvent` 全局键盘监听需要辅助功能权限；未授权时事件不会到达，双击完全无效，应用也没有请求权限或弹出引导。现启动监听前先走 `AccessibilityPermission.ensure`，失败时复用现有权限引导；UI 测试模式继续只启动监听、不触发 TCC。新增“未授权即请求并拒绝启动、已授权启动、UITest 直接启动”的判定测试。验证：`swift build` 通过，`swift test` 全绿（480 条测试、29 个套件）。
 - 修正 AZERTY 等需 Shift 输入数字的布局下 ⌘1–⌘9 快捷填入失效：原实现按 ANSI 数字键码映射，并要求修饰键恰好为 Command；法语 AZERTY 按 ⌘1 实际产生 ⌘⇧&（字符为“1”，flags 含 Shift），因此不会触发快捷填入，按键会落入搜索框。现改为按 `charactersIgnoringModifiers` 的数字字符映射，允许为产生数字所需的 Shift；US 布局的 ⇧⌘1（字符“!”）仍不触发。新增跨布局数字映射测试。验证：`swift build` 通过，`swift test` 全绿（479 条测试、29 个套件）。

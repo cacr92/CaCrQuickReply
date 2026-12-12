@@ -278,8 +278,9 @@ final class ManagerViewModel: ObservableObject {
             group: currentGroupName,
             pressEnterAfter: settings.pressEnterByDefault
         )
-        selectedId = phrase.id
-        editing = phrase
+        // A favorites/recent/search filter would hide the new row; `select`
+        // clears them so the editor and list agree.
+        select(id: phrase.id)
         statusMessage = ""
     }
 
@@ -376,8 +377,8 @@ final class ManagerViewModel: ObservableObject {
         )
         // One append + one save; a second update could leave a half-written draft.
         store.add(phrase)
-        selectedId = phrase.id
-        editing = store.phrase(id: phrase.id)
+        // Keep the new row visible even when a favorites/recent/search filter is active.
+        select(id: phrase.id)
         if imageRejected {
             statusMessage =
                 "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容"

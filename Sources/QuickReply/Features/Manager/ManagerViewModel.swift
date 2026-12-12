@@ -312,7 +312,7 @@ final class ManagerViewModel: ObservableObject {
 
     /// Uncompressed TIFF is skipped above this before decoding; 6K screenshots
     /// (~78 MB) still decode and shrink to PNG.
-    static let maxClipboardImageBytes = 256 * 1024 * 1024
+    static let maxClipboardImageBytes = 192 * 1024 * 1024
 
     static func acceptedImageAttachment(_ data: Data?) -> Data? {
         guard let data, data.count <= maxImageAttachmentBytes else { return nil }

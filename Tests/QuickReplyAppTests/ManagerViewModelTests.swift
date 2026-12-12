@@ -12,6 +12,11 @@ struct ManagerViewModelTests {
     private func makeViewModel() throws -> (ManagerViewModel, PhraseStore) {
         let store = try TestSupport.makeStore()
         let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        // Never touch the process-wide KeyboardShortcuts store from tests: the
+        // real setter registers global hotkeys in the test host.
+        var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
+        viewModel.getShortcut = { shortcuts[$0] }
+        viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
         return (viewModel, store)
     }
 

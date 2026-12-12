@@ -309,9 +309,21 @@ final class ManagerViewModel: ObservableObject {
     /// Keeps pasted images bounded so one clipboard item cannot bloat the store.
     static let maxImageAttachmentBytes = 32 * 1024 * 1024
 
+    /// Uncompressed TIFF is skipped above this before decoding; 6K screenshots
+    /// (~78 MB) still decode and shrink to PNG.
+    static let maxClipboardImageBytes = 256 * 1024 * 1024
+
     static func acceptedImageAttachment(_ data: Data?) -> Data? {
         guard let data, data.count <= maxImageAttachmentBytes else { return nil }
         return data
+    }
+
+    /// TIFF is uncompressed (a 5K screenshot is ~56 MB); PNG keeps it usable.
+    static func pngImageAttachment(_ image: NSImage?) -> Data? {
+        guard let image,
+            let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return nil }
+        return NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
     }
 
     /// Rich text is saved with the whole library on every write; cap it so one
@@ -331,13 +343,14 @@ final class ManagerViewModel: ObservableObject {
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
         let rtfRejected = rawRTF != nil && rtf == nil
-        // Check the raw blob before decoding: a huge screenshot would
-        // otherwise spike memory only to be dropped by the cap below.
+        // Decoding allocates the uncompressed bitmap, so skip pathological
+        // blobs; the stored PNG gets the real 32 MB cap after encoding.
         let rawTIFF = pasteboard.data(forType: .tiff)
-        let tiffTooLarge = rawTIFF.map { $0.count > Self.maxImageAttachmentBytes } ?? false
-        let rawImage = tiffTooLarge ? nil : NSImage(pasteboard: pasteboard)?.tiffRepresentation
-        let image = Self.acceptedImageAttachment(rawImage)
-        let imageRejected = tiffTooLarge || (rawImage != nil && image == nil)
+        let imageTooLargeToDecode =
+            rawTIFF.map { $0.count > Self.maxClipboardImageBytes } ?? false
+        let rawImage = imageTooLargeToDecode ? nil : NSImage(pasteboard: pasteboard)
+        let image = Self.acceptedImageAttachment(Self.pngImageAttachment(rawImage))
+        let imageRejected = imageTooLargeToDecode || (rawImage != nil && image == nil)
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.
         let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text

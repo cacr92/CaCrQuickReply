@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修正从剪贴板新建图片短语会拒绝常见 5K/6K 截图：原实现先把剪贴板图片转成未压缩 TIFF，再按 32 MB 上限判断；实测 5120×2880 约 56.25 MiB、6016×3384 约 77.7 MiB，均被拒绝，4K 虽能通过也会让 JSON 每次保存都重写数十 MB。现先编码为 PNG 再做上限，写入剪贴板时按数据头区分 `.png`/`.tiff`，旧 TIFF 短语仍可正常粘贴。解码前仍以 256 MB 原始 TIFF 兜底，避免异常大图先解码再被丢弃；超大图上限提示沿用 32 MB 文案。新增“TIFF 剪贴板图片存为 PNG”和“PNG 载荷按 `.png` 写入”测试。验证：`swift build` 通过，`swift test` 全绿（478 条测试、29 个套件）。
 - 收敛版本号的读取：设置页两处与「关于」面板各自从 `Bundle.main` 取 `CFBundleShortVersionString` 并各写一份 `1.0.0` 兜底，改键名或兜底值需要同步三处；现由 `AppInfo.version` 统一提供，三个展示点直接读取，显示行为不变。新增兜底值非空的回归测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 475 条测试）。
 - 收敛标注工具元数据的重复实现：标注编辑器工具栏与选区快捷栏各自维护一份「工具 → SF Symbol + 中文名」映射，新增工具或改名时需人工同步两处，且快捷栏只覆盖其中五个工具；现 `AnnotationTool` 提供唯一的 `symbolName`/`displayName`，编辑器按固定的展示顺序映射，快捷栏的绘图项直接读取同一份元数据，非绘图动作仍保留各自图标与文案。新增「编辑器与快捷栏元数据一致」的单元测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 474 条测试）。
 - 消除标注几何的重复实现：`LineObject` 与 `ArrowObject` 的直线命中各自手写了一遍点到线段投影，而 `AnnotationGeometry.distanceToSegment` 已经存在同一公式；`RectangleObject` 与 `EllipseObject` 的 `bounds` 也逐字重复。现在两处命中直接复用 `distanceToSegment`，矩形/椭圆 bounds 统一走新增的 `AnnotationGeometry.strokeBounds`，椭圆仍保留自己的归一化距离判定、填充矩形仍保留包含判定。行为由既有 `AnnotationTypesTests`（线段/箭头命中、矩形边框、椭圆环、填充矩形、bounds）锁定。验证：`./Scripts/check.sh` 全绿（Core 114 + App 473 条测试）。

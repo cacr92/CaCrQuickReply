@@ -659,8 +659,9 @@ struct ManagerViewModelTests {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
+        // Above the decode guard, which is looser than the stored PNG cap.
         item.setData(
-            Data(count: ManagerViewModel.maxImageAttachmentBytes + 1), forType: .tiff)
+            Data(count: ManagerViewModel.maxClipboardImageBytes + 1), forType: .tiff)
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
 
@@ -669,6 +670,35 @@ struct ManagerViewModelTests {
         #expect(viewModel.createPhraseFromPasteboard(pasteboard) == nil)
         #expect(store.phrases.isEmpty)
         #expect(viewModel.statusMessage.contains("图片超过"))
+    }
+
+    @Test func imageAttachmentIsStoredAsPNG() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let source = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: source)
+        NSColor.systemRed.setFill()
+        NSRect(x: 0, y: 0, width: 2, height: 2).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let tiff = try #require(source.tiffRepresentation)
+
+        let item = NSPasteboardItem()
+        item.setData(tiff, forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let stored = try #require(store.phrase(id: id)?.imageData)
+
+        #expect(stored.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        #expect(viewModel.statusMessage == "已从剪贴板新建图片短语")
     }
 
     @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() throws {

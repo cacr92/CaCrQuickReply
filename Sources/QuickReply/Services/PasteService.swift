@@ -120,7 +120,9 @@ final class PasteService {
             itemBuilt = item.setData(rtfData, forType: .rtf) && itemBuilt
         }
         if let imageData {
-            itemBuilt = item.setData(imageData, forType: .tiff) && itemBuilt
+            itemBuilt =
+                item.setData(imageData, forType: Self.imagePasteboardType(for: imageData))
+                && itemBuilt
         }
         guard itemBuilt else {
             onPasteFailed?()
@@ -187,6 +189,12 @@ final class PasteService {
         if pendingRestore?.changeCount == changeCount {
             pendingRestore = nil
         }
+    }
+
+    /// New phrases store PNG; older saves may still carry TIFF bytes.
+    static func imagePasteboardType(for data: Data) -> NSPasteboard.PasteboardType {
+        let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        return data.starts(with: pngSignature) ? .png : .tiff
     }
 
     /// ⌘V's key resolved from the active layout; ANSI 9 is the last resort.

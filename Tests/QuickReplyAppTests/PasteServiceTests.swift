@@ -386,4 +386,25 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == nil)
         #expect(pasteboard.data(forType: .tiff) == Data("tiff".utf8))
     }
+
+    @Test func imagePasteboardTypeFollowsPayloadSignature() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])
+        #expect(PasteService.imagePasteboardType(for: png) == .png)
+        #expect(PasteService.imagePasteboardType(for: Data("tiff".utf8)) == .tiff)
+    }
+
+    @Test func pngImagePayloadUsesPNGPasteboardType() {
+        let (service, pasteboard, _, _) = makeHarness()
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])
+
+        service.fill(
+            "",
+            imageData: png,
+            pressEnter: false,
+            restoreClipboard: false,
+            restoreDelay: 0.25
+        )
+
+        #expect(pasteboard.data(forType: .png) == png)
+    }
 }

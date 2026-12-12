@@ -558,6 +558,19 @@ struct PhraseStoreTests {
         #expect(files.count == 7)
     }
 
+    @Test func dailyBackupWithNonPositiveKeepDeletesNothing() throws {
+        let store = try TestSupport.makeStore()
+        let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+        #expect(store.createDailyBackup(now: base, keep: 0))
+        #expect(store.createDailyBackup(now: base.addingTimeInterval(86_400), keep: 0))
+
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)
+        #expect(files.count == 2, "keep <= 0 must not delete existing snapshots")
+    }
+
     @Test func repeatedSavesDoNotScanForBackupEveryTime() async throws {
         let store = try TestSupport.makeStore()
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")

@@ -719,6 +719,9 @@ public final class PhraseStore: ObservableObject {
             }
         }
 
+        // keep <= 0 would delete the snapshot just written; treat it as "keep all".
+        guard keep > 0 else { return true }
+
         let files =
             (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
             .filter { $0.lastPathComponent.hasPrefix("phrases-") && $0.pathExtension == "json" }

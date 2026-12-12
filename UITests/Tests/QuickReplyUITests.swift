@@ -354,6 +354,28 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(isOn(reopenedToggle), !before, "pause toggle should persist across reopen")
     }
 
+    func testAllowURLFillTogglePersists() {
+        openSettings()
+        let window = app.windows["\(appDisplayName) 设置"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let toggle = window.switches["allowURLFillToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        let before = isOn(toggle)
+        toggle.click()
+
+        window.buttons["_XCUI:CloseWindow"].click()
+        XCTAssertFalse(window.waitForExistence(timeout: 2))
+
+        openSettings()
+        let reopened = app.windows["\(appDisplayName) 设置"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        let reopenedToggle = reopened.switches["allowURLFillToggle"]
+        XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(
+            isOn(reopenedToggle), !before, "URL fill toggle should persist across reopen")
+    }
+
     /// Search/pinyin filtering is covered by PeekViewModelTests; synthesizing
     /// keystrokes locally trips the system IME permission dialog, which steals
     /// focus and closes the nonactivating panel, so the UI layer only covers
@@ -1107,5 +1129,161 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(reopenedPicker.waitForExistence(timeout: 3))
         XCTAssertEqual(
             reopenedPicker.value as? String, "深色", "app theme should persist across reopen")
+    }
+
+    /// Import entry: the picker must open; parsing is covered by unit tests.
+    func testManagerImportMenuShowsFilePicker() {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let importMenu = window.menuButtons["importMenu"]
+        XCTAssertTrue(importMenu.waitForExistence(timeout: 3))
+        importMenu.click()
+
+        let fileItem = app.menuItems.matching(
+            NSPredicate(format: "title == %@", "从文件导入…")
+        ).firstMatch
+        XCTAssertTrue(fileItem.waitForExistence(timeout: 3))
+        fileItem.click()
+
+        let panel = app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "import must open a file picker")
+        let cancel = panel.buttons.matching(
+            NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
+        ).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        cancel.click()
+        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+    }
+
+    /// Export entry: the save panel must open; encoding is covered by unit tests.
+    func testManagerExportMenuShowsSavePanel() {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let exportMenu = window.menuButtons["exportMenu"]
+        XCTAssertTrue(exportMenu.waitForExistence(timeout: 3))
+        exportMenu.click()
+
+        let allItem = app.menuItems.matching(
+            NSPredicate(format: "title == %@", "导出全部…")
+        ).firstMatch
+        XCTAssertTrue(allItem.waitForExistence(timeout: 3))
+        allItem.click()
+
+        let panel = app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "export must open a save panel")
+        let cancel = panel.buttons.matching(
+            NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
+        ).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        cancel.click()
+        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+    }
+
+    /// The per-phrase "press Return after fill" switch must reach the stored phrase.
+    func testManagerPressEnterTogglePersists() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let rows = window.outlines.element(boundBy: 1).outlineRows
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 3))
+        rows.element(boundBy: 2).coordinate(
+            withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)
+        ).click()
+
+        let toggle = window.switches["pressEnterToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        let before = isOn(toggle)
+        toggle.click()
+        XCTAssertEqual(isOn(toggle), !before)
+
+        var stored: Bool?
+        let deadline = Date().addingTimeInterval(3)
+        repeat {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            stored =
+                try storedPhrases().first {
+                    ($0["title"] as? String) == "带日期"
+                }?["pressEnterAfter"] as? Bool
+        } while stored != !before && Date() < deadline
+        XCTAssertEqual(stored, !before, "press-enter toggle should persist to phrases.json")
+    }
+
+    /// The manager's "new phrase from clipboard" entry must keep the RTF payload.
+    func testManagerClipboardRichTextCreatesPhrase() throws {
+        let snapshot = snapshotPasteboard()
+        defer { restorePasteboard(snapshot) }
+        let pasteboard = NSPasteboard.general
+        let pasteboardItem = NSPasteboardItem()
+        pasteboardItem.setString("格式文本片段", forType: .string)
+        pasteboardItem.setData(
+            Data(#"{\rtf1\ansi\ansicpg1252 {\fonttbl\f0\fswiss Helvetica;}\f0\fs24 Rich text}"#.utf8),
+            forType: .rtf)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([pasteboardItem])
+
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let importMenu = window.menuButtons["importMenu"]
+        XCTAssertTrue(importMenu.waitForExistence(timeout: 3))
+        // A pasteboard change can dismiss the menu between the query and the
+        // click; reopen and retry instead of failing on a closed popover.
+        var clicked = false
+        for _ in 0..<3 {
+            importMenu.click()
+            let clipboardItem = app.menuItems.matching(
+                NSPredicate(format: "title == %@", "从剪贴板新建（保留格式）…")
+            ).firstMatch
+            if clipboardItem.waitForExistence(timeout: 3) {
+                clipboardItem.click()
+                clicked = true
+                break
+            }
+        }
+        XCTAssertTrue(clicked, "the clipboard entry should be selectable")
+
+        var created = try storedPhrases().first { ($0["content"] as? String) == "格式文本片段" }
+        let deadline = Date().addingTimeInterval(3)
+        while created == nil && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            created = try storedPhrases().first { ($0["content"] as? String) == "格式文本片段" }
+        }
+        let row = try XCTUnwrap(created, "the clipboard phrase should be stored")
+        XCTAssertNotNil(row["rtfData"], "the RTF payload should be kept")
+    }
+
+    /// Recording a live global hotkey on a phrase must report the conflict.
+    func testManagerPhraseShortcutRecorderReportsConflict() throws {
+        try XCTSkipUnless(
+            CGPreflightPostEventAccess(),
+            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let rows = window.outlines.element(boundBy: 1).outlineRows
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 3))
+        rows.element(boundBy: 2).coordinate(
+            withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)
+        ).click()
+
+        let recorder = window.searchFields["phraseShortcutRecorder"]
+        XCTAssertTrue(recorder.waitForExistence(timeout: 3))
+        recorder.click()
+        // Let becomeFirstResponder pause the hotkeys before posting.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+        // The test build registers ⌃⌥⌘K for the peek hotkey.
+        postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+
+        XCTAssertTrue(
+            window.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3),
+            "recording a registered hotkey should report the conflict")
     }
 }

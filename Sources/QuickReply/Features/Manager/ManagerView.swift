@@ -303,6 +303,7 @@ struct ManagerView: View {
                 .fixedSize()
                 .help("导入文件，或从剪贴板新建")
                 .accessibilityLabel("导入短语")
+                .accessibilityIdentifier("importMenu")
 
                 Menu {
                     Button("导出全部…") { chooseExportFile(phrases: nil) }
@@ -321,6 +322,7 @@ struct ManagerView: View {
                 .fixedSize()
                 .help("导出 JSON")
                 .accessibilityLabel("导出 JSON")
+                .accessibilityIdentifier("exportMenu")
             }
             HStack(spacing: 5) {
                 Text(filterTitle)
@@ -597,6 +599,7 @@ struct ManagerView: View {
                         Toggle("填入后自动按回车（一键发送）", isOn: viewModel.pressEnterBinding)
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                            .accessibilityIdentifier("pressEnterToggle")
                         field("全局快捷键") {
                             HStack(spacing: 8) {
                                 KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id)) {
@@ -613,6 +616,7 @@ struct ManagerView: View {
                                     KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))
                                     viewModel.statusMessage = "该组合键已被\(owner)使用，请换一个。"
                                 }
+                                .accessibilityIdentifier("phraseShortcutRecorder")
                                 Text("无需打开浮层，直接填入当前输入框")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)

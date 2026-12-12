@@ -203,6 +203,18 @@ struct ScreenshotTests {
         #expect(ScreenshotCoordinator.flatten(image, [pixelate]) == nil)
     }
 
+    @Test func quickCopyEncodesAnnotatedPNG() throws {
+        let image = TestSupport.makeImage(width: 120, height: 80)
+        let rectangle = RectangleObject(rect: CGRect(x: 10, y: 10, width: 40, height: 30))
+
+        let data = try #require(
+            ScreenshotCoordinator.quickCopyPNGData(image, objects: [rectangle]))
+
+        let decoded = try #require(NSBitmapImageRep(data: data))
+        #expect(decoded.pixelsWide == image.width)
+        #expect(decoded.pixelsHigh == image.height)
+    }
+
     @Test func copyToPasteboardWritesPNG() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

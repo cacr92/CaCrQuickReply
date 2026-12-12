@@ -48,16 +48,24 @@ final class ScreenshotCoordinator {
             case .selection(let selection):
                 self.capture(selection) { image in self.showEditor(image: image, selection: selection) }
             case .quickCopy(let selection, let objects):
-                self.capture(selection) { image in
-                    guard let flattened = Self.flatten(image, objects) else {
-                        self.presentCaptureError(ScreenshotError.encodingFailed)
-                        return
-                    }
-                    do {
-                        try ScreenshotService.copyToPasteboard(flattened)
-                    } catch {
-                        self.presentCaptureError(error)
-                        return
+                self.capture(selection) { [weak self] image in
+                    guard let self else { return }
+                    // Encode off the main thread: a 5K pixelated selection
+                    // stalled the overlay while PNG encoding ran on main.
+                    Task.detached(priority: .userInitiated) {
+                        guard let data = Self.quickCopyPNGData(image, objects: objects) else {
+                            await MainActor.run {
+                                self.presentCaptureError(ScreenshotError.encodingFailed)
+                            }
+                            return
+                        }
+                        do {
+                            try await MainActor.run {
+                                try ScreenshotService.copyPNGDataToPasteboard(data)
+                            }
+                        } catch {
+                            await MainActor.run { self.presentCaptureError(error) }
+                        }
                     }
                 }
             case .edit(let selection, let objects):
@@ -152,9 +160,18 @@ final class ScreenshotCoordinator {
     /// Burns the quick-bar annotations into the captured pixels. The output
     /// stays the exact selection size; annotations that stick out are clipped
     /// instead of growing transparent margins.
-    static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
+    nonisolated static func flatten(_ image: CGImage, _ objects: [any AnnotationObject]) -> CGImage? {
         guard !objects.isEmpty else { return image }
         return AnnotationRenderer.render(sourceImage: image, objects: objects)
+    }
+
+    /// Flatten and encode the quick-copy PNG; called from a detached task so
+    /// the main thread never waits for a large image.
+    nonisolated static func quickCopyPNGData(
+        _ image: CGImage, objects: [any AnnotationObject]
+    ) -> Data? {
+        guard let flattened = flatten(image, objects) else { return nil }
+        return ScreenshotService.pngData(from: flattened)
     }
 
     private func startScrolling(selection: ScreenshotSelection) {

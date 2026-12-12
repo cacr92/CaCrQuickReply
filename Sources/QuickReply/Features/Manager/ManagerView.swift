@@ -527,10 +527,8 @@ struct ManagerView: View {
                                 }
                                 Divider()
                                 ForEach(viewModel.groups, id: \.self) { group in
-                                    Menu {
-                                        Button("使用此分组") {
-                                            viewModel.groupBinding.wrappedValue = group
-                                        }
+                                    Button {
+                                        viewModel.groupBinding.wrappedValue = group
                                     } label: {
                                         if PhraseStore.normalizedGroup(phrase.group) == group {
                                             Label(group, systemImage: "checkmark")

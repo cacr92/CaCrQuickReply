@@ -218,6 +218,41 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
 
+    /// Selecting a group applies it in one click: the dropdown used to open a
+    /// single-item submenu ("使用此分组"), now the group itself is the choice.
+    func testManagerGroupDropdownAssignsGroupOnSingleClick() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        // The editor shows the first seeded phrase (group "常用").
+        let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
+        XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
+        groupMenu.click()
+
+        XCTAssertFalse(app.menuItems["使用此分组"].exists, "group must be a direct choice, not a submenu")
+        let ungrouped = app.menuItems["未分组"]
+        XCTAssertTrue(ungrouped.waitForExistence(timeout: 3))
+        ungrouped.click()
+
+        // Draft saves are debounced (PhraseStore.draftSaveDelay).
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        var rows = try storedPhrases()
+        let greeting = try XCTUnwrap(rows.first { ($0["title"] as? String) == "问候开场" })
+        XCTAssertNil(greeting["group"], "one click should assign 未分组")
+
+        // One click back onto a real group applies it as well.
+        groupMenu.click()
+        let common = app.menuItems["常用"]
+        XCTAssertTrue(common.waitForExistence(timeout: 3))
+        common.click()
+
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        rows = try storedPhrases()
+        let updated = try XCTUnwrap(rows.first { ($0["title"] as? String) == "问候开场" })
+        XCTAssertEqual(updated["group"] as? String, "常用", "one click should assign the group")
+    }
+
     func testManagerSidebarGroupDeletesGroup() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]

@@ -274,11 +274,24 @@ final class Coordinator: NSObject {
     private func applyHotKeyTrigger(_ trigger: HotKeyTrigger) {
         if trigger == .doubleTapModifier {
             KeyboardShortcuts.disable(.togglePeek)
-            doubleTapMonitor.start()
+            if Self.shouldStartDoubleTap() {
+                doubleTapMonitor.start()
+            } else {
+                showPermissionGuide()
+            }
         } else {
             doubleTapMonitor.stop()
             KeyboardShortcuts.enable(.togglePeek)
         }
+    }
+
+    /// Global modifier monitoring needs accessibility; UI tests must not touch TCC.
+    static func shouldStartDoubleTap(
+        uiTestMode: Bool = UITestMode.isActive(),
+        hasAccess: () -> Bool = { AccessibilityPermission.hasAccess() },
+        requestAccess: () -> Bool = { AccessibilityPermission.requestIfNeeded() }
+    ) -> Bool {
+        uiTestMode || AccessibilityPermission.ensure(hasAccess: hasAccess, requestAccess: requestAccess)
     }
 
     // MARK: - Peek panel

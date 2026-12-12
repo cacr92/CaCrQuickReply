@@ -143,4 +143,30 @@ struct HotKeysTests {
         )
         #expect(stale == [deleted.id])
     }
+
+    @Test func doubleTapStartsOnlyWithAccessibilityOrUITestMode() {
+        var requested = false
+        #expect(
+            !Coordinator.shouldStartDoubleTap(
+                uiTestMode: false,
+                hasAccess: { false },
+                requestAccess: {
+                    requested = true
+                    return false
+                }
+            ))
+        #expect(requested)
+        #expect(
+            Coordinator.shouldStartDoubleTap(
+                uiTestMode: false,
+                hasAccess: { true },
+                requestAccess: { false }
+            ))
+        #expect(
+            Coordinator.shouldStartDoubleTap(
+                uiTestMode: true,
+                hasAccess: { false },
+                requestAccess: { false }
+            ))
+    }
 }

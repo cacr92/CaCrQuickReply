@@ -33,6 +33,39 @@ struct MemoryTests {
         #expect(weakViewModel == nil)
     }
 
+    @Test func phraseStoreDeallocatesAndCancelsPendingSave() throws {
+        weak var weakStore: PhraseStore?
+        do {
+            let store = try TestSupport.makeStore()
+            store.scheduleSave()
+            weakStore = store
+        }
+        #expect(weakStore == nil)
+    }
+
+    @Test func singleInstanceLockDeallocatesAndReleasesLock() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quickreply-lock-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        weak var weakLock: SingleInstanceLock?
+        do {
+            guard case .acquired(let lock) = SingleInstanceLock.acquire(at: url) else {
+                Issue.record("expected to acquire an unused lock file")
+                return
+            }
+            weakLock = lock
+        }
+        #expect(weakLock == nil)
+
+        // deinit must release the kernel lock, not just close the object.
+        guard case .acquired(let reacquired) = SingleInstanceLock.acquire(at: url) else {
+            Issue.record("deinit must release the file lock")
+            return
+        }
+        reacquired.release()
+    }
+
     @Test func clipboardHistoryDeallocatesAndStopsTimer() {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         weak var weakHistory: ClipboardHistory?

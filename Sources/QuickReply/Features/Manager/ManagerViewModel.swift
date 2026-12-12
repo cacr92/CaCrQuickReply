@@ -578,18 +578,25 @@ final class ManagerViewModel: ObservableObject {
         guard let draft = editing, let stored = store.phrase(id: draft.id) else { return }
         // Only the editable fields belong to the draft; writing the whole phrase
         // would restore a stale sortOrder/isFavorite after a drag reorder or a
-        // toolbar toggle.
+        // toolbar toggle. Comparing just these fields avoids walking attachment Data.
+        let contentChanged = draft.content != stored.content
+        guard
+            draft.title != stored.title
+                || contentChanged
+                || draft.group != stored.group
+                || draft.pressEnterAfter != stored.pressEnterAfter
+        else { return }
+
         var merged = stored
         merged.title = draft.title
         merged.content = draft.content
         merged.group = draft.group
         merged.pressEnterAfter = draft.pressEnterAfter
         // Text edits drop the stored rich-text/image payload so they never drift.
-        if merged.content != stored.content {
+        if contentChanged {
             merged.rtfData = nil
             merged.imageData = nil
         }
-        guard merged != stored else { return }
         store.update(merged, persist: false)
         // Keep the draft in sync with the cleared attachments so the warning
         // does not outlive the payload it describes.

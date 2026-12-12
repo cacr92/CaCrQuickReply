@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 优化编辑草稿的变更判断：`persistDraftIfNeeded` 原先把只改了四个可编辑字段的草稿与整条 `Phrase` 做 `!=` 比较，合成 `Equatable` 会连同 `rtfData`/`imageData` 一起比较，编辑大图短语时每次击键都可能遍历数十 MB 数据。现改为只比较 `title`、`content`、`group`、`pressEnterAfter` 四个字段，并复用 `contentChanged` 决定是否清空附件，语义与原实现完全一致。验证：`swift test` 全绿（489 条测试、29 个套件）。
 - 修正长截图粘性表头检测的越界读取风险：`HeaderDetector` 原实现直接 `CFDataGetBytePtr(...)!` 强解包，并未校验 `bitsPerPixel`，遇到灰度等非常规像素格式时按 RGB 读取 `offset + 1/+2` 会越界，`bpp` 也可能为 0 或 1 导致误判帧偏移。现进入扫描前统一 `guard let` 两个字节指针、要求 `bitsPerPixel >= 24` 且两帧位深一致，否则返回 0（不做表头裁剪）。新增 8bpp 灰度帧用例，断言头尾检测均返回 0。验证：`swift test` 全绿（489 条测试、29 个套件）。
 - 补齐未覆盖逻辑的测试：① 图片剪贴板分支已有 `imageAttachmentIsStoredAsPNG` 覆盖（TIFF 剪贴板图落库为 PNG 并给出状态文案），无需重复；② 新增 `hitTargetUsesAsymmetricInnerAndOuterSlop`，锁定 4 参数 `hitTarget` 的内外侧判定（内侧 3pt 开始标注、外侧 3pt 触发缩放、角点双轴同样分流）；③ 新增 `updateAnnotationStyleClampsLineWidthAndPersists`，验证颜色/线宽/线型/箭头四项同步更新、线宽夹到 1–12，并在重建 `SettingsStore` 后仍保持。验证：`swift test` 全绿（488 条测试、29 个套件）。
 - 修正临时 UserDefaults suite 泄漏：`SettingsStoreTests.readsDefaults` 与 `HotKeysTests.makeDefaults` 各自创建随机 suite 后从不清理，持久化域随每次测试运行累积。现把 suite 创建收敛到 `TestSupport.makeDefaults()`，统一登记到已有的 `TestRunResources`，`swift test` 退出时调用 `removePersistentDomain` 清理；`makeSettings` 复用同一入口，HotKeysTests 删除本地重复实现。验证：`swift test` 全绿（486 条测试、29 个套件）。

@@ -34,12 +34,13 @@ enum CaptureOverlayKey {
         case scrollCapture
     }
 
-    static func action(forKeyCode keyCode: UInt16) -> Action? {
+    static func action(forKeyCode keyCode: UInt16, characters: String?) -> Action? {
         switch keyCode {
         case 53: return .cancel  // Escape
         case 36, 76: return .confirm  // Return / keypad Enter
-        case 37: return .scrollCapture  // L
-        default: return nil
+        default:
+            // Resolve L by character: key code 37 is only L on ANSI layouts.
+            return characters?.lowercased() == "l" ? .scrollCapture : nil
         }
     }
 }
@@ -803,7 +804,10 @@ final class CaptureOverlayView: NSView {
         // A drawing drag only commits the draft on mouse-up; acting on Return,
         // Esc, L or ⌘Z now would copy/cancel/undo against an incomplete state.
         guard !isAnnotating else { return }
-        switch CaptureOverlayKey.action(forKeyCode: event.keyCode) {
+        switch CaptureOverlayKey.action(
+            forKeyCode: event.keyCode,
+            characters: event.charactersIgnoringModifiers
+        ) {
         case .cancel:
             onCancel?()
         case .confirm:

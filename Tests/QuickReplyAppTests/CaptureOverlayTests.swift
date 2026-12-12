@@ -232,11 +232,14 @@ struct CaptureOverlayTests {
     // MARK: - Keyboard
 
     @Test func keyMapMatchesEscapeReturnAndL() {
-        #expect(CaptureOverlayKey.action(forKeyCode: 53) == .cancel)
-        #expect(CaptureOverlayKey.action(forKeyCode: 36) == .confirm)
-        #expect(CaptureOverlayKey.action(forKeyCode: 76) == .confirm)
-        #expect(CaptureOverlayKey.action(forKeyCode: 37) == .scrollCapture)
-        #expect(CaptureOverlayKey.action(forKeyCode: 0) == nil)
+        #expect(CaptureOverlayKey.action(forKeyCode: 53, characters: nil) == .cancel)
+        #expect(CaptureOverlayKey.action(forKeyCode: 36, characters: nil) == .confirm)
+        #expect(CaptureOverlayKey.action(forKeyCode: 76, characters: nil) == .confirm)
+        #expect(CaptureOverlayKey.action(forKeyCode: 37, characters: "l") == .scrollCapture)
+        // Dvorak places L on another physical key; the character still wins.
+        #expect(CaptureOverlayKey.action(forKeyCode: 35, characters: "l") == .scrollCapture)
+        #expect(CaptureOverlayKey.action(forKeyCode: 37, characters: "n") == nil)
+        #expect(CaptureOverlayKey.action(forKeyCode: 0, characters: "a") == nil)
     }
 
     // MARK: - Quick bar placement

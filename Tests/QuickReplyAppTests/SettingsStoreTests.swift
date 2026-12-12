@@ -22,6 +22,28 @@ struct SettingsStoreTests {
         #expect(store.annotationArrowHead == .standard)
     }
 
+    @Test func updateAnnotationStyleClampsLineWidthAndPersists() {
+        let defaults = TestSupport.makeDefaults()
+        let store = SettingsStore(defaults: defaults)
+
+        store.updateAnnotationStyle(
+            StrokeStyle(color: .blue, lineWidth: 20, pattern: .dashed, arrowHead: .filled))
+        #expect(store.annotationColor == .blue)
+        #expect(abs(store.annotationLineWidth - 12) < 0.0001)
+        #expect(store.annotationPattern == .dashed)
+        #expect(store.annotationArrowHead == .filled)
+
+        store.updateAnnotationStyle(
+            StrokeStyle(color: .green, lineWidth: 0, pattern: .dotted, arrowHead: .double))
+        #expect(store.annotationColor == .green)
+        #expect(abs(store.annotationLineWidth - 1) < 0.0001)
+        #expect(store.annotationPattern == .dotted)
+        #expect(store.annotationArrowHead == .double)
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.annotationStyle == store.annotationStyle)
+    }
+
     @Test func restoreDelayIsClampedToTheSliderRange() {
         let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

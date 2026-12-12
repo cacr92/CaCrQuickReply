@@ -274,6 +274,41 @@ struct CaptureGeometryTests {
         #expect(target == nil)
     }
 
+    @Test func hitTargetUsesAsymmetricInnerAndOuterSlop() {
+        let selection = CGRect(x: 100, y: 100, width: 200, height: 100)
+
+        // 3pt inside the right edge: beyond the thin inner slop, so it starts
+        // an annotation (move) instead of resizing.
+        #expect(
+            CaptureSelectionGeometry.hitTarget(
+                at: CGPoint(x: 297, y: 150),
+                selectionRect: selection,
+                innerSlop: 2,
+                outerSlop: 10) == .move)
+
+        // 3pt outside the same edge: within the outer slop, so it resizes.
+        #expect(
+            CaptureSelectionGeometry.hitTarget(
+                at: CGPoint(x: 303, y: 150),
+                selectionRect: selection,
+                innerSlop: 2,
+                outerSlop: 10) == .resize(.right))
+
+        // Corners apply the split on both axes.
+        #expect(
+            CaptureSelectionGeometry.hitTarget(
+                at: CGPoint(x: 299, y: 199),
+                selectionRect: selection,
+                innerSlop: 2,
+                outerSlop: 10) == .resize(.topRight))
+        #expect(
+            CaptureSelectionGeometry.hitTarget(
+                at: CGPoint(x: 303, y: 203),
+                selectionRect: selection,
+                innerSlop: 2,
+                outerSlop: 10) == .resize(.topRight))
+    }
+
     // MARK: - Fit and fixed size
 
     @Test func fitGrowsShorterDimensionAroundCenter() {

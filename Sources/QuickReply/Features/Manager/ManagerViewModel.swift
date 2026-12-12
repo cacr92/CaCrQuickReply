@@ -331,9 +331,13 @@ final class ManagerViewModel: ObservableObject {
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
         let rtfRejected = rawRTF != nil && rtf == nil
-        let rawImage = NSImage(pasteboard: pasteboard)?.tiffRepresentation
+        // Check the raw blob before decoding: a huge screenshot would
+        // otherwise spike memory only to be dropped by the cap below.
+        let rawTIFF = pasteboard.data(forType: .tiff)
+        let tiffTooLarge = rawTIFF.map { $0.count > Self.maxImageAttachmentBytes } ?? false
+        let rawImage = tiffTooLarge ? nil : NSImage(pasteboard: pasteboard)?.tiffRepresentation
         let image = Self.acceptedImageAttachment(rawImage)
-        let imageRejected = rawImage != nil && image == nil
+        let imageRejected = tiffTooLarge || (rawImage != nil && image == nil)
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.
         let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text

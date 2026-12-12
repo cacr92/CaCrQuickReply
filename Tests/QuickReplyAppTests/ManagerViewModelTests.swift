@@ -650,6 +650,22 @@ struct ManagerViewModelTests {
         #expect(ManagerViewModel.acceptedImageAttachment(nil) == nil)
     }
 
+    @Test func oversizedClipboardTIFFIsRejectedBeforeDecoding() throws {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let item = NSPasteboardItem()
+        item.setData(
+            Data(count: ManagerViewModel.maxImageAttachmentBytes + 1), forType: .tiff)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        let (viewModel, store) = try makeViewModel()
+
+        #expect(viewModel.createPhraseFromPasteboard(pasteboard) == nil)
+        #expect(store.phrases.isEmpty)
+        #expect(viewModel.statusMessage.contains("图片超过"))
+    }
+
     @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

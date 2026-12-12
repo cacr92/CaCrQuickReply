@@ -48,11 +48,6 @@ final class PanelController {
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
 
-    /// Virtual key codes for the number row 1–9.
-    private static let quickFillKeys: [UInt16: Int] = [
-        18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8,
-    ]
-
     init(contentSize: NSSize, rootView: some View) {
         panel = FloatingPanel(contentSize: contentSize)
 
@@ -75,6 +70,7 @@ final class PanelController {
             switch Self.action(
                 forKeyCode: event.keyCode,
                 flags: event.modifierFlags,
+                characters: event.charactersIgnoringModifiers,
                 isComposing: isComposing
             ) {
             case .up:
@@ -105,14 +101,21 @@ final class PanelController {
     static func action(
         forKeyCode keyCode: UInt16,
         flags: NSEvent.ModifierFlags,
+        characters: String?,
         isComposing: Bool
     ) -> PanelKeyAction {
         guard !isComposing else { return .passThrough }
 
         let flags = flags.intersection([.command, .option, .control, .shift])
-        if flags == .command {
-            if keyCode == 36 || keyCode == 76 { return .commandEnter }  // ⌘Return
-            if let index = quickFillKeys[keyCode] { return .quickFill(index) }  // ⌘1–⌘9
+        // Some layouts need Shift to type a digit; Shift is part of the character.
+        if flags == .command || flags == [.command, .shift] {
+            if flags == .command, keyCode == 36 || keyCode == 76 { return .commandEnter }
+            if let character = characters?.first,
+                let digit = character.wholeNumberValue,
+                (1...9).contains(digit)
+            {
+                return .quickFill(digit - 1)
+            }
         }
 
         switch keyCode {

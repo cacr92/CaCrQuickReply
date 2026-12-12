@@ -8,8 +8,13 @@ import Testing
 /// fill flow depends on.
 @MainActor
 struct PanelControllerTests {
-    private func action(_ keyCode: UInt16, _ flags: NSEvent.ModifierFlags = []) -> PanelKeyAction {
-        PanelController.action(forKeyCode: keyCode, flags: flags, isComposing: false)
+    private func action(
+        _ keyCode: UInt16,
+        _ flags: NSEvent.ModifierFlags = [],
+        characters: String? = nil
+    ) -> PanelKeyAction {
+        PanelController.action(
+            forKeyCode: keyCode, flags: flags, characters: characters, isComposing: false)
     }
 
     @Test func mapsNavigationAndActionKeys() {
@@ -25,21 +30,35 @@ struct PanelControllerTests {
     @Test func mapsQuickFillNumberRow() {
         let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]  // 1…9
         for (index, keyCode) in keyCodes.enumerated() {
-            #expect(action(keyCode, .command) == .quickFill(index))
+            let digit = String(index + 1)
+            #expect(action(keyCode, .command, characters: digit) == .quickFill(index))
         }
     }
 
+    @Test func quickFillFollowsTheTypedDigitAcrossLayouts() {
+        // AZERTY needs Shift to type "1"; Shift is part of charactersIgnoringModifiers.
+        #expect(action(18, [.command, .shift], characters: "1") == .quickFill(0))
+        // US Shift+1 is "!", so it must not become a quick-fill shortcut.
+        #expect(action(18, [.command, .shift], characters: "!") == .passThrough)
+    }
+
     @Test func passesUnhandledAndModifiedKeysThrough() {
-        #expect(action(0) == .passThrough)  // "a"
-        #expect(action(18) == .passThrough)  // plain "1"
-        #expect(action(18, [.command, .shift]) == .passThrough)
-        #expect(action(18, .option) == .passThrough)
+        #expect(action(0, characters: "a") == .passThrough)
+        #expect(action(18, characters: "1") == .passThrough)  // plain "1"
+        #expect(action(18, .option, characters: "1") == .passThrough)
     }
 
     @Test func inputMethodCompositionKeepsKeys() {
-        #expect(PanelController.action(forKeyCode: 36, flags: [], isComposing: true) == .passThrough)
-        #expect(PanelController.action(forKeyCode: 53, flags: [], isComposing: true) == .passThrough)
-        #expect(PanelController.action(forKeyCode: 18, flags: .command, isComposing: true) == .passThrough)
+        #expect(
+            PanelController.action(
+                forKeyCode: 36, flags: [], characters: nil, isComposing: true) == .passThrough)
+        #expect(
+            PanelController.action(
+                forKeyCode: 53, flags: [], characters: nil, isComposing: true) == .passThrough)
+        #expect(
+            PanelController.action(
+                forKeyCode: 18, flags: .command, characters: "1", isComposing: true)
+                == .passThrough)
     }
 
     @Test func floatingPanelNeverActivatesTheApp() {

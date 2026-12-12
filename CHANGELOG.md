@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修正 AZERTY 等需 Shift 输入数字的布局下 ⌘1–⌘9 快捷填入失效：原实现按 ANSI 数字键码映射，并要求修饰键恰好为 Command；法语 AZERTY 按 ⌘1 实际产生 ⌘⇧&（字符为“1”，flags 含 Shift），因此不会触发快捷填入，按键会落入搜索框。现改为按 `charactersIgnoringModifiers` 的数字字符映射，允许为产生数字所需的 Shift；US 布局的 ⇧⌘1（字符“!”）仍不触发。新增跨布局数字映射测试。验证：`swift build` 通过，`swift test` 全绿（479 条测试、29 个套件）。
 - 修正非 ANSI 键盘布局下截图浮层的 L 快捷键失效：`CaptureOverlayKey` 原先把 L 硬编码为物理键码 37，而 37 只在 ANSI 布局下对应 L；Dvorak/Colemak 等布局按 L 不会进入长截图，按 37 键又会误触发。现 Esc/Return 仍按键码识别，L 改为按 `charactersIgnoringModifiers` 的字符识别，并新增“同一字符位于其他键码仍触发、37 键输出其他字符不触发”的测试。验证：`swift build` 通过，`swift test` 全绿（478 条测试、29 个套件）。
 - 修正从剪贴板新建图片短语会拒绝常见 5K/6K 截图：原实现先把剪贴板图片转成未压缩 TIFF，再按 32 MB 上限判断；实测 5120×2880 约 56.25 MiB、6016×3384 约 77.7 MiB，均被拒绝，4K 虽能通过也会让 JSON 每次保存都重写数十 MB。现先编码为 PNG 再做上限，写入剪贴板时按数据头区分 `.png`/`.tiff`，旧 TIFF 短语仍可正常粘贴。解码前仍以 256 MB 原始 TIFF 兜底，避免异常大图先解码再被丢弃；超大图上限提示沿用 32 MB 文案。新增“TIFF 剪贴板图片存为 PNG”和“PNG 载荷按 `.png` 写入”测试。验证：`swift build` 通过，`swift test` 全绿（478 条测试、29 个套件）。
 - 收敛版本号的读取：设置页两处与「关于」面板各自从 `Bundle.main` 取 `CFBundleShortVersionString` 并各写一份 `1.0.0` 兜底，改键名或兜底值需要同步三处；现由 `AppInfo.version` 统一提供，三个展示点直接读取，显示行为不变。新增兜底值非空的回归测试。验证：`./Scripts/check.sh` 全绿（Core 114 + App 475 条测试）。

@@ -286,6 +286,8 @@ struct EndToEndTests {
 
     @Test func escapeClearsSearchThenFilterThenCloses() throws {
         let harness = try Harness()
+        harness.coordinator.handleReopen()
+        #expect(harness.coordinator.panel.isVisible == true)
         let viewModel = harness.coordinator.peekVM
         viewModel.searchText = "abc"
         viewModel.filter = .favorites
@@ -293,11 +295,13 @@ struct EndToEndTests {
         harness.coordinator.panel.onEscape?()
         #expect(viewModel.searchText.isEmpty)
         #expect(viewModel.filter == .favorites)
+        #expect(harness.coordinator.panel.isVisible == true)
 
         harness.coordinator.panel.onEscape?()
         #expect(viewModel.filter == .all)
+        #expect(harness.coordinator.panel.isVisible == true)
 
-        harness.coordinator.panel.onEscape?()  // panel is already hidden; must not crash
+        harness.coordinator.panel.onEscape?()
         #expect(harness.coordinator.panel.isVisible == false)
     }
 

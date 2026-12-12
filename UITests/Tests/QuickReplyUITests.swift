@@ -273,6 +273,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(alert.waitForExistence(timeout: 3))
 
         let rows = try storedPhrases()
+        XCTAssertEqual(rows.count, 3, "deleting a group must keep its phrases")
         XCTAssertTrue(rows.allSatisfy { ($0["group"] as? String) == nil })
     }
 
@@ -319,9 +320,10 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across reopen")
     }
 
-    /// UITestMode keeps the toggle local: it must never register the test app
-    /// as a real login item on the developer's machine.
-    func testLaunchAtLoginToggleStaysLocalInUITestMode() {
+    /// UITestMode keeps the toggle local: SettingsView returns before touching
+    /// SMAppService. The Runner cannot read another bundle's login-item state,
+    /// so this covers the toggle path only; the guard itself is in SettingsView.
+    func testLaunchAtLoginToggleFlipsInUITestMode() {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -331,6 +333,7 @@ final class QuickReplyUITests: XCTestCase {
         let before = isOn(toggle)
         toggle.click()
         XCTAssertEqual(isOn(toggle), !before)
+        XCTAssertFalse(window.staticTexts["设置失败"].exists)
     }
 
     func testSettingsClipboardPauseTogglePersists() {

@@ -543,7 +543,7 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.isEmpty)
     }
 
-    @Test func canvasRendersOffscreen() {
+    @Test func canvasRendersOffscreen() throws {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(
             sourceImage: TestSupport.makeImage(width: 200, height: 120))
@@ -552,10 +552,10 @@ struct ScreenshotTests {
         canvas.document.addObject(
             RectangleObject(rect: CGRect(x: 20, y: 20, width: 80, height: 40)))
 
-        if let representation = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) {
-            canvas.cacheDisplay(in: canvas.bounds, to: representation)
-            #expect(representation.pixelsWide > 0)
-        }
+        let representation = try #require(
+            canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: representation)
+        #expect(representation.pixelsWide > 0)
         #expect(canvas.imageRect.width == 200)
         #expect(canvas.imageRect.height == 120)
     }

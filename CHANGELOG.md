@@ -2,6 +2,7 @@
 
 ## 1.9.3
 
+- 修正四处弱断言导致的测试假通过：① 分组删除 XCUITest 在 `storedPhrases()` 返回空数组时 `allSatisfy` 恒真，现先断言短语数为 3；② Esc 分层关闭测试从未显示浮层，第三次“已关闭”断言恒真，现先 `handleReopen()` 并断言浮层可见，再验证前两次 Esc 只清搜索/筛选、第三次才关闭；③ 标注画布离屏渲染测试把核心断言包在 `if let` 中，位图创建失败时静默跳过，现改为 `try #require`；④ 登录启动 XCUITest 名称承诺验证“未注册”，但 Runner 无法读取其他 bundle 的登录项状态，现按实际范围更名为 `testLaunchAtLoginToggleFlipsInUITestMode`，补充无错误提示断言并在注释说明 UITestMode 守卫位于 `SettingsView`。验证：`swift test` 全绿（484 条测试、29 个套件），`testManagerSidebarGroupDeletesGroup` 与 `testLaunchAtLoginToggleFlipsInUITestMode` XCUITest 通过。
 - 修正筛选/搜索状态下新建短语后列表与编辑器不一致：在“收藏”“最近”“未分组”或带搜索词时，`newPhrase` 与“从剪贴板新建”都会把新短语设为选中并打开编辑器，但新短语不满足当前筛选，列表里看不到它，选中状态指向不可见行。现创建后统一走现有 `select(id:)`，清空筛选与搜索并确保选中行可见；从 Peek 新建原本就经 `openManager(selecting:)` 重置，不受影响。新增新建与剪贴板新建两条可见性测试。验证：`swift build` 通过，`swift test` 全绿（484 条测试、29 个套件）。
 - 优化快速复制与进入编辑器的截图处理：这两条路径原本在 `@MainActor` 的截图完成回调里直接做标注合成与 PNG 编码，6K 图会短暂卡住界面；标注编辑器的导出早已放到后台。现在快速复制新增 `quickCopyPNGData`，在 `Task.detached` 中完成合成与 PNG 编码（`flatten` 标记 `nonisolated`），进入编辑器只把合成移到后台，均在完成后回主线程写剪贴板或开窗；标注对象先复制快照，避免后台渲染与界面共享可变状态。新增 `quickCopyEncodesAnnotatedPNG` 单测（带矩形标注的图编码后可解码且尺寸不变）。验证：`swift test` 全绿（484 条测试、29 个套件），`testScreenshotSelectionShowsQuickBarAndCopies` 与 `testScreenshotEditorOpensAndClosesFromItsToolbar` XCUITest 通过。
 - 修正双击修饰键模式未授权时静默无效：选择“双击修饰键”后原实现直接启动全局监听，但 `NSEvent` 全局键盘监听需要辅助功能权限；未授权时事件不会到达，双击完全无效，应用也没有请求权限或弹出引导。现启动监听前先走 `AccessibilityPermission.ensure`，失败时复用现有权限引导；UI 测试模式继续只启动监听、不触发 TCC。新增“未授权即请求并拒绝启动、已授权启动、UITest 直接启动”的判定测试。验证：`swift build` 通过，`swift test` 全绿（484 条测试、29 个套件）。

@@ -407,11 +407,10 @@ final class Coordinator: NSObject {
         defaults: [String: String] = [:],
         previous: [String: String] = [:]
     ) -> [String: String]? {
-        let alert = NSAlert()
-        alert.messageText = "填写短语变量"
-        alert.informativeText = "这条短语包含自定义变量，填写后将填入当前输入框。"
-        alert.addButton(withTitle: "填入")
-        alert.addButton(withTitle: "取消")
+        let alert = AppAlert.make(
+            message: "填写短语变量",
+            informative: "这条短语包含自定义变量，填写后将填入当前输入框。",
+            buttons: ["填入", "取消"])
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -616,33 +615,28 @@ final class Coordinator: NSObject {
     // MARK: - Save failures
 
     private static func presentRecoveryNoticeAlert(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "数据文件已恢复"
-        alert.informativeText = message
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(message: "数据文件已恢复", informative: message, buttons: ["好"]))
     }
 
     private static func presentSaveErrorAlert(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = "短语保存失败"
-        alert.informativeText =
-            "\(message)\n\n请检查磁盘空间与数据文件的读写权限；本次改动可能尚未写入磁盘。"
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(
+                message: "短语保存失败",
+                informative:
+                    "\(message)\n\n请检查磁盘空间与数据文件的读写权限；本次改动可能尚未写入磁盘。",
+                buttons: ["好"]))
     }
 
     // MARK: - Permissions
 
     private func showPermissionGuide() {
-        let alert = NSAlert()
-        alert.messageText = "需要“辅助功能”权限"
-        alert.informativeText =
-            "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "稍后")
-        // Esc cancels the prompt; AppKit assigns no shortcut to a second button.
-        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        let alert = AppAlert.make(
+            message: "需要“辅助功能”权限",
+            informative:
+                "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。",
+            buttons: ["打开系统设置", "稍后"],
+            escapeCancels: true)
         var response: NSApplication.ModalResponse = .abort
         ModalAlertPresenter.present(
             alert,
@@ -658,48 +652,46 @@ final class Coordinator: NSObject {
     }
 
     private func showPasteFailureGuide() {
-        let alert = NSAlert()
-        alert.messageText = "填入失败"
-        alert.informativeText = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(
+                message: "填入失败",
+                informative: "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。",
+                buttons: ["好"]))
     }
 
     private func showClipboardUnavailableNotice() {
-        let alert = NSAlert()
-        alert.messageText = "剪贴板内容过大，无法填入"
-        alert.informativeText =
-            "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请先清空剪贴板后重试。"
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(
+                message: "剪贴板内容过大，无法填入",
+                informative:
+                    "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请先清空剪贴板后重试。",
+                buttons: ["好"]))
     }
 
     private func showPasteRollbackFailureNotice() {
-        let alert = NSAlert()
-        alert.messageText = "填入失败，且未能恢复剪贴板"
-        alert.informativeText =
-            "无法把要填入的内容写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(
+                message: "填入失败，且未能恢复剪贴板",
+                informative:
+                    "无法把要填入的内容写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。",
+                buttons: ["好"]))
     }
 
     private func showClipboardRestoreFailureNotice() {
-        let alert = NSAlert()
-        alert.messageText = "未能恢复剪贴板"
-        alert.informativeText =
-            "填入已完成，但原剪贴板内容在恢复写入时失败，已被清空；请重新复制需要的内容。"
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(
+                message: "未能恢复剪贴板",
+                informative: "填入已完成，但原剪贴板内容在恢复写入时失败，已被清空；请重新复制需要的内容。",
+                buttons: ["好"]))
     }
 
     private func showScreenRecordingGuide() {
-        let alert = NSAlert()
-        alert.messageText = "需要“屏幕录制”权限"
-        alert.informativeText =
-            "\(AppInfo.displayName) 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“\(AppInfo.displayName)”，然后重新启动应用。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "稍后")
-        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        let alert = AppAlert.make(
+            message: "需要“屏幕录制”权限",
+            informative:
+                "\(AppInfo.displayName) 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“\(AppInfo.displayName)”，然后重新启动应用。",
+            buttons: ["打开系统设置", "稍后"],
+            escapeCancels: true)
         var response: NSApplication.ModalResponse = .abort
         ModalAlertPresenter.present(
             alert,

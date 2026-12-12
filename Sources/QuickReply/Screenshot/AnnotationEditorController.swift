@@ -740,11 +740,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private func presentSaveError(_ error: Error) {
-        let alert = NSAlert()
-        alert.messageText = "保存失败"
-        alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "好")
-        alert.runModal()
+        AppAlert.run(message: "保存失败", informative: error.localizedDescription, buttons: ["好"])
     }
 
     /// The specific reason matters: "清空剪贴板后重试" is actionable, while a
@@ -754,19 +750,14 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private func presentCopyError(_ error: Error) {
-        let alert = NSAlert()
-        alert.messageText = "复制失败"
-        alert.informativeText = Self.copyFailureMessage(for: error)
-        alert.addButton(withTitle: "好")
-        alert.runModal()
+        AppAlert.run(
+            message: "复制失败", informative: Self.copyFailureMessage(for: error), buttons: ["好"])
     }
 
     private func presentRenderError() {
-        let alert = NSAlert()
-        alert.messageText = "无法生成图片"
-        alert.informativeText = "标注渲染失败，请尝试减少标注数量或重新截图。"
-        alert.addButton(withTitle: "好")
-        alert.runModal()
+        AppAlert.run(
+            message: "无法生成图片", informative: "标注渲染失败，请尝试减少标注数量或重新截图。",
+            buttons: ["好"])
     }
 
     private static func timestamp() -> String {

@@ -768,21 +768,18 @@ struct ManagerView: View {
     // MARK: - Dialogs (UI belongs in the view; the view model stays testable)
 
     private func confirmDelete(id: UUID) {
-        let alert = NSAlert()
-        alert.messageText = "删除这条短语？"
-        alert.informativeText = "删除后可在底部提示条中撤销。"
-        alert.addButton(withTitle: "删除")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard
+            AppAlert.run(
+                message: "删除这条短语？", informative: "删除后可在底部提示条中撤销。",
+                buttons: ["删除", "取消"]) == .alertFirstButtonReturn
+        else { return }
         viewModel.delete(id: id)
     }
 
     private func promptNewGroup() {
-        let alert = NSAlert()
-        alert.messageText = "新增分组"
-        alert.informativeText = "输入分组名称，创建后会用于当前短语。"
-        alert.addButton(withTitle: "创建")
-        alert.addButton(withTitle: "取消")
+        let alert = AppAlert.make(
+            message: "新增分组", informative: "输入分组名称，创建后会用于当前短语。",
+            buttons: ["创建", "取消"])
         let field = NSTextField(string: "")
         field.placeholderString = "例如：售后"
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
@@ -795,11 +792,9 @@ struct ManagerView: View {
     }
 
     private func promptRenameGroup(_ group: String) {
-        let alert = NSAlert()
-        alert.messageText = "重命名分组"
-        alert.informativeText = "留空并确认会移除分组，短语移到未分组。"
-        alert.addButton(withTitle: "重命名")
-        alert.addButton(withTitle: "取消")
+        let alert = AppAlert.make(
+            message: "重命名分组", informative: "留空并确认会移除分组，短语移到未分组。",
+            buttons: ["重命名", "取消"])
         let field = NSTextField(string: group)
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = field
@@ -809,24 +804,22 @@ struct ManagerView: View {
     }
 
     private func confirmDeleteGroup(_ group: String) {
-        let alert = NSAlert()
-        alert.messageText = "删除分组「\(group)」？"
-        alert.informativeText = "分组内的短语会移到未分组，不会被删除。"
-        alert.addButton(withTitle: "删除分组")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard
+            AppAlert.run(
+                message: "删除分组「\(group)」？", informative: "分组内的短语会移到未分组，不会被删除。",
+                buttons: ["删除分组", "取消"]) == .alertFirstButtonReturn
+        else { return }
         viewModel.deleteGroup(group)
     }
 
     private func confirmBatchDelete() {
         let count = viewModel.batchSelection.count
         guard count > 0 else { return }
-        let alert = NSAlert()
-        alert.messageText = "删除所选的 \(count) 条短语？"
-        alert.informativeText = "批量删除无法撤销。"
-        alert.addButton(withTitle: "删除")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard
+            AppAlert.run(
+                message: "删除所选的 \(count) 条短语？", informative: "批量删除无法撤销。",
+                buttons: ["删除", "取消"]) == .alertFirstButtonReturn
+        else { return }
         viewModel.batchDelete()
     }
 

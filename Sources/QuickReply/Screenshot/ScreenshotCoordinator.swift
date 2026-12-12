@@ -248,11 +248,8 @@ final class ScreenshotCoordinator {
     }
 
     private func presentAlert(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: "好")
-        ModalAlertPresenter.present(alert)
+        ModalAlertPresenter.present(
+            AppAlert.make(message: title, informative: message, buttons: ["好"]))
     }
 }
 

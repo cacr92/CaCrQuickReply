@@ -255,12 +255,10 @@ struct SettingsView: View {
     }
 
     private func confirmClearClipboardHistory() {
-        let alert = NSAlert()
-        alert.messageText = "清空剪贴板历史？"
-        alert.informativeText = "已记录的剪贴板内容将从浮层中移除，无法恢复。"
-        alert.addButton(withTitle: "清空")
-        alert.addButton(withTitle: "取消")
-        if alert.runModal() == .alertFirstButtonReturn {
+        if AppAlert.run(
+            message: "清空剪贴板历史？", informative: "已记录的剪贴板内容将从浮层中移除，无法恢复。",
+            buttons: ["清空", "取消"]) == .alertFirstButtonReturn
+        {
             onClearClipboardHistory()
         }
     }

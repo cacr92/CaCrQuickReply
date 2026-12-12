@@ -190,8 +190,9 @@ final class PasteService {
     }
 
     /// ⌘V's key resolved from the active layout; ANSI 9 is the last resort.
-    /// Tests read this instead of hardcoding 9, so they follow the layout.
-    static let commandVKeyCode: CGKeyCode = keyCode(for: "v") ?? 9
+    /// Resolved per call so a layout switch while running still sends the
+    /// current V key, and tests read the same value the fill path posts.
+    static var commandVKeyCode: CGKeyCode { keyCode(for: "v") ?? 9 }
 
     /// Virtual key codes are layout-dependent: code 9 is only V on a US
     /// layout. Resolve the character through the active keyboard layout, with

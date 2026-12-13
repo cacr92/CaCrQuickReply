@@ -495,7 +495,9 @@ struct ChipFlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = Self.fittedSizes(
+            subviews.map { $0.sizeThatFits(.unspecified) },
+            maxWidth: proposal.width ?? .infinity)
         let rows = Self.rows(for: sizes, width: proposal.width ?? .infinity, spacing: spacing)
         let heights = rows.map { row in row.map { sizes[$0].height }.max() ?? 0 }
         let widths = rows.map { row in
@@ -508,7 +510,8 @@ struct ChipFlowLayout: Layout {
     func placeSubviews(
         in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
     ) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = Self.fittedSizes(
+            subviews.map { $0.sizeThatFits(.unspecified) }, maxWidth: bounds.width)
         let rows = Self.rows(for: sizes, width: bounds.width, spacing: spacing)
         var y = bounds.minY
         for row in rows {
@@ -521,6 +524,12 @@ struct ChipFlowLayout: Layout {
             }
             y += (row.map { sizes[$0].height }.max() ?? 0) + spacing
         }
+    }
+
+    /// A group name is user text and can be arbitrarily long; without a cap its
+    /// chip runs past the panel edge instead of truncating inside it.
+    static func fittedSizes(_ sizes: [CGSize], maxWidth: CGFloat) -> [CGSize] {
+        sizes.map { CGSize(width: min($0.width, maxWidth), height: $0.height) }
     }
 
     /// Row assignment is pure so the wrap points are testable without a window.

@@ -172,6 +172,23 @@ struct ViewRenderingTests {
                 width: 300, spacing: 6) == [[0], [1]])
     }
 
+    @Test func oversizedChipIsClampedToTheAvailableWidth() {
+        let sizes = [CGSize(width: 100, height: 20), CGSize(width: 900, height: 20)]
+        let fitted = ChipFlowLayout.fittedSizes(sizes, maxWidth: 300)
+        #expect(fitted == [CGSize(width: 100, height: 20), CGSize(width: 300, height: 20)])
+        #expect(ChipFlowLayout.rows(for: fitted, width: 300, spacing: 6) == [[0], [1]])
+        #expect(ChipFlowLayout.fittedSizes(sizes, maxWidth: .infinity) == sizes)
+    }
+
+    @Test func peekFilterBarTruncatesAnOverlongGroupName() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(
+            title: "短语", content: "内容", group: String(repeating: "超长分组", count: 40))
+        let viewModel = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        renderOffscreen(PeekView(viewModel: viewModel), size: NSSize(width: 400, height: 440))
+    }
+
     /// Many groups must wrap onto extra rows instead of hiding behind a
     /// horizontal scroll view; the render also catches a broken flow layout.
     @Test func peekFilterBarWrapsManyGroups() throws {

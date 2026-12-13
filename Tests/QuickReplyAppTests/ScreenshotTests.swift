@@ -174,6 +174,9 @@ struct ScreenshotTests {
         #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: true, hud: false, capturing: false))
         #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: true, capturing: false))
         #expect(ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: true))
+        #expect(
+            ScreenshotCoordinator.isBusy(
+                overlay: false, editor: false, hud: false, capturing: false, postProcessing: true))
     }
 
     // MARK: - Output

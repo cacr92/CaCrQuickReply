@@ -13,6 +13,9 @@ final class ScreenshotCoordinator {
     private var editor: AnnotationEditorController?
     private var hud: ScrollCaptureHUDController?
     private var isCapturing = false
+    /// Quick-copy encoding and editor flattening run after the capture task
+    /// returns; they must still block a second flow or two results race.
+    private var pendingPostProcessing = 0
     private let settings: SettingsStore
 
     init(settings: SettingsStore = SettingsStore()) {
@@ -32,12 +35,15 @@ final class ScreenshotCoordinator {
             overlay: overlay != nil,
             editor: editor != nil,
             hud: hud != nil,
-            capturing: isCapturing
+            capturing: isCapturing,
+            postProcessing: pendingPostProcessing > 0
         )
     }
 
-    static func isBusy(overlay: Bool, editor: Bool, hud: Bool, capturing: Bool) -> Bool {
-        overlay || editor || hud || capturing
+    static func isBusy(
+        overlay: Bool, editor: Bool, hud: Bool, capturing: Bool, postProcessing: Bool = false
+    ) -> Bool {
+        overlay || editor || hud || capturing || postProcessing
     }
 
     func captureArea() {
@@ -50,31 +56,37 @@ final class ScreenshotCoordinator {
             case .quickCopy(let selection, let objects):
                 self.capture(selection) { [weak self] image in
                     guard let self else { return }
+                    self.pendingPostProcessing += 1
                     // Encode off the main thread: a 5K pixelated selection
                     // stalled the overlay while PNG encoding ran on main.
-                    Task.detached(priority: .userInitiated) {
-                        guard let data = Self.quickCopyPNGData(image, objects: objects) else {
+                    Task.detached(priority: .userInitiated) { [weak self] in
+                        guard let self else { return }
+                        let data = Self.quickCopyPNGData(image, objects: objects)
+                        if let data {
+                            do {
+                                try await MainActor.run {
+                                    try ScreenshotService.copyPNGDataToPasteboard(data)
+                                }
+                            } catch {
+                                await MainActor.run { self.presentCaptureError(error) }
+                            }
+                        } else {
                             await MainActor.run {
                                 self.presentCaptureError(ScreenshotError.encodingFailed)
                             }
-                            return
                         }
-                        do {
-                            try await MainActor.run {
-                                try ScreenshotService.copyPNGDataToPasteboard(data)
-                            }
-                        } catch {
-                            await MainActor.run { self.presentCaptureError(error) }
-                        }
+                        await MainActor.run { self.pendingPostProcessing -= 1 }
                     }
                 }
             case .edit(let selection, let objects):
                 self.capture(selection) { [weak self] image in
                     guard let self else { return }
+                    self.pendingPostProcessing += 1
                     self.renderOffMain(
                         image, objects, transform: { Self.flatten($0, $1) }
                     ) { [weak self] flattened in
                         guard let self else { return }
+                        self.pendingPostProcessing -= 1
                         guard let flattened else {
                             self.presentCaptureError(ScreenshotError.encodingFailed)
                             return

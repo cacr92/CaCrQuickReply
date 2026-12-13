@@ -125,6 +125,32 @@ struct ScrollStitcherTests {
         #expect(result?.2 == false)
     }
 
+    /// The production capture path maps ScreenCaptureKit failures to the same
+    /// user-facing causes as before; a lost cause would blame the page instead.
+    @Test func captureFailureKeepsItsSpecificCause() async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                displayID: 1
+            ))
+        controller.sleepBeforeFrame = { _ in }
+        controller.captureImageOverride = { throw ScrollCaptureFailure.noDisplay }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.0 == nil)
+        #expect(result.1 == .noDisplay)
+        #expect(result.2 == false)
+    }
+
     @Test func captureFailuresKeepTheirCauseForTheUser() {
         #expect(ScrollCaptureFailure(ScreenCaptureError.noDisplay) == .noDisplay)
         #expect(ScrollCaptureFailure(ScreenCaptureError.permissionDenied) == .permissionDenied)

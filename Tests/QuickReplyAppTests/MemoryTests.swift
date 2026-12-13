@@ -213,6 +213,41 @@ struct MemoryTests {
         #expect(weakController == nil)
     }
 
+    /// A capture task that outlives the timeout (ScreenCaptureKit cannot be
+    /// cancelled) must not keep the controller alive through the operation.
+    @Test func hungFrameCaptureDoesNotKeepTheControllerAlive() async {
+        let image = TestSupport.makeImage()
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+        let hang = HangingTask(started: startedContinuation)
+        let timeout = TimeoutActionBox()
+        weak var weakController: ScrollCaptureController?
+        var task: Task<Void, Never>?
+        do {
+            let controller = ScrollCaptureController(
+                config: ScrollCaptureConfig(captureRect: .zero, displayID: 1))
+            controller.sleepBeforeFrame = { _ in }
+            controller.frameCaptureScheduleTimeout = { _, action in timeout.store(action) }
+            controller.captureImageOverride = {
+                // Ignores cancellation, like a hung ScreenCaptureKit call.
+                await hang.suspend()
+                return image
+            }
+            weakController = controller
+            task = controller.start(onProgress: { _ in }, onComplete: { _, _, _ in })
+        }
+
+        var startedIterator = started.makeAsyncIterator()
+        _ = await startedIterator.next()
+        // Fire the scheduled timeout instead of waiting for the real delay.
+        (await timeout.waitForAction())()
+        await task?.value
+        #expect(
+            weakController == nil,
+            "the timed-out capture task must not retain the controller")
+        hang.resume()
+        #expect(weakController == nil)
+    }
+
     @Test func annotationCanvasViewDeallocates() {
         _ = NSApplication.shared
         weak var weakView: AnnotationCanvasView?
@@ -224,5 +259,34 @@ struct MemoryTests {
             weakView = view
         }
         #expect(weakView == nil)
+    }
+}
+
+/// Suspends like a hung system call and ignores cancellation, so a test can
+/// observe what a timed-out operation still retains.
+private final class HangingTask: @unchecked Sendable {
+    private let lock = NSLock()
+    private let started: AsyncStream<Void>.Continuation
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(started: AsyncStream<Void>.Continuation) {
+        self.started = started
+    }
+
+    func suspend() async {
+        started.yield()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            self.continuation = continuation
+            lock.unlock()
+        }
+    }
+
+    func resume() {
+        lock.lock()
+        let continuation = continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume()
     }
 }

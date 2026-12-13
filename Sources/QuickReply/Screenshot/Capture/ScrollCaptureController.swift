@@ -105,10 +105,36 @@ struct AlignmentFailureCounter {
     }
 }
 
+/// ScreenCaptureKit objects are expensive to build and reused across frames.
+/// They live outside the controller so a capture task that outlives a timeout
+/// (the system API cannot be cancelled) does not retain the controller.
+private struct CaptureSession {
+    let filter: SCContentFilter
+    let configuration: SCStreamConfiguration
+}
+
+private final class CaptureSessionStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: CaptureSession?
+
+    func cachedSession() -> CaptureSession? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cached
+    }
+
+    func store(_ session: CaptureSession) {
+        lock.lock()
+        cached = session
+        lock.unlock()
+    }
+}
+
 public final class ScrollCaptureController: @unchecked Sendable {
     private let config: ScrollCaptureConfig
     private let stitcher = ScrollStitcher()
     private let cancellationLock = NSLock()
+    private let sessionStore = CaptureSessionStore()
     private var cancelled = false
     private var frameCount = 0
 
@@ -119,15 +145,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// the next few frame pairs before trusting the accepted regions.
     private var fixedRegionChecksRemaining = 0
 
-    /// Cached ScreenCaptureKit objects (created once, reused)
-    private var cachedFilter: SCContentFilter?
-    private var cachedStreamConfig: SCStreamConfiguration?
-
     private var alignmentFailures = AlignmentFailureCounter()
     private var captureFailures = CaptureFailureCounter()
     /// One blind append per stalled episode; repeating it every three frames
     /// would duplicate a whole screen each time alignment keeps failing.
     private var rebaseSuppressed = false
+    /// Written only from the single capture loop; timed-out operations no
+    /// longer report into it, so it needs no lock.
     private var lastFailure: ScrollCaptureFailure?
 
     /// A reverse scroll is a deliberate move, not a stalled baseline: rebasing
@@ -169,6 +193,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
     var frameCaptureTimeout: TimeInterval = 3
     /// Test seam; production captures through ScreenCaptureKit.
     var captureFrameOverride: (@Sendable () async -> CGImage?)?
+    /// Test seam for the system image call inside the production path.
+    var captureImageOverride: (@Sendable () async throws -> CGImage)?
     /// Test seam; production measures the offset with Vision.
     var verticalOffsetOverride: (@Sendable (CGImage, CGImage, FixedRegions) -> Int?)?
     /// Test seam; the loop's frame pacing can be skipped instead of slept.
@@ -505,71 +531,91 @@ public final class ScrollCaptureController: @unchecked Sendable {
     // MARK: - Frame Capture
 
     private func captureFrame() async -> CGImage? {
-        let provider = captureFrameOverride ?? { await self.captureFrameOnce() }
+        // The operation closure runs in a task the timeout cannot kill, so it
+        // only captures values and the session store, never `self`.
+        let config = config
+        let store = sessionStore
+        let imageOverride = captureImageOverride
+        let frameOverride = captureFrameOverride
         do {
             return try await ScreenshotCoordinator.captureWithTimeout(
                 frameCaptureTimeout, scheduleTimeout: frameCaptureScheduleTimeout
             ) {
-                guard let image = await provider() else { throw ScreenshotError.timedOut }
-                return image
+                if let frameOverride {
+                    guard let image = await frameOverride() else { throw ScreenshotError.timedOut }
+                    return image
+                }
+                if let imageOverride { return try await imageOverride() }
+                return try await Self.captureImage(config: config, store: store)
             }
+        } catch let failure as ScrollCaptureFailure {
+            lastFailure = failure
+            return nil
         } catch {
-            // A specific system error may already be recorded by the provider.
+            // A specific system error may already be recorded by an earlier frame.
             if lastFailure == nil { lastFailure = .timedOut }
             return nil
         }
     }
 
-    private func captureFrameOnce() async -> CGImage? {
+    private static func captureImage(
+        config: ScrollCaptureConfig,
+        store: CaptureSessionStore
+    ) async throws -> CGImage {
+        let session = try await captureSession(for: config, store: store)
         do {
-            if cachedFilter == nil {
-                let content = try await SCShareableContent.excludingDesktopWindows(
-                    false, onScreenWindowsOnly: true
-                )
-                guard
-                    let selectedID = Self.displayID(
-                        config.displayID, from: content.displays.map(\.displayID)),
-                    let display = content.displays.first(where: { $0.displayID == selectedID })
-                else {
-                    lastFailure = .noDisplay
-                    return nil
-                }
-
-                let excludedBundleIDs: Set<String> = [
-                    Bundle.main.bundleIdentifier ?? "",
-                    "com.apple.dock",
-                    "com.apple.controlcenter",
-                    "com.apple.notificationcenterui",
-                    "com.apple.Spotlight",
-                ]
-                let excludedWindows = content.windows.filter { window in
-                    guard let bundleID = window.owningApplication?.bundleIdentifier else {
-                        return false
-                    }
-                    return excludedBundleIDs.contains(bundleID)
-                }
-
-                let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
-                let streamConfig = ScreenCaptureService.configuration(
-                    rect: config.captureRect, filter: filter)
-
-                cachedFilter = filter
-                cachedStreamConfig = streamConfig
-            }
-
-            guard let filter = cachedFilter, let cfg = cachedStreamConfig else {
-                lastFailure = .failed("无法创建屏幕捕获配置")
-                return nil
-            }
-
             return try await SCScreenshotManager.captureImage(
-                contentFilter: filter,
-                configuration: cfg
+                contentFilter: session.filter,
+                configuration: session.configuration
             )
         } catch {
-            lastFailure = ScrollCaptureFailure(ScreenCaptureService.classify(error))
-            return nil
+            throw ScrollCaptureFailure(ScreenCaptureService.classify(error))
         }
+    }
+
+    private static func captureSession(
+        for config: ScrollCaptureConfig,
+        store: CaptureSessionStore
+    ) async throws -> CaptureSession {
+        if let cached = store.cachedSession() { return cached }
+
+        let session: CaptureSession
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                false, onScreenWindowsOnly: true
+            )
+            guard
+                let selectedID = displayID(
+                    config.displayID, from: content.displays.map(\.displayID)),
+                let display = content.displays.first(where: { $0.displayID == selectedID })
+            else { throw ScrollCaptureFailure.noDisplay }
+
+            let excludedBundleIDs: Set<String> = [
+                Bundle.main.bundleIdentifier ?? "",
+                "com.apple.dock",
+                "com.apple.controlcenter",
+                "com.apple.notificationcenterui",
+                "com.apple.Spotlight",
+            ]
+            let excludedWindows = content.windows.filter { window in
+                guard let bundleID = window.owningApplication?.bundleIdentifier else {
+                    return false
+                }
+                return excludedBundleIDs.contains(bundleID)
+            }
+
+            let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
+            session = CaptureSession(
+                filter: filter,
+                configuration: ScreenCaptureService.configuration(
+                    rect: config.captureRect, filter: filter))
+        } catch let failure as ScrollCaptureFailure {
+            throw failure
+        } catch {
+            throw ScrollCaptureFailure(ScreenCaptureService.classify(error))
+        }
+        store.store(session)
+        return session
     }
 
     // MARK: - Vision Offset Detection

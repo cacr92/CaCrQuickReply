@@ -833,6 +833,20 @@ final class CaptureOverlayView: NSView {
 
         guard selection.width >= 8, selection.height >= 8 else {
             quickBar.isHidden = true
+            // A stray click or tiny drag must not leave a phantom selection
+            // behind: it would suppress the window suggestion until the next
+            // click. Return to the initial hover state instead.
+            selection = .zero
+            annotations.removeAll()
+            redoAnnotations.removeAll()
+            syncUndoState()
+            // `updateHover` ignores the pointer while a drag is in flight.
+            dragMode = nil
+            dragStart = nil
+            updateHover(
+                at: convert(event.locationInWindow, from: nil),
+                forceWindow: event.modifierFlags.contains(.option))
+            repaintSelection()
             return
         }
 

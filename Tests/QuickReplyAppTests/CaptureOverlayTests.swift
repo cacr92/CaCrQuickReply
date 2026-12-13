@@ -948,6 +948,43 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// A stray click leaves a 1-2 pt selection if not discarded; that phantom
+    /// selection suppresses the window suggestion and the user must click
+    /// twice to get it back.
+    @Test func tinyDragKeepsTheWindowSuggestion() async throws {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let provider = RegionProviderStub(result: .region(subregion))
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        var copied: (CGRect, [any AnnotationObject])?
+        overlay.onQuickCopy = { copied = ($0, $1) }
+
+        // No windows known yet, so this press starts a free selection.
+        let point = CGPoint(x: 300, y: 300)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 302, y: 301), in: overlay))
+        overlay.mouseUp(
+            with: mouseEvent(.leftMouseUp, at: CGPoint(x: 302, y: 301), in: overlay))
+
+        overlay.detectedWindows = [
+            DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
+        ]
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
+        await overlay.hoverLookupTask?.value
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
+
+        let bar = try #require(
+            overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        #expect(!bar.isHidden, "a tiny drag must not swallow the window suggestion")
+        let copy = try #require(findButton("copy", in: bar))
+        TestSupport.click(copy)
+        #expect(copied?.0 == WindowDetector.localRect(cgRect: subregion, screenFrame: screenFrame))
+        window.contentView = nil
+    }
+
     @Test func hoveringSuggestsTheSubregionUnderThePointer() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)

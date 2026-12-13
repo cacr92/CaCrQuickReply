@@ -215,7 +215,12 @@ final class AnnotationCanvasView: NSView {
         return hits[(index + 1) % hits.count]
     }
 
+    /// While an export snapshot is in flight, further edits would not be in the
+    /// exported image; ignore input until it finishes.
+    var isLocked = false
+
     override func mouseDown(with event: NSEvent) {
+        guard !isLocked else { return }
         // The click that finishes an inline label is consumed: reusing it would
         // commit the text and immediately open another empty editor.
         let wasEditingText = isEditingText
@@ -269,6 +274,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !isLocked else { return }
         let point = imagePoint(for: event)
 
         if let resizeHandle, let resizeStartBounds, let resizedObjectID {
@@ -325,6 +331,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard !isLocked else { return }
         if let draft, draft.isMeaningful {
             (draft as? FreehandObject)?.finishDrawing()
             document.addObject(draft)
@@ -462,6 +469,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard !isLocked else { return }
         // Arrow keys nudge the selection by pixels (Shift = 10 px).
         if let selected = document.selectedObject,
             event.modifierFlags.intersection([.command, .option, .control]).isEmpty
@@ -534,6 +542,7 @@ final class AnnotationCanvasView: NSView {
     /// Shows an editable text field at the clicked spot, in the final style, so
     /// the user types directly on the image instead of into a modal dialog.
     func beginTextEditing(at point: CGPoint) {
+        guard !isLocked else { return }
         commitTextEditing()
         // The inline field owns the edit now: keeping an older selection would
         // let toolbar style changes restyle that object while the user types.

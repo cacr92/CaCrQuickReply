@@ -23,6 +23,48 @@ struct AnnotationEditorTests {
         #expect(fallback == retina)
     }
 
+    @Test func editsAreLockedWhileExportSnapshotIsInFlight() async {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 120, height: 80))
+        defer { editor.close() }
+        editor.copyAction = { _ in .success(()) }
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        editor.exportAction = { _, _ in
+            started.signal()
+            release.wait()
+            return Data([1])
+        }
+
+        editor.copyToPasteboard()
+        #expect(started.wait(timeout: .now() + 1) == .success)
+        #expect(editor.canvas.isLocked)
+        #expect(editor.window.ignoresMouseEvents)
+
+        // A delete key during the export must not change the frozen snapshot.
+        editor.canvas.document.addObject(
+            RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20)))
+        let delete = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: editor.window.windowNumber,
+            context: nil,
+            characters: "\u{7f}",
+            charactersIgnoringModifiers: "\u{7f}",
+            isARepeat: false,
+            keyCode: 51
+        )
+        if let delete { editor.canvas.keyDown(with: delete) }
+        #expect(editor.canvas.document.objects.count == 1)
+
+        release.signal()
+        await editor.exportTask?.value
+        #expect(!editor.canvas.isLocked)
+        #expect(!editor.window.ignoresMouseEvents)
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

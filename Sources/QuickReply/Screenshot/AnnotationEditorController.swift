@@ -307,6 +307,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         guard !isExporting else { return false }
         canvas.commitTextEditing()
         isExporting = true
+        // The snapshot is frozen now; block edits (and toolbar clicks) so the
+        // user cannot change the document while it is being encoded.
+        canvas.isLocked = true
+        window.ignoresMouseEvents = true
         let source = canvas.sourceImage
         let objects = canvas.document.objects.map { $0.copy() }
         let action = exportAction
@@ -314,6 +318,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             let data = action(source, objects)
             await MainActor.run { [weak self] in
                 self?.isExporting = false
+                self?.canvas.isLocked = false
+                self?.window.ignoresMouseEvents = false
                 completion(data)
             }
         }

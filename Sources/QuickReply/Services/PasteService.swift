@@ -191,6 +191,21 @@ final class PasteService {
         }
     }
 
+    /// Best-effort restore for app termination, where the scheduled block will
+    /// never fire. Returns false when there is nothing to restore or the
+    /// clipboard changed since our write (that newer content must survive).
+    @discardableResult
+    func restorePendingClipboardIfNeeded() -> Bool {
+        guard let pending = pendingRestore else { return false }
+        pendingRestore = nil
+        guard pasteboard.changeCount == pending.changeCount else { return false }
+        let restored = restoreBackup(pending.backup, pasteboard)
+        if restored {
+            onPasteboardWrite?(pasteboard.changeCount)
+        }
+        return restored
+    }
+
     /// New phrases store PNG; older saves may still carry TIFF bytes.
     static func imagePasteboardType(for data: Data) -> NSPasteboard.PasteboardType {
         let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]

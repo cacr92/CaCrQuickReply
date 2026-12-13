@@ -235,6 +235,20 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "保留在剪贴板")
     }
 
+    @Test func quittingInsideTheRestoreWindowPutsTheClipboardBack() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "短语内容")
+        harness.setClipboard("用户复制的内容")
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.pasteboard.string(forType: .string) == "短语内容")
+
+        // Quit before the delayed restore fires; flush must restore the snapshot.
+        harness.coordinator.flushPendingWrites()
+        #expect(harness.pasteboard.string(forType: .string) == "用户复制的内容")
+    }
+
     @Test func customVariablesPromptThenPasteExpandedText() throws {
         let harness = try Harness()
         harness.store.addNew(content: "您好 {name}，今天是 {day}")

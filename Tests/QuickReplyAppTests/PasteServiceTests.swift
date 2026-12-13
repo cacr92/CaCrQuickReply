@@ -179,6 +179,33 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
     }
 
+    @Test func terminationFlushRestoresPendingClipboard() {
+        let (service, pasteboard, _, scheduler) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        #expect(service.restorePendingClipboardIfNeeded())
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+
+        // The scheduled timer must not restore a second time or report an error.
+        scheduler.advance(by: .seconds(1))
+        #expect(pasteboard.string(forType: .string) == "原始剪贴板")
+    }
+
+    @Test func terminationFlushKeepsClipboardChangedMeanwhile() {
+        let (service, pasteboard, _, _) = makeHarness()
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        service.fill("短语内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+        pasteboard.clearContents()
+        pasteboard.setString("截图内容", forType: .string)
+
+        #expect(!service.restorePendingClipboardIfNeeded())
+        #expect(pasteboard.string(forType: .string) == "截图内容")
+    }
+
     @Test func fillWithEnterPostsReturnAfterCommandV() {
         let (service, pasteboard, spy, scheduler) = makeHarness()
         pasteboard.clearContents()

@@ -385,8 +385,10 @@ final class Coordinator: NSObject {
         }
     }
 
-    /// Flushes a debounced draft write before the process exits.
+    /// Flushes a debounced draft write and any pending clipboard restore before
+    /// the process exits.
     func flushPendingWrites() {
+        paste.restorePendingClipboardIfNeeded()
         store.flushPendingSave()
     }
 

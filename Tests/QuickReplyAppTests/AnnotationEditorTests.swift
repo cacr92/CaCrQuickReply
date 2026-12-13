@@ -202,9 +202,26 @@ struct AnnotationEditorTests {
             replacementRange: NSRange(location: 0, length: 0))
         #expect(field.hasMarkedText())
 
-        let handled = editor.window.performKeyEquivalent(with: keyEvent(53))
+        let handled = editor.window.performKeyEquivalent(
+            with: keyEvent(53, characters: "\u{1b}"))
         #expect(!handled, "Esc must let the input method dismiss its candidates")
         #expect(editor.canvas.isEditingText)
+    }
+
+    @Test func plainEscapeCancelsTheEditInsteadOfClosingTheEditor() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        editor.canvas.tool = .text
+        editor.canvas.beginTextEditing(at: CGPoint(x: 40, y: 40))
+        #expect(editor.canvas.isEditingText)
+
+        let handled = editor.window.performKeyEquivalent(
+            with: keyEvent(53, characters: "\u{1b}"))
+        #expect(handled)
+        #expect(!editor.canvas.isEditingText)
+        #expect(editor.window.contentView != nil, "plain Esc must not close the editor")
     }
 
     @Test func escapeRoutingOnlyCancelsPlainEscapeWithoutComposition() {

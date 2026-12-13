@@ -37,6 +37,9 @@ private final class AnnotationEditorWindow: NSWindow {
         }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let hasMarkedText = (firstResponder as? NSTextView)?.hasMarkedText() ?? false
+        // Never let a composing Esc fall through to the toolbar's close button;
+        // the input method must see it to dismiss its candidate window.
+        if event.keyCode == 53, flags.isEmpty, hasMarkedText { return false }
         if AnnotationEditorKeyRouting.shouldCancelTextEditing(
             keyCode: event.keyCode,
             flags: flags,

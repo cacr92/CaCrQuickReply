@@ -100,6 +100,30 @@ struct AnnotationRendererTests {
         #expect(outside.blueComponent > 0.9)
     }
 
+    /// Dotted strokes use zero-length dashes; a butt cap draws nothing, so a
+    /// dotted outline must still produce visible pixels along its path.
+    @Test func dottedOutlinesRenderVisibleDots() throws {
+        let rectangle = RectangleObject(
+            rect: CGRect(x: 10, y: 10, width: 80, height: 40),
+            style: StrokeStyle(color: .red, lineWidth: 3, pattern: .dotted)
+        )
+        let ellipse = EllipseObject(
+            rect: CGRect(x: 110, y: 10, width: 80, height: 40),
+            style: StrokeStyle(color: .red, lineWidth: 3, pattern: .dotted)
+        )
+        let rendered = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [rectangle, ellipse]))
+
+        func isRed(_ x: Int, _ y: Int) -> Bool {
+            guard let color = TestSupport.color(of: rendered, x: x, y: y) else { return false }
+            return color.redComponent > 0.8 && color.blueComponent < 0.3
+        }
+        let topEdge = (10...90).contains { isRed($0, 10) }
+        let midline = (110...190).contains { isRed($0, 30) }
+        #expect(topEdge)
+        #expect(midline)
+    }
+
     @Test func spotlightDimsOutsideItsHole() throws {
         let spotlight = SpotlightObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40))
         let rendered = try #require(

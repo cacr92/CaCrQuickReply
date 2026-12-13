@@ -43,6 +43,8 @@ public final class RectangleObject: AnnotationObject, @unchecked Sendable {
         } else {
             ctx.setStrokeColor(style.color.cgColor)
             ctx.setLineWidth(style.lineWidth)
+            // Dotted uses zero-length dashes; a butt cap draws nothing for them.
+            ctx.setLineCap(style.pattern == .dotted ? .round : .butt)
             style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
             ctx.addPath(path)
             ctx.strokePath()

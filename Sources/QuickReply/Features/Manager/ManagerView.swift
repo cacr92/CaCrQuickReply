@@ -293,7 +293,7 @@ struct ManagerView: View {
                         .disabled(viewModel.isImporting)
                     Button("从剪贴板新建（保留格式）…") {
                         if viewModel.createPhraseFromPasteboard() == nil {
-                            viewModel.statusMessage = "剪贴板里没有可保存的内容"
+                            viewModel.showStatus("剪贴板里没有可保存的内容")
                         }
                     }
                 } label: {
@@ -628,7 +628,8 @@ struct ManagerView: View {
                                         )
                                     else { return }
                                     KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))
-                                    viewModel.statusMessage = "该组合键已被\(owner)使用，请换一个。"
+                                    viewModel.showStatus(
+                                        "该组合键已被\(owner)使用，请换一个。", isError: true)
                                 }
                                 .accessibilityIdentifier("phraseShortcutRecorder")
                                 Text("无需打开浮层，直接填入当前输入框")
@@ -765,10 +766,7 @@ struct ManagerView: View {
     }
 
     private var statusColor: Color {
-        if viewModel.statusMessage.contains("失败") {
-            return .red
-        }
-        return .secondary
+        viewModel.statusIsError ? .red : .secondary
     }
 
     private var emptyEditorState: some View {

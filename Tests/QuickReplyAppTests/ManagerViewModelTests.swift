@@ -388,12 +388,40 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage.contains("保存失败"))
     }
 
+    @Test func readOnlySaveErrorIsMarkedAndSurvivesSelection() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try Data("definitely not json {".utf8).write(to: url)
+        // A read-only directory makes the corrupt-file move fail, so the store
+        // refuses to write and reports the read-only error.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        }
+        let store = PhraseStore(fileURL: url)
+        let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+
+        viewModel.save()
+
+        #expect(viewModel.statusMessage.contains("只读"))
+        #expect(viewModel.statusIsError)
+
+        let phrase = store.addNew(title: "a")
+        viewModel.selectionChanged(to: phrase.id)
+
+        #expect(viewModel.statusIsError)
+        #expect(viewModel.statusMessage.contains("只读"))
+    }
+
     @Test func successMessageSurvivesProgrammaticSelectionAndClearsOnUserSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "a")
         viewModel.selectionChanged(to: first.id)
         viewModel.save()
         #expect(viewModel.statusMessage == "已保存")
+        #expect(!viewModel.statusIsError)
 
         // Delete/undo/copy change selectedId programmatically; their feedback
         // must not be wiped by the selection update those actions cause.

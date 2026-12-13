@@ -51,7 +51,10 @@ final class ManagerViewModel: ObservableObject {
         // Edits persist immediately, so closing the window can never lose a draft.
         didSet { persistDraftIfNeeded() }
     }
-    @Published var statusMessage = ""
+    @Published private(set) var statusMessage = ""
+    /// Drives the footer color; sniffing the message for "失败" left read-only
+    /// save errors and other failures styled as plain info.
+    @Published private(set) var statusIsError = false
     @Published var dataWarning: String?
     /// File parsing can hold hundreds of MB; only one import may run at a time.
     @Published private(set) var isImporting = false
@@ -281,7 +284,14 @@ final class ManagerViewModel: ObservableObject {
     /// A failure explains why the data is not safe yet; switching rows must not
     /// wipe it before the user reads it.
     private func clearTransientStatus() {
-        if !statusMessage.contains("失败") { statusMessage = "" }
+        if !statusIsError { statusMessage = "" }
+    }
+
+    /// View-originated feedback (e.g. a rejected shortcut) goes through here so
+    /// the footer color always matches how the message was raised.
+    func showStatus(_ message: String, isError: Bool = false) {
+        statusMessage = message
+        statusIsError = isError
     }
 
     func commitDraft() {
@@ -296,19 +306,24 @@ final class ManagerViewModel: ObservableObject {
     func save() {
         commitDraft()
         guard store.save() else {
-            statusMessage = store.saveError ?? "保存失败"
+            showStatus(store.saveError ?? "保存失败", isError: true)
             return
         }
         // In background mode `save()` only queues the write, so claiming success
         // here would hide a later disk failure.
         guard store.savesInBackground else {
-            statusMessage = "已保存"
+            showStatus("已保存")
             return
         }
-        statusMessage = "正在保存…"
+        showStatus("正在保存…")
         Task { @MainActor [weak self, store] in
             await store.waitForPendingWrites()
-            self?.statusMessage = store.saveError ?? "已保存"
+            guard let self else { return }
+            if let error = store.saveError {
+                self.showStatus(error, isError: true)
+            } else {
+                self.showStatus("已保存")
+            }
         }
     }
 
@@ -321,7 +336,7 @@ final class ManagerViewModel: ObservableObject {
         // A favorites/recent/search filter would hide the new row; `select`
         // clears them so the editor and list agree.
         select(id: phrase.id)
-        statusMessage = ""
+        showStatus("")
     }
 
     /// Creates a phrase from outside the editor (clipboard entry or search term).
@@ -336,7 +351,7 @@ final class ManagerViewModel: ObservableObject {
         )
         selectedId = phrase.id
         editing = phrase
-        statusMessage = ""
+        showStatus("")
         return phrase.id
     }
 
@@ -398,11 +413,11 @@ final class ManagerViewModel: ObservableObject {
         guard !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
         else {
             if imageRejected {
-                statusMessage =
-                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语"
+                showStatus(
+                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语")
             } else if rtfRejected {
-                statusMessage =
-                    "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语"
+                showStatus(
+                    "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语")
             }
             return nil
         }
@@ -420,17 +435,17 @@ final class ManagerViewModel: ObservableObject {
         // Keep the new row visible even when a favorites/recent/search filter is active.
         select(id: phrase.id)
         if imageRejected {
-            statusMessage =
-                "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容"
+            showStatus(
+                "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容")
         } else if rtfRejected {
-            statusMessage =
-                "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，已仅保留纯文本内容"
+            showStatus(
+                "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，已仅保留纯文本内容")
         } else if image != nil {
-            statusMessage = "已从剪贴板新建图片短语"
+            showStatus("已从剪贴板新建图片短语")
         } else if rtf != nil {
-            statusMessage = "已从剪贴板新建格式短语"
+            showStatus("已从剪贴板新建格式短语")
         } else {
-            statusMessage = "已从剪贴板新建短语"
+            showStatus("已从剪贴板新建短语")
         }
         return phrase.id
     }
@@ -453,7 +468,7 @@ final class ManagerViewModel: ObservableObject {
             editing = nil
             selectedId = nil
         }
-        statusMessage = "已删除「\(phrase.displayTitle)」"
+        showStatus("已删除「\(phrase.displayTitle)」")
     }
 
     func undoDelete() {
@@ -476,7 +491,7 @@ final class ManagerViewModel: ObservableObject {
         self.deleted = nil
         selectedId = deleted.phrase.id
         editing = store.phrase(id: deleted.phrase.id)
-        statusMessage = taken ? "已撤销删除；原快捷键已被其他短语或全局热键占用，已清除" : "已撤销删除"
+        showStatus(taken ? "已撤销删除；原快捷键已被其他短语或全局热键占用，已清除" : "已撤销删除")
     }
 
     func delete(ids: Set<UUID>) {
@@ -497,14 +512,14 @@ final class ManagerViewModel: ObservableObject {
             editing = nil
             self.selectedId = nil
         }
-        statusMessage = "已删除 \(ids.count) 条短语"
+        showStatus("已删除 \(ids.count) 条短语")
     }
 
     func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
         guard !ids.isEmpty else { return }
         store.setFavorite(ids: ids, isFavorite: isFavorite)
         if let id = editing?.id { editing = store.phrase(id: id) }
-        statusMessage = isFavorite ? "已收藏 \(ids.count) 条" : "已取消收藏 \(ids.count) 条"
+        showStatus(isFavorite ? "已收藏 \(ids.count) 条" : "已取消收藏 \(ids.count) 条")
     }
 
     func toggleBatchSelection(_ id: UUID) {
@@ -542,7 +557,7 @@ final class ManagerViewModel: ObservableObject {
         guard !ids.isEmpty else { return }
         store.setGroup(ids: ids, group: group)
         if let id = editing?.id { editing = store.phrase(id: id) }
-        statusMessage = group.map { "已移动到「\($0)」" } ?? "已移到未分组"
+        showStatus(group.map { "已移动到「\($0)」" } ?? "已移到未分组")
     }
 
     func toggleFavorite(_ id: UUID) {
@@ -569,7 +584,7 @@ final class ManagerViewModel: ObservableObject {
         store.add(copy)
         selectedId = copy.id
         editing = store.phrase(id: copy.id)
-        statusMessage = "已创建副本"
+        showStatus("已创建副本")
         return copy.id
     }
 
@@ -584,7 +599,7 @@ final class ManagerViewModel: ObservableObject {
     func renameGroup(_ group: String, to newName: String) {
         let target = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         if PhraseStore.isReservedGroupName(target) {
-            statusMessage = "「\(target)」是内置筛选名称，请换一个名称"
+            showStatus("「\(target)」是内置筛选名称，请换一个名称", isError: true)
             return
         }
         store.renameGroup(group, to: target)
@@ -592,7 +607,7 @@ final class ManagerViewModel: ObservableObject {
             filter = target.isEmpty ? .ungrouped : .group(target)
         }
         if let id = editing?.id { editing = store.phrase(id: id) }
-        statusMessage = target.isEmpty ? "已移除分组「\(group)」" : "已重命名为「\(target)」"
+        showStatus(target.isEmpty ? "已移除分组「\(group)」" : "已重命名为「\(target)」")
     }
 
     func deleteGroup(_ group: String) {
@@ -603,12 +618,12 @@ final class ManagerViewModel: ObservableObject {
         // The draft still holds the old group; without this refresh the next
         // keystroke would write it back and resurrect the deleted group.
         if let id = editing?.id { editing = store.phrase(id: id) }
-        statusMessage = "已移除分组「\(group)」，短语已移到未分组"
+        showStatus("已移除分组「\(group)」，短语已移到未分组")
     }
 
     func mergeGroups(_ groups: [String], into target: String) {
         if PhraseStore.isReservedGroupName(target) {
-            statusMessage = "「\(target)」是内置筛选名称，请换一个名称"
+            showStatus("「\(target)」是内置筛选名称，请换一个名称", isError: true)
             return
         }
         store.mergeGroups(groups, into: target)
@@ -616,7 +631,7 @@ final class ManagerViewModel: ObservableObject {
             filter = .group(target)
         }
         if let id = editing?.id { editing = store.phrase(id: id) }
-        statusMessage = "已合并到「\(target)」"
+        showStatus("已合并到「\(target)」")
     }
 
     func dismissDataWarning() {
@@ -707,7 +722,7 @@ final class ManagerViewModel: ObservableObject {
         defer { endImport() }
         let ext = url.pathExtension.lowercased()
         guard ext != "xls" else {
-            statusMessage = "暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx"
+            showStatus("暂不支持旧版 .xls，请在 Excel 中另存为 .xlsx", isError: true)
             return false
         }
         do {
@@ -715,7 +730,7 @@ final class ManagerViewModel: ObservableObject {
             let limit = Self.importLimit(forExtension: ext)
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
             if let size, size > limit {
-                statusMessage = "文件超过 \(limit / 1024 / 1024) MB，请拆分后重试"
+                showStatus("文件超过 \(limit / 1024 / 1024) MB，请拆分后重试", isError: true)
                 return false
             }
             // Backups can be hundreds of MB; parse them off the main thread.
@@ -734,20 +749,20 @@ final class ManagerViewModel: ObservableObject {
             switch parsed {
             case .json(let phrases):
                 let added = store.importParsed(phrases)
-                statusMessage = "已导入 \(added) 条短语"
+                showStatus("已导入 \(added) 条短语")
             case .unique(let phrases):
                 let summary = store.importUnique(phrases)
-                statusMessage = importStatus(added: summary.added, skipped: summary.skipped)
+                showStatus(importStatus(added: summary.added, skipped: summary.skipped))
             case .text(nil):
-                statusMessage = "无法识别文本编码，请将文件另存为 UTF-8 后重试"
+                showStatus("无法识别文本编码，请将文件另存为 UTF-8 后重试", isError: true)
                 return false
             case .text(let text?):
                 let added = store.importLines(text)
-                statusMessage = "已导入 \(added) 条短语"
+                showStatus("已导入 \(added) 条短语")
             }
             return true
         } catch {
-            statusMessage = "导入失败：\(error.localizedDescription)"
+            showStatus("导入失败：\(error.localizedDescription)", isError: true)
             return false
         }
     }
@@ -764,10 +779,10 @@ final class ManagerViewModel: ObservableObject {
                 let data = try PhraseStore.encodeJSON(subset)
                 try data.write(to: url, options: .atomic)
             }.value
-            statusMessage = "已导出 \(subset.count) 条到 \(url.lastPathComponent)"
+            showStatus("已导出 \(subset.count) 条到 \(url.lastPathComponent)")
             return true
         } catch {
-            statusMessage = "导出失败：\(error.localizedDescription)"
+            showStatus("导出失败：\(error.localizedDescription)", isError: true)
             return false
         }
     }
@@ -803,7 +818,7 @@ final class ManagerViewModel: ObservableObject {
             set: { newValue in
                 let group = PhraseStore.normalizedGroup(newValue)
                 if let group, PhraseStore.isReservedGroupName(group) {
-                    self.statusMessage = "「\(group)」是内置筛选名称，请换一个名称"
+                    self.showStatus("「\(group)」是内置筛选名称，请换一个名称", isError: true)
                     return
                 }
                 self.editing?.group = group

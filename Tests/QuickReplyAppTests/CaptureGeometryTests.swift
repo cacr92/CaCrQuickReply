@@ -274,6 +274,22 @@ struct CaptureGeometryTests {
         #expect(target == nil)
     }
 
+    @Test func smallSelectionStillHasAMovableCenter() {
+        // 8–12pt selections sit entirely inside the default 6pt inner slop.
+        for side in [8.0, 10.0, 12.0] {
+            let selection = CGRect(x: 100, y: 100, width: side, height: side)
+            #expect(
+                CaptureSelectionGeometry.hitTarget(
+                    at: CGPoint(x: 100 + side / 2, y: 100 + side / 2),
+                    selectionRect: selection, hitSlop: 6) == .move,
+                "\(side)pt selection must keep a movable center")
+            #expect(
+                CaptureSelectionGeometry.hitTarget(
+                    at: CGPoint(x: 100 + side / 2, y: 100),
+                    selectionRect: selection, hitSlop: 6) == .resize(.bottom))
+        }
+    }
+
     @Test func hitTargetUsesAsymmetricInnerAndOuterSlop() {
         let selection = CGRect(x: 100, y: 100, width: 200, height: 100)
 

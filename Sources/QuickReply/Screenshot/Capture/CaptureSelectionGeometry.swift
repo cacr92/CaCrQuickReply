@@ -384,7 +384,10 @@ public enum CaptureSelectionGeometry {
         outerSlop: CGFloat
     ) -> CaptureSelectionHitTarget? {
         let rect = selectionRect.standardized
-        let inner = max(0, innerSlop)
+        // On an 8–12pt selection every interior point falls within the default
+        // inner slop of some edge, leaving .move unreachable; keep a center.
+        let clearance = max(0, (min(rect.width, rect.height) - 1) / 2)
+        let inner = min(max(0, innerSlop), clearance)
         let outer = max(0, outerSlop)
         let center = CGPoint(x: rect.midX, y: rect.midY)
 

@@ -89,6 +89,9 @@ public enum ExcelImporter {
             styles = nil
         }
 
+        // A workbook may lead with a cover or notes sheet that also contains
+        // text; pick the most promising sheet instead of the first parseable one.
+        var best: SheetCandidate?
         for path in paths {
             let worksheet: Worksheet
             do {
@@ -96,11 +99,25 @@ public enum ExcelImporter {
             } catch {
                 throw ExcelImportError.unreadable
             }
-            if let result = parse(worksheet: worksheet, sharedStrings: sharedStrings, styles: styles) {
-                return result
-            }
+            guard let candidate = parse(worksheet: worksheet, sharedStrings: sharedStrings, styles: styles)
+            else { continue }
+            if isPreferred(candidate, over: best) { best = candidate }
         }
-        throw ExcelImportError.empty
+        guard let best else { throw ExcelImportError.empty }
+        return best.result
+    }
+
+    /// Sheets with a recognized header win; otherwise the sheet with more
+    /// phrases wins, and a tie keeps the sheet that appears first.
+    private static func isPreferred(_ candidate: SheetCandidate, over current: SheetCandidate?) -> Bool {
+        guard let current else { return true }
+        if candidate.hasHeader != current.hasHeader { return candidate.hasHeader }
+        return candidate.result.phrases.count > current.result.phrases.count
+    }
+
+    private struct SheetCandidate {
+        let result: ExcelImportResult
+        let hasHeader: Bool
     }
 
     private static func validateArchive(_ archive: Archive, maxUncompressedSize: Int) throws {
@@ -150,7 +167,7 @@ public enum ExcelImporter {
         worksheet: Worksheet,
         sharedStrings: SharedStrings?,
         styles: Styles?
-    ) -> ExcelImportResult? {
+    ) -> SheetCandidate? {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
 
@@ -226,7 +243,11 @@ public enum ExcelImporter {
                 )
             )
         }
-        return phrases.isEmpty ? nil : ExcelImportResult(phrases: phrases, skippedRows: skippedRows)
+        guard !phrases.isEmpty else { return nil }
+        return SheetCandidate(
+            result: ExcelImportResult(phrases: phrases, skippedRows: skippedRows),
+            hasHeader: headerIndex != nil
+        )
     }
 
     private struct HeaderCandidate {

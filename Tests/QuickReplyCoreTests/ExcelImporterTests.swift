@@ -291,6 +291,43 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].group == "常用")
     }
 
+    /// A cover sheet often has text in the content column too; the real data
+    /// sheet must win because it has the recognized header (and more phrases).
+    @Test func prefersTheDataSheetOverACoverSheet() throws {
+        let cover = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>导出说明</t></is></c></row>
+            <row r="2"><c r="C2" t="inlineStr"><is><t>仅供内部使用</t></is></c></row>
+            </sheetData></worksheet>
+            """
+        let dataSheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1">
+            <c r="A1" t="inlineStr"><is><t>分类</t></is></c>
+            <c r="B1" t="inlineStr"><is><t>标题</t></is></c>
+            <c r="C1" t="inlineStr"><is><t>内容</t></is></c>
+            </row>
+            <row r="2">
+            <c r="A2" t="inlineStr"><is><t>常用</t></is></c>
+            <c r="B2" t="inlineStr"><is><t>问候</t></is></c>
+            <c r="C2" t="inlineStr"><is><t>您好</t></is></c>
+            </row>
+            <row r="3">
+            <c r="A3" t="inlineStr"><is><t>常用</t></is></c>
+            <c r="B3" t="inlineStr"><is><t>告别</t></is></c>
+            <c r="C3" t="inlineStr"><is><t>再见</t></is></c>
+            </row>
+            </sheetData></worksheet>
+            """
+        let withData = try workbook(sheetXML: dataSheet)
+        let both = try replacingEntry("xl/worksheets/sheet1.xml", in: withData, with: cover)
+
+        let result = try ExcelImporter.parse(data: both)
+        #expect(result.phrases.count == 2)
+        #expect(result.phrases[0].content == "您好")
+        #expect(result.phrases[0].group == "常用")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

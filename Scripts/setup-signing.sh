@@ -8,9 +8,16 @@ set -euo pipefail
 NAME="QuickReply Self-Signed"
 DIR="$HOME/Library/Application Support/QuickReplySigning"
 
-if security find-certificate -c "$NAME" >/dev/null 2>&1; then
-    echo "签名证书已存在: $NAME"
+# codesign needs an identity (certificate *and* private key), not just a
+# certificate; a certificate left without its key must not count as ready.
+# A self-signed identity reports CSSMERR_TP_NOT_TRUSTED, so the valid-only
+# (-v) list is always empty; match every code signing identity instead.
+if security find-identity -p codesigning | grep -qF "$NAME"; then
+    echo "签名身份已存在: $NAME"
     exit 0
+fi
+if security find-certificate -c "$NAME" >/dev/null 2>&1; then
+    echo "检测到同名证书但缺少可用私钥，将重新创建签名身份: $NAME" >&2
 fi
 
 mkdir -p "$DIR"
@@ -40,4 +47,8 @@ security import "$DIR/identity.p12" -k "$HOME/Library/Keychains/login.keychain-d
     -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 rm -f "$DIR/identity.p12"
 unset P12_PASSWORD
+if ! security find-identity -p codesigning | grep -qF "$NAME"; then
+    echo "签名身份创建后仍不可用，请检查钥匙串中的私钥与信任设置: $NAME" >&2
+    exit 1
+fi
 echo "已创建签名证书: ${NAME}（私钥位于 ${DIR}，请勿提交到仓库）"

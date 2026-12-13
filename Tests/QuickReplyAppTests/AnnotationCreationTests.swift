@@ -62,8 +62,7 @@ struct AnnotationCreationTests {
         let host = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         let field = AnnotationInlineText.makeField(
             at: CGPoint(x: 10, y: 10),
-            maxX: 200,
-            maxY: 200,
+            within: CGRect(x: 0, y: 0, width: 200, height: 200),
             pointSize: 14,
             textColor: .black,
             onCommit: {},
@@ -81,6 +80,22 @@ struct AnnotationCreationTests {
         #expect(field.superview == nil)
         #expect(!session.isEditing)
         #expect(session.finish(in: host) == nil)
+    }
+
+    @Test func inlineFieldStaysInsideItsBoundsNearEdges() {
+        let bounds = CGRect(x: 100, y: 100, width: 200, height: 120)
+        let field = AnnotationInlineText.makeField(
+            at: CGPoint(x: 295, y: 215),
+            within: bounds,
+            pointSize: 28,
+            textColor: .black,
+            onCommit: {},
+            onCancel: {}
+        )
+        #expect(bounds.contains(field.frame))
+        #expect(field.frame.width >= 1)
+        #expect(field.frame.height >= 1)
+        #expect(field.maxHeight >= 1)
     }
 
     @Test func committedInlineTextScalesToPixelsAndSkipsEmpty() throws {

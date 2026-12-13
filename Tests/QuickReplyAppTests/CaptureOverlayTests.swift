@@ -448,6 +448,29 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func inlineTextFieldIsClampedToTheSelection() throws {
+        let (window, overlay) = makeOverlay()
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        overlay.quickBarModel.select(.text)
+        overlay.beginTextEditing(at: CGPoint(x: 396, y: 296))
+        let field = try #require(overlay.textEditorField)
+        let selection = CGRect(x: 100, y: 100, width: 300, height: 200)
+        #expect(selection.contains(field.frame))
+
+        overlay.setTextEditingValue("标注")
+        overlay.commitTextEditing()
+        let text = try #require(overlay.annotations.first as? TextObject)
+        // The committed text starts where the clamped field was shown, not at
+        // the raw click point outside the selection.
+        #expect(text.origin.x <= 300 * 2)
+        #expect(text.origin.y <= 200 * 2)
+        window.contentView = nil
+    }
+
     /// Finishing a label outside the selection must not clear the quick-bar
     /// annotations with the same click.
     @Test func clickOutsideWhileEditingTextKeepsTheCommittedAnnotation() throws {

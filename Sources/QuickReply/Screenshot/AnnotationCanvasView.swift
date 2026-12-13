@@ -539,7 +539,7 @@ final class AnnotationCanvasView: NSView {
         // let toolbar style changes restyle that object while the user types.
         document.clearSelection()
         let rect = imageRect
-        guard rect.width > 0, rect.height > 0 else { return }
+        guard rect.width > 0, rect.height > 0, imageSize.width > 0 else { return }
 
         let displayScale = rect.width / imageSize.width
         let origin = CGPoint(
@@ -548,8 +548,7 @@ final class AnnotationCanvasView: NSView {
         )
         let field = AnnotationInlineText.makeField(
             at: origin,
-            maxX: rect.maxX,
-            maxY: rect.maxY,
+            within: rect,
             pointSize: textPointSize,
             textColor: currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity),
             onCommit: { [weak self] in self?.commitTextEditing() },
@@ -557,7 +556,13 @@ final class AnnotationCanvasView: NSView {
         )
         addSubview(field)
 
-        inlineText.begin(field: field, origin: point)
+        // The field may be clamped near the image edge; commit at the position
+        // actually shown rather than the raw click point.
+        let clampedPoint = CGPoint(
+            x: point.x + (field.frame.minX - origin.x) / displayScale,
+            y: point.y + (field.frame.minY - origin.y) / displayScale
+        )
+        inlineText.begin(field: field, origin: clampedPoint)
         window?.makeFirstResponder(field)
     }
 

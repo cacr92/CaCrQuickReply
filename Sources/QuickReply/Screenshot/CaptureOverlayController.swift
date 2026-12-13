@@ -930,8 +930,7 @@ final class CaptureOverlayView: NSView {
         // view points, one `scale`-th of a pixel per point.
         let field = AnnotationInlineText.makeField(
             at: point,
-            maxX: bounds.maxX,
-            maxY: bounds.maxY,
+            within: selection,
             pointSize: 28,
             textColor: quickBarModel.style.color.nsColor
                 .withAlphaComponent(quickBarModel.style.opacity),
@@ -940,7 +939,7 @@ final class CaptureOverlayView: NSView {
         )
         addSubview(field)
 
-        inlineText.begin(field: field, origin: point)
+        inlineText.begin(field: field, origin: field.frame.origin)
         window?.makeKey()
         window?.makeFirstResponder(field)
     }

@@ -47,11 +47,10 @@ enum AnnotationObjectFactory {
 /// the editor canvas; only the window-level handling differs at the call site.
 @MainActor
 enum AnnotationInlineText {
-    /// Builds the field shown at `point`, bounded by the visible area.
+    /// Builds the field shown at `point`, clamped inside the visible area.
     static func makeField(
         at point: CGPoint,
-        maxX: CGFloat,
-        maxY: CGFloat,
+        within bounds: CGRect,
         pointSize: CGFloat,
         textColor: NSColor,
         onCommit: @escaping () -> Void,
@@ -59,11 +58,18 @@ enum AnnotationInlineText {
     ) -> AnnotationInlineTextView {
         let font = NSFont.systemFont(ofSize: pointSize, weight: .medium)
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let remainingHeight = max(lineHeight, maxY - point.y)
+        // Near the right/bottom edge the field would otherwise extend past the
+        // selection and commit text at a position the user cannot see.
+        let width = min(320, max(1, bounds.width), max(60, bounds.maxX - point.x))
+        let x = min(max(point.x, bounds.minX), max(bounds.minX, bounds.maxX - width))
+        let y = min(
+            max(point.y, bounds.minY),
+            max(bounds.minY, bounds.maxY - min(lineHeight, bounds.height))
+        )
+        let remainingHeight = max(1, bounds.maxY - y)
         let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
-        let width = max(60, min(320, maxX - point.x))
         let field = AnnotationInlineTextView.make(
-            frame: CGRect(x: point.x, y: point.y, width: width, height: height),
+            frame: CGRect(x: x, y: y, width: width, height: height),
             font: font,
             textColor: textColor
         )

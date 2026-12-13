@@ -99,6 +99,15 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
         return smoothPath.boundingBoxOfPath.insetBy(dx: -style.lineWidth, dy: -style.lineWidth)
     }
 
+    public var pathBounds: CGRect {
+        guard let first = points.first else { return .zero }
+        var rect = CGRect(origin: first, size: .zero)
+        for point in points.dropFirst() {
+            rect = rect.union(CGRect(origin: point, size: .zero))
+        }
+        return rect
+    }
+
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
         let strokedPath = smoothPath.copy(
             strokingWithWidth: style.lineWidth + threshold * 2,
@@ -131,8 +140,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func resize(to newBounds: CGRect) {
-        let old = bounds
-        guard old.width > 0, old.height > 0 else { return }
+        let old = pathBounds
         for index in points.indices {
             points[index] = AnnotationGeometry.mapPoint(points[index], from: old, to: newBounds)
         }

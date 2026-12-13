@@ -80,7 +80,41 @@ struct AnnotationTypesTests {
         let arrow = ArrowObject(
             start: CGPoint(x: 1, y: 2), end: CGPoint(x: 3, y: 4),
             style: StrokeStyle(lineWidth: 5))
-        #expect(arrow.pathBounds == arrow.bounds)
+        #expect(arrow.pathBounds == CGRect(x: 1, y: 2, width: 2, height: 2))
+        #expect(arrow.bounds.width > arrow.pathBounds.width)
+    }
+
+    /// Resizing used the stroke-padded `bounds` as the source rectangle, so
+    /// every drag remapped the geometry from a larger box and the shape drifted
+    /// away from the handle even at the first step.
+    @Test func strokeObjectsResizeFromTheirPathBounds() {
+        let line = LineObject(
+            start: .zero, end: CGPoint(x: 100, y: 50),
+            style: StrokeStyle(lineWidth: 10))
+        line.resize(to: CGRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(line.start == .zero)
+        #expect(line.end == CGPoint(x: 200, y: 100))
+
+        let arrow = ArrowObject(
+            start: CGPoint(x: 10, y: 20), end: CGPoint(x: 110, y: 70),
+            style: StrokeStyle(lineWidth: 10))
+        arrow.resize(to: CGRect(x: 10, y: 20, width: 200, height: 100))
+        #expect(arrow.start == CGPoint(x: 10, y: 20))
+        #expect(arrow.end == CGPoint(x: 210, y: 120))
+
+        let freehand = FreehandObject(
+            points: [.zero, CGPoint(x: 50, y: 25), CGPoint(x: 100, y: 50)],
+            style: StrokeStyle(lineWidth: 10))
+        freehand.resize(to: CGRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(freehand.points == [.zero, CGPoint(x: 100, y: 50), CGPoint(x: 200, y: 100)])
+
+        // A perfectly horizontal stroke has zero height; it must still accept
+        // a vertical resize instead of returning early.
+        let horizontal = FreehandObject(
+            points: [CGPoint(x: 0, y: 10), CGPoint(x: 100, y: 10)],
+            style: StrokeStyle(lineWidth: 4))
+        horizontal.resize(to: CGRect(x: 0, y: 0, width: 100, height: 40))
+        #expect(horizontal.points.allSatisfy { $0.y == 20 })
     }
 
     /// A click has no dragged extent; stroke bounds pad by line width and the

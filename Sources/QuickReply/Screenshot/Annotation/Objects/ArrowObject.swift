@@ -49,6 +49,15 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    public var pathBounds: CGRect {
+        let control = controlPoint ?? start
+        let minX = min(min(start.x, end.x), control.x)
+        let minY = min(min(start.y, end.y), control.y)
+        let maxX = max(max(start.x, end.x), control.x)
+        let maxY = max(max(start.y, end.y), control.y)
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
         if let controlPoint {
             return AnnotationGeometry.distanceToQuadraticCurve(
@@ -186,7 +195,7 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func resize(to newBounds: CGRect) {
-        let old = bounds
+        let old = pathBounds
         start = AnnotationGeometry.mapPoint(start, from: old, to: newBounds)
         end = AnnotationGeometry.mapPoint(end, from: old, to: newBounds)
         controlPoint = controlPoint.map {

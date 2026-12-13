@@ -612,37 +612,45 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         applySpotlightCornerRadius(CGFloat(sender.doubleValue))
     }
 
-    /// Internal so tests can exercise the toolbar without a color panel.
-    func applyColor(_ color: AnnotationColor) {
-        canvas.currentStyle.color = color
-        canvas.document.updateSelectedStyle { $0.color = color }
+    /// Shared tail of the stroke style edits: update the defaults for new
+    /// objects, the selected annotation, and the toolbar observers at once.
+    private func applyStrokeStyle(_ mutate: (inout StrokeStyle) -> Void) {
+        mutate(&canvas.currentStyle)
+        canvas.document.updateSelectedStyle(mutate)
         onStyleChange?(canvas.currentStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
+    }
+
+    /// Shared tail of the type-specific numeric edits. An unchanged value
+    /// skips the update so it does not consume an undo step.
+    private func applySelectedObjectValue<T: AnnotationObject>(
+        _ type: T.Type, _ keyPath: ReferenceWritableKeyPath<T, CGFloat>, to value: CGFloat
+    ) {
+        guard
+            let object = canvas.document.selectedObject as? T,
+            object[keyPath: keyPath] != value
+        else { return }
+        canvas.document.updateSelectedObject { ($0 as? T)?[keyPath: keyPath] = value }
+        canvas.needsDisplay = true
+        refreshUndoButtons()
+    }
+
+    /// Internal so tests can exercise the toolbar without a color panel.
+    func applyColor(_ color: AnnotationColor) {
+        applyStrokeStyle { $0.color = color }
     }
 
     func applyLineWidth(_ width: CGFloat) {
-        canvas.currentStyle.lineWidth = width
-        canvas.document.updateSelectedStyle { $0.lineWidth = width }
-        onStyleChange?(canvas.currentStyle)
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applyStrokeStyle { $0.lineWidth = width }
     }
 
     func applyPattern(_ pattern: StrokePattern) {
-        canvas.currentStyle.pattern = pattern
-        canvas.document.updateSelectedStyle { $0.pattern = pattern }
-        onStyleChange?(canvas.currentStyle)
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applyStrokeStyle { $0.pattern = pattern }
     }
 
     func applyArrowHead(_ style: ArrowHeadStyle) {
-        canvas.currentStyle.arrowHead = style
-        canvas.document.updateSelectedStyle { $0.arrowHead = style }
-        onStyleChange?(canvas.currentStyle)
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applyStrokeStyle { $0.arrowHead = style }
     }
 
     /// `size` is in screen points; new text and the selected label both use it.
@@ -654,43 +662,19 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func applyCornerRadius(_ radius: CGFloat) {
-        guard
-            let rectangle = canvas.document.selectedObject as? RectangleObject,
-            rectangle.cornerRadius != radius
-        else { return }
-        canvas.document.updateSelectedObject { ($0 as? RectangleObject)?.cornerRadius = radius }
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applySelectedObjectValue(RectangleObject.self, \.cornerRadius, to: radius)
     }
 
     func applyPixelateBlock(_ size: CGFloat) {
-        guard
-            let pixelate = canvas.document.selectedObject as? PixelateObject,
-            pixelate.blockSize != size
-        else { return }
-        canvas.document.updateSelectedObject { ($0 as? PixelateObject)?.blockSize = size }
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applySelectedObjectValue(PixelateObject.self, \.blockSize, to: size)
     }
 
     func applySpotlightDim(_ value: CGFloat) {
-        guard
-            let spotlight = canvas.document.selectedObject as? SpotlightObject,
-            spotlight.dimOpacity != value
-        else { return }
-        canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.dimOpacity = value }
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applySelectedObjectValue(SpotlightObject.self, \.dimOpacity, to: value)
     }
 
     func applySpotlightCornerRadius(_ radius: CGFloat) {
-        guard
-            let spotlight = canvas.document.selectedObject as? SpotlightObject,
-            spotlight.cornerRadius != radius
-        else { return }
-        canvas.document.updateSelectedObject { ($0 as? SpotlightObject)?.cornerRadius = radius }
-        canvas.needsDisplay = true
-        refreshUndoButtons()
+        applySelectedObjectValue(SpotlightObject.self, \.cornerRadius, to: radius)
     }
 
     /// Mirrors the selected object's style into the toolbar; with no selection

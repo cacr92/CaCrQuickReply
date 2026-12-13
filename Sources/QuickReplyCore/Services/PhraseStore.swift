@@ -275,35 +275,44 @@ public final class PhraseStore: ObservableObject {
 
     public func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
         guard !ids.isEmpty else { return }
+        var updated = phrases
         var changed = false
-        for index in phrases.indices where ids.contains(phrases[index].id) {
-            phrases[index].isFavorite = isFavorite
+        for index in updated.indices where ids.contains(updated[index].id) {
+            updated[index].isFavorite = isFavorite
             changed = true
         }
-        if changed { save() }
+        guard changed else { return }
+        phrases = updated
+        save()
     }
 
     public func setGroup(ids: Set<UUID>, group: String?) {
         guard !ids.isEmpty else { return }
         let target = Self.normalizedGroup(group)
+        var updated = phrases
         var changed = false
-        for index in phrases.indices where ids.contains(phrases[index].id) {
-            phrases[index].group = target
+        for index in updated.indices where ids.contains(updated[index].id) {
+            updated[index].group = target
             changed = true
         }
-        if changed { save() }
+        guard changed else { return }
+        phrases = updated
+        save()
     }
 
     /// Renames a group in place; an empty target removes the group.
     public func renameGroup(_ old: String, to new: String) {
         let target = Self.normalizedGroup(new)
+        var updated = phrases
         var changed = false
         let source = Self.normalizedGroup(old)
-        for index in phrases.indices where Self.normalizedGroup(phrases[index].group) == source {
-            phrases[index].group = target
+        for index in updated.indices where Self.normalizedGroup(updated[index].group) == source {
+            updated[index].group = target
             changed = true
         }
-        if changed { save() }
+        guard changed else { return }
+        phrases = updated
+        save()
     }
 
     /// Removes a group without deleting its phrases (they become ungrouped).
@@ -314,15 +323,18 @@ public final class PhraseStore: ObservableObject {
     public func mergeGroups(_ groups: [String], into target: String) {
         guard let destination = Self.normalizedGroup(target), !destination.isEmpty else { return }
         let sources = Set(groups.compactMap(Self.normalizedGroup))
+        var updated = phrases
         var changed = false
-        for index in phrases.indices {
-            guard let current = Self.normalizedGroup(phrases[index].group), sources.contains(current) else {
+        for index in updated.indices {
+            guard let current = Self.normalizedGroup(updated[index].group), sources.contains(current) else {
                 continue
             }
-            phrases[index].group = destination
+            updated[index].group = destination
             changed = true
         }
-        if changed { save() }
+        guard changed else { return }
+        phrases = updated
+        save()
     }
 
     public static func normalizedGroup(_ group: String?) -> String? {
@@ -375,9 +387,11 @@ public final class PhraseStore: ObservableObject {
         }
         var indexByID: [UUID: Int] = [:]
         for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
+        var updated = phrases
         for (order, id) in global.enumerated() {
-            if let index = indexByID[id] { phrases[index].sortOrder = order }
+            if let index = indexByID[id] { updated[index].sortOrder = order }
         }
+        phrases = updated
         save()
     }
 

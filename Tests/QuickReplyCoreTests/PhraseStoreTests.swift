@@ -24,6 +24,37 @@ struct PhraseStoreTests {
         #expect(store.phrases.isEmpty)
     }
 
+    @Test func bulkMutationsPublishOnce() throws {
+        let store = try TestSupport.makeStore()
+        let ids = (0..<20).map { _ in store.addNew(title: "t", content: "c").id }
+        var emissions = 0
+        let cancellable = store.$phrases.dropFirst().sink { _ in emissions += 1 }
+
+        store.setFavorite(ids: Set(ids), isFavorite: true)
+        #expect(emissions == 1)
+
+        emissions = 0
+        store.setGroup(ids: Set(ids), group: "工作")
+        #expect(emissions == 1)
+
+        emissions = 0
+        store.renameGroup("工作", to: "售后")
+        #expect(emissions == 1)
+
+        emissions = 0
+        store.mergeGroups(["售后"], into: "客服")
+        #expect(emissions == 1)
+
+        emissions = 0
+        store.move(
+            fromOffsets: IndexSet(integer: 0),
+            toOffset: ids.count,
+            within: store.phrases.map(\.id))
+        #expect(emissions == 1)
+
+        withExtendedLifetime(cancellable) {}
+    }
+
     @Test func deferredDraftUpdateWritesOnlyWhenFlushed() throws {
         let store = try TestSupport.makeStore()
         var phrase = store.addNew(title: "a", content: "old")

@@ -728,7 +728,12 @@ public final class PhraseStore: ObservableObject {
         Self.createDailyBackup(at: fileURL, now: now, keep: keep)
     }
 
-    private static func createDailyBackup(at url: URL, now: Date, keep: Int) -> Bool {
+    static func createDailyBackup(
+        at url: URL,
+        now: Date,
+        keep: Int,
+        copyItem: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+    ) -> Bool {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return true }
         let directory = url.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
@@ -743,9 +748,15 @@ public final class PhraseStore: ObservableObject {
         formatter.dateFormat = "yyyy-MM-dd"
         let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
         if !fm.fileExists(atPath: destination.path) {
+            // Copy to a temp name so a failed copy cannot leave a partial file
+            // that the existence check would treat as a complete backup.
+            let temp = destination.appendingPathExtension("tmp")
+            try? fm.removeItem(at: temp)
             do {
-                try fm.copyItem(at: url, to: destination)
+                try copyItem(url, temp)
+                try fm.moveItem(at: temp, to: destination)
             } catch {
+                try? fm.removeItem(at: temp)
                 return false
             }
         }

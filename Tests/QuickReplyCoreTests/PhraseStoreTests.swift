@@ -583,6 +583,32 @@ struct PhraseStoreTests {
         #expect(FileManager.default.fileExists(atPath: backups.path))
     }
 
+    @Test func failedDailyBackupCopyLeavesNoPartialSnapshot() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let file = directory.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: file)
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let created = PhraseStore.createDailyBackup(at: file, now: day, keep: 7) {
+            _, destination in
+            // A copy that dies midway must not leave a file the next run would
+            // mistake for a complete snapshot.
+            try Data("partial".utf8).write(to: destination)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        #expect(!created)
+
+        let backups = directory.appendingPathComponent("Backups")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: backups.path).isEmpty)
+
+        #expect(PhraseStore.createDailyBackup(at: file, now: day, keep: 7))
+        let files = try FileManager.default.contentsOfDirectory(atPath: backups.path)
+        #expect(files.count == 1)
+        #expect(files[0].hasSuffix(".json"))
+        #expect(!files[0].hasSuffix(".tmp"))
+        #expect(try Data(contentsOf: backups.appendingPathComponent(files[0])) == Data("[]".utf8))
+    }
+
     @Test func groupRenameMergeAndDelete() throws {
         let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a", group: "工作")

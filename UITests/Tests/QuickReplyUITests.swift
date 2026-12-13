@@ -57,7 +57,7 @@ final class QuickReplyUITests: XCTestCase {
         // Click the status item to toggle; typeKey would trip the system IME
         // consent dialog for the machine's input source.
         statusItem().click()
-        XCTAssertFalse(search.waitForExistence(timeout: 2), "clicking the status item again should close the panel")
+        XCTAssertTrue(search.waitForNonExistence(timeout: 2), "clicking the status item again should close the panel")
     }
 
     /// Unit tests inspect the NSMenu tree; this drives the real menu bar that
@@ -248,7 +248,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 2))
         cancel.click()
 
-        XCTAssertFalse(app.textFields["例如：售后"].waitForExistence(timeout: 2), "cancel should close the prompt")
+        XCTAssertTrue(app.textFields["例如：售后"].waitForNonExistence(timeout: 2), "cancel should close the prompt")
         let groups = Set(try storedPhrases().compactMap { $0["group"] as? String })
         XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
@@ -301,7 +301,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 3), "group delete must ask for confirmation")
         XCTAssertTrue(alert.staticTexts["删除分组「常用」？"].exists)
         alert.buttons["删除分组"].click()
-        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
         let rows = try storedPhrases()
         XCTAssertEqual(rows.count, 3, "deleting a group must keep its phrases")
@@ -323,7 +323,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(alert.staticTexts["删除这条短语？"].exists)
         // Click the default button; typeKey would trip the IME consent dialog.
         alert.buttons["删除"].click()
-        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         XCTAssertFalse(titles.contains("稍后回复"))
@@ -417,8 +417,8 @@ final class QuickReplyUITests: XCTestCase {
         favoriteChip.click()
 
         XCTAssertTrue(peekEntry("问候开场").waitForExistence(timeout: 3))
-        XCTAssertFalse(
-            peekEntry("稍后回复").waitForExistence(timeout: 1),
+        XCTAssertTrue(
+            peekEntry("稍后回复").waitForNonExistence(timeout: 1),
             "favorites filter should hide non-favorite phrases")
     }
 
@@ -493,7 +493,7 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
         alert.buttons["删除"].click()
-        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         XCTAssertFalse(titles.contains("稍后回复"))
@@ -546,7 +546,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "permission guide should appear")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
         alert.buttons["稍后"].click()
-        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }
 
     /// The granted branch of the permission gate must also run on any machine:
@@ -571,7 +571,8 @@ final class QuickReplyUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         XCTAssertEqual(after, before + 1, "a granted fill should record usage")
-        XCTAssertFalse(app.dialogs.firstMatch.exists, "a granted fill must not show the permission guide")
+        XCTAssertTrue(
+            app.dialogs.firstMatch.waitForNonExistence(timeout: 3), "a granted fill must not show the permission guide")
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {
@@ -791,8 +792,8 @@ final class QuickReplyUITests: XCTestCase {
         let overlay = openCaptureOverlay()
 
         overlay.rightClick()
-        XCTAssertFalse(
-            overlay.waitForExistence(timeout: 3), "right click should cancel the capture overlay")
+        XCTAssertTrue(
+            overlay.waitForNonExistence(timeout: 3), "right click should cancel the capture overlay")
     }
 
     /// Dragging out a region must reveal the quick bar, and its copy button
@@ -815,7 +816,7 @@ final class QuickReplyUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         XCTAssertNotNil(NSPasteboard.general.data(forType: pngType), "copy button should put a PNG on the pasteboard")
-        XCTAssertFalse(overlay.exists, "copying should dismiss the overlay")
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
     /// The floating quick bar must be movable so it cannot block the region
@@ -852,7 +853,7 @@ final class QuickReplyUITests: XCTestCase {
         let close = app.buttons["close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "quick bar should appear")
         close.click()
-        XCTAssertFalse(overlay.waitForExistence(timeout: 3), "close must dismiss the overlay")
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "close must dismiss the overlay")
     }
 
     /// The text tool types directly on the image at the click point; the old
@@ -877,7 +878,7 @@ final class QuickReplyUITests: XCTestCase {
             app.staticTexts["需要“屏幕录制”权限"].exists, "text input must not open a modal dialog")
 
         overlay.rightClick()
-        XCTAssertFalse(overlay.waitForExistence(timeout: 3))
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
     }
 
     /// A drawn annotation must be undoable and redoable straight from the
@@ -944,7 +945,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertNotNil(
             NSPasteboard.general.data(forType: pngType),
             "copying after choosing a colour should put a PNG on the pasteboard")
-        XCTAssertFalse(overlay.exists, "copying should dismiss the overlay")
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
     /// The editor toolbar exposes the tool picker plus the colour/line-width
@@ -986,7 +987,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.exists)
 
         window.buttons["关闭"].click()
-        XCTAssertFalse(window.waitForExistence(timeout: 3))
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3))
     }
 
     /// The annotation editor must be usable right after capture: its toolbar
@@ -1004,7 +1005,7 @@ final class QuickReplyUITests: XCTestCase {
         let close = window.buttons["关闭"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "editor toolbar should offer close")
         close.click()
-        XCTAssertFalse(window.waitForExistence(timeout: 3), "close must dismiss the editor")
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3), "close must dismiss the editor")
     }
 
     /// Copying from the editor must render the annotated capture and leave PNG
@@ -1024,7 +1025,7 @@ final class QuickReplyUITests: XCTestCase {
         let copy = window.buttons["复制"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "editor toolbar should offer copy")
         copy.click()
-        XCTAssertFalse(window.waitForExistence(timeout: 5), "copy should close the editor")
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5), "copy should close the editor")
 
         var png = NSPasteboard.general.data(forType: .png)
         let deadline = Date().addingTimeInterval(5)
@@ -1058,7 +1059,7 @@ final class QuickReplyUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
         confirm.click()
-        XCTAssertFalse(window.waitForExistence(timeout: 5), "a successful save should close the editor")
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5), "a successful save should close the editor")
 
         let pngs = try FileManager.default.contentsOfDirectory(
             at: supportDir, includingPropertiesForKeys: nil
@@ -1091,7 +1092,7 @@ final class QuickReplyUITests: XCTestCase {
         let editor = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10), "完成 should open the editor with the merged image")
         editor.buttons["关闭"].click()
-        XCTAssertFalse(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
     }
 
     /// Cancelling must close the HUD and never open the editor.
@@ -1103,9 +1104,9 @@ final class QuickReplyUITests: XCTestCase {
         let cancel = app.buttons["取消"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), "scrolling capture should show its HUD")
         cancel.click()
-        XCTAssertFalse(cancel.waitForExistence(timeout: 3), "cancel should close the HUD")
-        XCTAssertFalse(
-            app.windows["\(appDisplayName) · 截图标注"].exists,
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 3), "cancel should close the HUD")
+        XCTAssertTrue(
+            app.windows["\(appDisplayName) · 截图标注"].waitForNonExistence(timeout: 3),
             "cancel must not open the editor")
     }
 
@@ -1121,7 +1122,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "a failed scrolling capture should explain itself")
         XCTAssertTrue(alert.staticTexts["长截图失败"].exists)
         alert.buttons["好"].click()
-        XCTAssertFalse(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }
 
     /// A capture started by the global hotkey runs while the app is in the
@@ -1139,8 +1140,8 @@ final class QuickReplyUITests: XCTestCase {
         let close = app.buttons["close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "quick bar should appear")
         close.click()
-        XCTAssertFalse(
-            overlay.waitForExistence(timeout: 3),
+        XCTAssertTrue(
+            overlay.waitForNonExistence(timeout: 3),
             "the quick bar's close button must dismiss a hotkey-started capture")
 
         // Second round: Escape alone must cancel.
@@ -1148,8 +1149,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForExistence(timeout: 10))
         // HID-level Escape avoids typeKey's input-method consent dialog.
         postGlobalKeystroke(keyCode: 53, flags: [])
-        XCTAssertFalse(
-            overlay.waitForExistence(timeout: 3),
+        XCTAssertTrue(
+            overlay.waitForNonExistence(timeout: 3),
             "Escape must dismiss a hotkey-started capture")
     }
 
@@ -1220,8 +1221,8 @@ final class QuickReplyUITests: XCTestCase {
             conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(
                 timeout: 3),
             "recording a registered hotkey should reach the recorder and report the conflict")
-        XCTAssertFalse(
-            app.textFields["搜索短语"].exists,
+        XCTAssertTrue(
+            app.textFields["搜索短语"].waitForNonExistence(timeout: 2),
             "the peek hotkey must stay paused while a recorder is recording")
     }
 
@@ -1272,7 +1273,7 @@ final class QuickReplyUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
         cancel.click()
-        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
     }
 
     /// Export entry: the save panel must open; encoding is covered by unit tests.
@@ -1298,7 +1299,7 @@ final class QuickReplyUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
         cancel.click()
-        XCTAssertFalse(panel.waitForExistence(timeout: 3))
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
     }
 
     /// The per-phrase "press Return after fill" switch must reach the stored phrase.

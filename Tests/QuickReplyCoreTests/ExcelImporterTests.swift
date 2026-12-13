@@ -39,6 +39,82 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "欢迎使用 QuickReply")
     }
 
+    @Test func doesNotTreatPhraseTextAsHeader() throws {
+        let data = try workbook(rows: [
+            ["常用", "Content", "第一条内容"],
+            ["常用", "问候", "第二条内容"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 2)
+        #expect(result.skippedRows == 0)
+        #expect(result.phrases[0].title == "Content")
+        #expect(result.phrases[0].content == "第一条内容")
+        #expect(result.phrases[1].group == "常用")
+        #expect(result.phrases[1].content == "第二条内容")
+    }
+
+    @Test func duplicateHeaderLabelsUseTheLeftmostColumn() throws {
+        let data = try workbook(rows: [
+            ["分类", "标题", "Name", "内容", "Content"],
+            ["常用", "左侧标题", "右侧标题", "左侧内容", "右侧内容"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 1)
+        #expect(result.phrases[0].title == "左侧标题")
+        #expect(result.phrases[0].content == "左侧内容")
+    }
+
+    @Test func keepsDataRowsAboveTheDetectedHeader() throws {
+        let data = try workbook(rows: [
+            ["常用", "前置短语", "表头之前的内容"],
+            [nil, nil, nil],
+            ["分类", "标题", "内容"],
+            ["常用", "问候", "您好"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 2)
+        #expect(result.skippedRows == 1)
+        #expect(result.phrases[0].title == "前置短语")
+        #expect(result.phrases[0].content == "表头之前的内容")
+        #expect(result.phrases[1].title == "问候")
+        #expect(result.phrases[1].content == "您好")
+    }
+
+    @Test func titleRowAboveHeaderIsCountedAsSkipped() throws {
+        let data = try workbook(rows: [
+            ["短语列表", nil, nil],
+            ["分类", "标题", "内容"],
+            ["常用", "问候", "您好"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 1)
+        #expect(result.skippedRows == 1)
+        #expect(result.phrases[0].title == "问候")
+    }
+
+    @Test func acceptsSingleCellContentHeader() throws {
+        let data = try workbook(rows: [
+            ["内容"],
+            ["第一条"],
+            ["第二条"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 2)
+        #expect(result.phrases[0].content == "第一条")
+        #expect(result.phrases[1].content == "第二条")
+    }
+
+    @Test func acceptsHeaderWithUnknownExtraColumns() throws {
+        let data = try workbook(rows: [
+            ["分类", "标题", "内容", "备注"],
+            ["常用", "问候", "您好", "忽略我"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 1)
+        #expect(result.phrases[0].group == "常用")
+        #expect(result.phrases[0].content == "您好")
+    }
+
     @Test func rejectsNonXLSXData() {
         #expect(throws: ExcelImportError.self) {
             try ExcelImporter.parse(data: Data("not a zip".utf8))
@@ -153,6 +229,42 @@ struct ExcelImporterTests {
             try write(path, Data(replacement.utf8))
         }
         return try #require(output.data)
+    }
+
+    /// Builds a workbook whose data sheet holds `rows` as inline strings; an
+    /// empty slot leaves the cell out. `nil` marks a missing cell.
+    private func workbook(rows: [[String?]]) throws -> Data {
+        let body = rows.enumerated().map { (rowIndex, cells) in
+            let cellXML = cells.enumerated().compactMap { (columnIndex, value) -> String? in
+                guard let value else { return nil }
+                let reference = "\(columnName(columnIndex))\(rowIndex + 1)"
+                return
+                    "<c r=\"\(reference)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(xmlEscaped(value))</t></is></c>"
+            }.joined()
+            return "<row r=\"\(rowIndex + 1)\">\(cellXML)</row>"
+        }.joined()
+        let sheet =
+            "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            + "<sheetData>\(body)</sheetData></worksheet>"
+        return try replacingEntry("xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: sheet)
+    }
+
+    private func columnName(_ index: Int) -> String {
+        let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        var number = index + 1
+        var name = ""
+        while number > 0 {
+            name = String(letters[(number - 1) % 26]) + name
+            number = (number - 1) / 26
+        }
+        return name
+    }
+
+    private func xmlEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
     }
 
     @Test func rejectsCorruptSharedStringsInsteadOfImportingEmptyRows() throws {

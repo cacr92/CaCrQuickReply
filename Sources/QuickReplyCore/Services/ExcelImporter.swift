@@ -141,14 +141,34 @@ public enum ExcelImporter {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
 
-        // Allow a title row above the header, but only scan a few rows.
-        let headerIndex = rows.prefix(5).firstIndex { headerMap(in: $0, sharedStrings: sharedStrings) != nil }
-        let header = headerIndex.flatMap { headerMap(in: rows[$0], sharedStrings: sharedStrings) }
-        let dataRows = headerIndex.map { Array(rows.dropFirst($0 + 1)) } ?? rows
+        // Allow a title row above the header, but only scan a few rows and
+        // prefer the row that recognizes the most labels: a phrase whose text
+        // is exactly "内容" must not be mistaken for the header.
+        var headerIndex: Int?
+        var headerMapping: [Column: String]?
+        var bestLabelCount = 0
+        for (index, row) in rows.prefix(5).enumerated() {
+            guard let candidate = headerCandidate(in: row, sharedStrings: sharedStrings) else { continue }
+            if candidate.labelCount > bestLabelCount {
+                bestLabelCount = candidate.labelCount
+                headerIndex = index
+                headerMapping = candidate.map
+            }
+        }
+
+        // Rows above a detected header may be data in a headerless sheet that
+        // looked like a header; parse them positionally instead of dropping them.
+        var dataRows: [(row: Row, header: [Column: String]?)] = []
+        if let headerIndex, let headerMapping {
+            dataRows += rows.prefix(headerIndex).map { (row: $0, header: nil as [Column: String]?) }
+            dataRows += rows.dropFirst(headerIndex + 1).map { (row: $0, header: headerMapping) }
+        } else {
+            dataRows = rows.map { (row: $0, header: nil as [Column: String]?) }
+        }
 
         var phrases: [Phrase] = []
         var skippedRows = 0
-        for row in dataRows {
+        for (row, header) in dataRows {
             let cells = cellsByColumn(row, sharedStrings: sharedStrings)
             let group: String
             let title: String
@@ -181,23 +201,48 @@ public enum ExcelImporter {
         return phrases.isEmpty ? nil : ExcelImportResult(phrases: phrases, skippedRows: skippedRows)
     }
 
-    private static func headerMap(in row: Row, sharedStrings: SharedStrings?) -> [Column: String]? {
+    private struct HeaderCandidate {
+        let map: [Column: String]
+        let labelCount: Int
+    }
+
+    /// Scans left to right so duplicate labels resolve to the same column on
+    /// every run. A lone content label is trusted only when the row has no other
+    /// cells; otherwise it is more likely phrase data than a header.
+    private static func headerCandidate(
+        in row: Row,
+        sharedStrings: SharedStrings?
+    ) -> HeaderCandidate? {
+        let cells = cellsByColumn(row, sharedStrings: sharedStrings)
         var map: [Column: String] = [:]
-        for (column, value) in cellsByColumn(row, sharedStrings: sharedStrings) {
-            switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-            case "分类", "分组", "category", "group":
-                map[.group] = column
-            case "标题", "title", "name":
-                map[.title] = column
-            case "内容", "content", "text":
-                map[.content] = column
-            default:
-                break
-            }
+        var labelCount = 0
+        for column in cells.keys.sorted(by: columnBefore) {
+            guard let field = headerField(for: cells[column] ?? "") else { continue }
+            labelCount += 1
+            if map[field] == nil { map[field] = column }
         }
         // A header is only trusted when it names the content column; otherwise
         // fall back to the iPhrase positional layout.
-        return map[.content] == nil ? nil : map
+        guard map[.content] != nil else { return nil }
+        let nonEmptyCount = cells.values.filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.count
+        guard labelCount >= 2 || nonEmptyCount == 1 else { return nil }
+        return HeaderCandidate(map: map, labelCount: labelCount)
+    }
+
+    private static func headerField(for value: String) -> Column? {
+        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "分类", "分组", "category", "group": return .group
+        case "标题", "title", "name": return .title
+        case "内容", "content", "text": return .content
+        default: return nil
+        }
+    }
+
+    /// Excel columns sort by letter count first: Z < AA < AB.
+    private static func columnBefore(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.count == rhs.count ? lhs < rhs : lhs.count < rhs.count
     }
 
     private static func cellsByColumn(_ row: Row, sharedStrings: SharedStrings?) -> [String: String] {

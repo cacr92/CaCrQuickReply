@@ -44,6 +44,22 @@ struct HotKeysTests {
         #expect(shortcut == custom)
     }
 
+    @Test func firstLaunchDoesNotMigrateAUserChoiceLater() {
+        let defaults = TestSupport.makeDefaults()
+        var shortcut: KeyboardShortcuts.Shortcut?
+        HotKeys.installDefaultIfNeeded(
+            defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == HotKeys.defaultShortcut)
+
+        // The user deliberately picks the old Finder-conflicting combination
+        // after first launch; a later launch must not rewrite it.
+        let legacy = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
+        shortcut = legacy
+        HotKeys.installDefaultIfNeeded(
+            defaults: defaults, getShortcut: { shortcut }, setShortcut: { shortcut = $0 })
+        #expect(shortcut == legacy)
+    }
+
     @Test func installsDefaultScreenshotShortcutOnce() {
         let defaults = TestSupport.makeDefaults()
         var shortcut: KeyboardShortcuts.Shortcut?

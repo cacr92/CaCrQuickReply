@@ -149,6 +149,9 @@ enum HotKeys {
         let flagKey = "didInstallDefaultHotKey"
         if !defaults.bool(forKey: flagKey) {
             defaults.set(true, forKey: flagKey)
+            // Fresh installs already got the new default; the legacy migration
+            // must not later overwrite a user who deliberately picks it.
+            defaults.set(true, forKey: "didMigrateHotKeyFromFinderConflict")
             if getShortcut() == nil {
                 setShortcut(defaultShortcut)
             }

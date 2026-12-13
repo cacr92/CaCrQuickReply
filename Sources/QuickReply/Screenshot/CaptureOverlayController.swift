@@ -39,9 +39,19 @@ enum CaptureOverlayKey {
         case 53: return .cancel  // Escape
         case 36, 76: return .confirm  // Return / keypad Enter
         default:
-            // Resolve L by character: key code 37 is only L on ANSI layouts.
-            return characters?.lowercased() == "l" ? .scrollCapture : nil
+            // Resolve L by character first: Dvorak types L on another key and
+            // must keep working, while the ANSI L key there types "n" and must
+            // not trigger. Non-Latin input sources cannot type "l" at all, so
+            // fall back to the physical L key only when no ASCII letter came out.
+            if characters?.lowercased() == "l" { return .scrollCapture }
+            if keyCode == 37, !isASCIILetter(characters) { return .scrollCapture }
+            return nil
         }
+    }
+
+    private static func isASCIILetter(_ characters: String?) -> Bool {
+        guard let first = characters?.first else { return false }
+        return first.isASCII && first.isLetter
     }
 }
 

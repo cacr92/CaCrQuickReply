@@ -253,6 +253,11 @@ struct CaptureOverlayTests {
         #expect(CaptureOverlayKey.action(forKeyCode: 35, characters: "l") == .scrollCapture)
         #expect(CaptureOverlayKey.action(forKeyCode: 37, characters: "n") == nil)
         #expect(CaptureOverlayKey.action(forKeyCode: 0, characters: "a") == nil)
+        // A non-Latin input source cannot type "l"; the physical L key is the
+        // fallback there, but only on that key.
+        #expect(CaptureOverlayKey.action(forKeyCode: 37, characters: "д") == .scrollCapture)
+        #expect(CaptureOverlayKey.action(forKeyCode: 37, characters: nil) == .scrollCapture)
+        #expect(CaptureOverlayKey.action(forKeyCode: 35, characters: "д") == nil)
     }
 
     // MARK: - Quick bar placement

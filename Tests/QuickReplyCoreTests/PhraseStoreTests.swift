@@ -252,6 +252,22 @@ struct PhraseStoreTests {
         #expect(store.sortedPhrases().map(\.title) == ["a", "b", "c"])
     }
 
+    @Test func staleMoveOffsetsAreIgnoredInsteadOfTrapping() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        let c = store.addNew(title: "c")
+
+        // Only the in-range offset takes part; 5 and 99 come from a list that
+        // shrank while a drag was in flight.
+        store.move(fromOffsets: IndexSet([0, 5, 99]), toOffset: 2, within: [a.id, b.id, c.id])
+        #expect(store.sortedPhrases().map(\.id) == [b.id, a.id, c.id])
+
+        let order = store.sortedPhrases().map(\.id)
+        store.move(fromOffsets: IndexSet([7, 42]), toOffset: 0, within: order)
+        #expect(store.sortedPhrases().map(\.id) == order)
+    }
+
     @Test func importExportRoundtrip() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "一", content: "1")

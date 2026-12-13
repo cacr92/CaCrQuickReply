@@ -408,12 +408,16 @@ public final class PhraseStore: ObservableObject {
     }
 
     static func reordering<T>(_ array: [T], fromOffsets: IndexSet, toOffset: Int) -> [T] {
+        // A drag session can outlive the visible list (a favorite toggle or a
+        // search change shortens it); stale indices must be ignored, not trap.
+        let offsets = fromOffsets.sorted().filter { array.indices.contains($0) }
+        guard !offsets.isEmpty else { return array }
         var result = array
-        let moving = fromOffsets.sorted().map { result[$0] }
-        for index in fromOffsets.sorted(by: >) {
+        let moving = offsets.map { result[$0] }
+        for index in offsets.sorted(by: >) {
             result.remove(at: index)
         }
-        let adjusted = toOffset - fromOffsets.filter { $0 < toOffset }.count
+        let adjusted = toOffset - offsets.filter { $0 < toOffset }.count
         result.insert(contentsOf: moving, at: max(0, min(adjusted, result.count)))
         return result
     }

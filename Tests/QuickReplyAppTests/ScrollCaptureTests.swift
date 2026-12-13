@@ -175,11 +175,53 @@ struct ScrollStitcherTests {
         #expect(
             ScrollCaptureController.alignmentDecision(offset: 2, frameHeight: 100, footer: 0)
                 == .stitch(2))
+        // A changed frame with zero measured scroll is local animation, not a
+        // stalled baseline: rebasing would append a duplicate screen.
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: 0, frameHeight: 100, footer: 0)
+                == .noMovement)
         // Sticky header + footer shrink the scrolling area; an offset that only
         // fits by cropping into the header must stall instead.
         #expect(
             ScrollCaptureController.alignmentDecision(
                 offset: 70, frameHeight: 100, header: 20, footer: 20) == .stalled)
+    }
+
+    @Test func localAnimationWithoutScrollingDoesNotAppendDuplicateScreens() async throws {
+        let values: [UInt8] = [10, 20, 30, 40, 50]
+        let frames = values.map {
+            TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
+        }
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { [weak controller] in
+            if await calls.tick() == frames.count { controller?.stop() }
+            return await frameQueue.next()
+        }
+        controller.verticalOffsetOverride = { _, _, _ in 0 }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.1 == nil)
+        #expect(result.2 == false)
+        let merged = try #require(result.0)
+        #expect(merged.height == 100)
+        for row in [0, 99] {
+            #expect(abs(red(merged, row: row) - 10.0 / 255.0) < 0.01)
+        }
     }
 
     @Test func reverseScrollKeepsTheStitchedBaseline() async throws {

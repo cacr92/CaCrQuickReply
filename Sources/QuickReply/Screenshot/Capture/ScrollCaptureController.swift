@@ -125,6 +125,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// would make the next downward scroll append rows already in the result.
     enum AlignmentDecision: Equatable {
         case stitch(Int)
+        /// The frame changed but did not scroll (local animation, video, caret).
+        case noMovement
         case stalled
         case reversedScroll
     }
@@ -140,10 +142,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
     ) -> AlignmentDecision {
         guard let offset else { return .stalled }
         guard offset >= 0 else { return .reversedScroll }
+        // A changed frame with no scroll is local animation, not a stalled
+        // baseline; rebasing would append a duplicate screen.
+        guard offset > 0 else { return .noMovement }
         // A sticky header shrinks the scrolling area, so its height must be
         // subtracted too; otherwise a jump crops rows out of the header.
         let scrollingHeight = frameHeight - header - footer
-        guard scrollingHeight > 0, offset >= 1, offset < scrollingHeight else { return .stalled }
+        guard scrollingHeight > 0, offset < scrollingHeight else { return .stalled }
         return .stitch(offset)
     }
 
@@ -273,6 +278,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
             ) {
             case .stitch(let detected):
                 offset = detected
+            case .noMovement:
+                // The page did not scroll; keep the baseline and let the next
+                // frame prove real scrolling before any rebase can happen.
+                alignmentFailures.recordSuccess()
+                continue
             case .stalled:
                 guard handleStall(shotB, regions: regions) else {
                     reachedLimit = true

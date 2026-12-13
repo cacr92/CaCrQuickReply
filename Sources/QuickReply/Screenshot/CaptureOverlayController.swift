@@ -428,11 +428,22 @@ final class CaptureOverlayView: NSView {
         let background: CGRect
     }
 
+    /// Scroll-capture mode reuses the overlay but Return starts stitching
+    /// instead of copying, so the hint must not promise a copy.
+    static func infoText(pixelSize: String, purpose: CaptureOverlayPurpose) -> String {
+        switch purpose {
+        case .scrollCapture:
+            return "\(pixelSize) · ↵ 或 L 开始长截图 · esc 取消"
+        case .screenshot:
+            return "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消"
+        }
+    }
+
     private func infoLabel() -> InfoLabel {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         let pixelSize =
             "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
-        let text = "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消" as NSString
+        let text = Self.infoText(pixelSize: pixelSize, purpose: purpose) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,

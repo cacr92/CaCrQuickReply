@@ -383,6 +383,18 @@ struct CaptureOverlayTests {
 
     // MARK: - Long-screenshot entry
 
+    @Test func infoHintMatchesOverlayPurpose() {
+        let screenshot = CaptureOverlayView.infoText(
+            pixelSize: "10 × 20", purpose: .screenshot)
+        #expect(screenshot.contains("↵ 复制"))
+        #expect(screenshot.contains("L 长截图"))
+
+        let scrolling = CaptureOverlayView.infoText(
+            pixelSize: "10 × 20", purpose: .scrollCapture)
+        #expect(scrolling.contains("开始长截图"))
+        #expect(!scrolling.contains("复制"))
+    }
+
     /// The 长截图 menu/hotkey reuses the selection overlay; there Return and a
     /// double click must start stitching, not copy or open the annotation editor.
     @Test func scrollCapturePurposeTurnsConfirmAndDoubleClickIntoLongCapture() {

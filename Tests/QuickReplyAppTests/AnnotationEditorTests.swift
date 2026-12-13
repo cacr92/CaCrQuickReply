@@ -23,6 +23,48 @@ struct AnnotationEditorTests {
         #expect(fallback == retina)
     }
 
+    /// A capture larger than the display must not open a window that overflows
+    /// the visible frame; a smaller one stays centered.
+    @Test func initialEditorFrameFitsTheVisibleScreen() {
+        let visible = NSRect(x: 0, y: 25, width: 1_000, height: 700)
+        let overflowing = AnnotationEditorController.initialEditorFrame(
+            contentSize: NSSize(width: 1_280, height: 944),
+            visibleFrame: visible,
+            titleBarHeight: 32)
+        #expect(overflowing.size == visible.size)
+        #expect(overflowing.origin == visible.origin)
+
+        let centered = AnnotationEditorController.initialEditorFrame(
+            contentSize: NSSize(width: 800, height: 400),
+            visibleFrame: NSRect(x: 100, y: 50, width: 1_440, height: 900),
+            titleBarHeight: 32)
+        #expect(centered.size == NSSize(width: 800, height: 432))
+        #expect(centered.midX == 820)
+        #expect(centered.midY == 500)
+    }
+
+    @Test func editorMinSizeShrinksToTheVisibleScreen() {
+        let normal = NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        #expect(
+            AnnotationEditorController.editorMinSize(visibleFrame: normal)
+                == NSSize(width: 800, height: 400))
+        let small = NSRect(x: 0, y: 0, width: 640, height: 300)
+        #expect(
+            AnnotationEditorController.editorMinSize(visibleFrame: small)
+                == NSSize(width: 640, height: 300))
+    }
+
+    @Test func editorWindowStartsInsideTheVisibleScreen() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let visible = try #require(NSScreen.main?.visibleFrame)
+        #expect(editor.window.frame.minX >= visible.minX)
+        #expect(editor.window.frame.maxX <= visible.maxX)
+        #expect(editor.window.frame.minY >= visible.minY)
+        #expect(editor.window.frame.maxY <= visible.maxY)
+    }
+
     @Test func editsAreLockedWhileExportSnapshotIsInFlight() async throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 120, height: 80))

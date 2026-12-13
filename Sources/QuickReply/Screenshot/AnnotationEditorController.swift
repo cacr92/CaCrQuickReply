@@ -76,6 +76,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         return order.map { ($0, $0.symbolName, $0.displayName) }
     }()
 
+    private static let editorStyleMask: NSWindow.StyleMask = [
+        .titled, .closable, .miniaturizable, .resizable,
+    ]
+
     let window: NSWindow
     let canvas: AnnotationCanvasView
     var onClose: (() -> Void)?
@@ -154,7 +158,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         window = AnnotationEditorWindow(
             canvas: canvas,
             contentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: Self.editorStyleMask,
             backing: .buffered,
             defer: false
         )
@@ -162,14 +166,21 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
         window.title = "\(AppInfo.displayName) · 截图标注"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 800, height: 400)
-        if let screen {
-            let visible = screen.visibleFrame
-            window.setFrameOrigin(
-                NSPoint(
-                    x: visible.midX - window.frame.width / 2,
-                    y: visible.midY - window.frame.height / 2))
+        if let visible = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+            // A full-screen capture can exceed the current display; never let
+            // the window open larger than the screen or partly offscreen.
+            window.minSize = Self.editorMinSize(visibleFrame: visible)
+            let titleBarHeight = NSWindow.frameRect(
+                forContentRect: .zero, styleMask: Self.editorStyleMask
+            ).height
+            window.setFrame(
+                Self.initialEditorFrame(
+                    contentSize: contentSize,
+                    visibleFrame: visible,
+                    titleBarHeight: titleBarHeight),
+                display: false)
         } else {
+            window.minSize = NSSize(width: 800, height: 400)
             window.center()
         }
         window.delegate = self
@@ -214,6 +225,31 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             width: min(max(pointSize.width, 800), 1280),
             height: min(max(pointSize.height + 44, 400), 900)
         )
+    }
+
+    /// Sizes the window to the visible area and centers it there, so a large
+    /// capture on a small display cannot open partly offscreen.
+    static func initialEditorFrame(
+        contentSize: NSSize,
+        visibleFrame: NSRect,
+        titleBarHeight: CGFloat
+    ) -> NSRect {
+        let width = min(contentSize.width, visibleFrame.width)
+        let height = min(contentSize.height + titleBarHeight, visibleFrame.height)
+        let originX = visibleFrame.midX - width / 2
+        let originY = visibleFrame.midY - height / 2
+        return NSRect(
+            x: min(max(originX, visibleFrame.minX), visibleFrame.maxX - width),
+            y: min(max(originY, visibleFrame.minY), visibleFrame.maxY - height),
+            width: width,
+            height: height
+        )
+    }
+
+    /// The minimum window size must also fit the display; 800 × 400 would
+    /// otherwise force a window wider than a small screen.
+    static func editorMinSize(visibleFrame: NSRect) -> NSSize {
+        NSSize(width: min(800, visibleFrame.width), height: min(400, visibleFrame.height))
     }
 
     func show() {

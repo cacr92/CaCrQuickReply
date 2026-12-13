@@ -443,32 +443,42 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     /// The unchanged-frame check used to copy and compare both full buffers on
     /// every 150 ms tick. A scroll moves nearly every row, so comparing a
-    /// spread of rows is enough to tell "still" from "scrolling" at a fraction
-    /// of the cost. shortcut: a change confined to unsampled rows reads as
-    /// unchanged, only possible for tiny movements no scroll capture relies on.
+    /// spread of rows is enough to tell "still" from "scrolling"; a one-row
+    /// crop carries its own provider, so each sampled row is materialized
+    /// without copying the rest of the frame. shortcut: a change confined to
+    /// unsampled rows reads as unchanged, only possible for tiny movements no
+    /// scroll capture relies on.
     static func framesLookIdentical(_ earlier: CGImage, _ later: CGImage) -> Bool {
         guard earlier.width == later.width, earlier.height == later.height,
-            earlier.height > 0,
-            let dataA = earlier.dataProvider?.data,
-            let dataB = later.dataProvider?.data,
-            let bytesA = CFDataGetBytePtr(dataA),
-            let bytesB = CFDataGetBytePtr(dataB)
-        else { return false }
-        let rowBytes = earlier.bytesPerRow
-        guard rowBytes > 0,
-            CFDataGetLength(dataA) >= rowBytes * earlier.height,
-            CFDataGetLength(dataB) >= rowBytes * later.height
+            earlier.height > 0
         else { return false }
         let sampleCount = min(earlier.height, 16)
         for sample in 0..<sampleCount {
             let row =
                 sampleCount == 1
                 ? 0 : sample * (earlier.height - 1) / (sampleCount - 1)
-            if memcmp(bytesA + row * rowBytes, bytesB + row * rowBytes, rowBytes) != 0 {
+            guard let rowA = sampledRow(earlier, row: row),
+                let rowB = sampledRow(later, row: row),
+                CFDataGetLength(rowA) == CFDataGetLength(rowB),
+                let bytesA = CFDataGetBytePtr(rowA),
+                let bytesB = CFDataGetBytePtr(rowB)
+            else { return false }
+            if memcmp(bytesA, bytesB, CFDataGetLength(rowA)) != 0 {
                 return false
             }
         }
         return true
+    }
+
+    /// Reading a cropped image's provider materializes only that row; reading
+    /// the full image's provider would copy the whole frame.
+    private static func sampledRow(_ image: CGImage, row: Int) -> CFData? {
+        guard
+            let cropped = image.cropping(
+                to: CGRect(x: 0, y: row, width: image.width, height: 1)
+            )
+        else { return nil }
+        return cropped.dataProvider?.data
     }
 
     /// Never fall back to another display: stitching frames from the wrong

@@ -321,7 +321,7 @@ public enum ExcelImporter {
     ) -> String? {
         let code = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
         if builtinDateFormatIds.contains(format.numberFormatId) || (code.map(isDateCode) ?? false) {
-            guard let date = cell.dateValue else { return nil }
+            guard let date = safeDateValue(of: cell, raw: raw) else { return nil }
             return formatDate(date, code: code, formatId: format.numberFormatId)
         }
         if builtinPercentFormatIds.contains(format.numberFormatId)
@@ -345,6 +345,14 @@ public enum ExcelImporter {
         code.replacingOccurrences(of: "\"[^\"]*\"", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
             .lowercased()
+    }
+
+    /// CoreXLSX converts the serial with `Int(floor(...))`, which traps on
+    /// non-finite or out-of-range values from a malformed workbook.
+    private static func safeDateValue(of cell: Cell, raw: String) -> Date? {
+        guard let value = Double(raw), value.isFinite, (-1_000_000...10_000_000).contains(value)
+        else { return nil }
+        return cell.dateValue
     }
 
     private static func isDateCode(_ code: String) -> Bool {

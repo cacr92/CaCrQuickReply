@@ -209,6 +209,29 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "1234.5")
     }
 
+    @Test func nonFiniteDateSerialFallsBackToTheRawValue() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" s="1"><v>1e309</v></c></row>
+            <row r="3"><c r="A3" s="1"><v>nan</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.phrases.count == 2)
+        #expect(result.phrases[0].content == "1e309")
+        #expect(result.phrases[1].content == "nan")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

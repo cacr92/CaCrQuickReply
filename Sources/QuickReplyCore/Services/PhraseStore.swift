@@ -607,10 +607,10 @@ public final class PhraseStore: ObservableObject {
 
     private func recoverCorruptFile() {
         let fm = FileManager.default
-        // Keep the unreadable file for manual recovery, then start fresh.
-        let backup = fileURL.appendingPathExtension("corrupt")
+        // Keep every incident's unreadable file. A fixed name would force us to
+        // delete the previous backup before knowing the move can succeed.
+        let backup = Self.corruptBackupURL(for: fileURL)
         do {
-            try? fm.removeItem(at: backup)
             try fm.moveItem(at: fileURL, to: backup)
             recoveryNotice =
                 "数据文件无法读取，原文件已备份为 \(backup.lastPathComponent)，并重建了示例数据。"
@@ -625,6 +625,23 @@ public final class PhraseStore: ObservableObject {
             return
         }
         seed()
+    }
+
+    /// A unique name per incident so a failed move never destroys an earlier
+    /// backup and a successful one never overwrites it.
+    static func corruptBackupURL(for url: URL, now: Date = Date()) -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let directory = url.deletingLastPathComponent()
+        let base = "\(url.lastPathComponent).corrupt-\(formatter.string(from: now))"
+        var candidate = directory.appendingPathComponent(base)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(base)-\(suffix)")
+            suffix += 1
+        }
+        return candidate
     }
 
     private func seed() {

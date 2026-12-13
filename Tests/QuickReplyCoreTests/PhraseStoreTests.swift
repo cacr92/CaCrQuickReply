@@ -1,7 +1,8 @@
 import Combine
 import Foundation
-import QuickReplyCore
 import Testing
+
+@testable import QuickReplyCore
 
 struct PhraseStoreTests {
     @Test func crudAndPersistenceRoundtrip() throws {
@@ -304,19 +305,60 @@ struct PhraseStoreTests {
     }
 
     @Test func corruptFileIsBackedUpAndReseeded() throws {
-        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
         try Data("definitely not json {".utf8).write(to: url)
 
         let store = PhraseStore(fileURL: url)
         #expect(store.phrases.count == 3)
-        #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path))
-        #expect(store.recoveryNotice?.contains("phrases.json.corrupt") == true)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasPrefix("phrases.json.corrupt-") }
+        #expect(backups.count == 1)
+        #expect(store.recoveryNotice?.contains("phrases.json.corrupt-") == true)
+    }
+
+    @Test func corruptBackupNamesDoNotCollide() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        let now = Date(timeIntervalSince1970: 0)
+        let first = PhraseStore.corruptBackupURL(for: url, now: now)
+        try Data().write(to: first)
+        let second = PhraseStore.corruptBackupURL(for: url, now: now)
+
+        #expect(first.lastPathComponent.hasPrefix("phrases.json.corrupt-"))
+        #expect(second != first)
+    }
+
+    @Test func failedRecoveryKeepsEarlierCorruptBackup() throws {
+        let directory = try TestSupport.makeTempDirectory()
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let url = directory.appendingPathComponent("phrases.json")
+        let original = Data("definitely not json {".utf8)
+        try original.write(to: url)
+        let previousBackup = directory.appendingPathComponent("phrases.json.corrupt")
+        let previousData = Data("previous incident".utf8)
+        try previousData.write(to: previousBackup)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: directory.path)
+
+        let store = PhraseStore(fileURL: url)
+
+        // The failed move must not take the earlier incident's only backup
+        // with it, and the unreadable source must stay untouched.
+        #expect(store.isReadOnly)
+        #expect(try Data(contentsOf: previousBackup) == previousData)
+        #expect(try Data(contentsOf: url) == original)
     }
 
     @Test func unreadableFileIsNotTreatedAsCorrupt() throws {
         // A path that exists but cannot be read (here: a directory) is an I/O
         // failure; moving it aside and reseeding would destroy recoverable data.
-        let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
 
         let store = PhraseStore(fileURL: url)
@@ -324,7 +366,9 @@ struct PhraseStoreTests {
         #expect(store.phrases.isEmpty)
         #expect(store.isReadOnly)
         #expect(FileManager.default.fileExists(atPath: url.path))
-        #expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path) == false)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasPrefix("phrases.json.corrupt") }
+        #expect(backups.isEmpty)
         #expect(store.saveError?.contains("无法读取") == true)
     }
 
@@ -338,8 +382,8 @@ struct PhraseStoreTests {
         let url = directory.appendingPathComponent("phrases.json")
         let original = Data("definitely not json {".utf8)
         try original.write(to: url)
-        // A read-only directory makes both removing the old backup and moving
-        // the corrupt file fail, so the store must refuse to write anything.
+        // A read-only directory makes moving the corrupt file fail, so the
+        // store must refuse to write anything.
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o555], ofItemAtPath: directory.path)
 

@@ -362,8 +362,15 @@ struct ManagerView: View {
         }
     }
 
+    private var listSelection: Binding<UUID?> {
+        Binding(
+            get: { viewModel.selectedId },
+            set: { viewModel.userSelectionChanged(to: $0) }
+        )
+    }
+
     private var phraseList: some View {
-        List(selection: $viewModel.selectedId) {
+        List(selection: listSelection) {
             ForEach(viewModel.visiblePhrases) { phrase in
                 phraseRow(phrase)
                     .moveDisabled(!viewModel.canReorder)

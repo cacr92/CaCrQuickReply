@@ -371,16 +371,21 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage.contains("保存失败"))
     }
 
-    @Test func selectionChangeClearsSuccessMessage() throws {
+    @Test func successMessageSurvivesProgrammaticSelectionAndClearsOnUserSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "a")
         viewModel.selectionChanged(to: first.id)
         viewModel.save()
         #expect(viewModel.statusMessage == "已保存")
 
+        // Delete/undo/copy change selectedId programmatically; their feedback
+        // must not be wiped by the selection update those actions cause.
         let second = store.addNew(title: "b")
+        viewModel.selectedId = second.id
         viewModel.selectionChanged(to: second.id)
+        #expect(viewModel.statusMessage == "已保存")
 
+        viewModel.userSelectionChanged(to: first.id)
         #expect(viewModel.statusMessage.isEmpty)
     }
 

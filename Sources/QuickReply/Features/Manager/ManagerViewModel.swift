@@ -214,7 +214,15 @@ final class ManagerViewModel: ObservableObject {
     func selectionChanged(to id: UUID?) {
         commitDraft()
         editing = id.flatMap { store.phrase(id: $0) }
-        clearTransientStatus()
+    }
+
+    /// User-driven row selection is the only thing that dismisses transient
+    /// feedback; delete/undo/copy also change `selectedId`, and must keep it.
+    func userSelectionChanged(to id: UUID?) {
+        if id != selectedId {
+            clearTransientStatus()
+        }
+        selectedId = id
     }
 
     func switchFilter(_ newFilter: ManagerFilter) {

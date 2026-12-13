@@ -9,7 +9,10 @@ import Testing
 /// per the project rule for UI verification without touching the production app.
 @MainActor
 struct ViewRenderingTests {
-    private func renderOffscreen(_ view: some View, size: NSSize) {
+    /// Renders the view offscreen with a real bitmap pass and returns the
+    /// result, so callers can compare states instead of trusting their input.
+    @discardableResult
+    private func renderOffscreen(_ view: some View, size: NSSize) -> NSBitmapImageRep? {
         _ = NSApplication.shared
         let hosting = NSHostingView(rootView: AnyView(view))
         hosting.frame = NSRect(origin: .zero, size: size)
@@ -23,13 +26,29 @@ struct ViewRenderingTests {
         hosting.layoutSubtreeIfNeeded()
         guard let representation = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
             Issue.record("NSHostingView could not provide a bitmap representation")
-            return
+            return nil
         }
         hosting.cacheDisplay(in: hosting.bounds, to: representation)
-        #expect(hosting.bounds.width == size.width)
-        #expect(hosting.bounds.height == size.height)
+        #expect(representation.pixelsWide >= Int(size.width))
+        #expect(representation.pixelsHigh >= Int(size.height))
+        #expect(hasVisiblePixels(representation), "the view must draw visible pixels")
         // Drop the SwiftUI tree the same way the app does when a window closes.
         window.contentView = nil
+        return representation
+    }
+
+    /// A bitmap that exists but stayed fully transparent is still a failed
+    /// render; sample a grid because a 920×600 view is too large to scan whole.
+    private func hasVisiblePixels(_ representation: NSBitmapImageRep) -> Bool {
+        let step = max(1, min(representation.pixelsWide, representation.pixelsHigh) / 32)
+        for x in stride(from: 0, to: representation.pixelsWide, by: step) {
+            for y in stride(from: 0, to: representation.pixelsHigh, by: step) {
+                if let color = representation.colorAt(x: x, y: y), color.alphaComponent > 0.01 {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     @Test func sharedEmptyStateIconRenders() {
@@ -48,14 +67,20 @@ struct ViewRenderingTests {
 
     @Test func managerViewRendersEmptyAndSearchStates() throws {
         let viewModel = ManagerViewModel(store: try TestSupport.makeStore(), settings: TestSupport.makeSettings())
-        renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
+        let size = NSSize(width: 920, height: 600)
+        let empty = try #require(renderOffscreen(ManagerView(viewModel: viewModel), size: size))
 
         viewModel.searchText = "找不到"
-        renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
+        let noResults = try #require(renderOffscreen(ManagerView(viewModel: viewModel), size: size))
 
         viewModel.searchText = ""
         viewModel.filter = .favorites
-        renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
+        let favorites = try #require(renderOffscreen(ManagerView(viewModel: viewModel), size: size))
+
+        let pngs = try [empty, noResults, favorites].map {
+            try #require($0.representation(using: .png, properties: [:]))
+        }
+        #expect(Set(pngs).count == 3, "each list state must render its own content")
     }
 
     /// `.onMove` is handled inside SwiftUI's private list coordinator, so a

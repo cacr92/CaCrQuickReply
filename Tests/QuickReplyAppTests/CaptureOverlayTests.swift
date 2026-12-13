@@ -617,7 +617,7 @@ struct CaptureOverlayTests {
 
     // MARK: - Quick bar view
 
-    @Test func quickBarRendersOffscreenAndFitsItsButtons() {
+    @Test func quickBarRendersOffscreenAndFitsItsButtons() throws {
         _ = NSApplication.shared
         let model = CaptureQuickBarModel()
         let bar = CaptureQuickBarView(model: model)
@@ -633,10 +633,10 @@ struct CaptureOverlayTests {
         bar.frame = CGRect(origin: .zero, size: size)
         bar.layoutSubtreeIfNeeded()
 
-        if let rep = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) {
-            bar.cacheDisplay(in: bar.bounds, to: rep)
-            #expect(rep.pixelsWide > 0)
-        }
+        let rep = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+        bar.cacheDisplay(in: bar.bounds, to: rep)
+        #expect(rep.pixelsWide > 0)
+        #expect(rep.pixelsHigh > 0)
         window.contentView = nil
     }
 

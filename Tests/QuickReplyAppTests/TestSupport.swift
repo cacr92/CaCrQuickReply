@@ -170,3 +170,34 @@ enum TestSupport {
         NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
     }
 }
+
+/// Captures an injected async timeout action so tests can fire it
+/// deterministically instead of waiting for a real dispatch delay.
+final class TimeoutActionBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (@Sendable () -> Void)?
+    private var waiters: [CheckedContinuation<(@Sendable () -> Void), Never>] = []
+
+    /// Waits without spinning until the production code schedules its timeout.
+    func waitForAction() async -> @Sendable () -> Void {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let stored {
+                lock.unlock()
+                continuation.resume(returning: stored)
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    func store(_ action: @escaping @Sendable () -> Void) {
+        lock.lock()
+        stored = action
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending { waiter.resume(returning: action) }
+    }
+}

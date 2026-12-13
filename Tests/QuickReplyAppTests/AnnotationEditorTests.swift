@@ -23,43 +23,46 @@ struct AnnotationEditorTests {
         #expect(fallback == retina)
     }
 
-    @Test func editsAreLockedWhileExportSnapshotIsInFlight() async {
+    @Test func editsAreLockedWhileExportSnapshotIsInFlight() async throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 120, height: 80))
         defer { editor.close() }
         editor.copyAction = { _ in .success(()) }
-        let started = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+        let (release, releaseContinuation) = AsyncStream<Void>.makeStream()
         editor.exportAction = { _, _ in
-            started.signal()
-            release.wait()
+            startedContinuation.yield()
+            var iterator = release.makeAsyncIterator()
+            _ = await iterator.next()
             return Data([1])
         }
 
         editor.copyToPasteboard()
-        #expect(started.wait(timeout: .now() + 1) == .success)
+        var startedIterator = started.makeAsyncIterator()
+        _ = await startedIterator.next()
         #expect(editor.canvas.isLocked)
         #expect(editor.window.ignoresMouseEvents)
 
         // A delete key during the export must not change the frozen snapshot.
         editor.canvas.document.addObject(
             RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20)))
-        let delete = NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: editor.window.windowNumber,
-            context: nil,
-            characters: "\u{7f}",
-            charactersIgnoringModifiers: "\u{7f}",
-            isARepeat: false,
-            keyCode: 51
-        )
-        if let delete { editor.canvas.keyDown(with: delete) }
+        let delete = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: editor.window.windowNumber,
+                context: nil,
+                characters: "\u{7f}",
+                charactersIgnoringModifiers: "\u{7f}",
+                isARepeat: false,
+                keyCode: 51
+            ))
+        editor.canvas.keyDown(with: delete)
         #expect(editor.canvas.document.objects.count == 1)
 
-        release.signal()
+        releaseContinuation.yield()
         await editor.exportTask?.value
         #expect(!editor.canvas.isLocked)
         #expect(!editor.window.ignoresMouseEvents)

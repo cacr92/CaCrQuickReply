@@ -203,6 +203,7 @@ struct MemoryTests {
         do {
             let controller = ScrollCaptureController(
                 config: ScrollCaptureConfig(captureRect: .zero, displayID: 0))
+            controller.sleepBeforeFrame = { _ in }
             controller.captureFrameOverride = { nil }
             weakController = controller
             task = controller.start(onProgress: { _ in }, onComplete: { _, _, _ in })

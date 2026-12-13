@@ -171,6 +171,15 @@ public final class ScrollCaptureController: @unchecked Sendable {
     var captureFrameOverride: (@Sendable () async -> CGImage?)?
     /// Test seam; production measures the offset with Vision.
     var verticalOffsetOverride: (@Sendable (CGImage, CGImage, FixedRegions) -> Int?)?
+    /// Test seam; the loop's frame pacing can be skipped instead of slept.
+    var sleepBeforeFrame: @Sendable (Duration) async -> Void = { duration in
+        try? await Task.sleep(for: duration)
+    }
+    /// Test seam; fires the per-frame timeout without a real dispatch delay.
+    var frameCaptureScheduleTimeout: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = {
+        delay, action in
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
+    }
 
     public init(config: ScrollCaptureConfig) {
         self.config = config
@@ -264,7 +273,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 break
             }
 
-            try? await Task.sleep(for: .milliseconds(150))
+            await sleepBeforeFrame(.milliseconds(150))
             guard !isCancelled else { break }
 
             guard let shotB = await captureFrame() else {
@@ -498,7 +507,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private func captureFrame() async -> CGImage? {
         let provider = captureFrameOverride ?? { await self.captureFrameOnce() }
         do {
-            return try await ScreenshotCoordinator.captureWithTimeout(frameCaptureTimeout) {
+            return try await ScreenshotCoordinator.captureWithTimeout(
+                frameCaptureTimeout, scheduleTimeout: frameCaptureScheduleTimeout
+            ) {
                 guard let image = await provider() else { throw ScreenshotError.timedOut }
                 return image
             }

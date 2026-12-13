@@ -85,7 +85,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
     /// Renders and PNG-encodes a snapshot; runs off the main thread so a large
     /// image (pixelate, 5K canvas) cannot freeze the editor.
-    var exportAction: @Sendable (CGImage, [any AnnotationObject]) -> Data? = { image, objects in
+    var exportAction: @Sendable (CGImage, [any AnnotationObject]) async -> Data? = { image, objects in
         guard
             let rendered = AnnotationRenderer.render(
                 sourceImage: image, objects: objects, expandsCanvas: true)
@@ -329,7 +329,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let objects = canvas.document.objects.map { $0.copy() }
         let action = exportAction
         exportTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let data = action(source, objects)
+            let data = await action(source, objects)
             await MainActor.run { [weak self] in
                 self?.isExporting = false
                 self?.canvas.isLocked = false

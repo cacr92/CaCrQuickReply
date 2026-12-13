@@ -95,25 +95,34 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
                 displayID: 1
             ))
-        controller.frameCaptureTimeout = 0.05
+        let timeout = TimeoutActionBox()
+        controller.frameCaptureScheduleTimeout = { _, action in timeout.store(action) }
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = {
             for await frame in frames { return frame }
             return nil
         }
+        let (completions, completionContinuation) =
+            AsyncStream<(CGImage?, ScrollCaptureFailure?, Bool)>.makeStream()
 
-        let result = await withCheckedContinuation { done in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    done.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        controller.start(
+            onProgress: { _ in },
+            onComplete: { image, failure, reachedLimit in
+                completionContinuation.yield((image, failure, reachedLimit))
+                completionContinuation.finish()
+            }
+        )
+        // Fire the scheduled timeout instead of waiting for the real delay.
+        let fireTimeout = await timeout.waitForAction()
+        fireTimeout()
         continuation.finish()
-        #expect(result.0 == nil)
-        #expect(result.1 == .timedOut)
-        #expect(result.2 == false)
+
+        var completionIterator = completions.makeAsyncIterator()
+        let result = await completionIterator.next()
+        #expect(result?.0 == nil)
+        #expect(result?.1 == .timedOut)
+        #expect(result?.2 == false)
     }
 
     @Test func captureFailuresKeepTheirCauseForTheUser() {
@@ -140,6 +149,7 @@ struct ScrollStitcherTests {
                 displayID: 1,
                 maxHeight: 100
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = {
             TestSupport.makeRowIndexedImage(height: 100, firstRow: 0)
         }
@@ -170,6 +180,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await calls.tick() == 1 ? frame : nil }
 
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
@@ -259,6 +270,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { [weak controller] in
             if await calls.tick() == frames.count { controller?.stop() }
             return await frameQueue.next()
@@ -293,6 +305,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await frameQueue.next() }
         let positionsByFrame = Dictionary(
             uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
@@ -337,6 +350,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await frameQueue.next() }
         let positionsByFrame = Dictionary(
             uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
@@ -382,6 +396,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { [weak controller] in
             if await calls.tick() == frames.count { controller?.stop() }
             return await frameQueue.next()
@@ -418,6 +433,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await frameQueue.next() }
         let positionsByFrame = Dictionary(
             uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
@@ -450,6 +466,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
+        controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { [weak controller] in
             if await calls.tick() == frames.count { controller?.stop() }
             return await frameQueue.next()

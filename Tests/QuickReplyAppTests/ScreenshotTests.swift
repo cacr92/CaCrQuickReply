@@ -1162,35 +1162,6 @@ private final class LockedFlag: @unchecked Sendable {
     }
 }
 
-private final class TimeoutActionBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: (@Sendable () -> Void)?
-    private var waiters: [CheckedContinuation<(@Sendable () -> Void), Never>] = []
-
-    /// Waits without spinning until the coordinator schedules its timeout.
-    func waitForAction() async -> @Sendable () -> Void {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if let stored {
-                lock.unlock()
-                continuation.resume(returning: stored)
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
-            }
-        }
-    }
-
-    func store(_ action: @escaping @Sendable () -> Void) {
-        lock.lock()
-        stored = action
-        let pending = waiters
-        waiters.removeAll()
-        lock.unlock()
-        for waiter in pending { waiter.resume(returning: action) }
-    }
-}
-
 /// Records the threads used by the editor's export halves.
 private final class ExportThreadProbe: @unchecked Sendable {
     var exportedOnMain = true

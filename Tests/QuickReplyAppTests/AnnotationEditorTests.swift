@@ -68,6 +68,58 @@ struct AnnotationEditorTests {
         #expect(!editor.window.ignoresMouseEvents)
     }
 
+    /// Closing the editor while the snapshot is still encoding would release
+    /// the completion before it can copy or save; the window must stay open.
+    @Test func closingDuringExportKeepsTheEditorForTheCompletion() async {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 120, height: 80))
+        var copied = false
+        editor.copyAction = { _ in
+            copied = true
+            return .success(())
+        }
+        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
+        let (release, releaseContinuation) = AsyncStream<Void>.makeStream()
+        editor.exportAction = { _, _ in
+            startedContinuation.yield()
+            var iterator = release.makeAsyncIterator()
+            _ = await iterator.next()
+            return Data([1])
+        }
+
+        editor.copyToPasteboard()
+        var startedIterator = started.makeAsyncIterator()
+        _ = await startedIterator.next()
+
+        editor.close()
+        #expect(
+            editor.window.contentView != nil,
+            "closing mid-export would drop the clipboard write")
+
+        releaseContinuation.yield()
+        await editor.exportTask?.value
+        #expect(copied, "the copy completion must still run")
+        #expect(editor.window.contentView == nil, "the editor closes after the copy lands")
+    }
+
+    /// The save panel already returned a URL, so closing now would abandon the
+    /// file write that is still running in the background.
+    @Test func closingWhileThePNGIsBeingWrittenIsRefused() async throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quickreply-editor-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let task = editor.writePNG(Data([1, 2, 3]), to: url)
+        editor.close()
+        #expect(editor.window.contentView != nil, "the write completion owns the close")
+
+        await task.value
+        #expect(try Data(contentsOf: url) == Data([1, 2, 3]))
+        #expect(editor.window.contentView == nil, "the editor closes once the PNG is written")
+    }
+
     /// The close callback drops the coordinator's editor reference, which may
     /// release the editor; focus must be handed back through locals so nothing
     /// touches the editor after the callback.

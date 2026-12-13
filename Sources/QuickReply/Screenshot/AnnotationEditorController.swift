@@ -97,6 +97,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
     private(set) var exportTask: Task<Void, Never>?
     private var isExporting = false
+    private var isWriting = false
     var onCopyFailure: (() -> Void)?
     /// Test seams for the focus hand-back path.
     var frontmostApplication: () -> NSRunningApplication? = {
@@ -230,6 +231,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func close() {
+        // `NSWindow.close()` skips `windowShouldClose`, so repeat the guard
+        // here; otherwise programmatic closes still drop the pending work.
+        guard !isExporting, !isWriting else { return }
         window.close()
     }
 
@@ -295,33 +299,44 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                 }
                 panel.beginSheetModal(for: self.window) { [weak self] response in
                     guard let self, response == .OK, let url = panel.url else { return }
-                    // A 6K PNG write can take long enough to hitch the editor;
-                    // keep the canvas frozen until it finishes.
-                    self.canvas.isLocked = true
-                    Task.detached(priority: .userInitiated) { [weak self] in
-                        do {
-                            try data.write(to: url, options: .atomic)
-                            await MainActor.run {
-                                self?.canvas.isLocked = false
-                                self?.close()
-                            }
-                        } catch {
-                            await MainActor.run {
-                                self?.canvas.isLocked = false
-                                self?.presentSaveError(error)
-                            }
-                        }
-                    }
+                    self.writePNG(data, to: url)
                 }
             })
         else { return }
+    }
+
+    /// Writes the encoded PNG off the main thread; the editor refuses to close
+    /// until the write finishes so the result cannot be lost with the window.
+    @discardableResult
+    func writePNG(_ data: Data, to url: URL) -> Task<Void, Never> {
+        // A 6K PNG write can take long enough to hitch the editor; keep the
+        // canvas frozen until it finishes.
+        canvas.isLocked = true
+        isWriting = true
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                try data.write(to: url, options: .atomic)
+                await MainActor.run {
+                    self?.isWriting = false
+                    self?.canvas.isLocked = false
+                    self?.close()
+                }
+            } catch {
+                await MainActor.run {
+                    self?.isWriting = false
+                    self?.canvas.isLocked = false
+                    self?.presentSaveError(error)
+                }
+            }
+        }
+        return task
     }
 
     /// Freezes the document, renders and PNG-encodes off the main thread, then
     /// calls back on the main thread. Returns false when an export is in flight.
     @discardableResult
     private func startExport(_ completion: @escaping (Data?) -> Void) -> Bool {
-        guard !isExporting else { return false }
+        guard !isExporting, !isWriting else { return false }
         canvas.commitTextEditing()
         isExporting = true
         // The snapshot is frozen now; block edits (and toolbar clicks) so the
@@ -341,6 +356,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             }
         }
         return true
+    }
+
+    /// A close during export or PNG writing would drop the pending completion
+    /// or file write, so the window stays open until the work finishes.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        !isExporting && !isWriting
     }
 
     func windowWillClose(_ notification: Notification) {

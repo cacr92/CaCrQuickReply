@@ -120,6 +120,40 @@ struct AnnotationEditorTests {
         #expect(editor.window.contentView == nil, "the editor closes once the PNG is written")
     }
 
+    /// The export snapshot is already taken; undo/export shortcuts must not
+    /// change the document or start a second export while the canvas is locked.
+    @Test func lockedCanvasIgnoresEditAndExportShortcuts() {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 64, height: 48),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
+        window.contentView = canvas
+        canvas.frame = NSRect(x: 0, y: 0, width: 64, height: 48)
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 1, y: 1, width: 5, height: 5)))
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 10, y: 1, width: 5, height: 5)))
+        var copied = 0
+        var saved = 0
+        canvas.onCopy = { copied += 1 }
+        canvas.onSave = { saved += 1 }
+
+        canvas.isLocked = true
+        #expect(canvas.performKeyEquivalent(with: keyEvent(6, characters: "z", modifiers: [.command])))
+        #expect(canvas.document.objects.count == 2, "locked undo must not mutate the document")
+        #expect(canvas.performKeyEquivalent(with: keyEvent(8, characters: "c", modifiers: [.command])))
+        #expect(copied == 0)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(1, characters: "s", modifiers: [.command])))
+        #expect(saved == 0)
+
+        canvas.isLocked = false
+        #expect(canvas.performKeyEquivalent(with: keyEvent(8, characters: "c", modifiers: [.command])))
+        #expect(copied == 1)
+        window.contentView = nil
+    }
+
     /// The close callback drops the coordinator's editor reference, which may
     /// release the editor; focus must be handed back through locals so nothing
     /// touches the editor after the callback.

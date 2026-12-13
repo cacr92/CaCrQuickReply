@@ -420,6 +420,11 @@ final class AnnotationCanvasView: NSView {
         else {
             return super.performKeyEquivalent(with: event)
         }
+        // The export snapshot froze the document; swallow the shortcuts this
+        // canvas owns so it cannot mutate or start a second export while locked.
+        if isLocked {
+            return ["z", "c", "s", "]", "}", "[", "{"].contains(key)
+        }
         switch key {
         case "z":
             if event.modifierFlags.contains(.shift) {

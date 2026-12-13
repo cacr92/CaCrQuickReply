@@ -115,6 +115,86 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "您好")
     }
 
+    @Test func formatsDatePercentAndCurrencyCells() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" s="1"><v>45292</v></c></row>
+            <row r="3"><c r="A3" s="2"><v>0.5</v></c></row>
+            <row r="4"><c r="A4" s="3"><v>1234.5</v></c></row>
+            <row r="5"><c r="A5" s="4"><v>45292</v></c></row>
+            <row r="6"><c r="A6"><v>1234.5</v></c></row>
+            <row r="7"><c r="A7" s="5"><v>45292.5</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="4">
+            <numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>
+            <numFmt numFmtId="165" formatCode="0.00%"/>
+            <numFmt numFmtId="166" formatCode="&quot;¥&quot;#,##0.00"/>
+            <numFmt numFmtId="167" formatCode="yyyy-mm-dd hh:mm"/>
+            </numFmts>
+            <cellXfs count="6">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="165" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="166" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="14" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="167" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.phrases.count == 6)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let date = try #require(calendar.date(from: DateComponents(year: 2024, month: 1, day: 1)))
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = .current
+        dateFormatter.timeZone = .current
+        dateFormatter.dateStyle = .short
+        dateFormatter.timeStyle = .none
+        #expect(result.phrases[0].content == dateFormatter.string(from: date))
+        #expect(result.phrases[3].content == dateFormatter.string(from: date))
+
+        let percentFormatter = NumberFormatter()
+        percentFormatter.locale = .current
+        percentFormatter.numberStyle = .percent
+        percentFormatter.minimumFractionDigits = 2
+        percentFormatter.maximumFractionDigits = 2
+        #expect(result.phrases[1].content == percentFormatter.string(from: 0.5))
+
+        let currencyFormatter = NumberFormatter()
+        currencyFormatter.locale = .current
+        currencyFormatter.numberStyle = .currency
+        currencyFormatter.currencySymbol = "¥"
+        currencyFormatter.minimumFractionDigits = 2
+        currencyFormatter.maximumFractionDigits = 2
+        #expect(result.phrases[2].content == currencyFormatter.string(from: 1234.5))
+
+        #expect(result.phrases[4].content == "1234.5")
+
+        var dateTimeCalendar = Calendar(identifier: .gregorian)
+        dateTimeCalendar.timeZone = .current
+        let dateTime = try #require(
+            dateTimeCalendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: 12)))
+        let dateTimeFormatter = DateFormatter()
+        dateTimeFormatter.locale = .current
+        dateTimeFormatter.timeZone = .current
+        dateTimeFormatter.dateStyle = .short
+        dateTimeFormatter.timeStyle = .short
+        #expect(result.phrases[5].content == dateTimeFormatter.string(from: dateTime))
+    }
+
+    @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
+        let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 5)
+        #expect(result.phrases[0].content == "您好，请问有什么可以帮您？")
+    }
+
     @Test func rejectsNonXLSXData() {
         #expect(throws: ExcelImportError.self) {
             try ExcelImporter.parse(data: Data("not a zip".utf8))
@@ -247,6 +327,12 @@ struct ExcelImporterTests {
             "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
             + "<sheetData>\(body)</sheetData></worksheet>"
         return try replacingEntry("xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: sheet)
+    }
+
+    private func workbook(sheetXML: String, stylesXML: String) throws -> Data {
+        let withSheet = try replacingEntry(
+            "xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: sheetXML)
+        return try replacingEntry("xl/styles.xml", in: withSheet, with: stylesXML)
     }
 
     private func columnName(_ index: Int) -> String {

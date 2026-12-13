@@ -80,6 +80,15 @@ public enum ExcelImporter {
             throw ExcelImportError.unreadable
         }
 
+        // Styles are optional and CoreXLSX rejects some valid empty style
+        // containers; without them formatted cells fall back to their raw values.
+        let styles: Styles?
+        do {
+            styles = try file.parseStyles()
+        } catch {
+            styles = nil
+        }
+
         for path in paths {
             let worksheet: Worksheet
             do {
@@ -87,7 +96,7 @@ public enum ExcelImporter {
             } catch {
                 throw ExcelImportError.unreadable
             }
-            if let result = parse(worksheet: worksheet, sharedStrings: sharedStrings) {
+            if let result = parse(worksheet: worksheet, sharedStrings: sharedStrings, styles: styles) {
                 return result
             }
         }
@@ -137,7 +146,11 @@ public enum ExcelImporter {
         return true
     }
 
-    private static func parse(worksheet: Worksheet, sharedStrings: SharedStrings?) -> ExcelImportResult? {
+    private static func parse(
+        worksheet: Worksheet,
+        sharedStrings: SharedStrings?,
+        styles: Styles?
+    ) -> ExcelImportResult? {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
 
@@ -148,7 +161,8 @@ public enum ExcelImporter {
         var headerMapping: [Column: String]?
         var bestLabelCount = 0
         for (index, row) in rows.prefix(5).enumerated() {
-            guard let candidate = headerCandidate(in: row, sharedStrings: sharedStrings) else { continue }
+            guard let candidate = headerCandidate(in: row, sharedStrings: sharedStrings, styles: styles)
+            else { continue }
             if candidate.labelCount > bestLabelCount {
                 bestLabelCount = candidate.labelCount
                 headerIndex = index
@@ -169,7 +183,7 @@ public enum ExcelImporter {
         var phrases: [Phrase] = []
         var skippedRows = 0
         for (row, header) in dataRows {
-            let cells = cellsByColumn(row, sharedStrings: sharedStrings)
+            let cells = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
             let group: String
             let title: String
             let rawContent: String
@@ -211,9 +225,10 @@ public enum ExcelImporter {
     /// cells; otherwise it is more likely phrase data than a header.
     private static func headerCandidate(
         in row: Row,
-        sharedStrings: SharedStrings?
+        sharedStrings: SharedStrings?,
+        styles: Styles?
     ) -> HeaderCandidate? {
-        let cells = cellsByColumn(row, sharedStrings: sharedStrings)
+        let cells = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
         var map: [Column: String] = [:]
         var labelCount = 0
         for column in cells.keys.sorted(by: columnBefore) {
@@ -245,15 +260,19 @@ public enum ExcelImporter {
         lhs.count == rhs.count ? lhs < rhs : lhs.count < rhs.count
     }
 
-    private static func cellsByColumn(_ row: Row, sharedStrings: SharedStrings?) -> [String: String] {
+    private static func cellsByColumn(
+        _ row: Row,
+        sharedStrings: SharedStrings?,
+        styles: Styles?
+    ) -> [String: String] {
         var result: [String: String] = [:]
         for cell in row.cells {
-            result[cell.reference.column.value] = text(of: cell, sharedStrings: sharedStrings)
+            result[cell.reference.column.value] = text(of: cell, sharedStrings: sharedStrings, styles: styles)
         }
         return result
     }
 
-    private static func text(of cell: Cell, sharedStrings: SharedStrings?) -> String {
+    private static func text(of cell: Cell, sharedStrings: SharedStrings?, styles: Styles?) -> String {
         if cell.type == .sharedString {
             guard let rawIndex = cell.value,
                 let index = Int(rawIndex),
@@ -265,6 +284,125 @@ public enum ExcelImporter {
             return item.richText.compactMap(\.text).joined()
         }
         if let inline = cell.inlineString?.text { return inline }
-        return cell.value ?? ""
+        guard let raw = cell.value else { return "" }
+        guard let styles, let format = cell.format(in: styles) else { return raw }
+        return formattedText(of: cell, raw: raw, format: format, styles: styles) ?? raw
+    }
+
+    // Built-in number format ids from the OOXML spec.
+    private static let builtinDateFormatIds: Set<Int> = [
+        14, 15, 16, 17, 18, 19, 20, 21, 22,
+        27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+        45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+    ]
+    private static let builtinTimeFormatIds: Set<Int> = [18, 19, 20, 21, 22, 45, 46, 47]
+    private static let builtinTimeOnlyFormatIds: Set<Int> = [18, 19, 20, 21, 45, 46, 47]
+    private static let builtinPercentFormatIds: Set<Int> = [9, 10]
+    private static let builtinCurrencyFormatIds: Set<Int> = [5, 6, 7, 8, 42, 43, 44]
+    private static let currencySymbols = ["$", "¥", "€", "£", "￥"]
+
+    /// Excel stores dates, percentages and currency as raw numbers whose visible
+    /// form lives in the cell style; reproduce that form instead of importing
+    /// `45292` or `0.5`.
+    private static func formattedText(
+        of cell: Cell,
+        raw: String,
+        format: Format,
+        styles: Styles
+    ) -> String? {
+        let code = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
+        if builtinDateFormatIds.contains(format.numberFormatId) || (code.map(isDateCode) ?? false) {
+            guard let date = cell.dateValue else { return nil }
+            return formatDate(date, code: code, formatId: format.numberFormatId)
+        }
+        if builtinPercentFormatIds.contains(format.numberFormatId)
+            || (code.map { strippedLiterals($0).contains("%") } ?? false)
+        {
+            guard let value = Double(raw) else { return nil }
+            return formatPercent(value, code: code, formatId: format.numberFormatId)
+        }
+        if builtinCurrencyFormatIds.contains(format.numberFormatId)
+            || (code.flatMap(currencySymbol) != nil)
+        {
+            guard let value = Double(raw) else { return nil }
+            return formatCurrency(value, code: code, formatId: format.numberFormatId)
+        }
+        return nil
+    }
+
+    /// Drops quoted literals and bracket sections such as `[Red]` or `[$-409]`
+    /// so their letters are not mistaken for date tokens.
+    private static func strippedLiterals(_ code: String) -> String {
+        code.replacingOccurrences(of: "\"[^\"]*\"", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
+            .lowercased()
+    }
+
+    private static func isDateCode(_ code: String) -> Bool {
+        strippedLiterals(code).rangeOfCharacter(from: CharacterSet(charactersIn: "ymdhs")) != nil
+    }
+
+    private static func formatDate(_ date: Date, code: String?, formatId: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .current
+        let hasDate: Bool
+        let hasTime: Bool
+        if let code {
+            let tokens = strippedLiterals(code)
+            hasDate = tokens.rangeOfCharacter(from: CharacterSet(charactersIn: "yd")) != nil
+            hasTime = tokens.rangeOfCharacter(from: CharacterSet(charactersIn: "hs")) != nil
+        } else {
+            hasDate = !builtinTimeOnlyFormatIds.contains(formatId)
+            hasTime = builtinTimeFormatIds.contains(formatId)
+        }
+        formatter.dateStyle = hasDate ? .short : .none
+        formatter.timeStyle = hasTime ? .short : .none
+        return formatter.string(from: date)
+    }
+
+    private static func formatPercent(_ value: Double, code: String?, formatId: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .percent
+        let digits = fractionDigits(in: code) ?? (formatId == 10 ? (2, 2) : (0, 0))
+        formatter.minimumFractionDigits = digits.min
+        formatter.maximumFractionDigits = digits.max
+        return formatter.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    private static func formatCurrency(_ value: Double, code: String?, formatId: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .currency
+        if let code, let symbol = currencySymbol(in: code) {
+            formatter.currencySymbol = symbol
+        }
+        let digits = fractionDigits(in: code) ?? ([5, 6].contains(formatId) ? (0, 0) : (2, 2))
+        formatter.minimumFractionDigits = digits.min
+        formatter.maximumFractionDigits = digits.max
+        return formatter.string(from: NSNumber(value: value)) ?? String(value)
+    }
+
+    /// Reads the visible symbol from `[$$-409]`, `"¥"#,##0.00` or `€#,##0`.
+    private static func currencySymbol(in code: String) -> String? {
+        let bracket = try? NSRegularExpression(pattern: "\\[\\$([^\\]-]+)-[^\\]]*\\]")
+        if let bracket,
+            let match = bracket.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)),
+            let range = Range(match.range(at: 1), in: code)
+        {
+            return String(code[range])
+        }
+        let withoutBrackets = code.replacingOccurrences(
+            of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
+        return currencySymbols.first { withoutBrackets.contains($0) }
+    }
+
+    /// `0.00` keeps two decimals; `0.##` shows at most two and no trailing zero.
+    private static func fractionDigits(in code: String?) -> (min: Int, max: Int)? {
+        guard let code else { return nil }
+        guard let dot = code.lastIndex(of: ".") else { return (0, 0) }
+        let decimals = code[code.index(after: dot)...].prefix { $0 == "0" || $0 == "#" }
+        return (decimals.prefix { $0 == "0" }.count, decimals.count)
     }
 }

@@ -35,6 +35,9 @@ final class AnnotationCanvasView: NSView {
         didSet {
             commitTextEditing()
             draft = nil
+            // Selection handles are only drawn for the select tool; switching
+            // tools must clear them immediately instead of on the next edit.
+            needsDisplay = true
             window?.invalidateCursorRects(for: self)
         }
     }

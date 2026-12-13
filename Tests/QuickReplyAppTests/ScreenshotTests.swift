@@ -359,6 +359,22 @@ struct ScreenshotTests {
 
     // MARK: - Canvas
 
+    @Test func switchingToolsInvalidatesTheCanvas() {
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
+        // AppKit only tracks dirty state once the view belongs to a window.
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = canvas
+        canvas.needsDisplay = false
+        canvas.tool = .rectangle
+        #expect(canvas.needsDisplay)
+        canvas.needsDisplay = false
+        canvas.tool = .select
+        #expect(canvas.needsDisplay)
+        window.contentView = nil
+    }
+
     @Test func canvasMapsEveryToolToItsObject() {
         let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
         let start = CGPoint(x: 10, y: 20)

@@ -196,6 +196,34 @@ struct PasteboardBackupTests {
         #expect(outcome == .writeFailedAndLostBackup)
         #expect(pasteboard.string(forType: .string) == nil)
     }
+
+    /// Another app may copy between the snapshot and our clear; the newer
+    /// clipboard content must win over the stale fill.
+    @Test func transactionAbortsWhenTheClipboardChangedAfterTheSnapshot() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+
+        pasteboard.clearContents()
+        pasteboard.setString("外部新内容", forType: .string)
+
+        let item = NSPasteboardItem()
+        item.setString("要填入的内容", forType: .string)
+        var wrote = false
+        let outcome = PasteboardTransaction.replace(
+            pasteboard,
+            with: [item],
+            backup: backup,
+            write: { _, _ in
+                wrote = true
+                return true
+            })
+
+        #expect(outcome == .clipboardChanged)
+        #expect(!wrote, "a stale snapshot must not clear or overwrite the clipboard")
+        #expect(pasteboard.string(forType: .string) == "外部新内容")
+    }
 }
 
 /// Supplies plain text but not the RTF type it also advertises.

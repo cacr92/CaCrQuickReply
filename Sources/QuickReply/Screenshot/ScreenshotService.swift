@@ -151,6 +151,9 @@ enum ScreenshotService {
         _ data: Data,
         pasteboard: NSPasteboard = .general,
         limit: Int = PasteboardBackup.maxBytes,
+        capture: (NSPasteboard, Int) -> PasteboardBackup? = {
+            PasteboardBackup.capture(from: $0, limit: $1)
+        },
         restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
@@ -158,7 +161,7 @@ enum ScreenshotService {
         guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
         // Without a complete snapshot, clearing first could lose the original
         // clipboard if the write fails, so refuse instead.
-        guard let backup = PasteboardBackup.capture(from: pasteboard, limit: limit) else {
+        guard let backup = capture(pasteboard, limit) else {
             throw ScreenshotError.clipboardUnavailable
         }
         switch PasteboardTransaction.replace(
@@ -166,6 +169,8 @@ enum ScreenshotService {
         {
         case .written:
             return
+        case .clipboardChanged:
+            throw ScreenshotError.clipboardChanged
         case .writeFailedRolledBack:
             throw ScreenshotError.clipboardWriteFailed
         case .writeFailedAndLostBackup:
@@ -204,6 +209,7 @@ enum ScreenshotPermission {
 
 enum ScreenshotError: LocalizedError, Equatable {
     case encodingFailed
+    case clipboardChanged
     case clipboardWriteFailed
     case clipboardUnavailable
     case clipboardRestoreFailed
@@ -212,6 +218,7 @@ enum ScreenshotError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .encodingFailed: return "无法编码截图。"
+        case .clipboardChanged: return "剪贴板刚刚被其他应用修改，本次未复制截图，请重试。"
         case .clipboardWriteFailed: return "截图未能写入剪贴板（原剪贴板内容已恢复），请重试。"
         case .clipboardRestoreFailed:
             return "截图未能写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"

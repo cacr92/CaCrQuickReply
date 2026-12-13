@@ -286,6 +286,29 @@ struct ScreenshotTests {
         #expect(pasteboard.data(forType: .png) == payload)
     }
 
+    /// A clipboard that changed after the snapshot belongs to the user (or
+    /// another app); the screenshot copy must not clobber it.
+    @Test func copyAbortsWhenTheClipboardChangedAfterTheSnapshot() {
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setString("原始", forType: .string)
+
+        #expect(throws: ScreenshotError.clipboardChanged) {
+            try ScreenshotService.copyPNGDataToPasteboard(
+                Data([1, 2, 3]),
+                pasteboard: pasteboard,
+                capture: { board, _ in
+                    let backup = PasteboardBackup.capture(from: board)
+                    board.clearContents()
+                    board.setString("外部新内容", forType: .string)
+                    return backup
+                }
+            )
+        }
+        #expect(pasteboard.string(forType: .string) == "外部新内容")
+    }
+
     @Test func saveWritesPNGFile() throws {
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("shot.png")
         let image = TestSupport.makeImage()
@@ -300,6 +323,7 @@ struct ScreenshotTests {
         #expect(ScreenCaptureError.permissionDenied.errorDescription == "未获得“屏幕录制”权限。")
         #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
         #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
+        #expect(ScreenshotError.clipboardChanged.errorDescription?.contains("剪贴板") == true)
         #expect(ScreenshotError.clipboardWriteFailed.errorDescription?.contains("剪贴板") == true)
     }
 

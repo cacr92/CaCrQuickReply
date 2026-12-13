@@ -12,6 +12,10 @@ public struct PasteboardBackup {
     }
 
     public var items: [Item]
+    /// Pasteboard version this snapshot was taken from; `replace` refuses to
+    /// clear a board another app has since overwritten. Nil for hand-built
+    /// snapshots that were never captured from a live board.
+    public var changeCount: Int?
 
     public var isEmpty: Bool { items.isEmpty }
 
@@ -30,8 +34,9 @@ public struct PasteboardBackup {
     /// Retina screen alone is ~33 MB. 16 MB rejected the app's everyday case.
     public static let maxBytes = 256_000_000
 
-    public init(items: [Item] = []) {
+    public init(items: [Item] = [], changeCount: Int? = nil) {
         self.items = items
+        self.changeCount = changeCount
     }
 
     /// Returns nil when the clipboard exceeds `limit`; a partial snapshot is
@@ -40,6 +45,9 @@ public struct PasteboardBackup {
         from pasteboard: NSPasteboard,
         limit: Int = PasteboardBackup.maxBytes
     ) -> PasteboardBackup? {
+        // Read the version before the items so a concurrent write during the
+        // copy shows up as a mismatch instead of a half-old snapshot.
+        let changeCount = pasteboard.changeCount
         var items: [Item] = []
         var total = 0
         for item in pasteboard.pasteboardItems ?? [] {
@@ -54,7 +62,7 @@ public struct PasteboardBackup {
             }
             items.append(Item(values: values))
         }
-        return PasteboardBackup(items: items)
+        return PasteboardBackup(items: items, changeCount: changeCount)
     }
 
     /// Returns false when the snapshot could not be rebuilt or written.

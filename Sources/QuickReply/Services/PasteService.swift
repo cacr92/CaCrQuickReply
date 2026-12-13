@@ -98,10 +98,15 @@ final class PasteService {
         // Without a complete snapshot, replacing the clipboard could lose the
         // original for good, so refuse instead of clearing it first.
         let rollback: PasteboardBackup?
+        let expectedChangeCount: Int?
         if let pending = pendingRestore, pasteboard.changeCount == pending.changeCount {
             rollback = pending.backup
+            // The reused snapshot predates our first write; the board version
+            // that makes it valid is the one the pending restore recorded.
+            expectedChangeCount = pending.changeCount
         } else {
             rollback = captureBackup(pasteboard)
+            expectedChangeCount = rollback?.changeCount
         }
         guard let rollback else {
             onClipboardUnavailable?()
@@ -130,7 +135,8 @@ final class PasteService {
         }
         let writtenChangeCount: Int
         switch PasteboardTransaction.replace(
-            pasteboard, with: [item], backup: rollback, write: write, restore: restoreBackup)
+            pasteboard, with: [item], backup: rollback, expectedChangeCount: expectedChangeCount,
+            write: write, restore: restoreBackup)
         {
         case .writeFailedRolledBack:
             // Put the user's clipboard back rather than leaving it cleared.
@@ -140,6 +146,11 @@ final class PasteService {
         case .writeFailedAndLostBackup:
             // Both writes failed: report the lost clipboard, not the fill.
             onPasteRollbackFailed?()
+            return false
+        case .clipboardChanged:
+            // Another app wrote the clipboard after our snapshot; overwriting
+            // it would lose that newer content, so abort the fill.
+            onPasteFailed?()
             return false
         case .written(let changeCount):
             writtenChangeCount = changeCount

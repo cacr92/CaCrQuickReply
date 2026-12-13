@@ -88,6 +88,31 @@ struct PasteServiceTests {
         #expect(spy.keys.isEmpty)
     }
 
+    /// A fill whose snapshot went stale while another app wrote the clipboard
+    /// must abort instead of replacing the newer content.
+    @Test func externalClipboardChangeAbortsTheFill() {
+        let (service, pasteboard, spy, _) = makeHarness(
+            captureBackup: { board in
+                let backup = PasteboardBackup.capture(from: board)
+                board.clearContents()
+                board.setString("外部新内容", forType: .string)
+                return backup
+            }
+        )
+        var pasteFailed = false
+        service.onPasteFailed = { pasteFailed = true }
+        pasteboard.clearContents()
+        pasteboard.setString("原始剪贴板", forType: .string)
+
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+
+        #expect(!didPaste)
+        #expect(pasteFailed)
+        #expect(pasteboard.string(forType: .string) == "外部新内容")
+        #expect(spy.keys.isEmpty)
+    }
+
     @Test func oversizedClipboardIsNotClearedWhenWriteFails() {
         let (service, pasteboard, spy, _) = makeHarness(
             write: { _, _ in false },

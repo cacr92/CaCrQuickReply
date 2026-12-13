@@ -47,14 +47,14 @@ jobs:
           else
             latest_version="${latest#v}"
             if [ "$version" = "$latest_version" ]; then
-              echo "版本未变化（$version），跳过构建。"
+              echo "版本未变化（${version}），跳过构建。"
             else
               highest=$(printf '%s\n%s\n' "$version" "$latest_version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
               if [ "$highest" = "$version" ]; then
                 echo "版本提升：$latest → v$version"
                 changed=true
               else
-                echo "版本 $version 不高于最新 release $latest，跳过构建。"
+                echo "版本 $version 不高于最新 release ${latest}，跳过构建。"
               fi
             fi
           fi
@@ -139,9 +139,20 @@ jobs:
           FEED="dist/feed"
           mkdir -p "$FEED"
           cp "dist/CaCrQuickReply-$VERSION.zip" "$FEED/"
-          # Keep history: reuse the previous appcast so older entries stay in the feed.
+          # Keep history: reuse the previous appcast so older entries stay in
+          # the feed. Only a genuinely first release may proceed without one;
+          # any other failure must abort rather than publish a feed that has
+          # silently dropped every older entry.
           if ! gh release download --pattern appcast.xml --dir "$FEED"; then
-            echo "::warning::未能复用上一版 appcast.xml（首次发布或下载失败），本次更新源只包含新版本。"
+            if ! latest=$(gh release list --limit 1 --json tagName -q '.[0].tagName'); then
+              echo "::error::无法读取 release 列表，已中止（无法判断是否为首次发布）。"
+              exit 1
+            fi
+            if [ -n "$latest" ]; then
+              echo "::error::未能复用上一版 appcast.xml（最新 release 为 ${latest}），中止以避免丢失更新历史。"
+              exit 1
+            fi
+            echo "首次发布：没有可复用的 appcast.xml。"
           fi
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$TOOLS/bin/generate_appcast" \
             --ed-key-file - \

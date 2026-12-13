@@ -14,7 +14,7 @@ for arg in "$@"; do
             exit 0
             ;;
         *)
-            echo "未知参数：$arg（用法: $0 [--coverage]）" >&2
+            echo "未知参数：${arg}（用法: $0 [--coverage]）" >&2
             exit 2
             ;;
     esac

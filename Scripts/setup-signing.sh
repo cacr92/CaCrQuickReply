@@ -40,4 +40,4 @@ security import "$DIR/identity.p12" -k "$HOME/Library/Keychains/login.keychain-d
     -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 rm -f "$DIR/identity.p12"
 unset P12_PASSWORD
-echo "已创建签名证书: $NAME（私钥位于 $DIR，请勿提交到仓库）"
+echo "已创建签名证书: ${NAME}（私钥位于 ${DIR}，请勿提交到仓库）"

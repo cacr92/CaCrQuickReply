@@ -1198,8 +1198,13 @@ final class QuickReplyUITests: XCTestCase {
         // consumed before 3.1.
         postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
 
+        let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(
-            window.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3),
+            conflictSheet.waitForExistence(timeout: 3),
+            "recording a registered hotkey should present the conflict sheet")
+        XCTAssertTrue(
+            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(
+                timeout: 3),
             "recording a registered hotkey should reach the recorder and report the conflict")
         XCTAssertFalse(
             app.textFields["搜索短语"].exists,
@@ -1391,8 +1396,13 @@ final class QuickReplyUITests: XCTestCase {
         // The test build registers ⌃⌥⌘K for the peek hotkey.
         postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
 
+        let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(
-            window.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3),
+            conflictSheet.waitForExistence(timeout: 3),
+            "recording a registered hotkey should present the conflict sheet")
+        XCTAssertTrue(
+            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(
+                timeout: 3),
             "recording a registered hotkey should report the conflict")
     }
 }

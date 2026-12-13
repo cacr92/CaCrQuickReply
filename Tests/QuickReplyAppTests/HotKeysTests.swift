@@ -126,6 +126,19 @@ struct HotKeysTests {
                 getShortcut: getShortcut) == "另一条短语")
     }
 
+    /// Validation must reject before the recorder stores the new value; a
+    /// post-save "fix" would already have overwritten the previous shortcut.
+    @Test func conflictValidationDisallowsBeforeStoring() {
+        #expect(SettingsView.validationResult(conflict: nil) == .allow)
+        #expect(
+            SettingsView.validationResult(conflict: "唤起搜索浮层")
+                == .disallow(reason: "该组合键已被唤起搜索浮层使用，请换一个。"))
+        #expect(ManagerView.phraseShortcutValidation(conflict: nil) == .allow)
+        #expect(
+            ManagerView.phraseShortcutValidation(conflict: "另一条短语")
+                == .disallow(reason: "该组合键已被另一条短语使用，请换一个。"))
+    }
+
     /// Undo re-registers the deleted phrase; its stored shortcut must be
     /// enabled again instead of staying disabled until the next launch.
     @Test func reRegisteringPhraseShortcutEnablesIt() throws {

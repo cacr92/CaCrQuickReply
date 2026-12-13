@@ -620,22 +620,11 @@ struct ManagerView: View {
                             .accessibilityIdentifier("pressEnterToggle")
                         field("全局快捷键") {
                             HStack(spacing: 8) {
-                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id)) {
-                                    shortcut in
-                                    guard let shortcut else { return }
-                                    guard
-                                        let owner = HotKeys.shortcutConflict(
-                                            for: shortcut,
-                                            excluding: .phrase(phrase.id),
-                                            phraseIDs: viewModel.store.phrases.map(\.id)
-                                                + [viewModel.deletedPhraseID].compactMap { $0 }
-                                        )
-                                    else { return }
-                                    KeyboardShortcuts.setShortcut(nil, for: .phrase(phrase.id))
-                                    viewModel.showStatus(
-                                        "该组合键已被\(owner)使用，请换一个。", isError: true)
-                                }
-                                .accessibilityIdentifier("phraseShortcutRecorder")
+                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id))
+                                    .shortcutValidation { shortcut in
+                                        phraseShortcutValidation(shortcut, for: phrase.id)
+                                    }
+                                    .accessibilityIdentifier("phraseShortcutRecorder")
                                 Text("无需打开浮层，直接填入当前输入框")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -651,6 +640,28 @@ struct ManagerView: View {
         } else {
             emptyEditorState
         }
+    }
+
+    /// Rejects a combo owned by another action before it is stored; the
+    /// recorder shows the reason and keeps the previous shortcut.
+    private func phraseShortcutValidation(
+        _ shortcut: KeyboardShortcuts.Shortcut,
+        for id: UUID
+    ) -> KeyboardShortcuts.ValidationResult {
+        let conflict = HotKeys.shortcutConflict(
+            for: shortcut,
+            excluding: .phrase(id),
+            phraseIDs: viewModel.store.phrases.map(\.id)
+                + [viewModel.deletedPhraseID].compactMap { $0 }
+        )
+        return Self.phraseShortcutValidation(conflict: conflict)
+    }
+
+    static func phraseShortcutValidation(
+        conflict owner: String?
+    ) -> KeyboardShortcuts.ValidationResult {
+        guard let owner else { return .allow }
+        return .disallow(reason: "该组合键已被\(owner)使用，请换一个。")
     }
 
     private func editorHeader(_ phrase: Phrase) -> some View {

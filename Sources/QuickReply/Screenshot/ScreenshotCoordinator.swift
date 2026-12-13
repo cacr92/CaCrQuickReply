@@ -215,7 +215,9 @@ final class ScreenshotCoordinator {
                 return
             }
             self.showEditor(image: image, selection: selection)
-            if reachedLimit {
+            if let failure {
+                self.presentAlert(title: "长截图未完整", message: failure.message)
+            } else if reachedLimit {
                 self.presentAlert(
                     title: "长图已达上限",
                     message: "已达到高度或像素上限，后续滚动内容未被截取，结果可能不完整。"

@@ -8,6 +8,7 @@
 - 修正辅助功能授权后「双击修饰键」仍不生效：未授权时选择双击触发只弹引导、不启动 `DoubleTapModifierMonitor`；设置页的「检查权限」和 `didBecomeActive` 只刷新本地 `@State`，而 `settings.$hotKeyTrigger` 已去重，不会再次触发，导致授权后双击无反应、必须重启。现 `SettingsView` 在权限由未授权变为已授权的瞬间通过 `onAccessibilityGranted` 通知 Coordinator，由 `applyHotKeyTrigger` 重新应用当前触发器；同时 `DoubleTapModifierMonitor.start()` 在重试前移除遗留的本地监听，避免授权恢复路径叠加出两个 `NSEvent` 本地监听。新增权限状态迁移用例。验证：`swift test --filter SettingsViewTests` 1 条全绿；`./Scripts/check.sh` 全绿（492 条测试、30 个套件）。
 - 修正标注编辑器在输入法组合期间按 Esc 会丢弃整段文字：窗口级 `performKeyEquivalent` 原先在文本视图收到按键前直接处理 Esc，只检查 `isEditingText`，不检查当前输入法的 `hasMarkedText()`，导致中文/日文输入法组合期间按 Esc 想收起候选窗时触发 `cancelTextEditing()`，整段已输入文字被丢弃。现新增 `AnnotationEditorKeyRouting.shouldCancelTextEditing`，仅在没有 marked text 且无修饰键时取消编辑，其余情况交还输入法。新增纯路由测试与真实内联文本视图 marked text 集成测试。验证：`swift test --filter AnnotationEditorTests` 16 条全绿；`./Scripts/check.sh` 全绿（491 条测试、29 个套件）。
 - 修正长截图在本页无滚动、仅有局部动画时追加重复整屏的问题：`ScrollCaptureController.alignmentDecision` 原先把 Vision 测得的偏移 0 与“无法对齐”一并归为 `.stalled`，连续三帧（光标闪烁、视频、加载动画等）后触发 `rebaseIfStalled`，把当前整屏当作新内容追加，长图出现重复页面。现新增 `.noMovement` 判定，偏移为 0 时只重置对齐失败计数、保留基线，绝不触发盲拼；新增“画面持续变化但偏移为 0”的控制器测试，断言合并高度保持 100、无失败。验证：`swift test` 全绿（494 条测试、30 个套件）。
+- 修正长截图快速滚动/翻页时静默丢失中间屏幕的问题：偏移达到整屏可滚动高度时，原实现把它与“无法对齐”一样交给 `rebaseIfStalled`，三帧后直接追加最新整屏，跳过的内容既不在结果里也没有任何提示。现新增 `AlignmentDecision.scrolledTooFast` 与 `ScrollCaptureFailure.scrolledTooFast`，检测到跳过整屏立即停止，保留已拼接的部分图像并返回失败原因；`ScreenshotCoordinator` 在打开编辑器后弹出「长截图未完整」提示，要求放慢滚动重试，不再把缺页结果当成功交付。相应改写原先锁定“追加整屏”的测试为“停止并保留前两屏”，并让测试 seam 可真正返回 nil 以覆盖无法测量偏移的重试路径。验证：`swift test` 全绿（494 条测试、30 个套件）。
 
 ## 1.9.3
 

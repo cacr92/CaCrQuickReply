@@ -41,6 +41,7 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
     case noDisplay
     case failed(String)
     case noContent
+    case scrolledTooFast
 
     public init(_ error: Error) {
         switch error {
@@ -58,6 +59,8 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
         case .noDisplay: return "没有找到可截图的显示器。"
         case .failed(let reason): return "系统截图失败：\(reason)"
         case .noContent: return "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
+        case .scrolledTooFast:
+            return "检测到页面滚动过快，部分屏幕未被捕获；已保留此前内容，请放慢滚动速度重试。"
         }
     }
 }
@@ -127,6 +130,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
         case stitch(Int)
         /// The frame changed but did not scroll (local animation, video, caret).
         case noMovement
+        /// The jump skipped past a whole screen; appending would lose content.
+        case scrolledTooFast
         case stalled
         case reversedScroll
     }
@@ -148,7 +153,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
         // A sticky header shrinks the scrolling area, so its height must be
         // subtracted too; otherwise a jump crops rows out of the header.
         let scrollingHeight = frameHeight - header - footer
-        guard scrollingHeight > 0, offset < scrollingHeight else { return .stalled }
+        guard scrollingHeight > 0 else { return .stalled }
+        guard offset < scrollingHeight else { return .scrolledTooFast }
         return .stitch(offset)
     }
 
@@ -215,6 +221,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
             ))
 
         var reachedLimit = false
+        /// Set when the capture stops with a merged image that cannot be
+        /// trusted as complete; the UI warns the user instead of saving a
+        /// silently missing part.
+        var incompleteFailure: ScrollCaptureFailure?
 
         /// Returns false when appending the rebased frame would exceed the
         /// pixel budget, so the loop must stop instead of silently dropping it.
@@ -266,9 +276,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
-            let detectedOffset =
-                verticalOffsetOverride?(shotA!, shotB, regions)
-                ?? Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions)
+            let detectedOffset: Int?
+            if let verticalOffsetOverride {
+                detectedOffset = verticalOffsetOverride(shotA!, shotB, regions)
+            } else {
+                detectedOffset = Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions)
+            }
             let offset: Int
             switch Self.alignmentDecision(
                 offset: detectedOffset,
@@ -283,6 +296,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 // frame prove real scrolling before any rebase can happen.
                 alignmentFailures.recordSuccess()
                 continue
+            case .scrolledTooFast:
+                // Blind appending would silently drop the skipped screens;
+                // stop and hand back the partial image plus a warning.
+                incompleteFailure = .scrolledTooFast
+                break captureLoop
             case .stalled:
                 guard handleStall(shotB, regions: regions) else {
                     reachedLimit = true
@@ -344,7 +362,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
         }
 
         let merged = stitcher.mergedImage
-        return (merged, merged == nil ? (lastFailure ?? .noContent) : nil, reachedLimit)
+        let failure =
+            incompleteFailure
+            ?? (merged == nil ? (lastFailure ?? .noContent) : nil)
+        return (merged, failure, reachedLimit)
     }
 
     /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision

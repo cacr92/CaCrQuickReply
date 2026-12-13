@@ -95,6 +95,7 @@ struct ScrollStitcherTests {
         #expect(ScrollCaptureFailure(ScreenCaptureError.permissionDenied) == .permissionDenied)
         #expect(ScrollCaptureFailure(ScreenCaptureError.failed("boom")) == .failed("boom"))
         #expect(ScrollCaptureFailure.timedOut.message == "系统截图长时间没有响应，请重试。")
+        #expect(ScrollCaptureFailure.scrolledTooFast.message.contains("滚动过快"))
     }
 
     @Test func lastFrameIsSkippedInsteadOfExceedingTheHeightLimit() {
@@ -181,10 +182,13 @@ struct ScrollStitcherTests {
             ScrollCaptureController.alignmentDecision(offset: 0, frameHeight: 100, footer: 0)
                 == .noMovement)
         // Sticky header + footer shrink the scrolling area; an offset that only
-        // fits by cropping into the header must stall instead.
+        // fits by cropping into the header is a skipped screen, not a stitch.
         #expect(
             ScrollCaptureController.alignmentDecision(
-                offset: 70, frameHeight: 100, header: 20, footer: 20) == .stalled)
+                offset: 70, frameHeight: 100, header: 20, footer: 20) == .scrolledTooFast)
+        #expect(
+            ScrollCaptureController.alignmentDecision(offset: 100, frameHeight: 100)
+                == .scrolledTooFast)
     }
 
     @Test func localAnimationWithoutScrollingDoesNotAppendDuplicateScreens() async throws {
@@ -262,7 +266,10 @@ struct ScrollStitcherTests {
         }
     }
 
-    @Test func rebaseAppendsTheMissedFrameInsteadOfSkippingIt() async throws {
+    /// A jump larger than the scrolling area skipped screens that were never
+    /// captured. Appending the newest frame would silently hide the gap, so the
+    /// loop stops and reports the partial result.
+    @Test func fastScrollStopsWithPartialImageInsteadOfSkippingScreens() async throws {
         let positions = [0, 50, 200, 300, 400, 450]
         let values: [UInt8] = [10, 20, 30, 40, 50, 60]
         let frames = values.map {
@@ -285,32 +292,29 @@ struct ScrollStitcherTests {
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
             continuation in
             controller.start(
-                onProgress: { progress in
-                    if progress.frameCount == 4 { controller.stop() }
-                },
+                onProgress: { _ in },
                 onComplete: { image, failure, reachedLimit in
                     continuation.resume(returning: (image, failure, reachedLimit))
                 }
             )
         }
 
-        #expect(result.1 == nil)
+        #expect(result.1 == .scrolledTooFast)
         #expect(result.2 == false)
         let merged = try #require(result.0)
-        #expect(merged.height == 300)
+        #expect(merged.height == 150)
         let expected: [(row: Int, value: UInt8)] = [
             (0, 10), (99, 10), (100, 20), (149, 20),
-            (150, 50), (249, 50), (250, 60), (299, 60),
         ]
         for (row, value) in expected {
             #expect(abs(red(merged, row: row) - CGFloat(value) / 255) < 0.01)
         }
     }
 
-    /// A rebase is a last-resort recovery. If alignment keeps failing after it,
-    /// appending another whole screen every three frames duplicates content.
-    @Test func repeatedStallsAfterARebaseDoNotAppendWholeScreensAgain() async throws {
-        let positions = [0, 50, 200, 300, 400, 500, 600, 700]
+    /// A rebase is a last-resort recovery for offsets Vision cannot measure.
+    /// If failures continue after it, appending another whole screen every
+    /// three frames would duplicate content.
+    @Test func repeatedUnmeasurableOffsetsDoNotAppendWholeScreensAgain() async throws {
         let values: [UInt8] = [10, 20, 30, 40, 50, 60, 70, 80]
         let frames = values.map {
             TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
@@ -326,12 +330,7 @@ struct ScrollStitcherTests {
             if await calls.tick() == frames.count { controller?.stop() }
             return await frameQueue.next()
         }
-        let positionsByFrame = Dictionary(
-            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
-        controller.verticalOffsetOverride = { earlier, later, _ in
-            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
-                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
-        }
+        controller.verticalOffsetOverride = { _, _, _ in nil }
 
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
             continuation in
@@ -346,9 +345,9 @@ struct ScrollStitcherTests {
         #expect(result.1 == nil)
         #expect(result.2 == false)
         let merged = try #require(result.0)
-        // Initial 100 rows + one 50-row stitch + one rebased 100-row screen.
-        // The later stalled frames must not append three more screens.
-        #expect(merged.height == 250)
+        // Initial 100 rows plus one rebased 100-row screen; the later stalled
+        // frames must not append more screens.
+        #expect(merged.height == 200)
     }
 
     @Test func pixelBudgetCapsWideCaptures() {

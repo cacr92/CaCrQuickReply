@@ -340,11 +340,16 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window.contentView = nil
         restoreEditorActivationPolicy()
+        // `onClose` releases the owner's reference to this editor (and may
+        // release the editor itself), so copy out what is needed and make the
+        // callback the last thing that touches self.
+        let application = previousApplication
+        previousApplication = nil
+        let activate = activateApplication
         onClose?()
         // Closing the editor must hand focus back; otherwise the next ⌘V goes
         // to this windowless menu-bar app instead of the original target.
-        activateApplication(previousApplication)
-        previousApplication = nil
+        activate(application)
     }
 
     // MARK: - Toolbar

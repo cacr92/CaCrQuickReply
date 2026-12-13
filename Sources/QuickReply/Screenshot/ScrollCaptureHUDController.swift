@@ -8,8 +8,9 @@ final class ScrollCaptureHUDController {
     private var scrollController: ScrollCaptureController?
     /// Third parameter is true when the user cancelled, so the caller can tell
     /// a deliberate cancel from a failed capture; the fourth reports that the
-    /// height/pixel cap stopped the capture early.
-    private var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void)?
+    /// height/pixel cap stopped the capture early. Internal so tests can
+    /// exercise cancel/finish without starting ScreenCaptureKit.
+    var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void)?
     private var progressLabel: NSTextField?
     private var reachedLimit = false
     private var finished = false
@@ -53,8 +54,11 @@ final class ScrollCaptureHUDController {
         scrollController?.stop()
         scrollController = nil
         closePanel()
-        onComplete?(nil, nil, true, false)
+        // The completion may release the owner's last reference to this HUD;
+        // clear it first and invoke it last.
+        let callback = onComplete
         onComplete = nil
+        callback?(nil, nil, true, false)
     }
 
     deinit {
@@ -71,8 +75,10 @@ final class ScrollCaptureHUDController {
         finished = true
         scrollController = nil
         closePanel()
-        onComplete?(image, failure, false, reachedLimit)
+        // Same as `cancel`: the caller drops its reference from this callback.
+        let callback = onComplete
         onComplete = nil
+        callback?(image, failure, false, reachedLimit)
     }
 
     private func update(_ progress: ScrollCaptureProgress) {

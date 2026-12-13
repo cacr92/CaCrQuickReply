@@ -987,6 +987,28 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The coordinator drops its overlay reference from the completion, which
+    /// may release the controller; finish must clear the callback first and
+    /// touch nothing afterwards.
+    @Test func cancelClearsTheCompletionBeforeInvokingIt() {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController()
+        var completed = false
+        var clearedBeforeCallback = false
+        overlay.start { result in
+            completed = true
+            #expect(result == nil)
+            clearedBeforeCallback = !overlay.hasPendingCompletion
+        }
+
+        overlay.cancel()
+
+        #expect(completed)
+        #expect(
+            clearedBeforeCallback,
+            "the completion must already be cleared when it runs, so it cannot be followed by a self access")
+    }
+
     /// Cancelling a task cannot interrupt the blocking AX call, so positions
     /// that arrive during a lookup must collapse into one pending query
     /// instead of stacking a lookup per mouse move.

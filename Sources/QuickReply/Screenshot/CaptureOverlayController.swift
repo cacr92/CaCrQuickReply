@@ -56,6 +56,9 @@ final class CaptureOverlayController {
     private var views: [CaptureOverlayView] = []
     private var completion: ((CaptureOverlayResult?) -> Void)?
     private var finished = false
+    /// Test seam: `finish` clears the completion before invoking it, so a
+    /// callback may release the controller without it touching freed state.
+    var hasPendingCompletion: Bool { completion != nil }
     private let style: StrokeStyle
     private let onStyleChanged: ((StrokeStyle) -> Void)?
 
@@ -154,8 +157,12 @@ final class CaptureOverlayController {
         guard !finished else { return }
         finished = true
         close()
-        completion?(result)
+        // The completion releases the owner's reference to this controller
+        // (and may release the controller itself), so clear it first and make
+        // the call the last thing that happens.
+        let callback = completion
         completion = nil
+        callback?(result)
     }
 
     private func close() {

@@ -65,6 +65,31 @@ struct AnnotationEditorTests {
         #expect(!editor.window.ignoresMouseEvents)
     }
 
+    /// The close callback drops the coordinator's editor reference, which may
+    /// release the editor; focus must be handed back through locals so nothing
+    /// touches the editor after the callback.
+    @Test func closeCallbackRunsAfterActivationStateIsCleared() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        let previous = NSRunningApplication.current
+        var restored: NSRunningApplication?
+        var clearedBeforeCallback = false
+        editor.activateApplication = { restored = $0 }
+        editor.previousApplication = previous
+        editor.onClose = {
+            clearedBeforeCallback = editor.previousApplication == nil
+        }
+
+        editor.windowWillClose(
+            Notification(name: NSWindow.willCloseNotification, object: editor.window))
+
+        #expect(
+            clearedBeforeCallback,
+            "activation state must be cleared before the owner drops its reference")
+        #expect(restored == previous)
+        editor.close()
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

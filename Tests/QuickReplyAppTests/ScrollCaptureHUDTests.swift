@@ -53,6 +53,29 @@ struct ScrollCaptureHUDTests {
         )
         #expect(progress.stringValue == "准备中…")
     }
+    /// The coordinator drops its HUD reference from the completion, which may
+    /// release the HUD; cancel must clear the callback first and touch nothing
+    /// afterwards.
+    @Test func cancelClearsTheCompletionBeforeInvokingIt() {
+        _ = NSApplication.shared
+        let hud = ScrollCaptureHUDController()
+        var cancelled = false
+        var clearedBeforeCallback = false
+        hud.onComplete = { image, failure, wasCancelled, reachedLimit in
+            cancelled = wasCancelled
+            clearedBeforeCallback = (hud.onComplete == nil)
+            #expect(image == nil)
+            #expect(failure == nil)
+            #expect(!reachedLimit)
+        }
+
+        hud.cancel()
+
+        #expect(cancelled)
+        #expect(
+            clearedBeforeCallback,
+            "the completion must already be cleared when it runs, so it cannot be followed by a self access")
+    }
 }
 
 extension NSView {

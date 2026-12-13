@@ -585,6 +585,20 @@ struct PhraseStoreTests {
         #expect(FileManager.default.fileExists(atPath: backups.path))
     }
 
+    @Test func terminationFlushCreatesTodaysBackup() throws {
+        let store = try TestSupport.makeStore()
+        store.flushPendingSave()
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let backups = store.fileURL.deletingLastPathComponent()
+            .appendingPathComponent("Backups", isDirectory: true)
+        let today = backups.appendingPathComponent(
+            "phrases-\(formatter.string(from: Date())).json")
+        #expect(FileManager.default.fileExists(atPath: today.path))
+    }
+
     @Test func failedDailyBackupCopyLeavesNoPartialSnapshot() throws {
         let directory = try TestSupport.makeTempDirectory()
         let file = directory.appendingPathComponent("phrases.json")

@@ -210,6 +210,9 @@ public final class PhraseStore: ObservableObject {
             writeScheduledSnapshot()
         }
         if waitForCompletion {
+            // Queue today's backup before the barrier: otherwise the write
+            // completion posts back to main and termination may exit first.
+            createDailyBackupIfNeeded()
             writeQueue.sync {}
         }
     }

@@ -85,14 +85,13 @@ enum AnnotationInlineText {
     ) -> TextObject? {
         guard !text.isEmpty else { return nil }
         let fontSize = pointSize * pixelsPerPoint
-        let boxSize =
-            text.contains("\n")
-            ? AnnotationCanvasView.textBoxSize(
-                text: text,
-                font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-                maxWidth: fieldWidth * pixelsPerPoint
-            )
-            : nil
+        // The field soft-wraps without inserting newlines, so measuring only
+        // explicit "\n" text would commit wrapped text as a clipped single line.
+        let boxSize = AnnotationCanvasView.textBoxSize(
+            text: text,
+            font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+            maxWidth: fieldWidth * pixelsPerPoint
+        )
         return TextObject(
             text: text,
             origin: origin,

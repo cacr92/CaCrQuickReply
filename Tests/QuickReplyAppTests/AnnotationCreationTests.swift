@@ -104,7 +104,9 @@ struct AnnotationCreationTests {
                 style: style
             ))
         #expect(single.fontSize == 56)
-        #expect(single.boxSize == nil)
+        let singleBox = try #require(single.boxSize)
+        #expect(singleBox.width > 8)
+        #expect(singleBox.height > 8)
 
         let multiline = try #require(
             AnnotationInlineText.makeTextObject(
@@ -115,6 +117,22 @@ struct AnnotationCreationTests {
                 origin: .zero,
                 style: style
             ))
-        #expect(multiline.boxSize != nil)
+        let multilineBox = try #require(multiline.boxSize)
+        #expect(multilineBox.height > singleBox.height)
+
+        // The inline field soft-wraps without inserting "\n"; the committed
+        // object must grow vertically instead of clipping the wrapped lines.
+        let wrapped = try #require(
+            AnnotationInlineText.makeTextObject(
+                text: "这是一段很长的文字标注需要自动换行显示",
+                fieldWidth: 100,
+                pointSize: 28,
+                pixelsPerPoint: 2,
+                origin: .zero,
+                style: style
+            ))
+        let wrappedBox = try #require(wrapped.boxSize)
+        #expect(wrappedBox.height > singleBox.height)
+        #expect(wrappedBox.width <= 100 * 2 + 8)
     }
 }

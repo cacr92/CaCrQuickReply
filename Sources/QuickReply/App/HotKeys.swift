@@ -69,6 +69,10 @@ final class DoubleTapModifierMonitor {
         (globalMonitor == nil ? 0 : 1) + (localMonitor == nil ? 0 : 1)
     }
 
+    /// False after a start that lacked accessibility, so the coordinator can
+    /// retry once the grant lands.
+    var isRunning: Bool { globalMonitor != nil }
+
     init(interval: TimeInterval = NSEvent.doubleClickInterval) {
         detector.interval = interval
     }

@@ -226,4 +226,59 @@ struct HotKeysTests {
                 requestAccess: { false }
             ))
     }
+
+    @Test func doubleTapResumesOnlyWhenStoppedAndAllowed() {
+        #expect(
+            !Coordinator.shouldResumeDoubleTap(
+                trigger: .shortcut, isRunning: false, uiTestMode: true, ensureAccess: { false }))
+        #expect(
+            !Coordinator.shouldResumeDoubleTap(
+                trigger: .doubleTapModifier, isRunning: true, uiTestMode: true,
+                ensureAccess: { false }))
+        #expect(
+            Coordinator.shouldResumeDoubleTap(
+                trigger: .doubleTapModifier, isRunning: false, uiTestMode: true,
+                ensureAccess: { false }))
+
+        var checked = false
+        #expect(
+            !Coordinator.shouldResumeDoubleTap(
+                trigger: .doubleTapModifier, isRunning: false, uiTestMode: false,
+                ensureAccess: {
+                    checked = true
+                    return false
+                }))
+        #expect(checked, "a fresh grant must be checked instead of trusting preflight")
+        #expect(
+            Coordinator.shouldResumeDoubleTap(
+                trigger: .doubleTapModifier, isRunning: false, uiTestMode: false,
+                ensureAccess: { true }))
+    }
+
+    /// The settings guide sends the user to System Settings; when the grant
+    /// lands, becoming active again must start the monitor without a toggle.
+    @Test func activationResumesTheDoubleTapMonitorAfterTheGrant() throws {
+        _ = NSApplication.shared
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(),
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        defer { coordinator.doubleTapMonitor.stop() }
+        coordinator.settings.hotKeyTrigger = .doubleTapModifier
+        coordinator.ensureDoubleTapAccess = { false }
+
+        coordinator.resumeDoubleTapMonitorIfNeeded()
+        #expect(!coordinator.doubleTapMonitor.isRunning, "no grant yet leaves it stopped")
+
+        coordinator.ensureDoubleTapAccess = { true }
+        coordinator.resumeDoubleTapMonitorIfNeeded()
+        #expect(coordinator.doubleTapMonitor.isRunning)
+
+        coordinator.resumeDoubleTapMonitorIfNeeded()
+        #expect(
+            coordinator.doubleTapMonitor.installedEventMonitorCount == 2,
+            "resuming an already running monitor must not stack another pair")
+    }
 }

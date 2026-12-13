@@ -18,7 +18,7 @@ final class Coordinator: NSObject {
     let peekVM: PeekViewModel
     let managerVM: ManagerViewModel
     let panel: PanelController
-    private let doubleTapMonitor = DoubleTapModifierMonitor()
+    let doubleTapMonitor = DoubleTapModifierMonitor()
     private var updater: AppUpdater?
     private var cancellables = Set<AnyCancellable>()
     private(set) var managerWindow: NSWindow?
@@ -39,6 +39,13 @@ final class Coordinator: NSObject {
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
     /// Test seam; production checks the real screenshot coordinator.
     var captureUIActive: (() -> Bool)?
+    /// Test seam; production asks for accessibility authoritatively because
+    /// preflight can lag behind a fresh grant.
+    var ensureDoubleTapAccess: () -> Bool = {
+        AccessibilityPermission.ensure(
+            hasAccess: { AccessibilityPermission.hasAccess() },
+            requestAccess: { AccessibilityPermission.requestIfNeeded() })
+    }
     /// Deleting a phrase disables its shortcut name in KeyboardShortcuts, so
     /// re-registering one (undo) must enable it again.
     var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = {
@@ -118,6 +125,11 @@ final class Coordinator: NSObject {
             .sink { [weak self] trigger in
                 self?.applyHotKeyTrigger(trigger)
             }
+            .store(in: &cancellables)
+        // Granting accessibility happens in System Settings; retry when the
+        // user comes back instead of requiring another trigger toggle.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.resumeDoubleTapMonitorIfNeeded() }
             .store(in: &cancellables)
 
         history.shouldRecord = { [weak self] in self?.settings.clipboardHistoryPaused == false }
@@ -294,6 +306,29 @@ final class Coordinator: NSObject {
         requestAccess: () -> Bool = { AccessibilityPermission.requestIfNeeded() }
     ) -> Bool {
         uiTestMode || AccessibilityPermission.ensure(hasAccess: hasAccess, requestAccess: requestAccess)
+    }
+
+    /// Retrying is only useful in double-tap mode while the monitor is stopped;
+    /// the access check stays authoritative even though preflight can lag.
+    static func shouldResumeDoubleTap(
+        trigger: HotKeyTrigger,
+        isRunning: Bool,
+        uiTestMode: Bool = UITestMode.isActive(),
+        ensureAccess: () -> Bool
+    ) -> Bool {
+        guard trigger == .doubleTapModifier, !isRunning else { return false }
+        return uiTestMode || ensureAccess()
+    }
+
+    func resumeDoubleTapMonitorIfNeeded() {
+        guard
+            Self.shouldResumeDoubleTap(
+                trigger: settings.hotKeyTrigger,
+                isRunning: doubleTapMonitor.isRunning,
+                ensureAccess: ensureDoubleTapAccess
+            )
+        else { return }
+        doubleTapMonitor.start()
     }
 
     // MARK: - Peek panel

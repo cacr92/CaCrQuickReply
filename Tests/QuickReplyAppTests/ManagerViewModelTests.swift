@@ -358,8 +358,10 @@ struct ManagerViewModelTests {
         viewModel.save()
         #expect(viewModel.statusMessage == "正在保存…")
         await store.waitForPendingWrites()
-        for _ in 0..<20 where viewModel.statusMessage == "正在保存…" {
-            await Task.yield()
+        // The view model's completion runs after the store write; wait for its
+        // publish instead of polling with yields.
+        for await message in viewModel.$statusMessage.values where message != "正在保存…" {
+            break
         }
         #expect(viewModel.statusMessage.contains("保存失败"))
         #expect(store.saveError != nil)

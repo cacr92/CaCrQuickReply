@@ -152,7 +152,7 @@ struct MenuAndStatusBarTests {
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
-            history: ClipboardHistory(),
+            history: TestSupport.makeHistory(),
             paste: PasteService()
         )
         let scheduler = DispatchQueue.test

@@ -86,7 +86,9 @@ struct ScreenshotTests {
 
         let result = await task.value
         continuation.finish()
-        await Task.yield()
+        // The cancellation handler may run after the raced task resumes;
+        // waiting for the flag is deterministic where a yield is not.
+        await cancelled.waitUntilSet()
         guard case .failure(let error) = result else {
             Issue.record("a timed-out capture must not return an image")
             return
@@ -1129,17 +1131,34 @@ struct ScreenshotTests {
 private final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var stored = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
 
     func set() {
         lock.lock()
         stored = true
+        let pending = waiters
+        waiters.removeAll()
         lock.unlock()
+        for waiter in pending { waiter.resume() }
     }
 
     var value: Bool {
         lock.lock()
         defer { lock.unlock() }
         return stored
+    }
+
+    func waitUntilSet() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if stored {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
     }
 }
 

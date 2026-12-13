@@ -899,7 +899,7 @@ struct CaptureOverlayTests {
         ]
         let point = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
@@ -931,7 +931,7 @@ struct CaptureOverlayTests {
         ]
         let start = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: start, in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
         // A 1-2 pt hand tremor must not replace the suggested window with a
         // tiny free selection.
@@ -971,7 +971,7 @@ struct CaptureOverlayTests {
             DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
         ]
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
 
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
@@ -1004,7 +1004,7 @@ struct CaptureOverlayTests {
         ]
         let point = CGPoint(x: 300, y: 300)
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 
@@ -1030,7 +1030,7 @@ struct CaptureOverlayTests {
 
         overlay.mouseMoved(
             with: mouseEvent(.mouseMoved, at: CGPoint(x: 300, y: 300), in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
 
         #expect(provider.wasCalled, "the lookup must still run")
         #expect(!provider.calledOnMainThread, "the accessibility lookup must not block the main thread")
@@ -1071,7 +1071,7 @@ struct CaptureOverlayTests {
         ]
         // Setting the window list hovers the resting pointer once; drain that
         // lookup so the test only observes the synthetic moves.
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
         let baseline = provider.points.count
 
         let first = CGPoint(x: 100, y: 100)
@@ -1079,8 +1079,7 @@ struct CaptureOverlayTests {
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: first, in: overlay))
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: CGPoint(x: 200, y: 200), in: overlay))
         overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: last, in: overlay))
-        await overlay.hoverLookupTask?.value
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
 
         func cgPoint(_ point: CGPoint) -> CGPoint {
             WindowDetector.appKitToCG(
@@ -1135,7 +1134,7 @@ struct CaptureOverlayTests {
         // The pointer stays put; toggling the modifier must refresh the hover.
         overlay.flagsChanged(
             with: flagsEvent(modifierFlags: [], in: overlay))
-        await overlay.hoverLookupTask?.value
+        await overlay.waitForHoverLookup()
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
         overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
 

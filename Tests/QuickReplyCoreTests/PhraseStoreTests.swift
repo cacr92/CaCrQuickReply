@@ -671,9 +671,12 @@ struct PhraseStoreTests {
         #expect(reloaded.phrase(id: phrase.id)?.lastVariables == ["称呼": "张三"])
     }
 
-    @Test func dailyBackupKeepsOneFilePerDayAndPrunes() throws {
+    @Test func dailyBackupKeepsOneFilePerDayAndPrunes() async throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "a")
+        // addNew queues today's automatic backup on the write queue; let it land
+        // first, otherwise it can race the explicit snapshots and the prune.
+        await store.waitForPendingWrites()
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")
         let calendar = Calendar(identifier: .gregorian)
         let base = Date(timeIntervalSince1970: 1_700_000_000)

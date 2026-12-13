@@ -280,6 +280,15 @@ final class CaptureOverlayView: NSView {
     private var hoverLookupInFlight = false
     private var pendingHoverQuery: (point: CGPoint, forceWindow: Bool)?
 
+    /// Awaits the in-flight hover lookup plus any coalesced follow-up that its
+    /// completion starts; tests otherwise race the second lookup.
+    func waitForHoverLookup() async {
+        while hoverLookupInFlight {
+            guard let task = hoverLookupTask else { return }
+            await task.value
+        }
+    }
+
     /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
     private let inlineText = InlineTextEditingSession()
     /// The overlay normally sits at `.screenSaver` so it covers the menu bar and

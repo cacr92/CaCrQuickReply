@@ -1118,9 +1118,10 @@ final class QuickReplyUITests: XCTestCase {
         dragSelection(in: overlay)
         overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
 
-        let alert = app.dialogs.firstMatch
+        // `dialogs` also matches the overlay's own AX Dialog; match the alert
+        // by its message so a different popup cannot satisfy the wait.
+        let alert = app.dialogs.containing(.staticText, identifier: "长截图失败").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "a failed scrolling capture should explain itself")
-        XCTAssertTrue(alert.staticTexts["长截图失败"].exists)
         alert.buttons["好"].click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }

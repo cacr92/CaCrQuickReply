@@ -1,6 +1,19 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// Esc must reach the input method while it is composing; otherwise it cancels
+/// the whole annotation instead of closing the candidate window.
+@MainActor
+enum AnnotationEditorKeyRouting {
+    static func shouldCancelTextEditing(
+        keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        hasMarkedText: Bool
+    ) -> Bool {
+        keyCode == 53 && flags.isEmpty && !hasMarkedText
+    }
+}
+
 /// Keeps the toolbar's key equivalents out of the way while inline text is
 /// being edited: Esc must cancel the edit rather than close the whole editor.
 @MainActor
@@ -23,7 +36,12 @@ private final class AnnotationEditorWindow: NSWindow {
             return super.performKeyEquivalent(with: event)
         }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if event.keyCode == 53, flags.isEmpty {
+        let hasMarkedText = (firstResponder as? NSTextView)?.hasMarkedText() ?? false
+        if AnnotationEditorKeyRouting.shouldCancelTextEditing(
+            keyCode: event.keyCode,
+            flags: flags,
+            hasMarkedText: hasMarkedText
+        ) {
             canvas.cancelTextEditing()
             return true
         }

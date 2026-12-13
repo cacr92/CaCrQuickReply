@@ -115,6 +115,43 @@ struct AnnotationEditorTests {
         #expect(editor.canvas.currentStyle.lineWidth == 9)
     }
 
+    @Test func escapeWhileComposingStaysWithTheInputMethod() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        editor.canvas.tool = .text
+        editor.canvas.beginTextEditing(at: CGPoint(x: 40, y: 40))
+        guard let field = editor.window.firstResponder as? AnnotationInlineTextView else {
+            Issue.record("inline text view should own the edit")
+            return
+        }
+        field.setMarkedText(
+            "ni",
+            selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: 0, length: 0))
+        #expect(field.hasMarkedText())
+
+        let handled = editor.window.performKeyEquivalent(with: keyEvent(53))
+        #expect(!handled, "Esc must let the input method dismiss its candidates")
+        #expect(editor.canvas.isEditingText)
+    }
+
+    @Test func escapeRoutingOnlyCancelsPlainEscapeWithoutComposition() {
+        #expect(
+            AnnotationEditorKeyRouting.shouldCancelTextEditing(
+                keyCode: 53, flags: [], hasMarkedText: false))
+        #expect(
+            !AnnotationEditorKeyRouting.shouldCancelTextEditing(
+                keyCode: 53, flags: [], hasMarkedText: true))
+        #expect(
+            !AnnotationEditorKeyRouting.shouldCancelTextEditing(
+                keyCode: 53, flags: .command, hasMarkedText: false))
+        #expect(
+            !AnnotationEditorKeyRouting.shouldCancelTextEditing(
+                keyCode: 36, flags: [], hasMarkedText: false))
+    }
+
     @Test func editorStartsWithAndPersistsTheSavedStyle() {
         _ = NSApplication.shared
         var saved: StrokeStyle?

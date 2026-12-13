@@ -1,5 +1,9 @@
 # 更新日志
 
+## 1.9.4
+
+- 修正标注编辑器在输入法组合期间按 Esc 会丢弃整段文字：窗口级 `performKeyEquivalent` 原先在文本视图收到按键前直接处理 Esc，只检查 `isEditingText`，不检查当前输入法的 `hasMarkedText()`，导致中文/日文输入法组合期间按 Esc 想收起候选窗时触发 `cancelTextEditing()`，整段已输入文字被丢弃。现新增 `AnnotationEditorKeyRouting.shouldCancelTextEditing`，仅在没有 marked text 且无修饰键时取消编辑，其余情况交还输入法。新增纯路由测试与真实内联文本视图 marked text 集成测试。验证：`swift test --filter AnnotationEditorTests` 16 条全绿；`./Scripts/check.sh` 全绿（491 条测试、29 个套件）。
+
 ## 1.9.3
 
 - 修正 `createDailyBackup(keep: 0)` 会删除全部历史备份：`dropLast(max(0, keep))` 在 `keep = 0` 时对全部文件执行删除，连刚生成的当日快照也会被清掉；该参数当前仅内部传 7，但作为公开 API 存在误用风险。现在 `keep <= 0` 时直接返回、不执行清理（语义为保留全部）。新增两日快照 + `keep: 0` 用例，断言两个备份文件都保留。验证：`swift test` 全绿（Core 115 条 + App 489 条，共 604 条）。

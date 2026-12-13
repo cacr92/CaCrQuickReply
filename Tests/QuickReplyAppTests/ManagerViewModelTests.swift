@@ -235,6 +235,23 @@ struct ManagerViewModelTests {
         #expect(store.groups == ["售后"])
     }
 
+    /// A real group named like a built-in filter would appear twice in the
+    /// sidebar, peek chips and status menu, with no way to tell them apart.
+    @Test func reservedBuiltInFilterNamesCannotBecomeGroups() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        let id = try #require(viewModel.editing?.id)
+        viewModel.editing?.content = "内容"
+
+        for name in PhraseStore.reservedGroupNames {
+            viewModel.groupBinding.wrappedValue = "  \(name)  "
+            #expect(viewModel.editing?.group == nil)
+            #expect(store.phrase(id: id)?.group == nil)
+            #expect(viewModel.statusMessage.contains("内置筛选"))
+        }
+        #expect(store.groups.isEmpty)
+    }
+
     @Test func groupBindingTrimsWhitespaceWithoutRecursing() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()
@@ -574,6 +591,29 @@ struct ManagerViewModelTests {
         viewModel.deleteGroup("项目")
         #expect(store.phrase(id: phrase.id)?.group == nil)
         #expect(viewModel.filter == .ungrouped)
+    }
+
+    @Test func renamingGroupRejectsBuiltInFilterName() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", group: "工作")
+        viewModel.filter = .group("工作")
+
+        viewModel.renameGroup("工作", to: " 收藏 ")
+
+        #expect(store.phrase(id: phrase.id)?.group == "工作")
+        #expect(viewModel.filter == .group("工作"))
+        #expect(viewModel.statusMessage.contains("内置筛选"))
+    }
+
+    @Test func mergingIntoBuiltInFilterNameIsRejected() throws {
+        let (viewModel, store) = try makeViewModel()
+        store.addNew(title: "a", group: "工作")
+        store.addNew(title: "b", group: "客服")
+
+        viewModel.mergeGroups(["客服"], into: "剪贴板")
+
+        #expect(Set(store.groups) == ["工作", "客服"])
+        #expect(viewModel.statusMessage.contains("内置筛选"))
     }
 
     @Test func deletingGroupRefreshesDraftBeforeNextKeystroke() throws {

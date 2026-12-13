@@ -345,6 +345,15 @@ public final class PhraseStore: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Titles of the built-in filters shown next to real groups in the sidebar,
+    /// peek chips and status menu; a group with one of these names is ambiguous.
+    public static let reservedGroupNames: Set<String> = ["全部", "未分组", "收藏", "最近", "剪贴板"]
+
+    public static func isReservedGroupName(_ group: String?) -> Bool {
+        guard let group = normalizedGroup(group) else { return false }
+        return reservedGroupNames.contains(group)
+    }
+
     public static func isUngrouped(_ group: String?) -> Bool {
         normalizedGroup(group) == nil
     }

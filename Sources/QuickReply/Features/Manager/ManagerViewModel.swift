@@ -549,6 +549,10 @@ final class ManagerViewModel: ObservableObject {
 
     func renameGroup(_ group: String, to newName: String) {
         let target = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if PhraseStore.isReservedGroupName(target) {
+            statusMessage = "「\(target)」是内置筛选名称，请换一个名称"
+            return
+        }
         store.renameGroup(group, to: target)
         if case .group(let current) = filter, current == group {
             filter = target.isEmpty ? .ungrouped : .group(target)
@@ -569,6 +573,10 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func mergeGroups(_ groups: [String], into target: String) {
+        if PhraseStore.isReservedGroupName(target) {
+            statusMessage = "「\(target)」是内置筛选名称，请换一个名称"
+            return
+        }
         store.mergeGroups(groups, into: target)
         if case .group(let current) = filter, groups.contains(current) {
             filter = .group(target)
@@ -758,7 +766,14 @@ final class ManagerViewModel: ObservableObject {
     var groupBinding: Binding<String> {
         Binding(
             get: { self.editing?.group ?? "" },
-            set: { self.editing?.group = PhraseStore.normalizedGroup($0) }
+            set: { newValue in
+                let group = PhraseStore.normalizedGroup(newValue)
+                if let group, PhraseStore.isReservedGroupName(group) {
+                    self.statusMessage = "「\(group)」是内置筛选名称，请换一个名称"
+                    return
+                }
+                self.editing?.group = group
+            }
         )
     }
 

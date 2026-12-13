@@ -302,7 +302,9 @@ enum ModalAlertPresenter {
         run: (NSAlert) -> NSApplication.ModalResponse = { alert in
             // Default arguments are evaluated outside the main actor; present() runs on it.
             MainActor.assumeIsolated {
-                NSApp.activate()
+                // Bare `NSApp.activate()` does not activate a background
+                // accessory app on macOS 14+; the alert would open unfocused.
+                NSRunningApplication.current.activate(options: [.activateAllWindows])
                 return alert.runModal()
             }
         }

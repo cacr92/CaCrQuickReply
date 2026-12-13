@@ -362,7 +362,7 @@ final class Coordinator: NSObject {
         // A custom-variable form needs a real focused dialog, which activates
         // the app; remember the target app so we can hand focus back before pasting.
         let previousApp = NSWorkspace.shared.frontmostApplication
-        NSApp.activate()
+        activateApp()
         let values: [String: String]?
         if let variablePrompt {
             values = variablePrompt(result.customVariables)
@@ -458,6 +458,13 @@ final class Coordinator: NSObject {
 
     // MARK: - Windows
 
+    /// `NSApp.activate()` no longer activates a background accessory app on
+    /// macOS 14+, so the window opens behind the current app and ignores the
+    /// first click; activating the running application raises it reliably.
+    private func activateApp() {
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+    }
+
     @objc private func openManagerFromMenu() { openManager() }
     @objc private func openSettingsFromMenu() { openSettings() }
     @objc private func showAboutFromMenu() { showAbout() }
@@ -483,7 +490,7 @@ final class Coordinator: NSObject {
             window.delegate = self
             managerWindow = window
         }
-        NSApp.activate()
+        activateApp()
         managerWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -523,7 +530,7 @@ final class Coordinator: NSObject {
             window.delegate = self
             settingsWindow = window
         }
-        NSApp.activate()
+        activateApp()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -608,7 +615,7 @@ final class Coordinator: NSObject {
         window.isRestorable = false
         window.delegate = self
         onboardingWindow = window
-        NSApp.activate()
+        activateApp()
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -618,7 +625,7 @@ final class Coordinator: NSObject {
     }
 
     private func showAbout() {
-        NSApp.activate()
+        activateApp()
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: AppInfo.displayName,
             .applicationVersion: AppInfo.version,
@@ -662,7 +669,7 @@ final class Coordinator: NSObject {
         ModalAlertPresenter.present(
             alert,
             run: { alert in
-                NSApp.activate()
+                activateApp()
                 response = alert.runModal()
                 return response
             })
@@ -717,7 +724,7 @@ final class Coordinator: NSObject {
         ModalAlertPresenter.present(
             alert,
             run: { alert in
-                NSApp.activate()
+                activateApp()
                 response = alert.runModal()
                 return response
             })

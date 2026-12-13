@@ -285,8 +285,17 @@ public enum ExcelImporter {
         }
         if let inline = cell.inlineString?.text { return inline }
         guard let raw = cell.value else { return "" }
-        guard let styles, let format = cell.format(in: styles) else { return raw }
+        // CoreXLSX subscripts cellXfs with the raw style index; a malformed
+        // workbook can point past it, so validate before asking for the format.
+        guard let styles, hasValidStyleIndex(cell, styles: styles),
+            let format = cell.format(in: styles)
+        else { return raw }
         return formattedText(of: cell, raw: raw, format: format, styles: styles) ?? raw
+    }
+
+    private static func hasValidStyleIndex(_ cell: Cell, styles: Styles) -> Bool {
+        guard let index = cell.styleIndex, let formats = styles.cellFormats else { return true }
+        return formats.items.indices.contains(index)
     }
 
     // Built-in number format ids from the OOXML spec.

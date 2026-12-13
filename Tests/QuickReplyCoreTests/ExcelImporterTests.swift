@@ -188,6 +188,27 @@ struct ExcelImporterTests {
         #expect(result.phrases[5].content == dateTimeFormatter.string(from: dateTime))
     }
 
+    @Test func outOfRangeStyleIndexFallsBackToTheRawValue() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" s="9"><v>1234.5</v></c></row>
+            </sheetData></worksheet>
+            """
+        // One cell format, but the cell asks for index 9: a malformed workbook
+        // must not index past the style table.
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <cellXfs count="1">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.phrases.count == 1)
+        #expect(result.phrases[0].content == "1234.5")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

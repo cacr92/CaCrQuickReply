@@ -342,6 +342,49 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "加粗普通")
     }
 
+    /// Workbooks saved with the 1904 date system store serials 1462 days later
+    /// than the default 1900 system; reading them as 1900 shifts dates by years.
+    @Test func datesInThe1904SystemAreShiftedBack() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" s="1"><v>0</v></c></row>
+            <row r="3"><c r="A3" s="1"><v>1</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let workbookXML = """
+            <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="短语" sheetId="2" r:id="rId2"/></sheets></workbook>
+            """
+        let withSheet = try workbook(sheetXML: sheet, stylesXML: styles)
+        let data = try replacingEntry("xl/workbook.xml", in: withSheet, with: workbookXML)
+
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.count == 2)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let first = try #require(
+            calendar.date(from: DateComponents(year: 1904, month: 1, day: 1)))
+        let second = try #require(
+            calendar.date(from: DateComponents(year: 1904, month: 1, day: 2)))
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .current
+        formatter.dateStyle = .short
+        formatter.timeStyle = .none
+        #expect(result.phrases[0].content == formatter.string(from: first))
+        #expect(result.phrases[1].content == formatter.string(from: second))
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

@@ -89,6 +89,7 @@ public enum ExcelImporter {
         } catch {
             styles = nil
         }
+        let date1904 = uses1904DateSystem(archive: archive)
 
         // A workbook may lead with a cover or notes sheet that also contains
         // text; pick the most promising sheet instead of the first parseable one.
@@ -106,7 +107,8 @@ public enum ExcelImporter {
                     worksheet: worksheet,
                     sharedStrings: sharedStrings,
                     styles: styles,
-                    inlineRuns: inlineRuns)
+                    inlineRuns: inlineRuns,
+                    date1904: date1904)
             else { continue }
             if isPreferred(candidate, over: best) { best = candidate }
         }
@@ -174,7 +176,8 @@ public enum ExcelImporter {
         worksheet: Worksheet,
         sharedStrings: SharedStrings?,
         styles: Styles?,
-        inlineRuns: [String: String]
+        inlineRuns: [String: String],
+        date1904: Bool
     ) -> SheetCandidate? {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
@@ -183,7 +186,11 @@ public enum ExcelImporter {
         var rowCells: [UInt: [String: String]] = [:]
         for row in rows {
             rowCells[row.reference] = cellsByColumn(
-                row, sharedStrings: sharedStrings, styles: styles, inlineRuns: inlineRuns)
+                row,
+                sharedStrings: sharedStrings,
+                styles: styles,
+                inlineRuns: inlineRuns,
+                date1904: date1904)
         }
         func cells(for row: Row) -> [String: String] {
             applyingMerges(
@@ -382,15 +389,48 @@ public enum ExcelImporter {
         _ row: Row,
         sharedStrings: SharedStrings?,
         styles: Styles?,
-        inlineRuns: [String: String]
+        inlineRuns: [String: String],
+        date1904: Bool
     ) -> [String: String] {
         var result: [String: String] = [:]
         for cell in row.cells {
-            var text = text(of: cell, sharedStrings: sharedStrings, styles: styles)
+            var text = text(
+                of: cell,
+                sharedStrings: sharedStrings,
+                styles: styles,
+                date1904: date1904)
             if text.isEmpty, let runs = inlineRuns[cell.reference.description] { text = runs }
             result[cell.reference.column.value] = text
         }
         return result
+    }
+
+    /// `workbookPr@date1904` moves the serial epoch to 1904-01-01; such
+    /// workbooks store every date 1462 days later than the 1900 system.
+    private static func uses1904DateSystem(archive: Archive) -> Bool {
+        guard let entry = archive["xl/workbook.xml"] else { return false }
+        var xml = Data()
+        guard (try? archive.extract(entry, bufferSize: 16 * 1024) { xml.append($0) }) != nil
+        else { return false }
+        let decoder = XMLDecoder()
+        decoder.trimValueWhitespaces = false
+        decoder.shouldProcessNamespaces = true
+        guard let workbook = try? decoder.decode(WorkbookDateSystem.self, from: xml) else {
+            return false
+        }
+        return workbook.properties?.date1904 ?? false
+    }
+
+    private struct WorkbookDateSystem: Decodable {
+        let properties: Properties?
+
+        enum CodingKeys: String, CodingKey {
+            case properties = "workbookPr"
+        }
+
+        struct Properties: Decodable {
+            let date1904: Bool?
+        }
     }
 
     /// CoreXLSX's `InlineString` only keeps a direct `<is><t>`; a cell split
@@ -480,7 +520,12 @@ public enum ExcelImporter {
         }
     }
 
-    private static func text(of cell: Cell, sharedStrings: SharedStrings?, styles: Styles?) -> String {
+    private static func text(
+        of cell: Cell,
+        sharedStrings: SharedStrings?,
+        styles: Styles?,
+        date1904: Bool
+    ) -> String {
         if cell.type == .sharedString {
             guard let rawIndex = cell.value,
                 let index = Int(rawIndex),
@@ -498,7 +543,8 @@ public enum ExcelImporter {
         guard let styles, hasValidStyleIndex(cell, styles: styles),
             let format = cell.format(in: styles)
         else { return raw }
-        return formattedText(of: cell, raw: raw, format: format, styles: styles) ?? raw
+        return formattedText(
+            of: cell, raw: raw, format: format, styles: styles, date1904: date1904) ?? raw
     }
 
     private static func hasValidStyleIndex(_ cell: Cell, styles: Styles) -> Bool {
@@ -525,7 +571,8 @@ public enum ExcelImporter {
         of cell: Cell,
         raw: String,
         format: Format,
-        styles: Styles
+        styles: Styles,
+        date1904: Bool
     ) -> String? {
         let code = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
         if builtinDateFormatIds.contains(format.numberFormatId) || (code.map(isDateCode) ?? false) {
@@ -535,7 +582,13 @@ public enum ExcelImporter {
                 (-1_000_000...10_000_000).contains(serial),
                 let date = cell.dateValue
             else { return nil }
-            return formatDate(date, serial: serial, code: code, formatId: format.numberFormatId)
+            // The 1904 system's serial 0 is the 1900 system's serial 1462;
+            // elapsed-time formats below keep using the unshifted serial.
+            let shifted =
+                date1904
+                ? Calendar.current.date(byAdding: .day, value: 1462, to: date) ?? date
+                : date
+            return formatDate(shifted, serial: serial, code: code, formatId: format.numberFormatId)
         }
         if builtinPercentFormatIds.contains(format.numberFormatId)
             || (code.map { strippedLiterals($0).contains("%") } ?? false)

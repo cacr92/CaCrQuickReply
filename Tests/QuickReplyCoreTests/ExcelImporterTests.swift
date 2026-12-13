@@ -232,6 +232,36 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].content == "nan")
     }
 
+    /// `[h]:mm` and month-only codes used to format to an empty string, which
+    /// made the import drop the row as if the content cell were blank.
+    @Test func elapsedAndMonthOnlyFormatsDoNotDropRows() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" s="1"><v>1.5</v></c></row>
+            <row r="3"><c r="A3" s="2"><v>45292</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="2">
+            <numFmt numFmtId="164" formatCode="[h]:mm"/>
+            <numFmt numFmtId="165" formatCode="mmm"/>
+            </numFmts>
+            <cellXfs count="3">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="165" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.skippedRows == 0)
+        #expect(result.phrases.count == 2)
+        #expect(result.phrases[0].content == "36:00")
+        #expect(result.phrases[1].content == "45292")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

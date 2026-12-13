@@ -321,8 +321,13 @@ public enum ExcelImporter {
     ) -> String? {
         let code = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
         if builtinDateFormatIds.contains(format.numberFormatId) || (code.map(isDateCode) ?? false) {
-            guard let date = safeDateValue(of: cell, raw: raw) else { return nil }
-            return formatDate(date, code: code, formatId: format.numberFormatId)
+            // CoreXLSX converts the serial with `Int(floor(...))`, which traps
+            // on non-finite or out-of-range values from a malformed workbook.
+            guard let serial = Double(raw), serial.isFinite,
+                (-1_000_000...10_000_000).contains(serial),
+                let date = cell.dateValue
+            else { return nil }
+            return formatDate(date, serial: serial, code: code, formatId: format.numberFormatId)
         }
         if builtinPercentFormatIds.contains(format.numberFormatId)
             || (code.map { strippedLiterals($0).contains("%") } ?? false)
@@ -347,22 +352,14 @@ public enum ExcelImporter {
             .lowercased()
     }
 
-    /// CoreXLSX converts the serial with `Int(floor(...))`, which traps on
-    /// non-finite or out-of-range values from a malformed workbook.
-    private static func safeDateValue(of cell: Cell, raw: String) -> Date? {
-        guard let value = Double(raw), value.isFinite, (-1_000_000...10_000_000).contains(value)
-        else { return nil }
-        return cell.dateValue
-    }
-
     private static func isDateCode(_ code: String) -> Bool {
         strippedLiterals(code).rangeOfCharacter(from: CharacterSet(charactersIn: "ymdhs")) != nil
     }
 
-    private static func formatDate(_ date: Date, code: String?, formatId: Int) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        formatter.timeZone = .current
+    private static func formatDate(
+        _ date: Date, serial: Double, code: String?, formatId: Int
+    ) -> String? {
+        if let code, let elapsed = formatElapsedTime(serial: serial, code: code) { return elapsed }
         let hasDate: Bool
         let hasTime: Bool
         if let code {
@@ -373,9 +370,42 @@ public enum ExcelImporter {
             hasDate = !builtinTimeOnlyFormatIds.contains(formatId)
             hasTime = builtinTimeFormatIds.contains(formatId)
         }
+        // Month-only codes such as `mmm` have no date or time style to apply;
+        // returning nil falls back to the raw value instead of a blank cell.
+        guard hasDate || hasTime else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .current
         formatter.dateStyle = hasDate ? .short : .none
         formatter.timeStyle = hasTime ? .short : .none
         return formatter.string(from: date)
+    }
+
+    /// `[h]`, `[m]` and `[s]` mean elapsed time that can exceed 24 hours, which
+    /// DateFormatter cannot show; compute it from the serial instead.
+    private static func formatElapsedTime(serial: Double, code: String) -> String? {
+        guard serial >= 0,
+            let regex = try? NSRegularExpression(
+                pattern: "\\[([hms]+)\\]", options: [.caseInsensitive]),
+            let match = regex.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)),
+            let range = Range(match.range(at: 1), in: code),
+            let unit = code[range].lowercased().first
+        else { return nil }
+        let totalSeconds = Int((serial * 86_400).rounded())
+        switch unit {
+        case "s": return String(totalSeconds)
+        case "m": return String(totalSeconds / 60)
+        default: break
+        }
+        let hours = totalSeconds / 3_600
+        let minutes = totalSeconds % 3_600 / 60
+        let seconds = totalSeconds % 60
+        // Seconds appear only when the code asks for them, matching `[h]:mm`
+        // versus `[h]:mm:ss`.
+        if strippedLiterals(code).contains("s") {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", hours, minutes)
     }
 
     private static func formatPercent(_ value: Double, code: String?, formatId: Int) -> String {

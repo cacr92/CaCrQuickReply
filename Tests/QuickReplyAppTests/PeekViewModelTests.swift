@@ -59,6 +59,21 @@ struct PeekViewModelTests {
         #expect(viewModel.escapeAction == .clearSearch)
     }
 
+    @Test func searchAndFilterClearTheHoveredRow() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "A", content: "aaa")
+        let viewModel = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+
+        viewModel.hoveredIndex = 0
+        viewModel.searchText = "a"
+        #expect(viewModel.hoveredIndex == nil)
+
+        viewModel.hoveredIndex = 0
+        viewModel.filter = .favorites
+        #expect(viewModel.hoveredIndex == nil)
+    }
+
     @Test func searchesChinesePinyinAndLatin() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "问候", content: "您好，请问有什么可以帮您？")

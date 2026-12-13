@@ -2,6 +2,7 @@
 
 ## 1.9.4
 
+- 修正搜索浮层的悬停高亮在搜索或筛选变化后仍停留在旧行号的问题：`hoveredIndex` 原先只是 `PeekView` 的局部 `@State`，切换搜索词或筛选后列表内容整体换掉，但旧索引仍保留，光标未移动时也会把新列表中同序号的行画成悬停态。现把悬停行号移入 `PeekViewModel`，`searchText`/`filter` 的 `didSet` 在重置选中行的同时清空悬停行；视图改为读写 `viewModel.hoveredIndex`，浮层重新显示时同样清空。新增「搜索与筛选变化清除悬停行」用例。验证：`swift test --filter PeekViewModelTests` 28 条全绿；`./Scripts/check.sh` 全绿（Core 131 条 + App 529 条，共 660 条）。
 - 修正截图浮层启用绘图工具后，选区内部仍显示「移动」手形光标：`mouseMoved` 先判断命中目标再设置光标，只要落在选区内就显示 `openHand`；但此时按下拖动实际执行的是绘制标注，光标承诺了错误操作。现把光标决策抽成纯函数 `CaptureOverlayView.pointerCursor(at:selection:hasDrawingTool:)`：有绘图工具且点在选区内时显示十字光标，选区边缘外的缩放光标保持不变。新增光标决策用例。验证：`swift test --filter CaptureOverlayTests` 60 条全绿；`./Scripts/check.sh` 全绿（Core 131 条 + App 528 条，共 659 条）。
 - 消除两条测试的时序竞态：① 悬停推荐改为单飞合并后，一次 `await hoverLookupTask` 可能只等到第一个查询，链式发起的第二个查询仍在进行，`suggestedWindowSurvivesSmallPointerJitter` 等用例偶发失败；现提供 `CaptureOverlayView.waitForHoverLookup()`，循环等待在飞查询与其合并的后续查询，9 处用例统一改用。② `dailyBackupKeepsOneFilePerDayAndPrunes` 在 `addNew` 后未等待后台自动备份落盘，自动快照可能与显式快照竞争修剪，偶发多出一个文件；现先 `await waitForPendingWrites()` 再执行断言。连续 6 次全量 `swift test` 均通过。验证：`./Scripts/check.sh` 全绿（Core 130 条 + App 524 条，共 658 条）。
 - 修正截图浮层点击/微小拖动后残留幽灵选区、丢失窗口推荐：`mouseUp` 在选区小于 8pt 时只隐藏快捷栏就返回，1-2pt 的选区仍留在状态里；`updateHover` 的 `selection.isEmpty` 条件因此一直不满足，后续移动鼠标不再推荐指针下的窗口，用户必须再点一次才能恢复。现在微小选区在松手时被清空（连同草稿标注与重做栈），并立即按松手位置重新计算悬停推荐，浮层回到初始状态。新增「微小拖动后下一次点击仍能选中窗口」用例。验证：`swift test --filter CaptureOverlayTests` 59 条全绿；`./Scripts/check.sh` 全绿（Core 130 条 + App 524 条，共 658 条）。

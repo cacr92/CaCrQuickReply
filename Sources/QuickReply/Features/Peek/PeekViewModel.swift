@@ -34,9 +34,22 @@ enum PeekEntry {
 }
 
 final class PeekViewModel: ObservableObject {
-    @Published var searchText = "" { didSet { selectionIndex = 0 } }
-    @Published var filter: PeekFilter = .all { didSet { selectionIndex = 0 } }
+    @Published var searchText = "" {
+        didSet {
+            selectionIndex = 0
+            hoveredIndex = nil
+        }
+    }
+    @Published var filter: PeekFilter = .all {
+        didSet {
+            selectionIndex = 0
+            hoveredIndex = nil
+        }
+    }
     @Published var selectionIndex = 0
+    /// Pointer hover lives here so a search or filter change can clear it; a
+    /// stale index would highlight an unrelated row.
+    @Published var hoveredIndex: Int?
 
     enum EscapeAction: Equatable {
         case clearSearch

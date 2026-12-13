@@ -5,7 +5,6 @@ import SwiftUI
 struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel
     @FocusState private var searchFocused: Bool
-    @State private var hoveredIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -49,7 +48,7 @@ struct PeekView: View {
         )
         .onAppear { focusSearch() }
         .onReceive(NotificationCenter.default.publisher(for: .peekDidShow)) { _ in
-            hoveredIndex = nil
+            viewModel.hoveredIndex = nil
             focusSearch()
         }
         .onChange(of: viewModel.filter) { _, _ in focusSearch() }
@@ -180,9 +179,9 @@ struct PeekView: View {
                                 .onTapGesture { viewModel.activate(index) }
                                 .onHover { hovering in
                                     if hovering {
-                                        hoveredIndex = index
-                                    } else if hoveredIndex == index {
-                                        hoveredIndex = nil
+                                        viewModel.hoveredIndex = index
+                                    } else if viewModel.hoveredIndex == index {
+                                        viewModel.hoveredIndex = nil
                                     }
                                 }
                                 .contextMenu { contextMenu(for: entry) }
@@ -286,7 +285,7 @@ struct PeekView: View {
     // MARK: - Rows
 
     private func row(_ entry: PeekEntry, selected: Bool, index: Int) -> some View {
-        let hovered = hoveredIndex == index
+        let hovered = viewModel.hoveredIndex == index
         return HStack(alignment: .center, spacing: 9) {
             switch entry {
             case .phrase(let phrase):

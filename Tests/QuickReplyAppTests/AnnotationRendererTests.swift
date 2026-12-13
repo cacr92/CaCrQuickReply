@@ -219,6 +219,45 @@ struct AnnotationRendererTests {
         #expect(object.redactionBuildCount == 2)
     }
 
+    @Test func composeDrawsObjectsAndTheDraftSpotlightTogether() throws {
+        let context = try #require(
+            CGContext(
+                data: nil,
+                width: 200,
+                height: 100,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        context.translateBy(x: 0, y: 100)
+        context.scaleBy(x: 1, y: -1)
+
+        let rectangle = RectangleObject(
+            rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+            style: StrokeStyle(color: .red, filled: true))
+        let draftSpotlight = SpotlightObject(rect: CGRect(x: 100, y: 20, width: 40, height: 40))
+        let composed = AnnotationRenderer.compose(
+            [rectangle],
+            draft: draftSpotlight,
+            sourceImage: nil,
+            canvas: CGRect(x: 0, y: 0, width: 200, height: 100),
+            extraSpotlight: draftSpotlight.rect,
+            in: context
+        )
+        #expect(composed)
+
+        let image = try #require(context.makeImage())
+        let insideRectangle = try #require(TestSupport.color(of: image, x: 15, y: 15))
+        let insideDraftHole = try #require(TestSupport.color(of: image, x: 120, y: 40))
+        let outside = try #require(TestSupport.color(of: image, x: 5, y: 5))
+        #expect(insideRectangle.redComponent > 0.8)
+        #expect(insideDraftHole.blueComponent > 0.9)
+        #expect(outside.blueComponent < 0.6)
+    }
+
     @Test func failedPixelationDoesNotReturnTheUnredactedSource() {
         let pixelate = PixelateObject(
             rect: CGRect(x: 10, y: 10, width: 20, height: 20),

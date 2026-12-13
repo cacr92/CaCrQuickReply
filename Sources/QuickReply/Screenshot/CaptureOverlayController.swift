@@ -410,11 +410,8 @@ final class CaptureOverlayView: NSView {
         ctx.clip(to: canvas)
         // Pixelation needs the source pixels, which only exist after capture;
         // the preview shows the placeholder grid instead.
-        SpotlightObject.renderDim(for: annotations, canvas: canvas, in: ctx)
-        for object in annotations {
-            object.render(in: ctx)
-        }
-        draft?.render(in: ctx)
+        _ = AnnotationRenderer.compose(
+            annotations, draft: draft, sourceImage: nil, canvas: canvas, in: ctx)
         ctx.restoreGState()
     }
 

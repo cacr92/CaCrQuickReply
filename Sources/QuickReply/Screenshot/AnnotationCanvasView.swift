@@ -130,18 +130,14 @@ final class AnnotationCanvasView: NSView {
         )
         // Spotlights dim everything outside their rect in one shared layer;
         // their per-object render is intentionally empty.
-        SpotlightObject.renderDim(
-            for: document.objects,
-            extra: (draft as? SpotlightObject)?.rect,
+        _ = AnnotationRenderer.compose(
+            document.objects,
+            draft: draft,
+            sourceImage: sourceImage,
             canvas: CGRect(origin: .zero, size: imageSize),
+            extraSpotlight: (draft as? SpotlightObject)?.rect,
             in: ctx
         )
-        for object in document.objects {
-            draw(object, in: ctx)
-        }
-        if let draft {
-            draw(draft, in: ctx)
-        }
         ctx.restoreGState()
 
         // Handles and the dashed box belong to the select tool; drawing another
@@ -167,14 +163,6 @@ final class AnnotationCanvasView: NSView {
                 NSColor.controlAccentColor.setStroke()
                 NSBezierPath(rect: grip).stroke()
             }
-        }
-    }
-
-    private func draw(_ object: any AnnotationObject, in ctx: CGContext) {
-        if let pixelate = object as? PixelateObject {
-            _ = pixelate.renderWithSource(in: ctx, sourceImage: sourceImage)
-        } else {
-            object.render(in: ctx)
         }
     }
 

@@ -16,6 +16,33 @@ public enum AnnotationRenderer {
         }
     }
 
+    /// Shared by the editor canvas, the pre-capture preview and the exporter so
+    /// every surface dims spotlights and redacts pixelation the same way.
+    /// Pixelation needs source pixels; previews pass nil and keep the
+    /// placeholder grid. Returns false when a pixelation pass cannot read the
+    /// source, which only the exporter treats as fatal.
+    @discardableResult
+    static func compose(
+        _ objects: [any AnnotationObject],
+        draft: (any AnnotationObject)? = nil,
+        sourceImage: CGImage?,
+        canvas: CGRect,
+        extraSpotlight: CGRect? = nil,
+        in ctx: CGContext
+    ) -> Bool {
+        SpotlightObject.renderDim(for: objects, extra: extraSpotlight, canvas: canvas, in: ctx)
+        for object in objects + (draft.map { [$0] } ?? []) {
+            if let pixelate = object as? PixelateObject, let sourceImage {
+                guard pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) else {
+                    return false
+                }
+            } else {
+                object.render(in: ctx)
+            }
+        }
+        return true
+    }
+
     /// Renders the source image with annotations drawn on top, optionally cropped.
     /// `cropRect` is in image coordinates with top-left origin (y grows down),
     /// matching AnnotationObject.bounds. `CGImage.cropping(to:)` uses the same
@@ -60,19 +87,14 @@ public enum AnnotationRenderer {
 
         // Dim only the screenshot itself; the expanded margin is transparent
         // canvas added for out-of-bounds annotations, not content.
-        SpotlightObject.renderDim(
-            for: objects, canvas: CGRect(origin: .zero, size: imageSize), in: ctx)
-        for object in objects {
-            if let pixelate = object as? PixelateObject {
-                guard pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) else {
-                    ctx.restoreGState()
-                    return nil
-                }
-            } else {
-                object.render(in: ctx)
-            }
-        }
+        let composed = compose(
+            objects,
+            sourceImage: sourceImage,
+            canvas: CGRect(origin: .zero, size: imageSize),
+            in: ctx
+        )
         ctx.restoreGState()
+        guard composed else { return nil }
 
         guard var outputImage = ctx.makeImage() else { return nil }
 

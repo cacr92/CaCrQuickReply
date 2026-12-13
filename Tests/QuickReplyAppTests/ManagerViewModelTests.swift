@@ -701,6 +701,23 @@ struct ManagerViewModelTests {
         #expect(!viewModel.isBatchMode)
     }
 
+    @Test func singleDeleteDropsTheRowFromBatchSelection() throws {
+        let (viewModel, store) = try makeViewModel()
+        let a = store.addNew(title: "a")
+        let b = store.addNew(title: "b")
+        viewModel.isBatchMode = true
+        viewModel.toggleBatchSelection(a.id)
+        viewModel.toggleBatchSelection(b.id)
+
+        viewModel.delete(id: a.id)
+
+        #expect(viewModel.batchSelection == [b.id])
+
+        viewModel.batchSetFavorite(true)
+        #expect(store.phrase(id: b.id)?.isFavorite == true)
+        #expect(viewModel.statusMessage == "已收藏 1 条")
+    }
+
     @Test func leavingBatchModeClearsSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a")

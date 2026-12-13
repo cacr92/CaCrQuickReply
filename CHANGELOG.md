@@ -2,6 +2,7 @@
 
 ## 1.9.4
 
+- 修正批量模式下单条删除后已选集合残留已删 ID 的问题：`delete(id:)` 只从存储与当前编辑对象中移除短语，没有同步 `batchSelection`；批量模式下右键删除某一行后，工具栏「已选 N 条」仍把它算在内，随后的批量收藏/移动会带着这个不存在的 ID，`setFavorite`/`setGroup` 会把它计入操作条数，成功提示的数量与真实改动不符。现单条删除同时把该 ID 移出已选集合。新增「批量模式单删后集合与后续批量操作计数」用例。验证：`swift test --filter ManagerViewModelTests` 75 条全绿；`./Scripts/check.sh` 全绿（Core 131 条 + App 530 条，共 661 条）。
 - 修正搜索浮层的悬停高亮在搜索或筛选变化后仍停留在旧行号的问题：`hoveredIndex` 原先只是 `PeekView` 的局部 `@State`，切换搜索词或筛选后列表内容整体换掉，但旧索引仍保留，光标未移动时也会把新列表中同序号的行画成悬停态。现把悬停行号移入 `PeekViewModel`，`searchText`/`filter` 的 `didSet` 在重置选中行的同时清空悬停行；视图改为读写 `viewModel.hoveredIndex`，浮层重新显示时同样清空。新增「搜索与筛选变化清除悬停行」用例。验证：`swift test --filter PeekViewModelTests` 28 条全绿；`./Scripts/check.sh` 全绿（Core 131 条 + App 529 条，共 660 条）。
 - 修正截图浮层启用绘图工具后，选区内部仍显示「移动」手形光标：`mouseMoved` 先判断命中目标再设置光标，只要落在选区内就显示 `openHand`；但此时按下拖动实际执行的是绘制标注，光标承诺了错误操作。现把光标决策抽成纯函数 `CaptureOverlayView.pointerCursor(at:selection:hasDrawingTool:)`：有绘图工具且点在选区内时显示十字光标，选区边缘外的缩放光标保持不变。新增光标决策用例。验证：`swift test --filter CaptureOverlayTests` 60 条全绿；`./Scripts/check.sh` 全绿（Core 131 条 + App 528 条，共 659 条）。
 - 消除两条测试的时序竞态：① 悬停推荐改为单飞合并后，一次 `await hoverLookupTask` 可能只等到第一个查询，链式发起的第二个查询仍在进行，`suggestedWindowSurvivesSmallPointerJitter` 等用例偶发失败；现提供 `CaptureOverlayView.waitForHoverLookup()`，循环等待在飞查询与其合并的后续查询，9 处用例统一改用。② `dailyBackupKeepsOneFilePerDayAndPrunes` 在 `addNew` 后未等待后台自动备份落盘，自动快照可能与显式快照竞争修剪，偶发多出一个文件；现先 `await waitForPendingWrites()` 再执行断言。连续 6 次全量 `swift test` 均通过。验证：`./Scripts/check.sh` 全绿（Core 130 条 + App 524 条，共 658 条）。

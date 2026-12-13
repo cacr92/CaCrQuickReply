@@ -415,6 +415,8 @@ final class ManagerViewModel: ObservableObject {
         }
         deleted = (phrase, index)
         store.delete(id: id)
+        // A stale id would keep counting toward batch actions after the row is gone.
+        batchSelection.remove(id)
         if selectedId == id {
             editing = nil
             selectedId = nil

@@ -57,9 +57,12 @@ struct ManagerView: View {
             List {
                 Section("短语") {
                     sidebarRow("全部", icon: "square.grid.2x2", filter: .all)
+                        .accessibilityIdentifier("sidebarFilter_all")
                     sidebarRow("收藏", icon: "star", filter: .favorites)
+                        .accessibilityIdentifier("sidebarFilter_favorites")
                     if viewModel.ungroupedCount > 0 {
                         sidebarRow("未分组", icon: "tray", filter: .ungrouped)
+                            .accessibilityIdentifier("sidebarFilter_ungrouped")
                     }
                 }
                 if !viewModel.groups.isEmpty {
@@ -494,12 +497,16 @@ struct ManagerView: View {
 
     private var emptyListState: some View {
         VStack(spacing: 8) {
-            Image(systemName: viewModel.searchText.isEmpty ? "tray" : "magnifyingglass")
+            Image(systemName: viewModel.emptyListIcon)
                 .font(.title2.weight(.light))
                 .foregroundStyle(.tertiary)
-            Text(viewModel.searchText.isEmpty ? "还没有短语" : "没有匹配结果")
+            Text(viewModel.emptyListTitle)
                 .font(.body.weight(.medium))
-            if viewModel.searchText.isEmpty {
+            Text(viewModel.emptyListHint)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if viewModel.searchText.isEmpty && viewModel.filter == .all {
                 Button("新建短语") { viewModel.newPhrase() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

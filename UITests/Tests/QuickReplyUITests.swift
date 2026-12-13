@@ -186,6 +186,27 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(greeting["isFavorite"] as? Bool, false)
     }
 
+    /// A filtered-empty list must name the filter instead of claiming the whole
+    /// library is empty; the "新建短语" button only belongs to the true empty state.
+    func testManagerEmptyFavoritesStateNamesTheFilter() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let unfavorite = app.buttons["取消收藏"]
+        XCTAssertTrue(unfavorite.waitForExistence(timeout: 3))
+        unfavorite.click()
+
+        let favoritesFilter = app.descendants(matching: .any)["sidebarFilter_favorites"]
+        XCTAssertTrue(favoritesFilter.waitForExistence(timeout: 3))
+        favoritesFilter.click()
+
+        XCTAssertTrue(
+            window.staticTexts["还没有收藏"].waitForExistence(timeout: 3),
+            "empty favorites list should name the active filter")
+        XCTAssertFalse(app.buttons["新建短语"].exists)
+    }
+
     /// Typing the name is covered by ManagerViewModelTests; synthesized text
     /// input would trip the system IME permission dialog, so this covers the
     /// dropdown wiring plus cancelling the prompt without changing the store.

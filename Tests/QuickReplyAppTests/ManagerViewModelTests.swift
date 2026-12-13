@@ -718,6 +718,24 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage == "已收藏 1 条")
     }
 
+    @Test func emptyStateCopyNamesTheActiveFilter() throws {
+        let (viewModel, _) = try makeViewModel()
+        #expect(viewModel.emptyListTitle == "还没有短语")
+        #expect(viewModel.emptyListIcon == "tray")
+
+        viewModel.filter = .favorites
+        #expect(viewModel.emptyListTitle == "还没有收藏")
+        #expect(viewModel.emptyListIcon == "star")
+
+        viewModel.filter = .group("工作")
+        #expect(viewModel.emptyListTitle == "「工作」为空")
+        #expect(viewModel.emptyListIcon == "folder")
+
+        viewModel.searchText = "x"
+        #expect(viewModel.emptyListTitle == "没有匹配结果")
+        #expect(viewModel.emptyListIcon == "magnifyingglass")
+    }
+
     @Test func leavingBatchModeClearsSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a")

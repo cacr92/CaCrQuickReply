@@ -209,6 +209,38 @@ final class ManagerViewModel: ObservableObject {
         return counts
     }
 
+    /// Empty-list copy must name the active filter; a filtered-out library is
+    /// not an empty library.
+    var emptyListIcon: String {
+        if !searchText.isEmpty { return "magnifyingglass" }
+        switch filter {
+        case .all: return "tray"
+        case .favorites: return "star"
+        case .ungrouped: return "tray"
+        case .group: return "folder"
+        }
+    }
+
+    var emptyListTitle: String {
+        if !searchText.isEmpty { return "没有匹配结果" }
+        switch filter {
+        case .all: return "还没有短语"
+        case .favorites: return "还没有收藏"
+        case .ungrouped: return "没有未分组短语"
+        case .group(let group): return "「\(group)」为空"
+        }
+    }
+
+    var emptyListHint: String {
+        if !searchText.isEmpty { return "换个关键词，或检查左侧筛选条件" }
+        switch filter {
+        case .all: return "新建一条常用回复，之后可在这里管理"
+        case .favorites: return "在编辑器中点亮星标，常用短语会集中到这里"
+        case .ungrouped: return "所有短语都已分组；在编辑器中清空分组即可归到这里"
+        case .group(let group): return "在编辑器中把短语分组设为「\(group)」"
+        }
+    }
+
     // MARK: - Selection & editing
 
     func selectionChanged(to id: UUID?) {

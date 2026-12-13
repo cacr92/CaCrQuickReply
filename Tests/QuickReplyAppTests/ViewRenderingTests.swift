@@ -52,6 +52,10 @@ struct ViewRenderingTests {
 
         viewModel.searchText = "找不到"
         renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
+
+        viewModel.searchText = ""
+        viewModel.filter = .favorites
+        renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
     }
 
     /// `.onMove` is handled inside SwiftUI's private list coordinator, so a

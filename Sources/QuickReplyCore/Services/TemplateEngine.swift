@@ -19,7 +19,9 @@ public enum TemplateEngine {
     /// Expands `{date}`, `{date:yyyy年M月d日}`, `{time}`, `{datetime}`,
     /// `{clipboard}` and values supplied by the caller. Any other `{name}` or
     /// `{name=默认值}` is reported in `customVariables` (with its default) and
-    /// left untouched until a value is supplied.
+    /// left untouched until a value is supplied. `{{` and `}}` produce literal
+    /// braces, and brace groups that do not name a variable stay verbatim so
+    /// JSON or code snippets survive.
     public static func expand(
         _ template: String,
         date: Date = Date(),
@@ -27,59 +29,59 @@ public enum TemplateEngine {
         values: [String: String] = [:],
         locale: Locale = Locale(identifier: "zh_CN")
     ) -> TemplateResult {
-        guard let regex = try? NSRegularExpression(pattern: "\\{([^{}]+)\\}") else {
+        guard let regex = try? NSRegularExpression(pattern: "\\{\\{|\\}\\}|\\{([^{}]+)\\}") else {
             return TemplateResult(text: template, customVariables: [])
         }
         let nsTemplate = template as NSString
         let matches = regex.matches(in: template, range: NSRange(location: 0, length: nsTemplate.length))
 
-        struct Item {
-            let range: NSRange
-            let name: String
-            let replacement: String?
-            let defaultValue: String?
-        }
-
-        let items: [Item] = matches.map { match in
-            let rawName = nsTemplate.substring(with: match.range(at: 1))
-            if let builtin = parseBuiltin(rawName) {
-                return Item(
-                    range: match.range,
-                    name: builtin.name,
-                    replacement: builtinReplacement(
-                        builtin.name,
-                        format: builtin.format,
-                        date: date,
-                        clipboard: clipboard,
-                        locale: locale
-                    ),
-                    defaultValue: nil
-                )
-            }
-            let custom = parseCustom(rawName)
-            return Item(
-                range: match.range,
-                name: custom.name,
-                replacement: values[custom.name],
-                defaultValue: custom.defaultValue
-            )
-        }
-
+        var text = ""
+        var cursor = 0
         var custom: [String] = []
         var defaults: [String: String] = [:]
-        for item in items where item.replacement == nil {
-            if !custom.contains(item.name) { custom.append(item.name) }
-            if let value = item.defaultValue { defaults[item.name] = value }
+        for match in matches {
+            text += nsTemplate.substring(
+                with: NSRange(location: cursor, length: match.range.location - cursor))
+            cursor = match.range.location + match.range.length
+            let token = nsTemplate.substring(with: match.range)
+            switch token {
+            case "{{":
+                text += "{"
+            case "}}":
+                text += "}"
+            default:
+                let rawName = nsTemplate.substring(with: match.range(at: 1))
+                if let builtin = parseBuiltin(rawName) {
+                    text +=
+                        builtinReplacement(
+                            builtin.name,
+                            format: builtin.format,
+                            date: date,
+                            clipboard: clipboard,
+                            locale: locale
+                        ) ?? ""
+                    continue
+                }
+                let variable = parseCustom(rawName)
+                // Not every `{...}` is a placeholder; `{"a": 1}` and
+                // `{ return x; }` are literal text.
+                guard isValidVariableName(variable.name) else {
+                    text += token
+                    continue
+                }
+                if let value = values[variable.name] {
+                    text += value
+                } else {
+                    if !custom.contains(variable.name) { custom.append(variable.name) }
+                    if let defaultValue = variable.defaultValue {
+                        defaults[variable.name] = defaultValue
+                    }
+                    text += token
+                }
+            }
         }
-
-        var result = template
-        for item in items.reversed() {
-            guard let replacement = item.replacement,
-                let range = Range(item.range, in: result)
-            else { continue }
-            result.replaceSubrange(range, with: replacement)
-        }
-        return TemplateResult(text: result, customVariables: custom, defaults: defaults)
+        text += nsTemplate.substring(from: cursor)
+        return TemplateResult(text: text, customVariables: custom, defaults: defaults)
     }
 
     /// Cheap check so callers do not read the whole pasteboard for templates
@@ -103,6 +105,13 @@ public enum TemplateEngine {
         let name = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
         let defaultValue = parts.count > 1 ? String(parts[1]) : nil
         return (name.isEmpty ? raw : name, defaultValue)
+    }
+
+    /// Only plain names can be placeholders; quotes, spaces, punctuation and
+    /// path separators all indicate literal braces from JSON or code.
+    private static func isValidVariableName(_ name: String) -> Bool {
+        !name.isEmpty
+            && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
     }
 
     private static func builtinReplacement(

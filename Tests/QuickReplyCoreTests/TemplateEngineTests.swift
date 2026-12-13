@@ -125,4 +125,34 @@ struct TemplateEngineTests {
         #expect(result.text == "文字")
         #expect(result.customVariables.isEmpty)
     }
+
+    /// JSON payloads and code fragments must not be offered as fill-in
+    /// variables, which would replace their braces with user input.
+    @Test func jsonAndCodeBracesStayLiteral() {
+        let json = #"{"name": "张三", "count": 1}"#
+        let jsonResult = TemplateEngine.expand(json)
+        #expect(jsonResult.text == json)
+        #expect(jsonResult.customVariables.isEmpty)
+
+        let code = "function f() { return 1; }"
+        let codeResult = TemplateEngine.expand(code)
+        #expect(codeResult.text == code)
+        #expect(codeResult.customVariables.isEmpty)
+
+        let multiline = "if (x) {\n  y()\n}"
+        let multilineResult = TemplateEngine.expand(multiline)
+        #expect(multilineResult.text == multiline)
+        #expect(multilineResult.customVariables.isEmpty)
+    }
+
+    @Test func doubledBracesEscapeLiteralBraces() {
+        let result = TemplateEngine.expand("字面量 {{date}}，变量 {date}", date: fixedDate)
+        #expect(result.customVariables.isEmpty)
+        let expanded = TemplateEngine.expand("{date}", date: fixedDate).text
+        #expect(result.text == "字面量 {date}，变量 \(expanded)")
+
+        let escaped = TemplateEngine.expand("{{称呼}}")
+        #expect(escaped.text == "{称呼}")
+        #expect(escaped.customVariables.isEmpty)
+    }
 }

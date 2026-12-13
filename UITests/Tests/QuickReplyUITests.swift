@@ -908,8 +908,9 @@ final class QuickReplyUITests: XCTestCase {
         overlay.rightClick()
     }
 
-    /// Every drawing tool and colour swatch in the quick bar must be a real,
-    /// clickable entry; only rectangle/text were covered before.
+    /// Every drawing tool and colour swatch must really activate: a click
+    /// selects it (checked through its accessibility value) and each tool can
+    /// draw an undoable annotation; only rectangle/text were covered before.
     func testScreenshotQuickBarExercisesEveryToolAndColor() throws {
         let saved = snapshotPasteboard()
         defer { restorePasteboard(saved) }
@@ -917,16 +918,29 @@ final class QuickReplyUITests: XCTestCase {
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
 
+        let undo = app.buttons["undo"]
         for tool in ["arrow", "pixelate", "highlighter"] {
             let button = app.buttons[tool]
             XCTAssertTrue(
                 button.waitForExistence(timeout: 5), "quick bar should offer the \(tool) tool")
             button.click()
+            XCTAssertEqual(
+                button.value as? String, "已选择", "\(tool) should become the active tool")
+            overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.33)).click(
+                forDuration: 0.1,
+                thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
+            XCTAssertTrue(undo.isEnabled, "\(tool) should create an undoable annotation")
+            undo.click()
+            XCTAssertFalse(undo.isEnabled, "undo should clear the \(tool) annotation")
         }
         for color in ["red", "orange", "yellow", "green", "blue", "purple", "white", "black"] {
+            let swatch = app.buttons["color:\(color)"]
             XCTAssertTrue(
-                app.buttons["color:\(color)"].waitForExistence(timeout: 3),
+                swatch.waitForExistence(timeout: 3),
                 "quick bar should offer the \(color) swatch")
+            swatch.click()
+            XCTAssertEqual(
+                swatch.value as? String, "已选择", "the \(color) swatch should become selected")
         }
 
         app.buttons["color:blue"].click()

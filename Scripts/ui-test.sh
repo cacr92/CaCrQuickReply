@@ -55,7 +55,7 @@ LOG="$UI_WORK_DIR/run.log"
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "UI 测试失败（退出码 $status），构建产物与日志保留在：$UI_WORK_DIR" >&2
+        echo "UI 测试失败（退出码 ${status}），构建产物与日志保留在：$UI_WORK_DIR" >&2
         return
     fi
     rm -rf "$UI_WORK_DIR"

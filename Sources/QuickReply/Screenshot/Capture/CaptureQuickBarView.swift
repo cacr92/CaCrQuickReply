@@ -190,6 +190,8 @@ final class CaptureQuickBarView: NSView {
             // active tool is marked by tinting its icon with the accent colour.
             button.image = icon(tool, selected: selected, palette: palette)
             button.state = selected ? .on : .off
+            // VoiceOver and UI tests read the selection through this value.
+            button.setAccessibilityValue(selected ? "已选择" : nil)
             if tool == .undo {
                 button.isEnabled = model.canUndo
             }
@@ -202,6 +204,7 @@ final class CaptureQuickBarView: NSView {
             button.layer?.borderWidth = selected ? 2.5 : 1.5
             button.layer?.borderColor =
                 (selected ? NSColor.controlAccentColor : palette.swatchBorder).cgColor
+            button.setAccessibilityValue(selected ? "已选择" : nil)
         }
     }
 

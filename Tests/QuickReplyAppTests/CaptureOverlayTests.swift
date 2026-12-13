@@ -668,6 +668,34 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The visual selection is invisible to VoiceOver (icon tint and a layer
+    /// border), so the bar must also publish it as an accessibility value.
+    @Test func quickBarExposesSelectionThroughAccessibility() throws {
+        _ = NSApplication.shared
+        let model = CaptureQuickBarModel()
+        let bar = CaptureQuickBarView(model: model)
+        bar.layoutSubtreeIfNeeded()
+        let buttons = bar.subviews
+            .flatMap { ($0 as? NSStackView)?.arrangedSubviews ?? $0.subviews }
+            .compactMap { $0 as? NSButton }
+        func button(_ identifier: String) throws -> NSButton {
+            try #require(buttons.first { $0.identifier?.rawValue == identifier })
+        }
+
+        let rectangle = try button("rectangle")
+        #expect(rectangle.accessibilityValue() as? String == nil)
+        model.select(.rectangle)
+        bar.refresh()
+        #expect(rectangle.accessibilityValue() as? String == "已选择")
+
+        let blue = try button("color:blue")
+        #expect(blue.accessibilityValue() as? String == nil)
+        model.style.color = .blue
+        bar.refresh()
+        #expect(blue.accessibilityValue() as? String == "已选择")
+        #expect(try button("color:red").accessibilityValue() as? String == nil)
+    }
+
     /// Dragging refreshes the bar on every mouse-move frame; the baked symbol
     /// images must be reused instead of rebuilt each time.
     @Test func quickBarCachesBakedToolIcons() {

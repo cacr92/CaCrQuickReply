@@ -1169,11 +1169,15 @@ final class QuickReplyUITests: XCTestCase {
             "Escape must dismiss a hotkey-started capture")
     }
 
-    /// Sparkle's update window is a system boundary; the entry is the automatable part.
-    func testStatusMenuListsCheckForUpdatesEntry() {
-        XCTAssertTrue(
-            statusMenuItem("checkForUpdatesClicked", name: "check for updates").exists,
-            "status menu should expose the update entry")
+    /// The UI-test build declares no feed URL, so Sparkle never starts and the
+    /// update entry must stay hidden; the feed-present path is unit-tested.
+    func testStatusMenuOmitsCheckForUpdatesWithoutFeed() {
+        statusItem().rightClick()
+        let settings = app.menuItems["settingsClicked"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "status menu should open")
+        XCTAssertFalse(
+            app.menuItems["checkForUpdatesClicked"].exists,
+            "a build without a feed URL must not offer the update entry")
         dismissStatusMenu()
     }
 

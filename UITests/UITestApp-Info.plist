@@ -18,12 +18,9 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
-    <!-- Presence of SUFeedURL enables the "检查更新…" entries; automatic
-         checks stay off so tests never touch the network. -->
-    <key>SUFeedURL</key>
-    <string>https://github.com/cacr92/CaCrQuickReply/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>4VjXX25276Ga78YSk/oQdFJ7GX4tgE8nIjbFuB8CBDs=</string>
+    <!-- No SUFeedURL on purpose: AppUpdater stays nil in the UI-test build,
+         so Sparkle never starts and no update entry or network activity
+         appears (the feed-present path is covered by unit tests). -->
     <key>SUEnableAutomaticChecks</key>
     <false/>
     <key>LSUIElement</key>

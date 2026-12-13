@@ -148,6 +148,28 @@ struct MenuAndStatusBarTests {
         #expect(titles.contains("检查更新…"))
     }
 
+    @Test func mainMenuOmitsCheckForUpdatesWithoutAFeed() {
+        _ = NSApplication.shared
+        let previousMainMenu = NSApp.mainMenu
+        let previousWindowsMenu = NSApp.windowsMenu
+        let previousServicesMenu = NSApp.servicesMenu
+        defer {
+            NSApp.mainMenu = previousMainMenu
+            NSApp.windowsMenu = previousWindowsMenu
+            NSApp.servicesMenu = previousServicesMenu
+        }
+
+        MainMenu.install(
+            target: NSApplication.shared,
+            openManager: #selector(NSApplication.terminate(_:)),
+            openSettings: #selector(NSApplication.terminate(_:)),
+            showAbout: #selector(NSApplication.terminate(_:))
+        )
+
+        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+        #expect(!titles.contains("检查更新…"))
+    }
+
     @Test func phraseChangesAreDebouncedIntoOneBatch() throws {
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(),

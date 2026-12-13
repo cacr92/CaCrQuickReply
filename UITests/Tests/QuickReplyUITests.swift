@@ -318,7 +318,9 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(titles.count, 2)
     }
 
-    func testSettingsToggleSurvivesWindowReopen() throws {
+    /// Persistence must survive a cold start, not just a window reopen: the
+    /// in-memory store would hide a missed UserDefaults write.
+    func testSettingsToggleSurvivesRelaunch() throws {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -328,15 +330,13 @@ final class QuickReplyUITests: XCTestCase {
         let before = isOn(restoreToggle)
         restoreToggle.click()
 
-        window.buttons["_XCUI:CloseWindow"].click()
-        XCTAssertFalse(window.waitForExistence(timeout: 2))
-
+        relaunch()
         openSettings()
         let reopened = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedToggle = reopened.switches["restoreClipboardToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
-        XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across reopen")
+        XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across relaunch")
     }
 
     /// UITestMode keeps the toggle local: SettingsView returns before touching
@@ -355,7 +355,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.staticTexts["设置失败"].exists)
     }
 
-    func testSettingsClipboardPauseTogglePersists() {
+    func testSettingsClipboardPauseToggleSurvivesRelaunch() {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -365,18 +365,16 @@ final class QuickReplyUITests: XCTestCase {
         let before = isOn(pauseToggle)
         pauseToggle.click()
 
-        window.buttons["_XCUI:CloseWindow"].click()
-        XCTAssertFalse(window.waitForExistence(timeout: 2))
-
+        relaunch()
         openSettings()
         let reopened = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedToggle = reopened.switches["clipboardHistoryPausedToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
-        XCTAssertEqual(isOn(reopenedToggle), !before, "pause toggle should persist across reopen")
+        XCTAssertEqual(isOn(reopenedToggle), !before, "pause toggle should persist across relaunch")
     }
 
-    func testAllowURLFillTogglePersists() {
+    func testAllowURLFillToggleSurvivesRelaunch() {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -386,16 +384,14 @@ final class QuickReplyUITests: XCTestCase {
         let before = isOn(toggle)
         toggle.click()
 
-        window.buttons["_XCUI:CloseWindow"].click()
-        XCTAssertFalse(window.waitForExistence(timeout: 2))
-
+        relaunch()
         openSettings()
         let reopened = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedToggle = reopened.switches["allowURLFillToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
         XCTAssertEqual(
-            isOn(reopenedToggle), !before, "URL fill toggle should persist across reopen")
+            isOn(reopenedToggle), !before, "URL fill toggle should persist across relaunch")
     }
 
     /// Search/pinyin filtering is covered by PeekViewModelTests; synthesizing
@@ -696,7 +692,13 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     private func openSettings() {
-        statusMenuItem("settingsClicked", name: "settings").click()
+        // The status-menu click occasionally lands while the freshly launched
+        // agent is still settling, so retry before letting the caller assert.
+        let window = app.windows["\(appDisplayName) 设置"]
+        for _ in 0..<3 {
+            statusMenuItem("settingsClicked", name: "settings").click()
+            if window.waitForExistence(timeout: 3) { return }
+        }
     }
 
     /// The status menu occasionally fails to open from an inactive agent's
@@ -1212,7 +1214,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     /// The app theme picker must persist the chosen appearance.
-    func testSettingsAppThemePersists() {
+    func testSettingsAppThemeSurvivesRelaunch() {
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -1225,16 +1227,14 @@ final class QuickReplyUITests: XCTestCase {
         dark.click()
         XCTAssertEqual(picker.value as? String, "深色")
 
-        window.buttons["_XCUI:CloseWindow"].click()
-        XCTAssertFalse(window.waitForExistence(timeout: 2))
-
+        relaunch()
         openSettings()
         let reopened = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
         let reopenedPicker = reopened.popUpButtons["appThemePicker"]
         XCTAssertTrue(reopenedPicker.waitForExistence(timeout: 3))
         XCTAssertEqual(
-            reopenedPicker.value as? String, "深色", "app theme should persist across reopen")
+            reopenedPicker.value as? String, "深色", "app theme should persist across relaunch")
     }
 
     /// Import entry: the picker must open; parsing is covered by unit tests.

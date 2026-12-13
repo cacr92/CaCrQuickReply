@@ -235,6 +235,23 @@ struct ManagerViewModelTests {
         #expect(store.groups == ["售后"])
     }
 
+    @Test func groupBindingTrimsWhitespaceWithoutRecursing() throws {
+        let (viewModel, store) = try makeViewModel()
+        viewModel.newPhrase()
+        let id = try #require(viewModel.editing?.id)
+
+        viewModel.groupBinding.wrappedValue = "  售后  "
+
+        #expect(viewModel.editing?.group == "售后")
+        #expect(store.phrase(id: id)?.group == "售后")
+
+        // A direct draft write bypasses the binding; the persist pass must
+        // settle on the normalized value instead of re-entering forever.
+        viewModel.editing?.group = "  客服  "
+        #expect(viewModel.editing?.group == "客服")
+        #expect(store.phrase(id: id)?.group == "客服")
+    }
+
     @Test func newPhraseInheritsGroupAndEnterSetting() throws {
         let store = try TestSupport.makeStore()
         let settings = TestSupport.makeSettings()

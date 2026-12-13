@@ -590,7 +590,7 @@ final class ManagerViewModel: ObservableObject {
         var merged = stored
         merged.title = draft.title
         merged.content = draft.content
-        merged.group = draft.group
+        merged.group = PhraseStore.normalizedGroup(draft.group)
         merged.pressEnterAfter = draft.pressEnterAfter
         // Text edits drop the stored rich-text/image payload so they never drift.
         if contentChanged {
@@ -598,9 +598,15 @@ final class ManagerViewModel: ObservableObject {
             merged.imageData = nil
         }
         store.update(merged, persist: false)
-        // Keep the draft in sync with the cleared attachments so the warning
-        // does not outlive the payload it describes.
-        editing = merged
+        // Keep the draft in sync with the cleared attachments and normalized
+        // group. Reassign only when the draft still carries something `merged`
+        // dropped; assigning on every pass would re-enter this method.
+        let needsDraftSync =
+            (contentChanged && (draft.rtfData != nil || draft.imageData != nil))
+            || draft.group != merged.group
+        if needsDraftSync {
+            editing = merged
+        }
     }
 
     // MARK: - Import / Export (callers own the file dialogs)
@@ -739,7 +745,7 @@ final class ManagerViewModel: ObservableObject {
     var groupBinding: Binding<String> {
         Binding(
             get: { self.editing?.group ?? "" },
-            set: { self.editing?.group = $0.isEmpty ? nil : $0 }
+            set: { self.editing?.group = PhraseStore.normalizedGroup($0) }
         )
     }
 

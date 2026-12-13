@@ -105,8 +105,10 @@ final class ManagerViewModel: ObservableObject {
                 self.visibleCache = nil
                 self.countsCache = nil
                 self.scheduler.schedule { [weak self] in
-                    self?.refreshEditingFromStore()
-                    self?.objectWillChange.send()
+                    guard let self else { return }
+                    self.resetFilterIfGroupDisappeared()
+                    self.refreshEditingFromStore()
+                    self.objectWillChange.send()
                 }
             }
             .store(in: &cancellables)
@@ -669,8 +671,17 @@ final class ManagerViewModel: ObservableObject {
     }
 
     private var currentGroupName: String? {
-        if case .group(let group) = filter { return group }
-        return nil
+        // The store may drop the group before the async refresh resets the
+        // filter; creating into it here would silently bring the group back.
+        guard case .group(let group) = filter, groups.contains(group) else { return nil }
+        return group
+    }
+
+    /// A group filter whose group was emptied or renamed away would leave the
+    /// sidebar without a selected row; fall back to the full library.
+    private func resetFilterIfGroupDisappeared() {
+        guard case .group(let group) = filter, !groups.contains(group) else { return }
+        filter = .all
     }
 
     /// Favorites and usage counts change from other surfaces (Peek's star,

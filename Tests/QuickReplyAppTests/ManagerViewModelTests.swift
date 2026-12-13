@@ -67,6 +67,53 @@ struct ManagerViewModelTests {
         #expect(viewModel.visiblePhrases.contains { $0.id == viewModel.selectedId })
     }
 
+    /// Deleting the last phrase of the active group leaves a filter pointing
+    /// at a group that no longer exists: the sidebar has no selected row and
+    /// the next new phrase would silently recreate the group.
+    @Test func deletingTheLastPhraseInAGroupResetsTheGroupFilter() throws {
+        let (viewModel, store) = try makeViewModel()
+        let scheduler = DispatchQueue.test
+        viewModel.scheduler = scheduler.eraseToAnyScheduler()
+        let phrase = store.addNew(title: "唯一", content: "内容", group: "临时")
+        viewModel.switchFilter(.group("临时"))
+
+        viewModel.delete(id: phrase.id)
+        scheduler.advance()
+
+        #expect(viewModel.groups.isEmpty)
+        #expect(viewModel.filter == .all)
+    }
+
+    @Test func movingTheLastPhraseOutOfAGroupResetsTheGroupFilter() throws {
+        let (viewModel, store) = try makeViewModel()
+        let scheduler = DispatchQueue.test
+        viewModel.scheduler = scheduler.eraseToAnyScheduler()
+        let phrase = store.addNew(title: "唯一", content: "内容", group: "临时")
+        viewModel.switchFilter(.group("临时"))
+
+        viewModel.move(ids: [phrase.id], toGroup: nil)
+        scheduler.advance()
+
+        #expect(viewModel.groups.isEmpty)
+        #expect(viewModel.filter == .all)
+    }
+
+    /// The async refresh may not have run yet when the user creates the next
+    /// phrase; the vanished group must not be written back through the draft.
+    @Test func newPhraseDoesNotResurrectADisappearedGroup() throws {
+        let (viewModel, store) = try makeViewModel()
+        let scheduler = DispatchQueue.test
+        viewModel.scheduler = scheduler.eraseToAnyScheduler()
+        let phrase = store.addNew(title: "唯一", content: "内容", group: "临时")
+        viewModel.switchFilter(.group("临时"))
+        viewModel.delete(id: phrase.id)
+
+        viewModel.newPhrase()
+
+        #expect(store.phrases.last?.group == nil)
+        #expect(viewModel.groups.isEmpty)
+    }
+
     @Test func clipboardPhraseClearsFilterThatWouldHideIt() async throws {
         let (viewModel, store) = try makeViewModel()
         let pasteboard = NSPasteboard(
@@ -301,6 +348,8 @@ struct ManagerViewModelTests {
         let settings = TestSupport.makeSettings()
         settings.pressEnterByDefault = true
         let viewModel = ManagerViewModel(store: store, settings: settings)
+        // The sidebar can only select a group that exists.
+        store.addNew(title: "已有", content: "内容", group: "工作")
 
         viewModel.filter = .group("工作")
         viewModel.newPhrase()

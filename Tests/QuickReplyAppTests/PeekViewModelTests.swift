@@ -57,6 +57,14 @@ struct PeekViewModelTests {
 
         viewModel.searchText = "x"
         #expect(viewModel.escapeAction == .clearSearch)
+
+        // Whitespace does not filter the list, so Esc must not spend a press on it.
+        viewModel.filter = .favorites
+        viewModel.searchText = "   "
+        #expect(viewModel.escapeAction == .clearFilter)
+
+        viewModel.filter = .all
+        #expect(viewModel.escapeAction == .close)
     }
 
     @Test func searchAndFilterClearTheHoveredRow() throws {

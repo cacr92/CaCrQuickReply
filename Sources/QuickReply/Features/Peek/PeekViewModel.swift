@@ -77,7 +77,9 @@ final class PeekViewModel: ObservableObject {
 
     /// Esc clears the search first, then the filter, and only then closes.
     var escapeAction: EscapeAction {
-        if !searchText.isEmpty { return .clearSearch }
+        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .clearSearch
+        }
         if filter != .all { return .clearFilter }
         return .close
     }

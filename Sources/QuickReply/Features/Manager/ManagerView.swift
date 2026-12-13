@@ -515,7 +515,7 @@ struct ManagerView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if viewModel.searchText.isEmpty && viewModel.filter == .all {
+            if viewModel.canCreateFromEmptyState {
                 Button("新建短语") { viewModel.newPhrase() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

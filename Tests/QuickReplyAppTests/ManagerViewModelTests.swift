@@ -878,6 +878,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.emptyListIcon == "magnifyingglass")
     }
 
+    @Test func whitespaceOnlySearchKeepsTheEmptyStateUntouched() throws {
+        let (viewModel, _) = try makeViewModel()
+        viewModel.searchText = "  \n "
+        #expect(!viewModel.isSearching)
+        #expect(viewModel.emptyListTitle == "还没有短语")
+        #expect(viewModel.emptyListIcon == "tray")
+        #expect(viewModel.emptyListHint == "新建一条常用回复，之后可在这里管理")
+        #expect(viewModel.canCreateFromEmptyState)
+        #expect(viewModel.canReorder)
+
+        viewModel.searchText = " 找不到 "
+        #expect(viewModel.isSearching)
+        #expect(viewModel.emptyListTitle == "没有匹配结果")
+        #expect(!viewModel.canCreateFromEmptyState)
+        #expect(!viewModel.canReorder)
+    }
+
     @Test func leavingBatchModeClearsSelection() throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a")

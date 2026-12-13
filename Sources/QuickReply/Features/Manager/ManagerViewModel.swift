@@ -135,12 +135,20 @@ final class ManagerViewModel: ObservableObject {
 
     var ungroupedCount: Int { count(for: .ungrouped) }
 
+    /// Whitespace is not a query: search and list stay unfiltered, so empty-state
+    /// copy and the create button must follow this, not raw `searchText`.
+    var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var canReorder: Bool {
         // Search results are relevance-ordered; dragging them would write that
         // order into the global sortOrder. Manual drags only apply when the
         // visible list is actually in sortOrder.
-        sort == .manual && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        sort == .manual && !isSearching
     }
+
+    var canCreateFromEmptyState: Bool { filter == .all && !isSearching }
 
     var canUndoDelete: Bool { deleted != nil }
     var undoDeleteTitle: String { deleted?.phrase.displayTitle ?? "" }
@@ -226,7 +234,7 @@ final class ManagerViewModel: ObservableObject {
     /// Empty-list copy must name the active filter; a filtered-out library is
     /// not an empty library.
     var emptyListIcon: String {
-        if !searchText.isEmpty { return "magnifyingglass" }
+        if isSearching { return "magnifyingglass" }
         switch filter {
         case .all: return "tray"
         case .favorites: return "star"
@@ -236,7 +244,7 @@ final class ManagerViewModel: ObservableObject {
     }
 
     var emptyListTitle: String {
-        if !searchText.isEmpty { return "没有匹配结果" }
+        if isSearching { return "没有匹配结果" }
         switch filter {
         case .all: return "还没有短语"
         case .favorites: return "还没有收藏"
@@ -246,7 +254,7 @@ final class ManagerViewModel: ObservableObject {
     }
 
     var emptyListHint: String {
-        if !searchText.isEmpty { return "换个关键词，或检查左侧筛选条件" }
+        if isSearching { return "换个关键词，或检查左侧筛选条件" }
         switch filter {
         case .all: return "新建一条常用回复，之后可在这里管理"
         case .favorites: return "在编辑器中点亮星标，常用短语会集中到这里"

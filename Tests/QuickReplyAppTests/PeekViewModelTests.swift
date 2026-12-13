@@ -182,6 +182,31 @@ struct PeekViewModelTests {
         #expect(store.phrase(id: phrase.id)?.isFavorite == true)
     }
 
+    @Test func favoritingAnotherEntryKeepsTheSelectedPhrase() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A", content: "aaa")
+        let b = store.addNew(title: "B", content: "bbb")
+        let viewModel = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        viewModel.selectionIndex = 0
+        guard case .phrase(let selected) = viewModel.entries[0] else {
+            Issue.record("first entry should be a phrase")
+            return
+        }
+        #expect(selected.id == a.id)
+
+        // Favoriting B from its context menu reorders the list and moves B to
+        // the front; the selection must stay on A instead of following index 0.
+        viewModel.toggleFavorite(.phrase(b))
+
+        #expect(viewModel.selectionIndex == 1)
+        guard case .phrase(let stillSelected) = viewModel.entries[viewModel.selectionIndex] else {
+            Issue.record("selected entry should still be a phrase")
+            return
+        }
+        #expect(stillSelected.id == a.id)
+    }
+
     @Test func unfavoritingInFavoritesFilterClampsSelection() throws {
         let store = try TestSupport.makeStore()
         let first = store.addNew(title: "A", content: "a")

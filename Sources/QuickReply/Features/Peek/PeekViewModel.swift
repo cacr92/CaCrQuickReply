@@ -31,6 +31,15 @@ enum PeekEntry {
         if case .phrase(let phrase) = self { return phrase }
         return nil
     }
+
+    /// Selection survives reordering when it follows this identity instead of
+    /// a row index.
+    var selectionKey: String {
+        switch self {
+        case .phrase(let phrase): return "phrase:\(phrase.id.uuidString)"
+        case .clipboard(let text): return "clipboard:\(text)"
+        }
+    }
 }
 
 final class PeekViewModel: ObservableObject {
@@ -46,10 +55,19 @@ final class PeekViewModel: ObservableObject {
             hoveredIndex = nil
         }
     }
-    @Published var selectionIndex = 0
+    @Published var selectionIndex = 0 {
+        didSet {
+            if !isRestoringSelection {
+                selectedEntryKey = entryKey(at: selectionIndex)
+            }
+        }
+    }
     /// Pointer hover lives here so a search or filter change can clear it; a
     /// stale index would highlight an unrelated row.
     @Published var hoveredIndex: Int?
+
+    private var selectedEntryKey: String?
+    private var isRestoringSelection = false
 
     enum EscapeAction: Equatable {
         case clearSearch
@@ -89,14 +107,28 @@ final class PeekViewModel: ObservableObject {
         // Keep the open panel in sync with store mutations.
         store.objectWillChange
             .sink { [weak self] _ in
-                self?.entriesCache = nil
-                DispatchQueue.main.async { self?.objectWillChange.send() }
+                guard let self else { return }
+                // The change has not been applied yet, so this anchor still
+                // names the row the user had selected.
+                let anchor = self.currentAnchorKey
+                let fallback = self.selectionIndex
+                self.entriesCache = nil
+                DispatchQueue.main.async {
+                    self.restoreSelection(anchor: anchor, fallbackIndex: fallback)
+                    self.objectWillChange.send()
+                }
             }
             .store(in: &cancellables)
         history.objectWillChange
             .sink { [weak self] _ in
-                self?.entriesCache = nil
-                DispatchQueue.main.async { self?.objectWillChange.send() }
+                guard let self else { return }
+                let anchor = self.currentAnchorKey
+                let fallback = self.selectionIndex
+                self.entriesCache = nil
+                DispatchQueue.main.async {
+                    self.restoreSelection(anchor: anchor, fallbackIndex: fallback)
+                    self.objectWillChange.send()
+                }
             }
             .store(in: &cancellables)
         settings.objectWillChange
@@ -270,15 +302,19 @@ final class PeekViewModel: ObservableObject {
 
     func toggleFavorite(_ entry: PeekEntry) {
         guard case .phrase(let phrase) = entry else { return }
+        // Reordering moves rows, so remember which entry was selected; in the
+        // favorites filter the row disappears and the fallback clamps instead.
+        let anchor = currentAnchorKey
+        let fallback = selectionIndex
         store.toggleFavorite(id: phrase.id)
-        // In the favorites filter the row disappears; leaving the index past
-        // the end would make Return silently do nothing.
-        clampSelection()
+        restoreSelection(anchor: anchor, fallbackIndex: fallback)
     }
 
     func removeClipboardItem(_ text: String) {
+        let anchor = currentAnchorKey
+        let fallback = selectionIndex
         history.remove(text)
-        clampSelection()
+        restoreSelection(anchor: anchor, fallbackIndex: fallback)
     }
 
     func saveClipboardAsPhrase(_ text: String) {
@@ -303,8 +339,29 @@ final class PeekViewModel: ObservableObject {
         selectionIndex = 0
     }
 
-    private func clampSelection() {
-        let count = entries.count
-        selectionIndex = count == 0 ? 0 : min(selectionIndex, count - 1)
+    private func entryKey(at index: Int) -> String? {
+        entries.indices.contains(index) ? entries[index].selectionKey : nil
+    }
+
+    private var currentAnchorKey: String? {
+        selectedEntryKey ?? entryKey(at: selectionIndex)
+    }
+
+    /// Re-resolves the selected row by identity after the list reordered or an
+    /// entry vanished, so Return keeps filling the phrase the user saw selected.
+    private func restoreSelection(anchor: String?, fallbackIndex: Int) {
+        let items = entries
+        let index: Int
+        if let anchor, let match = items.firstIndex(where: { $0.selectionKey == anchor }) {
+            index = match
+        } else if items.isEmpty {
+            index = 0
+        } else {
+            index = min(max(fallbackIndex, 0), items.count - 1)
+        }
+        isRestoringSelection = true
+        selectionIndex = index
+        isRestoringSelection = false
+        selectedEntryKey = items.indices.contains(index) ? items[index].selectionKey : nil
     }
 }

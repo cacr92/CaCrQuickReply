@@ -641,25 +641,37 @@ final class CaptureOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         lastPointerPoint = point
         updateHover(at: point, forceWindow: event.modifierFlags.contains(.option))
+        Self.pointerCursor(
+            at: point,
+            selection: selection,
+            hasDrawingTool: quickBarModel.activeTool?.annotationTool != nil
+        ).set()
+    }
 
-        guard selection.width >= 8, selection.height >= 8,
+    /// The cursor promised for a pointer position. With a drawing tool active,
+    /// drags inside the selection draw, so the move cursor would be wrong.
+    static func pointerCursor(
+        at point: CGPoint,
+        selection: CGRect,
+        hasDrawingTool: Bool
+    ) -> NSCursor {
+        guard selection.width >= 8, selection.height >= 8 else { return .crosshair }
+        if hasDrawingTool, selection.contains(point) { return .crosshair }
+        guard
             let target = CaptureSelectionGeometry.hitTarget(
                 at: point, selectionRect: selection, hitSlop: 6)
-        else {
-            NSCursor.crosshair.set()
-            return
-        }
+        else { return .crosshair }
         switch target {
         case .move:
-            NSCursor.openHand.set()
+            return .openHand
         case .resize(let handle):
             switch handle {
             case .top, .bottom:
-                NSCursor.resizeUpDown.set()
+                return .resizeUpDown
             case .left, .right:
-                NSCursor.resizeLeftRight.set()
+                return .resizeLeftRight
             case .topLeft, .topRight, .bottomLeft, .bottomRight:
-                NSCursor.crosshair.set()
+                return .crosshair
             }
         }
     }

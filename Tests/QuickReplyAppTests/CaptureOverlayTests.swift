@@ -302,6 +302,25 @@ struct CaptureOverlayTests {
 
     // MARK: - Quick bar model
 
+    /// An active drawing tool turns drags inside the selection into
+    /// annotations, so the pointer must not promise a move.
+    @Test func drawingToolKeepsTheCrosshairInsideTheSelection() {
+        let selection = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let inside = CGPoint(x: 200, y: 150)
+        #expect(
+            CaptureOverlayView.pointerCursor(
+                at: inside, selection: selection, hasDrawingTool: false) == .openHand)
+        #expect(
+            CaptureOverlayView.pointerCursor(
+                at: inside, selection: selection, hasDrawingTool: true) == .crosshair)
+        // Just outside the edge, the resize cursor still applies.
+        let edge = CGPoint(x: 97, y: 150)
+        #expect(
+            CaptureOverlayView.pointerCursor(
+                at: edge, selection: selection, hasDrawingTool: true)
+                == .resizeLeftRight)
+    }
+
     @Test func selectingADrawingToolTogglesIt() {
         let model = CaptureQuickBarModel()
         #expect(model.activeTool == nil)

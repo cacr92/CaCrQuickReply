@@ -27,6 +27,22 @@ struct PanelControllerTests {
         #expect(action(76, .command) == .commandEnter)
     }
 
+    @Test func modifiedNavigationAndActionKeysReachTheTextField() {
+        // ⌘↑/⌘↓ and ⌥↑/⌥↓ move the caret; ⇧ extends the selection.
+        #expect(action(126, .command) == .passThrough)
+        #expect(action(126, .option) == .passThrough)
+        #expect(action(125, .shift) == .passThrough)
+        #expect(action(125, .command) == .passThrough)
+        // ⌥Esc closes an input-method candidate window; ⌘Esc is the system's.
+        #expect(action(53, .option) == .passThrough)
+        #expect(action(53, .command) == .passThrough)
+        // Shift/Option+Return must reach the field, not start a fill.
+        #expect(action(36, .shift) == .passThrough)
+        #expect(action(36, .option) == .passThrough)
+        #expect(action(76, .control) == .passThrough)
+        #expect(action(36, [.command, .shift]) == .passThrough)
+    }
+
     @Test func mapsQuickFillNumberRow() {
         let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25]  // 1…9
         for (index, keyCode) in keyCodes.enumerated() {

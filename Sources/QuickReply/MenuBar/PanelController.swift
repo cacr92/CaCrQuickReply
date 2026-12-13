@@ -118,6 +118,10 @@ final class PanelController {
             }
         }
 
+        // Modified arrows/Esc/Enter belong to text editing (⌘↑ to the start of
+        // the query, ⇧↓ to select, ⌥Esc to close a completion) and must reach
+        // the search field instead of moving the panel selection.
+        guard flags.isEmpty else { return .passThrough }
         switch keyCode {
         case 53: return .escape
         case 125: return .down

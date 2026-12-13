@@ -219,4 +219,14 @@ struct AnnotationTypesTests {
         #expect(curve.boundingBox.maxX >= 30)
         #expect(curve.boundingBox.maxY >= 10)
     }
+
+    @Test func textObjectsUseTheSameMediumWeightTheyWereMeasuredWith() throws {
+        let text = TextObject(text: "标注", origin: .zero, fontSize: 56)
+        let font = try #require(NSFont(name: text.fontName, size: text.fontSize))
+        let medium = NSFont.systemFont(ofSize: text.fontSize, weight: .medium)
+        #expect(NSFontManager.shared.weight(of: font) == NSFontManager.shared.weight(of: medium))
+        #expect(
+            NSFontManager.shared.weight(of: medium)
+                != NSFontManager.shared.weight(of: .systemFont(ofSize: text.fontSize)))
+    }
 }

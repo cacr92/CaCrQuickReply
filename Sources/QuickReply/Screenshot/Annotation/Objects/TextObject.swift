@@ -22,7 +22,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
         origin: CGPoint,
         boxSize: CGSize? = nil,
         fontSize: CGFloat = 48,
-        fontName: String = ".AppleSystemUIFont",
+        fontName: String = ".AppleSystemUIFontMedium",
         fillColor: AnnotationColor? = nil,
         outlineColor: AnnotationColor? = nil,
         glyphStrokeColor: AnnotationColor? = nil,

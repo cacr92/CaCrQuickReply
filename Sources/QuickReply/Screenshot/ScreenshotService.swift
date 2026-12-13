@@ -190,6 +190,10 @@ enum ScreenshotService {
 /// already in place (common after granting or rebuilding), so the request's
 /// answer is authoritative; ignoring it showed the permission guide every time.
 enum ScreenshotPermission {
+    static var settingsURL: URL? {
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+    }
+
     static func ensure(
         hasAccess: () -> Bool,
         requestAccess: () -> Bool

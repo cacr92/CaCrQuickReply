@@ -323,6 +323,15 @@ struct ScreenshotTests {
 
     // MARK: - Permission
 
+    @Test func permissionSettingsURLsDeepLinkToTheRightPanes() {
+        #expect(
+            ScreenshotPermission.settingsURL?.absoluteString.contains("Privacy_ScreenCapture")
+                == true)
+        #expect(
+            AccessibilityPermission.settingsURL?.absoluteString.contains("Privacy_Accessibility")
+                == true)
+    }
+
     @Test func permissionGateRequestsOnlyWhenPreflightFails() {
         var requested = false
         let granted = ScreenshotPermission.ensure(

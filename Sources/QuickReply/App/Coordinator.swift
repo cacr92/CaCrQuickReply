@@ -660,11 +660,14 @@ final class Coordinator: NSObject {
 
     // MARK: - Permissions
 
-    private func showPermissionGuide() {
+    /// Both permission guides share the same flow: present the alert, restore
+    /// focus before the user answers, then open the matching settings pane.
+    private func presentPermissionGuide(
+        title: String, informative: String, settingsURL: URL?
+    ) {
         let alert = AppAlert.make(
-            message: "需要“辅助功能”权限",
-            informative:
-                "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。",
+            message: title,
+            informative: informative,
             buttons: ["打开系统设置", "稍后"],
             escapeCancels: true)
         var response: NSApplication.ModalResponse = .abort
@@ -675,10 +678,17 @@ final class Coordinator: NSObject {
                 response = alert.runModal()
                 return response
             })
-        // Restore focus before opening Settings, so the settings window wins.
-        if response == .alertFirstButtonReturn {
-            AccessibilityPermission.openSettings()
+        if response == .alertFirstButtonReturn, let settingsURL {
+            NSWorkspace.shared.open(settingsURL)
         }
+    }
+
+    private func showPermissionGuide() {
+        presentPermissionGuide(
+            title: "需要“辅助功能”权限",
+            informative:
+                "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。",
+            settingsURL: AccessibilityPermission.settingsURL)
     }
 
     private func showPasteFailureGuide() {
@@ -716,25 +726,11 @@ final class Coordinator: NSObject {
     }
 
     private func showScreenRecordingGuide() {
-        let alert = AppAlert.make(
-            message: "需要“屏幕录制”权限",
+        presentPermissionGuide(
+            title: "需要“屏幕录制”权限",
             informative:
                 "\(AppInfo.displayName) 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“\(AppInfo.displayName)”，然后重新启动应用。",
-            buttons: ["打开系统设置", "稍后"],
-            escapeCancels: true)
-        var response: NSApplication.ModalResponse = .abort
-        ModalAlertPresenter.present(
-            alert,
-            run: { alert in
-                activateApp()
-                response = alert.runModal()
-                return response
-            })
-        if response == .alertFirstButtonReturn,
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-        {
-            NSWorkspace.shared.open(url)
-        }
+            settingsURL: ScreenshotPermission.settingsURL)
     }
 }
 

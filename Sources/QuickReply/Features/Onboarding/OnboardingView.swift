@@ -43,8 +43,10 @@ struct OnboardingView: View {
                 ) {
                     HStack(spacing: 8) {
                         if !accessibilityGranted {
-                            Button("打开系统设置") { openAccessibilitySettings() }
-                                .controlSize(.small)
+                            Button("打开系统设置") {
+                                AccessibilityPermission.openSettings()
+                            }
+                            .controlSize(.small)
                             Button("重新检测") {
                                 accessibilityGranted = AccessibilityPermission.ensure(
                                     hasAccess: { AccessibilityPermission.hasAccess() },
@@ -106,9 +108,5 @@ struct OnboardingView: View {
                 accessory()
             }
         }
-    }
-
-    private func openAccessibilitySettings() {
-        AccessibilityPermission.openSettings()
     }
 }

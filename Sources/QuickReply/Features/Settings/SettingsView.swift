@@ -147,7 +147,7 @@ struct SettingsView: View {
                     Button("检查权限") { refreshPermission() }
                         .accessibilityIdentifier("accessibilityPermissionButton")
                     Button("打开系统设置") {
-                        openAccessibilitySettings()
+                        AccessibilityPermission.openSettings()
                     }
                 }
                 Text("填入功能通过模拟 ⌘V 实现，需要辅助功能权限。授权后回到这里点“检查权限”即可生效。")
@@ -254,10 +254,6 @@ struct SettingsView: View {
             }
             .padding(.vertical, 6)
         }
-    }
-
-    private func openAccessibilitySettings() {
-        AccessibilityPermission.openSettings()
     }
 
     private func confirmClearClipboardHistory() {

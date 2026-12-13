@@ -176,10 +176,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
         self.config = config
     }
 
+    /// The task is returned so tests can await the loop's end (and the release
+    /// of the controller it holds) instead of polling.
+    @discardableResult
     public func start(
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void,
         onComplete: @escaping @Sendable (CGImage?, ScrollCaptureFailure?, Bool) -> Void
-    ) {
+    ) -> Task<Void, Never> {
         Task.detached(priority: .utility) { [self] in
             let result = await self.runCaptureLoop(onProgress: onProgress)
             onComplete(result.0, result.1, result.2)

@@ -196,4 +196,32 @@ struct MemoryTests {
         }
         #expect(weakHUD == nil)
     }
+
+    @Test func scrollCaptureControllerDeallocatesAfterTheLoopEnds() async {
+        weak var weakController: ScrollCaptureController?
+        var task: Task<Void, Never>?
+        do {
+            let controller = ScrollCaptureController(
+                config: ScrollCaptureConfig(captureRect: .zero, displayID: 0))
+            controller.captureFrameOverride = { nil }
+            weakController = controller
+            task = controller.start(onProgress: { _ in }, onComplete: { _, _, _ in })
+        }
+        // The detached loop holds the controller until it returns.
+        await task?.value
+        #expect(weakController == nil)
+    }
+
+    @Test func annotationCanvasViewDeallocates() {
+        _ = NSApplication.shared
+        weak var weakView: AnnotationCanvasView?
+        // wantsLayer makes AppKit autorelease backing-store objects; drain the
+        // pool before asserting release.
+        autoreleasepool {
+            let view = AnnotationCanvasView(
+                sourceImage: TestSupport.makeImage(width: 40, height: 30))
+            weakView = view
+        }
+        #expect(weakView == nil)
+    }
 }

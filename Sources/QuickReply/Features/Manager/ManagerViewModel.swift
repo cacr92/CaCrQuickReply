@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CombineSchedulers
 import Foundation
 import ImageIO
 import KeyboardShortcuts
@@ -71,6 +72,9 @@ final class ManagerViewModel: ObservableObject {
     let store: PhraseStore
     private let settings: SettingsStore
     private var cancellables = Set<AnyCancellable>()
+    /// Store-change refreshes are scheduled here so tests can drive them with
+    /// virtual time instead of waiting on the main queue.
+    var scheduler: AnySchedulerOf<DispatchQueue> = .main
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?
@@ -97,9 +101,13 @@ final class ManagerViewModel: ObservableObject {
         // Keep the list in sync with store mutations (drag reorder, delete, …).
         store.objectWillChange
             .sink { [weak self] _ in
-                self?.visibleCache = nil
-                self?.countsCache = nil
-                DispatchQueue.main.async { self?.objectWillChange.send() }
+                guard let self else { return }
+                self.visibleCache = nil
+                self.countsCache = nil
+                self.scheduler.schedule { [weak self] in
+                    self?.refreshEditingFromStore()
+                    self?.objectWillChange.send()
+                }
             }
             .store(in: &cancellables)
         store.$saveError
@@ -661,6 +669,23 @@ final class ManagerViewModel: ObservableObject {
     private var currentGroupName: String? {
         if case .group(let group) = filter { return group }
         return nil
+    }
+
+    /// Favorites and usage counts change from other surfaces (Peek's star,
+    /// status-bar fills) while the editor is open. Edits persist on every
+    /// keystroke, so the stored copy wins for the fields the editor only shows.
+    private func refreshEditingFromStore() {
+        guard let draft = editing, let stored = store.phrase(id: draft.id) else { return }
+        guard
+            draft.isFavorite != stored.isFavorite
+                || draft.useCount != stored.useCount
+                || draft.lastUsedAt != stored.lastUsedAt
+        else { return }
+        var refreshed = draft
+        refreshed.isFavorite = stored.isFavorite
+        refreshed.useCount = stored.useCount
+        refreshed.lastUsedAt = stored.lastUsedAt
+        editing = refreshed
     }
 
     private func persistDraftIfNeeded() {

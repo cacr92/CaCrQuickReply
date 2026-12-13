@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CombineSchedulers
 import Foundation
 import KeyboardShortcuts
 import QuickReplyCore
@@ -26,6 +27,32 @@ struct ManagerViewModelTests {
         #expect(store.phrases.count == 1)
         #expect(viewModel.editing != nil)
         #expect(viewModel.selectedId == viewModel.editing?.id)
+    }
+
+    /// The Peek panel's star and status-bar fills change the stored phrase
+    /// while the manager is open; the editor must not keep showing the stale
+    /// favorite/usage state, and must not overwrite an in-progress edit.
+    @Test func editingDraftRefreshesWhenStoreChangesElsewhere() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "A", content: "aaa")
+        let scheduler = DispatchQueue.test
+        viewModel.scheduler = scheduler.eraseToAnyScheduler()
+        viewModel.select(id: phrase.id)
+        #expect(viewModel.editing?.isFavorite == false)
+
+        store.toggleFavorite(id: phrase.id)
+        store.touch(id: phrase.id)
+        scheduler.advance()
+
+        #expect(viewModel.editing?.isFavorite == true)
+        #expect(viewModel.editing?.useCount == 1)
+
+        viewModel.editing?.title = "草稿标题"
+        store.toggleFavorite(id: phrase.id)
+        scheduler.advance()
+        #expect(viewModel.editing?.title == "草稿标题")
+        #expect(viewModel.editing?.isFavorite == false)
+        #expect(store.phrase(id: phrase.id)?.title == "草稿标题")
     }
 
     @Test func newPhraseClearsFilterThatWouldHideIt() throws {

@@ -262,6 +262,35 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].content == "45292")
     }
 
+    /// Excel keeps a merged region's value only in its top-left cell; the
+    /// covered cells must read as that value instead of empty.
+    @Test func mergedCellsRepeatTheirAnchorValue() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1">
+            <c r="A1" t="inlineStr"><is><t>分类</t></is></c>
+            <c r="B1" t="inlineStr"><is><t>标题</t></is></c>
+            <c r="C1" t="inlineStr"><is><t>内容</t></is></c>
+            </row>
+            <row r="2">
+            <c r="A2" t="inlineStr"><is><t>常用</t></is></c>
+            <c r="B2" t="inlineStr"><is><t>问候</t></is></c>
+            <c r="C2" t="inlineStr"><is><t>您好</t></is></c>
+            </row>
+            <row r="3">
+            <c r="B3" t="inlineStr"><is><t>告别</t></is></c>
+            <c r="C3" t="inlineStr"><is><t>再见</t></is></c>
+            </row>
+            </sheetData>
+            <mergeCells count="1"><mergeCell ref="A2:A3"/></mergeCells>
+            </worksheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet))
+        #expect(result.phrases.count == 2)
+        #expect(result.phrases[0].group == "常用")
+        #expect(result.phrases[1].group == "常用")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)
@@ -404,9 +433,12 @@ struct ExcelImporterTests {
     }
 
     private func workbook(sheetXML: String, stylesXML: String) throws -> Data {
-        let withSheet = try replacingEntry(
-            "xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: sheetXML)
+        let withSheet = try workbook(sheetXML: sheetXML)
         return try replacingEntry("xl/styles.xml", in: withSheet, with: stylesXML)
+    }
+
+    private func workbook(sheetXML: String) throws -> Data {
+        try replacingEntry("xl/worksheets/sheet2.xml", in: try fixture("phrases"), with: sheetXML)
     }
 
     private func columnName(_ index: Int) -> String {

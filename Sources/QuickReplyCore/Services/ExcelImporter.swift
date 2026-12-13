@@ -154,6 +154,20 @@ public enum ExcelImporter {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
 
+        let merges = mergedRanges(in: worksheet)
+        var rowCells: [UInt: [String: String]] = [:]
+        for row in rows {
+            rowCells[row.reference] = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
+        }
+        func cells(for row: Row) -> [String: String] {
+            applyingMerges(
+                rowCells[row.reference] ?? [:],
+                row: row.reference,
+                merges: merges,
+                rowCells: rowCells
+            )
+        }
+
         // Allow a title row above the header, but only scan a few rows and
         // prefer the row that recognizes the most labels: a phrase whose text
         // is exactly "内容" must not be mistaken for the header.
@@ -161,7 +175,7 @@ public enum ExcelImporter {
         var headerMapping: [Column: String]?
         var bestLabelCount = 0
         for (index, row) in rows.prefix(5).enumerated() {
-            guard let candidate = headerCandidate(in: row, sharedStrings: sharedStrings, styles: styles)
+            guard let candidate = headerCandidate(cells: cells(for: row))
             else { continue }
             if candidate.labelCount > bestLabelCount {
                 bestLabelCount = candidate.labelCount
@@ -183,7 +197,7 @@ public enum ExcelImporter {
         var phrases: [Phrase] = []
         var skippedRows = 0
         for (row, header) in dataRows {
-            let cells = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
+            let cells = cells(for: row)
             let group: String
             let title: String
             let rawContent: String
@@ -224,11 +238,8 @@ public enum ExcelImporter {
     /// every run. A lone content label is trusted only when the row has no other
     /// cells; otherwise it is more likely phrase data than a header.
     private static func headerCandidate(
-        in row: Row,
-        sharedStrings: SharedStrings?,
-        styles: Styles?
+        cells: [String: String]
     ) -> HeaderCandidate? {
-        let cells = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
         var map: [Column: String] = [:]
         var labelCount = 0
         for column in cells.keys.sorted(by: columnBefore) {
@@ -258,6 +269,83 @@ public enum ExcelImporter {
     /// Excel columns sort by letter count first: Z < AA < AB.
     private static func columnBefore(_ lhs: String, _ rhs: String) -> Bool {
         lhs.count == rhs.count ? lhs < rhs : lhs.count < rhs.count
+    }
+
+    private struct MergedRange {
+        let startColumn: Int
+        let endColumn: Int
+        let startRow: UInt
+        let endRow: UInt
+    }
+
+    private static func mergedRanges(in worksheet: Worksheet) -> [MergedRange] {
+        (worksheet.mergeCells?.items ?? []).compactMap { cell in
+            let parts = cell.reference.split(separator: ":")
+            guard parts.count == 2,
+                let start = cellPosition(parts[0]),
+                let end = cellPosition(parts[1])
+            else { return nil }
+            return MergedRange(
+                startColumn: min(start.column, end.column),
+                endColumn: max(start.column, end.column),
+                startRow: min(start.row, end.row),
+                endRow: max(start.row, end.row))
+        }
+    }
+
+    private static func cellPosition(_ reference: Substring) -> (column: Int, row: UInt)? {
+        let letters = reference.prefix { $0.isLetter }
+        guard let column = columnIndex(letters), let row = UInt(reference.dropFirst(letters.count))
+        else { return nil }
+        return (column, row)
+    }
+
+    private static func columnIndex(_ letters: Substring) -> Int? {
+        guard !letters.isEmpty else { return nil }
+        var index = 0
+        for scalar in letters.uppercased().unicodeScalars {
+            guard (65...90).contains(scalar.value) else { return nil }
+            index = index * 26 + Int(scalar.value - 64)
+        }
+        return index
+    }
+
+    private static func columnLetters(_ index: Int) -> String? {
+        guard index > 0 else { return nil }
+        var number = index
+        var letters = ""
+        while number > 0 {
+            let remainder = (number - 1) % 26
+            guard let scalar = UnicodeScalar(UInt32(65 + remainder)) else { return nil }
+            letters = String(scalar) + letters
+            number = (number - 1) / 26
+        }
+        return letters
+    }
+
+    /// Excel stores a merged region's value only in its top-left cell; the
+    /// covered cells must read as that value rather than empty.
+    private static func applyingMerges(
+        _ cells: [String: String],
+        row: UInt,
+        merges: [MergedRange],
+        rowCells: [UInt: [String: String]]
+    ) -> [String: String] {
+        guard !merges.isEmpty else { return cells }
+        var result = cells
+        for merge in merges where merge.startRow <= row && row <= merge.endRow {
+            guard let anchorColumn = columnLetters(merge.startColumn),
+                let value = rowCells[merge.startRow]?[anchorColumn],
+                !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { continue }
+            for column in merge.startColumn...merge.endColumn {
+                guard let letters = columnLetters(column) else { continue }
+                if (result[letters] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    result[letters] = value
+                }
+            }
+        }
+        return result
     }
 
     private static func cellsByColumn(

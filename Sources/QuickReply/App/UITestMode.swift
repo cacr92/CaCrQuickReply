@@ -4,6 +4,10 @@ import Foundation
 /// UI tests launch with an isolated support dir. Anything that would block an
 /// unattended run — system TCC consent prompts, onboarding — keys off this.
 enum UITestMode {
+    /// Shared with the runner's support-dir naming in QuickReplyUITests.swift.
+    static let supportDirectoryPrefix = "QuickReplyUITest-"
+    static let defaultsSuitePrefix = "com.cacr92.quickreply.uitest.defaults."
+
     static func isActive(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         // An empty value is not a usable isolated directory; PhraseStore falls
         // back to the real support folder in that case, so tests must not be
@@ -16,7 +20,30 @@ enum UITestMode {
     /// per-run support dir gives every run factory settings.
     static func defaultsSuite(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         guard let dir = environment["QUICKREPLY_SUPPORT_DIR"], !dir.isEmpty else { return nil }
-        return "com.cacr92.quickreply.uitest.defaults." + URL(fileURLWithPath: dir).lastPathComponent
+        return defaultsSuitePrefix + URL(fileURLWithPath: dir).lastPathComponent
+    }
+
+    /// The runner is sandboxed and cannot delete anything under /tmp, so the
+    /// test app removes support dirs and per-run defaults suites left by
+    /// earlier runs at launch instead. Runs never overlap: XCUITest owns the
+    /// screen and the pointer.
+    static func cleanUpPreviousRuns(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        guard isActive(environment: environment),
+            let dir = environment["QUICKREPLY_SUPPORT_DIR"]
+        else { return }
+        let current = URL(fileURLWithPath: dir, isDirectory: true).standardizedFileURL
+        let parent = current.deletingLastPathComponent()
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(
+                at: parent, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries where entry.lastPathComponent.hasPrefix(supportDirectoryPrefix) {
+            guard entry.standardizedFileURL != current else { continue }
+            try? FileManager.default.removeItem(at: entry)
+            UserDefaults.standard.removePersistentDomain(
+                forName: defaultsSuitePrefix + entry.lastPathComponent)
+        }
     }
 
     /// UI tests pin the Accessibility grant so the guide and the granted fill

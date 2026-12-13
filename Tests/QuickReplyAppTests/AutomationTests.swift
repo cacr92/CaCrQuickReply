@@ -19,6 +19,42 @@ struct AutomationTests {
         #expect(UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
     }
 
+    @Test func uiTestModeCleansUpPreviousRunDataOnLaunch() throws {
+        let parent = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let old = parent.appendingPathComponent("QuickReplyUITest-OLD", isDirectory: true)
+        let current = parent.appendingPathComponent("QuickReplyUITest-CURRENT", isDirectory: true)
+        let unrelated = parent.appendingPathComponent("OtherFolder", isDirectory: true)
+        for dir in [old, current, unrelated] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let oldSuite = UITestMode.defaultsSuitePrefix + old.lastPathComponent
+        UserDefaults.standard.removePersistentDomain(forName: oldSuite)
+        defer { UserDefaults.standard.removePersistentDomain(forName: oldSuite) }
+        let leaked = UserDefaults(suiteName: oldSuite)
+        leaked?.set(true, forKey: "leaked")
+        #expect(leaked?.bool(forKey: "leaked") == true)
+
+        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path])
+
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(FileManager.default.fileExists(atPath: current.path))
+        #expect(FileManager.default.fileExists(atPath: unrelated.path))
+        #expect(UserDefaults(suiteName: oldSuite)?.object(forKey: "leaked") == nil)
+    }
+
+    @Test func uiTestModeCleanupSkipsRunsWithoutASupportDir() throws {
+        let parent = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let leftover = parent.appendingPathComponent("QuickReplyUITest-LEFT", isDirectory: true)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+
+        UITestMode.cleanUpPreviousRuns(environment: [:])
+        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": ""])
+
+        #expect(FileManager.default.fileExists(atPath: leftover.path))
+    }
+
     @Test func uiTestModePinsSavePanelDirectory() {
         #expect(
             UITestMode.savePanelDirectory(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"])?.path

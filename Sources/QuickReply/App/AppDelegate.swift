@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // whole-file phrase saves; the kernel lock picks one winner even when
         // both copies launch at the same moment.
         guard acquireInstanceLock() else { return }
+        // The sandboxed runner cannot delete the previous run's temp data.
+        UITestMode.cleanUpPreviousRuns()
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)

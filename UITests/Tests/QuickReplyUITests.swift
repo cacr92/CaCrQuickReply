@@ -44,8 +44,8 @@ final class QuickReplyUITests: XCTestCase {
 
     override func tearDownWithError() throws {
         app.terminate()
-        // The app under test creates this dir; the sandboxed runner can't.
-        try? FileManager.default.removeItem(atPath: supportDir.path)
+        // The sandboxed runner cannot delete /tmp; the test app removes the
+        // previous run's support dirs (and defaults suites) on its next launch.
     }
 
     func testStatusItemTogglesPanelClosed() {

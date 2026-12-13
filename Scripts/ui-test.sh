@@ -48,7 +48,21 @@ ruby -rjson -ryaml -e '
 
 # Build products stay on the internal disk: launching the test app from this
 # repo's external volume intermittently stalls dyld and wedges the run.
-DERIVED="${TMPDIR:-/tmp}/quickreply-uitest-derived"
+# A fresh directory per run keeps parallel worktrees from sharing build state;
+# it is removed on success and kept (with its log) on failure for diagnosis.
+UI_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickreply-uitest.XXXXXX")"
+LOG="$UI_WORK_DIR/run.log"
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "UI 测试失败（退出码 $status），构建产物与日志保留在：$UI_WORK_DIR" >&2
+        return
+    fi
+    rm -rf "$UI_WORK_DIR"
+}
+trap cleanup EXIT
+
+DERIVED="$UI_WORK_DIR/DerivedData"
 APP="$DERIVED/Build/Products/Debug/QuickReplyUITestApp.app"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister
 
@@ -65,7 +79,6 @@ xcodebuild build-for-testing \
 
 # macOS 27 + Xcode 27 has a transient XCUITest launch wedge; only that case is
 # retried. Real test failures must fail immediately, not be masked by a rerun.
-LOG="${TMPDIR:-/tmp}/quickreply-uitest.log"
 run_ui_tests() {
     xcodebuild test-without-building \
         -project UITests/QuickReplyUITest.xcodeproj \

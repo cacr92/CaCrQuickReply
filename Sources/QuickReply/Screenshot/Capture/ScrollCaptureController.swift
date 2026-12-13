@@ -261,7 +261,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
             guard let shotB = await captureFrame() else {
                 // A persistent capture failure would otherwise loop silently.
                 if captureFailures.recordFailure() {
-                    return (nil, lastFailure ?? .failed("连续截图失败"), false)
+                    incompleteFailure = lastFailure ?? .failed("连续截图失败")
+                    break captureLoop
                 }
                 continue
             }

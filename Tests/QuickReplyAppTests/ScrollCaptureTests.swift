@@ -133,6 +133,36 @@ struct ScrollStitcherTests {
         #expect(result.2)
     }
 
+    /// A later ScreenCaptureKit failure must not throw away frames that were
+    /// already stitched; the partial image is still useful when the UI warns.
+    @Test func persistentCaptureFailureKeepsThePartialImage() async throws {
+        let frame = TestSupport.makeRowImage(
+            width: 32, rowValues: Array(repeating: 42, count: 100))
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { await calls.tick() == 1 ? frame : nil }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.1 == .timedOut)
+        #expect(result.2 == false)
+        let merged = try #require(result.0)
+        #expect(merged.height == 100)
+        #expect(abs(red(merged, row: 50) - 42.0 / 255.0) < 0.01)
+    }
+
     @Test func missingDisplayDoesNotFallBackToAnotherScreen() {
         #expect(ScrollCaptureController.displayID(2, from: [1, 2, 3]) == 2)
         #expect(ScrollCaptureController.displayID(4, from: [1, 2, 3]) == nil)

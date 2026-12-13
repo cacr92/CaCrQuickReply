@@ -458,4 +458,30 @@ struct EndToEndTests {
         #expect(notices.count == 1)
         #expect(notices.first?.contains("无法读取") == true)
     }
+
+    /// A read failure stops writes but does not recover anything; it must not
+    /// also raise a "保存失败" alert or claim the file was restored.
+    @Test func readFailureSurfacesOneRecoveryNoticeOnly() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        let url = directory.appendingPathComponent("phrases.json")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let store = PhraseStore(fileURL: url, loadsAsynchronously: true)
+        let coordinator = Coordinator(
+            store: store,
+            settings: TestSupport.makeSettings(),
+            history: TestSupport.makeHistory(),
+            paste: PasteService()
+        )
+        var saveNotices: [String] = []
+        var recoveryNotices: [String] = []
+        coordinator.showSaveError = { saveNotices.append($0) }
+        coordinator.showRecoveryNotice = { recoveryNotices.append($0) }
+
+        await store.waitForLoad()
+
+        #expect(saveNotices.isEmpty)
+        #expect(recoveryNotices.count == 1)
+        #expect(recoveryNotices.first?.contains("无法读取") == true)
+        #expect(Coordinator.recoveryNoticeTitle == "数据文件异常")
+    }
 }

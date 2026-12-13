@@ -631,9 +631,13 @@ final class Coordinator: NSObject {
 
     // MARK: - Save failures
 
+    /// Covers both a rebuilt corrupt file and a read failure that stopped
+    /// writes, so the title must not claim a successful recovery.
+    static let recoveryNoticeTitle = "数据文件异常"
+
     private static func presentRecoveryNoticeAlert(_ message: String) {
         ModalAlertPresenter.present(
-            AppAlert.make(message: "数据文件已恢复", informative: message, buttons: ["好"]))
+            AppAlert.make(message: recoveryNoticeTitle, informative: message, buttons: ["好"]))
     }
 
     private static func presentSaveErrorAlert(_ message: String) {

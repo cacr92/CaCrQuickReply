@@ -589,9 +589,10 @@ public final class PhraseStore: ObservableObject {
             recoverCorruptFile()
         case .readFailed(let message):
             isReadOnly = true
-            saveError = "数据文件无法读取：\(message)"
+            // Report once through the recovery channel: setting `saveError`
+            // too would raise a second "保存失败" alert for a read failure.
             recoveryNotice =
-                "数据文件无法读取，为保护数据已停止写入，请检查文件权限或占用情况后重启应用。"
+                "数据文件无法读取（\(message)），为保护数据已停止写入，请检查文件权限或占用情况后重启应用。"
         }
     }
 

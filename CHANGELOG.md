@@ -23,7 +23,8 @@
 - 修正标注编辑器保存 PNG 时在主线程写盘的问题：保存面板确认后直接在当前主线程执行 `data.write(to:options:.atomic)`，6K 图片写盘会卡住编辑器与主界面。现改为在后台任务中原子写盘，完成后回主线程关闭窗口，失败则回主线程提示；写盘期间锁住画布，避免用户以为保存的是刚做的编辑。验证：`swift test` 全绿（503 条测试、30 个套件）。
 - 修正标注画布切换工具后不重绘、旧选择手柄残留的问题：选择手柄只在 `tool == .select` 时绘制，但 `tool` 的 `didSet` 只提交文字、清空草稿并刷新光标，没有标记重绘；从选择工具切到矩形/文字等工具后，手柄会一直留在画布上，直到下一次编辑触发重绘。现 `didSet` 同时设置 `needsDisplay = true`，切换工具立即清除或恢复手柄；新增离屏窗口下的重绘断言（AppKit 仅在视图属于窗口时跟踪 dirty 状态）。验证：`swift test` 全绿（506 条测试、30 个套件）。
 - 修正长截图选区浮层提示仍写着「↵ 复制」的问题：`scrollCapture` 模式下回车与 L 都会调用 `onScrollCapture` 开始拼接，不复制也不打开编辑器，但底部信息条复用普通截图文案，误导用户按回车会复制。现按 `CaptureOverlayPurpose` 生成提示：普通截图保留「↵ 复制 · L 长截图」，长截图改为「↵ 或 L 开始长截图」；新增两种模式的文案断言。验证：`swift test` 全绿（507 条测试、30 个套件）。
-- 修正内联文字标注的测量字体与实际绘制字体不一致的问题：`AnnotationInlineText.makeTextObject` 用 `.medium` 字重测量换行与 `boxSize`，而 `TextObject` 默认 `fontName = ".AppleSystemUIFont"` 实际解析为 regular；同一段文字测量更宽，提交后按较窄字体绘制，折行位置与边框不一致。现默认字体改为系统 medium 的真实字体名 `.AppleSystemUIFontMedium`，测量与绘制使用同一字重；新增字体权重断言。验证：`swift test` 全绿（507 条测试、30 个套件）。
+- 修正内联文字标注的测量字体与实际绘制字体不一致的问题：`AnnotationInlineText.makeTextObject` 用 `.medium` 字重测量换行与 `boxSize`，而 `TextObject` 默认 `fontName = ".AppleSystemUIFont"` 实际解析为 regular；同一段文字测量更宽，提交后按较窄字体绘制，折行位置与边框不一致。现默认字体改为系统 medium 的真实字体名 `.AppleSystemUIFontMedium`，测量与绘制使用同一字重；新增字体权重断言。验证：`swift test` 全绿（509 条测试、30 个套件）。
+- 修正数据文件读取失败时连弹两个错误框且标题失真的问题：`apply(.readFailed)` 同时设置 `saveError` 与 `recoveryNotice`，Coordinator 的两个订阅各弹一次，先显示「短语保存失败」，再显示「数据文件已恢复」——实际既没有保存动作，也没有恢复成功。现读取失败只走恢复通知渠道，并把通知标题从「数据文件已恢复」改为「数据文件异常」，同时覆盖恢复成功、备份失败与只读保护三种情况。更新核心测试断言 `saveError == nil`，新增异步启动下“只弹一次恢复通知”的端到端用例。验证：`swift test` 全绿（509 条测试、30 个套件）。
 
 ## 1.9.3
 

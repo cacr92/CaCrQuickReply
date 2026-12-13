@@ -369,7 +369,9 @@ struct PhraseStoreTests {
         let backups = try FileManager.default.contentsOfDirectory(atPath: directory.path)
             .filter { $0.hasPrefix("phrases.json.corrupt") }
         #expect(backups.isEmpty)
-        #expect(store.saveError?.contains("无法读取") == true)
+        #expect(store.saveError == nil)
+        #expect(store.recoveryNotice?.contains("无法读取") == true)
+        #expect(store.recoveryNotice?.contains("停止写入") == true)
     }
 
     @Test func failedCorruptBackupBlocksWritesInsteadOfOverwriting() throws {

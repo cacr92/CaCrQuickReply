@@ -20,7 +20,7 @@ struct MenuAndStatusBarTests {
         #expect(Set(AppMenuCommand.allCases.map(\.title)).count == AppMenuCommand.allCases.count)
     }
 
-    @Test func mainMenuContainsStandardCommands() {
+    @Test func mainMenuContainsStandardCommands() throws {
         _ = NSApplication.shared
         let previousMainMenu = NSApp.mainMenu
         let previousWindowsMenu = NSApp.windowsMenu
@@ -50,7 +50,11 @@ struct MenuAndStatusBarTests {
         #expect(titles.contains("全选"))
         #expect(titles.contains("最小化"))
         #expect(titles.contains("关闭"))
-        #expect(NSApp.windowsMenu === NSApp.mainMenu?.items[2].submenu)
+        // Require the expected depth first so a menu-layout change fails the
+        // test instead of trapping on an out-of-range index.
+        let items = try #require(NSApp.mainMenu?.items)
+        try #require(items.count > 2)
+        #expect(NSApp.windowsMenu === items[2].submenu)
     }
 
     @Test func mainMenuEditActionsUseResponderSelectors() throws {
@@ -71,7 +75,9 @@ struct MenuAndStatusBarTests {
             showAbout: #selector(NSApplication.terminate(_:))
         )
 
-        let editMenu = try #require(NSApp.mainMenu?.items[1].submenu)
+        let items = try #require(NSApp.mainMenu?.items)
+        try #require(items.count > 1)
+        let editMenu = try #require(items[1].submenu)
         let undo = editMenu.items.first { $0.title == "撤销" }
         let redo = editMenu.items.first { $0.title == "重做" }
         #expect(undo?.action == NSSelectorFromString("undo:"))

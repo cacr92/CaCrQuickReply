@@ -2,6 +2,7 @@
 
 ## 1.9.4
 
+- 补齐 Peek 入口与状态栏快捷短语的端到端覆盖：Peek 浮层的「打开短语管理」「在管理中编辑」「新建短语」三个入口与状态栏「常用短语」直达填入此前只测回调或菜单构建，未走通「入口 → 浮层隐藏 → 管理器呈现/填入」。现 `Coordinator` 的状态栏回调与短语列表订阅归入 `wireFlows()`（测试可完整接线），`statusBar` 与 `managerWindow` 开放为只读访问，`EndToEndTests` 新增四条路径（管理器呈现、编辑选中、新建并选中、快捷短语直接填入并计次）；状态栏快捷短语的 XCUITest 进一步点击短语，断言未授权时弹出辅助功能引导且不打开浮层。验证：`EndToEndTests` 28 条全绿；`swift test` 全量 674 条（Core 132 + App 542）全绿；`testStatusMenuQuickPhrasesMirrorGroups` 1/1 通过。
 - 修复离屏渲染测试的自证断言：`ViewRenderingTests.renderOffscreen` 此前只断言 `hosting.bounds == size`（测试自己设置的输入值），视图全空白也会通过；`CaptureOverlayTests` 的快捷栏渲染用 `if let rep` 条件断言，取不到位图时静默跳过。现 helper 返回真实位图并断言像素尺寸与「至少一个可见像素」，Manager 空列表/无搜索结果/收藏空三态比较 PNG 互不相同；快捷栏改用 `try #require` 取位图。验证：`swift test --filter "ViewRenderingTests|CaptureOverlayTests"` 69 条全绿；`swift test` 全量 670 条（Core 132 + App 538）全绿。
 - 修正设置持久化 UI 测试未真正重启应用：恢复剪贴板、剪贴板暂停、URL 填入、应用主题四个用例此前只关闭设置窗口再打开，`SettingsStore` 仍是同一进程内的内存实例，断言无法证明写入 UserDefaults 与冷启动读取。现改为关闭后调用既有 `relaunch()` 冷启动再断言，并给 `openSettings()` 增加有界重试以规避 macOS 27 上状态栏菜单点击偶发丢失（首次四条同跑出现一次该偶发，加固后连续 4/4 通过）。验证：四个用例两轮 4/4 全绿；`swift test` 全量 670 条（Core 132 + App 538）全绿。
 - 修复快捷键冲突时静默清空用户原有快捷键：设置页与短语编辑页此前在 `onChange` 回调里检测冲突，而 KeyboardShortcuts 3.1 的录制器是「先保存新值、再回调」，此时调用 `setShortcut(nil, for:)` 清除的正是刚录制的组合键，用户原有快捷键已被覆盖且无提示。现两处改用框架的 `.shortcutValidation`，在保存前返回 `.disallow(reason:)`：录制器弹出原因提示并保留原快捷键；冲突校验结果抽为可测试的静态方法并新增单测。验证：`swift test --filter HotKeysTests` 14 条全绿；`swift test` 全量 670 条（Core 132 + App 538）全绿；两条相关 XCUITest 已改为断言冲突 sheet，本机 Runner 缺少辅助功能授权时按项目约定以 XCTSkip 跳过（需人工授权后复跑）。

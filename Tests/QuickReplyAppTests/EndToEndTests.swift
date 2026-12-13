@@ -519,4 +519,71 @@ struct EndToEndTests {
         #expect(recoveryNotices.first?.contains("无法读取") == true)
         #expect(Coordinator.recoveryNoticeTitle == "数据文件异常")
     }
+
+    // MARK: - Peek and status-bar entries
+
+    /// The peek panel's "open manager" entry must hide the panel and present
+    /// the manager window, not merely invoke a callback.
+    @Test func peekOpenManagerEntryHidesPanelAndPresentsManager() throws {
+        let harness = try Harness()
+        harness.coordinator.handleReopen()
+        #expect(harness.coordinator.panel.isVisible)
+
+        harness.coordinator.peekVM.onOpenManager?()
+
+        #expect(harness.coordinator.panel.isVisible == false)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(window.isVisible)
+        window.close()
+    }
+
+    @Test func peekEditEntryOpensManagerOnPhrase() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(title: "问候", content: "您好")
+        harness.coordinator.handleReopen()
+
+        harness.coordinator.peekVM.onEditPhrase?(phrase.id)
+
+        #expect(harness.coordinator.panel.isVisible == false)
+        #expect(harness.coordinator.managerVM.selectedId == phrase.id)
+        #expect(harness.coordinator.managerVM.editing?.id == phrase.id)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(window.isVisible)
+        window.close()
+    }
+
+    @Test func peekCreateEntryAddsPhraseAndOpensManager() throws {
+        let harness = try Harness()
+        harness.coordinator.handleReopen()
+
+        harness.coordinator.peekVM.onCreatePhrase?("新的回复")
+
+        #expect(harness.coordinator.panel.isVisible == false)
+        let created = try #require(harness.store.phrases.first { $0.content == "新的回复" })
+        #expect(harness.coordinator.managerVM.selectedId == created.id)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(window.isVisible)
+        window.close()
+    }
+
+    /// The status bar's quick-phrase submenu fills the phrase directly,
+    /// without opening the peek panel.
+    @Test func statusBarQuickFillPastesPhraseDirectly() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(title: "问候", content: "您好，请问有什么可以帮您？")
+        // The quick menu snapshot is debounced; advance the virtual clock.
+        harness.scheduler.advance(by: .milliseconds(300))
+        #expect(
+            harness.coordinator.statusBar.quickGroups.contains { group in
+                group.phrases.contains { $0.id == phrase.id }
+            })
+
+        harness.coordinator.statusBar.onQuickFill?(phrase.id)
+        harness.scheduler.advance(by: .milliseconds(200))
+
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
+        #expect(harness.pasteboard.string(forType: .string) == "您好，请问有什么可以帮您？")
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 1)
+        #expect(harness.coordinator.panel.isVisible == false)
+    }
 }

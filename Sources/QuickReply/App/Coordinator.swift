@@ -11,7 +11,7 @@ final class Coordinator: NSObject {
     let settings: SettingsStore
     let history: ClipboardHistory
 
-    private let statusBar = StatusBarController()
+    let statusBar = StatusBarController()
     private var urlCommands = URLCommandQueue()
     private let paste: PasteService
     private let screenshot: ScreenshotCoordinator
@@ -21,7 +21,7 @@ final class Coordinator: NSObject {
     private let doubleTapMonitor = DoubleTapModifierMonitor()
     private var updater: AppUpdater?
     private var cancellables = Set<AnyCancellable>()
-    private var managerWindow: NSWindow?
+    private(set) var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var registeredPhraseShortcuts = Set<UUID>()
@@ -91,25 +91,6 @@ final class Coordinator: NSObject {
             captureArea: #selector(captureAreaFromMenu),
             captureScrolling: #selector(captureScrollingFromMenu)
         )
-        statusBar.onToggle = { [weak self] in self?.togglePeek() }
-        statusBar.onCaptureArea = { [weak self] in self?.screenshot.captureArea() }
-        statusBar.onCaptureScrolling = { [weak self] in self?.screenshot.captureScrolling() }
-        statusBar.onManage = { [weak self] in self?.openManager() }
-        statusBar.onSettings = { [weak self] in self?.openSettings() }
-        statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
-        statusBar.onAbout = { [weak self] in self?.showAbout() }
-        if updater != nil {
-            statusBar.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
-        }
-        statusBar.onQuickFill = { [weak self] id in
-            guard let self, let phrase = self.store.phrase(id: id) else { return }
-            self.fillPhrase(phrase, pressEnterOverride: nil)
-        }
-        statusBar.triggerDescription = { [weak self] in
-            guard let self else { return "搜索浮层" }
-            return HotKeys.triggerDescription(settings: settings)
-        }
-
         HotKeys.installDefaultIfNeeded(defaults: Self.defaults)
         HotKeys.installScreenshotDefaultIfNeeded(defaults: Self.defaults)
         screenshot.onPermissionDenied = { [weak self] in self?.showScreenRecordingGuide() }
@@ -140,16 +121,6 @@ final class Coordinator: NSObject {
         history.shouldRecord = { [weak self] in self?.settings.clipboardHistoryPaused == false }
         history.start()
         wireFlows()
-        // A text edit republishes the whole list on every keystroke; coalesce
-        // the shortcut/menu work so it runs once the draft settles.
-        phraseChangePublisher()
-            .sink { [weak self] phrases in
-                // Use the emitted value: @Published fires in willSet, before
-                // `store.phrases` reflects the change.
-                self?.reconcilePhraseShortcuts(phrases)
-                self?.updateQuickGroups(phrases)
-            }
-            .store(in: &cancellables)
         showOnboardingIfNeeded()
     }
 
@@ -189,6 +160,25 @@ final class Coordinator: NSObject {
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
     func wireFlows() {
+        statusBar.onToggle = { [weak self] in self?.togglePeek() }
+        statusBar.onCaptureArea = { [weak self] in self?.screenshot.captureArea() }
+        statusBar.onCaptureScrolling = { [weak self] in self?.screenshot.captureScrolling() }
+        statusBar.onManage = { [weak self] in self?.openManager() }
+        statusBar.onSettings = { [weak self] in self?.openSettings() }
+        statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
+        statusBar.onAbout = { [weak self] in self?.showAbout() }
+        if updater != nil {
+            statusBar.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
+        }
+        statusBar.onQuickFill = { [weak self] id in
+            guard let self, let phrase = self.store.phrase(id: id) else { return }
+            self.fillPhrase(phrase, pressEnterOverride: nil)
+        }
+        statusBar.triggerDescription = { [weak self] in
+            guard let self else { return "搜索浮层" }
+            return HotKeys.triggerDescription(settings: settings)
+        }
+
         peekVM.onFill = { [weak self] entry, pressEnterOverride in
             self?.fill(entry, pressEnterOverride: pressEnterOverride)
         }
@@ -233,6 +223,16 @@ final class Coordinator: NSObject {
         for command in urlCommands.markReady() {
             perform(command)
         }
+        // A text edit republishes the whole list on every keystroke; coalesce
+        // the shortcut/menu work so it runs once the draft settles.
+        phraseChangePublisher()
+            .sink { [weak self] phrases in
+                // Use the emitted value: @Published fires in willSet, before
+                // `store.phrases` reflects the change.
+                self?.reconcilePhraseShortcuts(phrases)
+                self?.updateQuickGroups(phrases)
+            }
+            .store(in: &cancellables)
     }
 
     /// Deleted phrases must release both their handler and their system hotkey;

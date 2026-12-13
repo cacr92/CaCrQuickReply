@@ -97,6 +97,18 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             app.menuItems["稍后回复"].waitForExistence(timeout: 3),
             "group submenu should list its phrases")
+
+        // Clicking a phrase fills it directly, bypassing the peek panel. With
+        // the pinned denied grant the pipeline must surface the guide instead
+        // of failing silently; the granted branch is covered by the peek test.
+        app.menuItems["稍后回复"].click()
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(
+            alert.waitForExistence(timeout: 5), "quick fill should surface the permission guide")
+        XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
+        XCTAssertFalse(
+            app.textFields["搜索短语"].exists, "quick fill must not open the peek panel")
+        alert.buttons["稍后"].click()
     }
 
     /// Typing into fields is covered by ManagerViewModelTests: synthesized

@@ -177,6 +177,9 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
         // The seeded first phrase is a favorite, so the header offers "取消收藏".
+        XCTAssertTrue(
+            window.images["已收藏"].waitForExistence(timeout: 3),
+            "row badge must expose a label for VoiceOver")
         let favorite = app.buttons["取消收藏"]
         XCTAssertTrue(favorite.waitForExistence(timeout: 3))
         favorite.click()
@@ -1239,6 +1242,9 @@ final class QuickReplyUITests: XCTestCase {
         let before = isOn(toggle)
         toggle.click()
         XCTAssertEqual(isOn(toggle), !before)
+        XCTAssertTrue(
+            window.images["填入后自动回车"].waitForExistence(timeout: 3),
+            "press-enter badge must expose a label for VoiceOver")
 
         var stored: Bool?
         let deadline = Date().addingTimeInterval(3)
@@ -1295,6 +1301,9 @@ final class QuickReplyUITests: XCTestCase {
         }
         let row = try XCTUnwrap(created, "the clipboard phrase should be stored")
         XCTAssertNotNil(row["rtfData"], "the RTF payload should be kept")
+        XCTAssertTrue(
+            window.images["保留格式"].waitForExistence(timeout: 3),
+            "rich-text badge must expose a label for VoiceOver")
     }
 
     /// Recording a live global hotkey on a phrase must report the conflict.

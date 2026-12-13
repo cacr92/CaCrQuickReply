@@ -446,6 +446,7 @@ struct ManagerView: View {
                         Image(systemName: "star.fill")
                             .font(.caption2)
                             .foregroundStyle(.yellow)
+                            .accessibilityLabel("已收藏")
                     }
                 }
                 if !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle {
@@ -464,17 +465,20 @@ struct ManagerView: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .help("图片短语")
+                    .accessibilityLabel("图片短语")
             } else if phrase.rtfData != nil {
                 Image(systemName: "textformat")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .help("保留格式")
+                    .accessibilityLabel("保留格式")
             }
             if phrase.pressEnterAfter {
                 Image(systemName: "return")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .help("填入后自动回车")
+                    .accessibilityLabel("填入后自动回车")
             }
             if viewModel.sort == .mostUsed && phrase.useCount > 0 {
                 Text("\(phrase.useCount) 次")

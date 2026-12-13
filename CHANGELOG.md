@@ -2,6 +2,7 @@
 
 ## 1.9.4
 
+- 修正马赛克标注预览网格在 `blockSize` 为 0 或负数时死循环：`PixelateObject.render(in:)` 用 `x += blockSize`、`y += blockSize` 画辅助网格，非正值让循环条件永远成立，画布线程会被卡死。现网格步长取 `max(1, blockSize)`，仅影响预览网格，不影响实际马赛克块大小（渲染器另有 ≥4 的下限）。新增 0 与 -12 两个取值的终止性回归用例。验证：`swift test --filter AnnotationRendererTests` 18 条全绿；`./Scripts/check.sh` 全绿（Core 127 条 + App 517 条，共 644 条）。
 - 修正搜索浮层吞掉带修饰键的方向键/Esc/Enter：`PanelController.action` 原先把带任意修饰键的 ↑/↓/Esc/Return 都当作面板快捷键，⌘↑/⌘↓、⌥↑/⌥↓、⇧↓ 无法在搜索框内移动光标或选择文字，⌥Esc 关闭输入法候选窗、Shift/Option+Return 也被拦截。现在只有无修饰键时才映射为面板的上下移动/回车/取消，⌘Enter 与 ⌘数字快捷填入保持不变，其余组合原样交还输入框与输入法。新增修饰键组合回归用例。验证：`swift test --filter PanelControllerTests` 11 条全绿；`./Scripts/check.sh` 全绿（Core 127 条 + App 516 条，共 643 条）。
 - 修正截图浮层、长截图 HUD 与标注编辑器关闭回调的释放后访问风险：三处都在调用完成回调之后继续访问 `self`（`CaptureOverlayController.finish` 回调后再置空 `completion`；`ScrollCaptureHUDController.cancel/finish` 回调后再置空 `onComplete`；`AnnotationEditorController.windowWillClose` 回调后再读 `previousApplication` 并激活应用）。这些回调会清掉 `ScreenshotCoordinator` 持有的最后一个强引用，回调返回后控制器可能已释放，后续 `self` 访问即 use-after-free。现统一改为先把回调取出并置空、把需要的数据复制到局部变量，再调用回调并把它作为最后一步；编辑器的焦点还原通过闭包局部副本完成，顺序保持「先通知关闭、再还原焦点」。新增三条「回调运行时状态已清空」断言用例。验证：`./Scripts/check.sh` 全绿（Core 121 条 + App 515 条，共 636 条）。
 - 补充双击修饰键监听器的幂等回归测试：`DoubleTapModifierMonitor.start()` 在已有全局监听时直接返回，并在重建前移除遗留的本地监听；`stop()` 可重复调用。新增 `startingTwiceKeepsOneMonitorPair` 用例，通过 `installedEventMonitorCount` 断言重复 start 不会叠加第二对 `NSEvent` 监听、重复 stop 不留残余，防止授权/撤销循环后出现重复触发。该修复已随「辅助功能授权后双击不生效」一并提交，此处补齐测试锁定。验证：`swift test --filter HotKeysTests` 13 条全绿；`./Scripts/check.sh` 全绿（Core 121 条 + App 512 条，共 633 条）。

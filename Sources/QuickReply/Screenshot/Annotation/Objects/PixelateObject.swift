@@ -39,17 +39,20 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         ctx.fill(rect)
         ctx.setStrokeColor(CGColor(gray: 0.5, alpha: 0.2))
         ctx.setLineWidth(0.5)
+        // A zero or negative block size would advance neither loop and hang
+        // the canvas; keep the preview grid at least one point apart.
+        let step = max(1, blockSize)
         var x = rect.minX
         while x <= rect.maxX {
             ctx.move(to: CGPoint(x: x, y: rect.minY))
             ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
-            x += blockSize
+            x += step
         }
         var y = rect.minY
         while y <= rect.maxY {
             ctx.move(to: CGPoint(x: rect.minX, y: y))
             ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
-            y += blockSize
+            y += step
         }
         ctx.strokePath()
         ctx.restoreGState()

@@ -171,6 +171,28 @@ struct AnnotationRendererTests {
         #expect(CFEqual(renderedSpace, space))
     }
 
+    /// A zero or negative block size must not hang the preview grid loop.
+    @Test func pixelateGridTerminatesForNonPositiveBlockSizes() throws {
+        for blockSize in [CGFloat(0), -12] {
+            let object = PixelateObject(
+                rect: CGRect(x: 10, y: 10, width: 40, height: 40),
+                blockSize: blockSize
+            )
+            let context = try #require(
+                CGContext(
+                    data: nil,
+                    width: 100,
+                    height: 100,
+                    bitsPerComponent: 8,
+                    bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+            object.render(in: context)
+            #expect(context.makeImage() != nil)
+        }
+    }
+
     @Test func pixelateReusesCachedRedactionAcrossRedraws() throws {
         let source = TestSupport.makeRowIndexedImage(width: 100, height: 100)
         let object = PixelateObject(

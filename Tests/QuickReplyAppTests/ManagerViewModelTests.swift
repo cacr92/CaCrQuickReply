@@ -956,6 +956,14 @@ struct ManagerViewModelTests {
         #expect(await viewModel.createPhraseFromPasteboard(pasteboard) == nil)
         #expect(store.phrases.isEmpty)
         #expect(viewModel.statusMessage.contains("图片超过"))
+        // The view must not replace this specific failure with "nothing to save".
+        #expect(viewModel.statusIsError)
+
+        let empty = NSPasteboard(
+            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        empty.clearContents()
+        #expect(await viewModel.createPhraseFromPasteboard(empty) == nil)
+        #expect(!viewModel.statusIsError, "an empty clipboard leaves the fallback to the view")
     }
 
     @Test func imageAttachmentIsStoredAsPNG() async throws {

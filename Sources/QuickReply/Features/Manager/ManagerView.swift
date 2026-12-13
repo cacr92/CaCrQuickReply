@@ -293,7 +293,10 @@ struct ManagerView: View {
                         .disabled(viewModel.isImporting)
                     Button("从剪贴板新建（保留格式）…") {
                         Task {
-                            if await viewModel.createPhraseFromPasteboard() == nil {
+                            // Keep the view model's specific rejection message.
+                            if await viewModel.createPhraseFromPasteboard() == nil,
+                                !viewModel.statusIsError
+                            {
                                 viewModel.showStatus("剪贴板里没有可保存的内容")
                             }
                         }

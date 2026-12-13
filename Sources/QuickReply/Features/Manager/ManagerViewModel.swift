@@ -417,6 +417,8 @@ final class ManagerViewModel: ObservableObject {
     @discardableResult
     func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) async -> UUID? {
         commitDraft()
+        // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
+        showStatus("")
         let text = pasteboard.string(forType: .string) ?? ""
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
@@ -443,10 +445,12 @@ final class ManagerViewModel: ObservableObject {
         else {
             if imageRejected {
                 showStatus(
-                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语")
+                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语",
+                    isError: true)
             } else if rtfRejected {
                 showStatus(
-                    "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语")
+                    "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语",
+                    isError: true)
             }
             return nil
         }

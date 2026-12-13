@@ -42,6 +42,7 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
     case failed(String)
     case noContent
     case scrolledTooFast
+    case fixedRegionsChanged
 
     public init(_ error: Error) {
         switch error {
@@ -61,6 +62,8 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
         case .noContent: return "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
         case .scrolledTooFast:
             return "检测到页面滚动过快，部分屏幕未被捕获；已保留此前内容，请放慢滚动速度重试。"
+        case .fixedRegionsChanged:
+            return "页面固定区域在截取过程中发生变化，结果可能不完整，请重试。"
         }
     }
 }
@@ -112,6 +115,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// A/B frame model. `shotA` is the last frame that was stitched.
     private var shotA: CGImage?
     private var fixedRegions: FixedRegions?
+    /// One-shot detection can mistake static content for a sticky band; check
+    /// the next few frame pairs before trusting the accepted regions.
+    private var fixedRegionChecksRemaining = 0
 
     /// Cached ScreenCaptureKit objects (created once, reused)
     private var cachedFilter: SCContentFilter?
@@ -276,6 +282,17 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
+            if fixedRegions != nil, fixedRegionChecksRemaining > 0, let shotA {
+                let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
+                fixedRegionChecksRemaining -= 1
+                guard rechecked == fixedRegions else {
+                    // Once the stitcher trims a band, a changed band cannot be
+                    // repaired; stop rather than deliver a silently broken image.
+                    incompleteFailure = .fixedRegionsChanged
+                    break captureLoop
+                }
+            }
+
             let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
             let detectedOffset: Int?
             if let verticalOffsetOverride {
@@ -318,6 +335,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
             if fixedRegions == nil {
                 fixedRegions = regions
+                fixedRegionChecksRemaining = 2
                 stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
             }
 
@@ -389,6 +407,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         // and detection must ignore the same rows, or stitched offsets drift.
         if fixedRegions == nil {
             fixedRegions = regions
+            fixedRegionChecksRemaining = 2
             stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
         }
         guard let area = regions.scrollingArea(in: frame) else {

@@ -11,6 +11,9 @@ enum HeaderDetector {
     private static let sampleColumns = 20
     /// Per-pixel difference tolerance (accounts for sub-pixel rendering differences).
     private static let tolerance: Int = 2
+    /// A one-row match is usually a border or anti-aliasing noise, not a
+    /// sticky region; excluding it would gain nothing and risks misalignment.
+    private static let minimumFixedRows = 2
 
     /// Detect the sticky header height by comparing two consecutive frames.
     /// Returns the number of pixel rows at the top that are identical (frozen).
@@ -72,6 +75,6 @@ enum HeaderDetector {
             }
         }
 
-        return headerHeight
+        return headerHeight >= minimumFixedRows ? headerHeight : 0
     }
 }

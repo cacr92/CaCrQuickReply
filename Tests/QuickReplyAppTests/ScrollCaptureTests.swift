@@ -380,6 +380,94 @@ struct ScrollStitcherTests {
         #expect(merged.height == 200)
     }
 
+    /// Fixed-region detection runs once before the first stitch. If the band
+    /// was static content rather than a sticky footer, it starts moving on the
+    /// next frame; the stitcher cannot un-trim it, so capture must stop with a
+    /// warning instead of delivering a broken long image.
+    @Test func changedFixedRegionStopsWithAWarning() async throws {
+        let (frames, positions) = fixedRegionFrames(footerChanges: true)
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { await frameQueue.next() }
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.1 == .fixedRegionsChanged)
+        #expect(result.2 == false)
+        #expect(result.0 != nil)
+    }
+
+    @Test func stableFixedRegionKeepsCapturing() async throws {
+        let (frames, positions) = fixedRegionFrames(footerChanges: false)
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        controller.captureFrameOverride = { [weak controller] in
+            if await calls.tick() == frames.count { controller?.stop() }
+            return await frameQueue.next()
+        }
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
+            continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { image, failure, reachedLimit in
+                    continuation.resume(returning: (image, failure, reachedLimit))
+                }
+            )
+        }
+
+        #expect(result.1 == nil)
+        #expect(result.2 == false)
+        #expect(result.0 != nil)
+    }
+
+    private func fixedRegionFrames(footerChanges: Bool) -> ([CGImage], [Int]) {
+        let base = (0..<100).map { UInt8($0) }
+        let footer = Array(base[90...])
+        var body: [UInt8] = []
+        for index in 0..<90 {
+            body.append(UInt8((Int(base[index]) + 10) % 256))
+        }
+        var secondBody: [UInt8] = []
+        for index in 0..<90 {
+            secondBody.append(UInt8((Int(base[index]) + 20) % 256))
+        }
+        let first = TestSupport.makeRowImage(rowValues: base)
+        let second = TestSupport.makeRowImage(rowValues: body + footer)
+        let thirdFooter = footerChanges ? Array(base[0..<10]) : footer
+        let third = TestSupport.makeRowImage(rowValues: secondBody + thirdFooter)
+        return ([first, second, third], [0, 20, 40])
+    }
+
     @Test func pixelBudgetCapsWideCaptures() {
         #expect(
             ScrollCaptureController.heightLimit(
@@ -636,6 +724,12 @@ struct HeaderDetectorTests {
 
     @Test func differentFramesDetectNothing() {
         let (first, second) = makeFrames()
+        #expect(HeaderDetector.detectHeaderHeight(frame1: first, frame2: second) == 0)
+        #expect(HeaderDetector.detectFooterHeight(frame1: first, frame2: second) == 0)
+    }
+
+    @Test func oneMatchingRowIsNoiseNotAFixedRegion() {
+        let (first, second) = makeFrames(matchingTop: 1, matchingBottom: 1)
         #expect(HeaderDetector.detectHeaderHeight(frame1: first, frame2: second) == 0)
         #expect(HeaderDetector.detectFooterHeight(frame1: first, frame2: second) == 0)
     }

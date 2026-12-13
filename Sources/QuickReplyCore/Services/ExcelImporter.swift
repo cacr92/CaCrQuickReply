@@ -1,5 +1,6 @@
 import CoreXLSX
 import Foundation
+import XMLCoder
 import ZIPFoundation
 
 public struct ExcelImportResult: Equatable {
@@ -99,7 +100,13 @@ public enum ExcelImporter {
             } catch {
                 throw ExcelImportError.unreadable
             }
-            guard let candidate = parse(worksheet: worksheet, sharedStrings: sharedStrings, styles: styles)
+            let inlineRuns = inlineRichTextRuns(in: worksheet, archive: archive, path: path)
+            guard
+                let candidate = parse(
+                    worksheet: worksheet,
+                    sharedStrings: sharedStrings,
+                    styles: styles,
+                    inlineRuns: inlineRuns)
             else { continue }
             if isPreferred(candidate, over: best) { best = candidate }
         }
@@ -166,7 +173,8 @@ public enum ExcelImporter {
     private static func parse(
         worksheet: Worksheet,
         sharedStrings: SharedStrings?,
-        styles: Styles?
+        styles: Styles?,
+        inlineRuns: [String: String]
     ) -> SheetCandidate? {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
@@ -174,7 +182,8 @@ public enum ExcelImporter {
         let merges = mergedRanges(in: worksheet)
         var rowCells: [UInt: [String: String]] = [:]
         for row in rows {
-            rowCells[row.reference] = cellsByColumn(row, sharedStrings: sharedStrings, styles: styles)
+            rowCells[row.reference] = cellsByColumn(
+                row, sharedStrings: sharedStrings, styles: styles, inlineRuns: inlineRuns)
         }
         func cells(for row: Row) -> [String: String] {
             applyingMerges(
@@ -372,13 +381,103 @@ public enum ExcelImporter {
     private static func cellsByColumn(
         _ row: Row,
         sharedStrings: SharedStrings?,
-        styles: Styles?
+        styles: Styles?,
+        inlineRuns: [String: String]
     ) -> [String: String] {
         var result: [String: String] = [:]
         for cell in row.cells {
-            result[cell.reference.column.value] = text(of: cell, sharedStrings: sharedStrings, styles: styles)
+            var text = text(of: cell, sharedStrings: sharedStrings, styles: styles)
+            if text.isEmpty, let runs = inlineRuns[cell.reference.description] { text = runs }
+            result[cell.reference.column.value] = text
         }
         return result
+    }
+
+    /// CoreXLSX's `InlineString` only keeps a direct `<is><t>`; a cell split
+    /// into formatting runs (`<is><r><t>`) decodes as empty, so recover those
+    /// runs from the raw XML with the decoder CoreXLSX itself uses.
+    private static func inlineRichTextRuns(
+        in worksheet: Worksheet,
+        archive: Archive,
+        path: String
+    ) -> [String: String] {
+        let hasRunOnlyCells = (worksheet.data?.rows ?? []).contains { row in
+            row.cells.contains { $0.type == .inlineStr && $0.inlineString?.text == nil }
+        }
+        // CoreXLSX returns root-relative paths ("/xl/..."); archive entries have no leading slash.
+        let entryPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        guard hasRunOnlyCells, let entry = archive[entryPath] else { return [:] }
+
+        var xml = Data()
+        guard (try? archive.extract(entry, bufferSize: 16 * 1024) { xml.append($0) }) != nil
+        else { return [:] }
+
+        let decoder = XMLDecoder()
+        decoder.trimValueWhitespaces = false
+        decoder.shouldProcessNamespaces = true
+        guard let sheet = try? decoder.decode(RichTextSheet.self, from: xml) else { return [:] }
+
+        var runs: [String: String] = [:]
+        for row in sheet.data?.rows ?? [] {
+            for cell in row.cells {
+                guard let inline = cell.inlineString, inline.text == nil, !inline.runs.isEmpty
+                else { continue }
+                runs[cell.reference] = inline.runs.compactMap(\.text).joined()
+            }
+        }
+        return runs
+    }
+
+    private struct RichTextSheet: Decodable {
+        let data: SheetData?
+
+        enum CodingKeys: String, CodingKey {
+            case data = "sheetData"
+        }
+
+        struct SheetData: Decodable {
+            let rows: [Row]
+
+            enum CodingKeys: String, CodingKey {
+                case rows = "row"
+            }
+        }
+
+        struct Row: Decodable {
+            let cells: [Cell]
+
+            enum CodingKeys: String, CodingKey {
+                case cells = "c"
+            }
+        }
+
+        struct Cell: Decodable {
+            let reference: String
+            let inlineString: InlineString?
+
+            enum CodingKeys: String, CodingKey {
+                case reference = "r"
+                case inlineString = "is"
+            }
+        }
+
+        struct InlineString: Decodable {
+            let text: String?
+            let runs: [Run]
+
+            enum CodingKeys: String, CodingKey {
+                case text = "t"
+                case runs = "r"
+            }
+        }
+
+        struct Run: Decodable {
+            let text: String?
+
+            enum CodingKeys: String, CodingKey {
+                case text = "t"
+            }
+        }
     }
 
     private static func text(of cell: Cell, sharedStrings: SharedStrings?, styles: Styles?) -> String {

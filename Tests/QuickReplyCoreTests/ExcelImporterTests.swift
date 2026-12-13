@@ -328,6 +328,20 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].group == "常用")
     }
 
+    /// Inline strings can be split into formatting runs; the cell must read
+    /// as the concatenation instead of an empty string.
+    @Test func inlineRichTextRunsAreJoinedInsteadOfDropped() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="2"><c r="A2" t="inlineStr"><is><r><rPr><b/></rPr><t>加粗</t></r><r><t>普通</t></r></is></c></row>
+            </sheetData></worksheet>
+            """
+        let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet))
+        #expect(result.phrases.count == 1)
+        #expect(result.phrases[0].content == "加粗普通")
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

@@ -11,6 +11,8 @@ let package = Package(
         .package(url: "https://github.com/CoreOffice/CoreXLSX", from: "0.14.2"),
         // Already in the graph through CoreXLSX; used to bound zip expansion.
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21"),
+        // Already in the graph through CoreXLSX; recovers inline rich-text runs CoreXLSX drops.
+        .package(url: "https://github.com/maxdesiatov/XMLCoder.git", .upToNextMinor(from: "0.14.0")),
         .package(url: "https://github.com/pointfreeco/combine-schedulers", from: "1.0.0"),
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
     ],
@@ -20,6 +22,7 @@ let package = Package(
             dependencies: [
                 "CoreXLSX",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
+                .product(name: "XMLCoder", package: "XMLCoder"),
             ],
             path: "Sources/QuickReplyCore"
         ),

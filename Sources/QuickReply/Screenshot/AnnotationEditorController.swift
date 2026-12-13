@@ -288,12 +288,23 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                 panel.allowedContentTypes = [.png]
                 panel.nameFieldStringValue = "\(AppInfo.displayName)-截图-\(Self.timestamp()).png"
                 panel.beginSheetModal(for: self.window) { [weak self] response in
-                    guard response == .OK, let url = panel.url else { return }
-                    do {
-                        try data.write(to: url, options: .atomic)
-                        self?.close()
-                    } catch {
-                        self?.presentSaveError(error)
+                    guard let self, response == .OK, let url = panel.url else { return }
+                    // A 6K PNG write can take long enough to hitch the editor;
+                    // keep the canvas frozen until it finishes.
+                    self.canvas.isLocked = true
+                    Task.detached(priority: .userInitiated) { [weak self] in
+                        do {
+                            try data.write(to: url, options: .atomic)
+                            await MainActor.run {
+                                self?.canvas.isLocked = false
+                                self?.close()
+                            }
+                        } catch {
+                            await MainActor.run {
+                                self?.canvas.isLocked = false
+                                self?.presentSaveError(error)
+                            }
+                        }
                     }
                 }
             })

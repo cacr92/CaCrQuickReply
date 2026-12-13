@@ -15,9 +15,13 @@ public struct PasteboardBackup {
 
     public var isEmpty: Bool { items.isEmpty }
 
-    /// Plain-text content of the first item, for template variables.
+    /// Plain text of every item, newline-joined exactly like
+    /// `NSPasteboard.string(forType:)`, for template variables.
     public var string: String? {
-        items.first?.values[.string].flatMap { String(data: $0, encoding: .utf8) }
+        let texts = items.compactMap { item in
+            item.values[.string].flatMap { String(data: $0, encoding: .utf8) }
+        }
+        return texts.isEmpty ? nil : texts.joined(separator: "\n")
     }
 
     /// A clipboard larger than this is not snapshotted; callers refuse instead

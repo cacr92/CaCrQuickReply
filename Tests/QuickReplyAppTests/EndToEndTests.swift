@@ -224,6 +224,27 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "剪贴板：用户复制的内容")
     }
 
+    /// AppKit joins a multi-item clipboard with newlines; the pending snapshot
+    /// must expand to the same text or consecutive fills disagree.
+    @Test func clipboardVariableJoinsMultipleItemsDuringPendingRestore() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "剪贴板：{clipboard}")
+        let first = NSPasteboardItem()
+        first.setString("第一行", forType: .string)
+        let second = NSPasteboardItem()
+        second.setString("第二行", forType: .string)
+        harness.pasteboard.clearContents()
+        harness.pasteboard.writeObjects([first, second])
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：第一行\n第二行")
+
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：第一行\n第二行")
+    }
+
     @Test func restoreDisabledLeavesPhraseOnClipboard() throws {
         let harness = try Harness(restoreClipboard: false)
         harness.store.addNew(content: "保留在剪贴板")

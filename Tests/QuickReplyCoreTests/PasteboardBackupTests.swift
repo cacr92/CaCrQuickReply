@@ -54,6 +54,27 @@ struct PasteboardBackupTests {
         #expect(items.first?.data(forType: .png) == Data([1, 2, 3]))
     }
 
+    /// AppKit joins the text of every item with newlines and skips items
+    /// without a text representation; the backup must expose the same text.
+    @Test func stringJoinsEveryTextItemLikeAppKit() throws {
+        let pasteboard = makePasteboard()
+        pasteboard.clearContents()
+        let first = NSPasteboardItem()
+        first.setString("第一项", forType: .string)
+        let image = NSPasteboardItem()
+        image.setData(Data([1, 2, 3]), forType: .png)
+        let second = NSPasteboardItem()
+        second.setString("第二项", forType: .string)
+        pasteboard.writeObjects([first, image, second])
+
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+        #expect(backup.string == pasteboard.string(forType: .string))
+        #expect(backup.string == "第一项\n第二项")
+
+        let imageOnly = PasteboardBackup(items: [.init(values: [.png: Data([1, 2, 3])])])
+        #expect(imageOnly.string == nil)
+    }
+
     @Test func restoreRetriesOnceAfterAWriteFailure() throws {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()

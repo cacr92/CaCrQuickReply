@@ -156,6 +156,21 @@ struct HotKeysTests {
         #expect(stale == [deleted.id])
     }
 
+    @Test func capsLockAndFunctionChangesCancelPendingTaps() {
+        #expect(
+            !DoubleTapModifierMonitor.flagsRequireReset(
+                capsLock: true, functionKey: false,
+                previousCapsLock: true, previousFunctionKey: false))
+        #expect(
+            DoubleTapModifierMonitor.flagsRequireReset(
+                capsLock: true, functionKey: false,
+                previousCapsLock: false, previousFunctionKey: false))
+        #expect(
+            DoubleTapModifierMonitor.flagsRequireReset(
+                capsLock: false, functionKey: true,
+                previousCapsLock: false, previousFunctionKey: false))
+    }
+
     @Test func doubleTapStartsOnlyWithAccessibilityOrUITestMode() {
         var requested = false
         #expect(

@@ -45,4 +45,11 @@ public struct DoubleTapDetector {
     public mutating func invalidatePendingTap() {
         lastPress = nil
     }
+
+    /// Caps Lock/Fn changes are not part of the tracked modifiers; clear both
+    /// the pending tap and held state so the next event starts fresh.
+    public mutating func reset() {
+        held = []
+        lastPress = nil
+    }
 }

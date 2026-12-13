@@ -60,6 +60,8 @@ final class DoubleTapModifierMonitor {
     private var detector = DoubleTapDetector()
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    private var capsLock = false
+    private var functionKey = false
 
     init(interval: TimeInterval = NSEvent.doubleClickInterval) {
         detector.interval = interval
@@ -101,10 +103,34 @@ final class DoubleTapModifierMonitor {
             detector.invalidatePendingTap()
             return
         }
+        let isCapsLock = event.modifierFlags.contains(.capsLock)
+        let isFunction = event.modifierFlags.contains(.function)
+        if Self.flagsRequireReset(
+            capsLock: isCapsLock,
+            functionKey: isFunction,
+            previousCapsLock: capsLock,
+            previousFunctionKey: functionKey
+        ) {
+            capsLock = isCapsLock
+            functionKey = isFunction
+            detector.reset()
+            return
+        }
         let down = Set(DoubleTapDetector.Modifier.allCases.filter { event.modifierFlags.contains($0.eventFlag) })
         if let modifier = detector.handle(modifiersDown: down, at: event.timestamp) {
             onDoubleTap?(modifier)
         }
+    }
+
+    /// Caps Lock and Fn are not tracked as double-tap modifiers, but pressing
+    /// either while a tap is pending must cancel it like any other interruption.
+    static func flagsRequireReset(
+        capsLock: Bool,
+        functionKey: Bool,
+        previousCapsLock: Bool,
+        previousFunctionKey: Bool
+    ) -> Bool {
+        capsLock != previousCapsLock || functionKey != previousFunctionKey
     }
 }
 

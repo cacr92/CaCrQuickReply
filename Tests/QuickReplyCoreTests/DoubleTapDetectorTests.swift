@@ -57,4 +57,15 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
         #expect(detector.handle(modifiersDown: [.option], at: 0.1) == nil)
     }
+
+    @Test func resetCancelsThePendingTapAndHeldState() {
+        var detector = DoubleTapDetector(interval: 0.4)
+        #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
+        detector.reset()
+        // The old press is gone and the modifier is no longer considered held;
+        // this first press only starts a new pair.
+        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
+        #expect(detector.handle(modifiersDown: [], at: 0.15) == nil)
+        #expect(detector.handle(modifiersDown: [.control], at: 0.2) == .control)
+    }
 }

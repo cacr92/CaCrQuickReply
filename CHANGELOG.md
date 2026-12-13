@@ -25,7 +25,8 @@
 - 修正长截图选区浮层提示仍写着「↵ 复制」的问题：`scrollCapture` 模式下回车与 L 都会调用 `onScrollCapture` 开始拼接，不复制也不打开编辑器，但底部信息条复用普通截图文案，误导用户按回车会复制。现按 `CaptureOverlayPurpose` 生成提示：普通截图保留「↵ 复制 · L 长截图」，长截图改为「↵ 或 L 开始长截图」；新增两种模式的文案断言。验证：`swift test` 全绿（507 条测试、30 个套件）。
 - 修正内联文字标注的测量字体与实际绘制字体不一致的问题：`AnnotationInlineText.makeTextObject` 用 `.medium` 字重测量换行与 `boxSize`，而 `TextObject` 默认 `fontName = ".AppleSystemUIFont"` 实际解析为 regular；同一段文字测量更宽，提交后按较窄字体绘制，折行位置与边框不一致。现默认字体改为系统 medium 的真实字体名 `.AppleSystemUIFontMedium`，测量与绘制使用同一字重；新增字体权重断言。验证：`swift test` 全绿（509 条测试、30 个套件）。
 - 修正数据文件读取失败时连弹两个错误框且标题失真的问题：`apply(.readFailed)` 同时设置 `saveError` 与 `recoveryNotice`，Coordinator 的两个订阅各弹一次，先显示「短语保存失败」，再显示「数据文件已恢复」——实际既没有保存动作，也没有恢复成功。现读取失败只走恢复通知渠道，并把通知标题从「数据文件已恢复」改为「数据文件异常」，同时覆盖恢复成功、备份失败与只读保护三种情况。更新核心测试断言 `saveError == nil`，新增异步启动下“只弹一次恢复通知”的端到端用例。验证：`swift test` 全绿（510 条测试、30 个套件）。
-- 修正首次启动后用户主动选择旧默认快捷键、下次启动又被迁移逻辑覆盖的问题：首次启动分支只写入 `didInstallDefaultHotKey`，没有写迁移标记；下一轮启动会进入历史迁移分支，把用户特意设置的 ⌥⌘Space 再次改回 ⌃⌥Space。现首次启动同时写入 `didMigrateHotKeyFromFinderConflict`，全新安装不再执行历史迁移；老用户升级（只有安装标记、没有迁移标记）仍会迁移一次。新增“首次启动后选择旧组合、再次启动保持不变”的回归用例。验证：`swift test` 全绿（510 条测试、30 个套件）。
+- 修正首次启动后用户主动选择旧默认快捷键、下次启动又被迁移逻辑覆盖的问题：首次启动分支只写入 `didInstallDefaultHotKey`，没有写迁移标记；下一轮启动会进入历史迁移分支，把用户特意设置的 ⌥⌘Space 再次改回 ⌃⌥Space。现首次启动同时写入 `didMigrateHotKeyFromFinderConflict`，全新安装不再执行历史迁移；老用户升级（只有安装标记、没有迁移标记）仍会迁移一次。新增“首次启动后选择旧组合、再次启动保持不变”的回归用例。验证：`swift test` 全绿（511 条测试、30 个套件）。
+- 修正 Caps Lock / Fn 变化不会取消待完成双击的问题：双击检测只跟踪 ⌃⌥⇧⌘，按下 Caps Lock 或 Fn 时 `flagsChanged` 既不会被当成组合键，也不会清除已记录的第一次轻按；随后再按一次同一修饰键仍会误触发双击。现监控器记录 Caps Lock 与 Fn 的按下状态，任一状态变化时调用新增的 `DoubleTapDetector.reset()`，同时清空待完成轻按与已按住集合；Caps Lock 持续开启时仍可正常双击。新增检测器重置与标志变化判定用例。验证：`swift test` 全绿（511 条测试、30 个套件）。
 
 ## 1.9.3
 

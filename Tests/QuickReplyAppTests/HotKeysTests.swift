@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KeyboardShortcuts
 import QuickReplyCore
@@ -169,6 +170,22 @@ struct HotKeysTests {
             DoubleTapModifierMonitor.flagsRequireReset(
                 capsLock: false, functionKey: true,
                 previousCapsLock: false, previousFunctionKey: false))
+    }
+
+    @Test func startingTwiceKeepsOneMonitorPair() {
+        _ = NSApplication.shared
+        let monitor = DoubleTapModifierMonitor()
+        monitor.start()
+        #expect(monitor.installedEventMonitorCount == 2)
+        monitor.start()
+        #expect(
+            monitor.installedEventMonitorCount == 2,
+            "a repeated start must replace monitors instead of stacking a second pair")
+        monitor.stop()
+        #expect(monitor.installedEventMonitorCount == 0)
+        // Grant/revoke cycles may call stop twice; it must stay a no-op.
+        monitor.stop()
+        #expect(monitor.installedEventMonitorCount == 0)
     }
 
     @Test func doubleTapStartsOnlyWithAccessibilityOrUITestMode() {

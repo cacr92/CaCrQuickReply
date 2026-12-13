@@ -63,6 +63,12 @@ final class DoubleTapModifierMonitor {
     private var capsLock = false
     private var functionKey = false
 
+    /// Active event monitors; tests assert `start()` replaces instead of
+    /// stacking and `stop()` leaves nothing behind.
+    var installedEventMonitorCount: Int {
+        (globalMonitor == nil ? 0 : 1) + (localMonitor == nil ? 0 : 1)
+    }
+
     init(interval: TimeInterval = NSEvent.doubleClickInterval) {
         detector.interval = interval
     }

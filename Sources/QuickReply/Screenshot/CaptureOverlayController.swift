@@ -268,6 +268,10 @@ final class CaptureOverlayView: NSView {
     /// are dropped by the generation check.
     private(set) var hoverLookupTask: Task<Void, Never>?
     private var hoverGeneration = 0
+    /// The AX round trip cannot be interrupted, so a second lookup only starts
+    /// after the current one returns, using the last position seen meanwhile.
+    private var hoverLookupInFlight = false
+    private var pendingHoverQuery: (point: CGPoint, forceWindow: Bool)?
 
     /// Inline text entry shown at the click point; see `AnnotationCanvasView`.
     private let inlineText = InlineTextEditingSession()
@@ -529,19 +533,47 @@ final class CaptureOverlayView: NSView {
 
         // AX hit testing is a cross-process round trip that can take tens of
         // milliseconds; running it here would stall mouse-moved handling.
+        // Cancellation cannot interrupt the blocking call, so only one lookup
+        // runs at a time and positions arriving meanwhile collapse into the
+        // latest one instead of spawning a task per mouse move.
         hoverGeneration += 1
         let generation = hoverGeneration
+        if hoverLookupInFlight {
+            pendingHoverQuery = (point: point, forceWindow: forceWindow)
+            return
+        }
+        startHoverLookup(
+            at: cgPoint, in: window, generation: generation)
+    }
+
+    private func startHoverLookup(
+        at cgPoint: CGPoint,
+        in window: DetectedWindow,
+        generation: Int
+    ) {
+        hoverLookupInFlight = true
         let provider = regionProvider
-        hoverLookupTask?.cancel()
         hoverLookupTask = Task.detached(priority: .userInitiated) { [weak self] in
             let result = provider.region(at: cgPoint, in: window)
             await MainActor.run { [weak self] in
-                guard let self, self.hoverGeneration == generation,
-                    self.dragMode == nil, self.selection.isEmpty
-                else { return }
-                self.applyHover(self.regionLookup.record(result, at: cgPoint, in: window))
+                guard let self else { return }
+                self.hoverLookupInFlight = false
+                if self.hoverGeneration == generation, self.dragMode == nil,
+                    self.selection.isEmpty
+                {
+                    self.applyHover(self.regionLookup.record(result, at: cgPoint, in: window))
+                }
+                self.runPendingHoverLookup()
             }
         }
+    }
+
+    /// Runs the last position seen while a lookup was in flight; `updateHover`
+    /// re-validates state and consults the freshly filled cache.
+    private func runPendingHoverLookup() {
+        guard let pending = pendingHoverQuery else { return }
+        pendingHoverQuery = nil
+        updateHover(at: pending.point, forceWindow: pending.forceWindow)
     }
 
     private func applyHover(_ cgRect: CGRect) {
@@ -557,6 +589,7 @@ final class CaptureOverlayView: NSView {
         hoverGeneration += 1
         hoverLookupTask?.cancel()
         hoverLookupTask = nil
+        pendingHoverQuery = nil
         guard hoverRect != nil else { return }
         hoverRect = nil
         repaintHover()

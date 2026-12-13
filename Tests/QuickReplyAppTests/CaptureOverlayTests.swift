@@ -987,6 +987,42 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// Cancelling a task cannot interrupt the blocking AX call, so positions
+    /// that arrive during a lookup must collapse into one pending query
+    /// instead of stacking a lookup per mouse move.
+    @Test func rapidPointerMovesCollapseIntoOnePendingLookup() async {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let provider = PointRecordingRegionProvider(result: .noElement)
+        let (window, overlay) = makeOverlay(regionProvider: provider)
+        overlay.detectedWindows = [
+            DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
+        ]
+        // Setting the window list hovers the resting pointer once; drain that
+        // lookup so the test only observes the synthetic moves.
+        await overlay.hoverLookupTask?.value
+        let baseline = provider.points.count
+
+        let first = CGPoint(x: 100, y: 100)
+        let last = CGPoint(x: 300, y: 300)
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: first, in: overlay))
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: CGPoint(x: 200, y: 200), in: overlay))
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: last, in: overlay))
+        await overlay.hoverLookupTask?.value
+        await overlay.hoverLookupTask?.value
+
+        func cgPoint(_ point: CGPoint) -> CGPoint {
+            WindowDetector.appKitToCG(
+                CGPoint(
+                    x: screenFrame.minX + point.x,
+                    y: screenFrame.maxY - point.y))
+        }
+        #expect(
+            provider.points.count == baseline + 2,
+            "only the first and the latest pointer position need an AX lookup")
+        #expect(provider.points.suffix(2) == [cgPoint(first), cgPoint(last)])
+        window.contentView = nil
+    }
+
     @Test func optionKeepsTheWholeWindowSuggested() throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let provider = RegionProviderStub(result: .region(CGRect(x: 100, y: 100, width: 300, height: 200)))
@@ -1377,6 +1413,25 @@ private final class ThreadRecordingRegionProvider: WindowRegionProviding, @unche
             called = true
             onMain = Thread.isMainThread
         }
+        return result
+    }
+}
+
+/// Records every queried position; lookups run on a detached task, so the
+/// array needs its own lock.
+private final class PointRecordingRegionProvider: WindowRegionProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [CGPoint] = []
+    private let result: WindowRegionResult
+
+    init(result: WindowRegionResult) {
+        self.result = result
+    }
+
+    var points: [CGPoint] { lock.withLock { recorded } }
+
+    func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
+        lock.withLock { recorded.append(point) }
         return result
     }
 }

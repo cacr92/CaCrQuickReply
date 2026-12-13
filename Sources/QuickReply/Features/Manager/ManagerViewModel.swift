@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
 import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
@@ -375,11 +376,22 @@ final class ManagerViewModel: ObservableObject {
     }
 
     /// TIFF is uncompressed (a 5K screenshot is ~56 MB); PNG keeps it usable.
-    static func pngImageAttachment(_ image: NSImage?) -> Data? {
-        guard let image,
-            let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        else { return nil }
-        return NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
+    /// Runs off-main: decoding and re-encoding allocate the full bitmap.
+    nonisolated static func pngAttachment(fromImageData data: Data) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            guard
+                let source = CGImageSourceCreateWithData(data as CFData, nil),
+                let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            else { return nil }
+            let output = NSMutableData()
+            guard
+                let destination = CGImageDestinationCreateWithData(
+                    output, "public.png" as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImage(destination, cgImage, nil)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return output as Data
+        }.value
     }
 
     /// Rich text is saved with the whole library on every write; cap it so one
@@ -393,7 +405,7 @@ final class ManagerViewModel: ObservableObject {
 
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
-    func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) -> UUID? {
+    func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) async -> UUID? {
         commitDraft()
         let text = pasteboard.string(forType: .string) ?? ""
         let rawRTF = pasteboard.data(forType: .rtf)
@@ -401,11 +413,18 @@ final class ManagerViewModel: ObservableObject {
         let rtfRejected = rawRTF != nil && rtf == nil
         // Decoding allocates the uncompressed bitmap, so skip pathological
         // blobs; the stored PNG gets the real 32 MB cap after encoding.
-        let rawTIFF = pasteboard.data(forType: .tiff)
+        let rawImage = pasteboard.data(forType: .tiff) ?? pasteboard.data(forType: .png)
         let imageTooLargeToDecode =
-            rawTIFF.map { $0.count > Self.maxClipboardImageBytes } ?? false
-        let rawImage = imageTooLargeToDecode ? nil : NSImage(pasteboard: pasteboard)
-        let image = Self.acceptedImageAttachment(Self.pngImageAttachment(rawImage))
+            rawImage.map { $0.count > Self.maxClipboardImageBytes } ?? false
+        let encoded: Data?
+        if imageTooLargeToDecode {
+            encoded = nil
+        } else if let rawImage {
+            encoded = await Self.pngAttachment(fromImageData: rawImage)
+        } else {
+            encoded = nil
+        }
+        let image = Self.acceptedImageAttachment(encoded)
         let imageRejected = imageTooLargeToDecode || (rawImage != nil && image == nil)
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.

@@ -292,8 +292,10 @@ struct ManagerView: View {
                     Button("从文件导入…") { chooseImportFile() }
                         .disabled(viewModel.isImporting)
                     Button("从剪贴板新建（保留格式）…") {
-                        if viewModel.createPhraseFromPasteboard() == nil {
-                            viewModel.showStatus("剪贴板里没有可保存的内容")
+                        Task {
+                            if await viewModel.createPhraseFromPasteboard() == nil {
+                                viewModel.showStatus("剪贴板里没有可保存的内容")
+                            }
                         }
                     }
                 } label: {

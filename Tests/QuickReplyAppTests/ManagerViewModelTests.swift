@@ -40,7 +40,7 @@ struct ManagerViewModelTests {
         #expect(viewModel.visiblePhrases.contains { $0.id == viewModel.selectedId })
     }
 
-    @Test func clipboardPhraseClearsFilterThatWouldHideIt() throws {
+    @Test func clipboardPhraseClearsFilterThatWouldHideIt() async throws {
         let (viewModel, store) = try makeViewModel()
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
@@ -49,7 +49,7 @@ struct ManagerViewModelTests {
         viewModel.filter = .favorites
         viewModel.searchText = "不匹配"
 
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
 
         #expect(viewModel.filter == .all)
         #expect(viewModel.searchText.isEmpty)
@@ -786,7 +786,7 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == id)
     }
 
-    @Test func createPhraseFromPasteboardKeepsRichText() throws {
+    @Test func createPhraseFromPasteboardKeepsRichText() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
@@ -797,14 +797,14 @@ struct ManagerViewModelTests {
         pasteboard.writeObjects([item])
 
         let (viewModel, store) = try makeViewModel()
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
 
         #expect(store.phrase(id: id)?.content == "格式文本")
         #expect(store.phrase(id: id)?.rtfData == rtf)
         #expect(viewModel.selectedId == id)
     }
 
-    @Test func createPhraseFromPasteboardPublishesOnce() throws {
+    @Test func createPhraseFromPasteboardPublishesOnce() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
@@ -816,7 +816,7 @@ struct ManagerViewModelTests {
         var emissions = 0
         let cancellable = store.$phrases.dropFirst().sink { _ in emissions += 1 }
 
-        _ = viewModel.createPhraseFromPasteboard(pasteboard)
+        _ = await viewModel.createPhraseFromPasteboard(pasteboard)
 
         #expect(emissions == 1)
         withExtendedLifetime(cancellable) {}
@@ -829,7 +829,7 @@ struct ManagerViewModelTests {
         #expect(ManagerViewModel.acceptedImageAttachment(nil) == nil)
     }
 
-    @Test func oversizedClipboardTIFFIsRejectedBeforeDecoding() throws {
+    @Test func oversizedClipboardTIFFIsRejectedBeforeDecoding() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
@@ -841,12 +841,12 @@ struct ManagerViewModelTests {
 
         let (viewModel, store) = try makeViewModel()
 
-        #expect(viewModel.createPhraseFromPasteboard(pasteboard) == nil)
+        #expect(await viewModel.createPhraseFromPasteboard(pasteboard) == nil)
         #expect(store.phrases.isEmpty)
         #expect(viewModel.statusMessage.contains("图片超过"))
     }
 
-    @Test func imageAttachmentIsStoredAsPNG() throws {
+    @Test func imageAttachmentIsStoredAsPNG() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let source = try #require(
@@ -868,14 +868,14 @@ struct ManagerViewModelTests {
         pasteboard.writeObjects([item])
 
         let (viewModel, store) = try makeViewModel()
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
         let stored = try #require(store.phrase(id: id)?.imageData)
 
         #expect(stored.starts(with: [0x89, 0x50, 0x4E, 0x47]))
         #expect(viewModel.statusMessage == "已从剪贴板新建图片短语")
     }
 
-    @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() throws {
+    @Test func richTextOnlyPasteboardKeepsReadablePlainFallback() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let rtf = Data(
@@ -886,13 +886,13 @@ struct ManagerViewModelTests {
         pasteboard.writeObjects([item])
 
         let (viewModel, store) = try makeViewModel()
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
 
         #expect(store.phrase(id: id)?.content == "Rich text")
         #expect(store.phrase(id: id)?.rtfData == rtf)
     }
 
-    @Test func oversizedRTFIsDroppedButPlainTextSurvives() throws {
+    @Test func oversizedRTFIsDroppedButPlainTextSurvives() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
@@ -903,7 +903,7 @@ struct ManagerViewModelTests {
         pasteboard.writeObjects([item])
 
         let (viewModel, store) = try makeViewModel()
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
 
         #expect(store.phrase(id: id)?.content == "纯文本仍在")
         #expect(store.phrase(id: id)?.rtfData == nil)
@@ -917,7 +917,7 @@ struct ManagerViewModelTests {
         #expect(ManagerViewModel.acceptedRTFAttachment(nil) == nil)
     }
 
-    @Test func editingContentDropsStoredAttachments() throws {
+    @Test func editingContentDropsStoredAttachments() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         let item = NSPasteboardItem()
@@ -927,7 +927,7 @@ struct ManagerViewModelTests {
         pasteboard.writeObjects([item])
 
         let (viewModel, store) = try makeViewModel()
-        let id = try #require(viewModel.createPhraseFromPasteboard(pasteboard))
+        let id = try #require(await viewModel.createPhraseFromPasteboard(pasteboard))
 
         viewModel.contentBinding.wrappedValue = "改过的纯文本"
 
@@ -937,13 +937,13 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.hasAttachments == false)
     }
 
-    @Test func createPhraseFromPasteboardRejectsEmptyClipboard() throws {
+    @Test func createPhraseFromPasteboardRejectsEmptyClipboard() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
         pasteboard.clearContents()
         let (viewModel, store) = try makeViewModel()
 
-        #expect(viewModel.createPhraseFromPasteboard(pasteboard) == nil)
+        #expect(await viewModel.createPhraseFromPasteboard(pasteboard) == nil)
         #expect(store.phrases.isEmpty)
     }
 

@@ -993,6 +993,65 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.waitForExistence(timeout: 3), "close must dismiss the editor")
     }
 
+    /// Copying from the editor must render the annotated capture and leave PNG
+    /// data on the pasteboard, then close the editor.
+    func testScreenshotEditorCopiesPNGToPasteboard() throws {
+        let snapshot = snapshotPasteboard()
+        defer { restorePasteboard(snapshot) }
+
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.click()
+
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
+        let copy = window.buttons["复制"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "editor toolbar should offer copy")
+        copy.click()
+        XCTAssertFalse(window.waitForExistence(timeout: 5), "copy should close the editor")
+
+        var png = NSPasteboard.general.data(forType: .png)
+        let deadline = Date().addingTimeInterval(5)
+        while png == nil && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            png = NSPasteboard.general.data(forType: .png)
+        }
+        XCTAssertNotNil(png, "copy must leave PNG data on the pasteboard")
+    }
+
+    /// Saving must accept the default file name and write a real PNG; the panel
+    /// is pinned to the per-run support dir so no user folder is touched.
+    func testScreenshotEditorSavesPNGIntoIsolatedFolder() throws {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.click()
+
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
+        let save = window.buttons["保存"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "editor toolbar should offer save")
+        save.click()
+
+        // The editor runs the panel as a sheet on its own window.
+        let panel = window.sheets.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "保存 must open a save panel")
+        let confirm = panel.buttons.matching(
+            NSPredicate(format: "title == %@ OR title == %@", "保存", "Save")
+        ).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.click()
+        XCTAssertFalse(window.waitForExistence(timeout: 5), "a successful save should close the editor")
+
+        let pngs = try FileManager.default.contentsOfDirectory(
+            at: supportDir, includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension.lowercased() == "png" }
+        XCTAssertFalse(pngs.isEmpty, "save must write the PNG into the isolated support dir")
+    }
+
     /// The scrolling HUD must work end to end in UI-test mode: the injected
     /// still frame keeps ScreenCaptureKit and TCC out of the run, and 完成 must
     /// hand the merged image to the annotation editor.

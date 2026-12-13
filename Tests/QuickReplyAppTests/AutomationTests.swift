@@ -19,6 +19,14 @@ struct AutomationTests {
         #expect(UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
     }
 
+    @Test func uiTestModePinsSavePanelDirectory() {
+        #expect(
+            UITestMode.savePanelDirectory(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"])?.path
+                == "/tmp/x")
+        #expect(UITestMode.savePanelDirectory(environment: [:]) == nil)
+        #expect(UITestMode.savePanelDirectory(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
+    }
+
     @Test func uiTestModePinsAccessibilityOnlyWhenActive() {
         #expect(
             UITestMode.postEventAccessOverride(

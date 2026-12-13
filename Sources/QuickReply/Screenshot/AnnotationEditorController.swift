@@ -287,6 +287,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                 let panel = NSSavePanel()
                 panel.allowedContentTypes = [.png]
                 panel.nameFieldStringValue = "\(AppInfo.displayName)-截图-\(Self.timestamp()).png"
+                if let directory = UITestMode.savePanelDirectory() {
+                    panel.directoryURL = directory
+                }
                 panel.beginSheetModal(for: self.window) { [weak self] response in
                     guard let self, response == .OK, let url = panel.url else { return }
                     // A 6K PNG write can take long enough to hitch the editor;

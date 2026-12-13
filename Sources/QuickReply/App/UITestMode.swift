@@ -32,6 +32,18 @@ enum UITestMode {
         }
     }
 
+    /// Saving an annotated screenshot must not leave files in the real user's
+    /// last-used folder; pin the panel to the per-run support dir so the test
+    /// can accept the default name and clean up with it.
+    static func savePanelDirectory(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        guard isActive(environment: environment),
+            let dir = environment["QUICKREPLY_SUPPORT_DIR"]
+        else { return nil }
+        return URL(fileURLWithPath: dir, isDirectory: true)
+    }
+
     /// Scrolling capture normally needs ScreenCaptureKit and real scrolling, so
     /// UI-test mode feeds a still synthetic frame instead; `fail` exercises the
     /// HUD's error path. Returns nil outside UI-test mode.

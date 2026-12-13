@@ -142,20 +142,22 @@ struct AccessibilityWindowRegionProvider: WindowRegionProviding {
     static func frame(of element: AXUIElement) -> CGRect? {
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
         guard let position = copyAttribute(element, kAXPositionAttribute),
-            let size = copyAttribute(element, kAXSizeAttribute)
+            let size = copyAttribute(element, kAXSizeAttribute),
+            let positionValue = asAXValue(position),
+            let sizeValue = asAXValue(size)
         else { return nil }
         var origin = CGPoint.zero
         var extent = CGSize.zero
         guard
-            AXValueGetValue(asAXValue(position), .cgPoint, &origin),
-            AXValueGetValue(asAXValue(size), .cgSize, &extent)
+            AXValueGetValue(positionValue, .cgPoint, &origin),
+            AXValueGetValue(sizeValue, .cgSize, &extent)
         else { return nil }
         return CGRect(origin: origin, size: extent)
     }
 
     static func parent(of element: AXUIElement) -> AXUIElement? {
         AXUIElementSetMessagingTimeout(element, messagingTimeout)
-        return copyAttribute(element, kAXParentAttribute).map(asAXElement)
+        return copyAttribute(element, kAXParentAttribute).flatMap(asAXElement)
     }
 
     private static func copyAttribute(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
@@ -165,13 +167,15 @@ struct AccessibilityWindowRegionProvider: WindowRegionProviding {
         return value
     }
 
-    // AX values arrive untyped from the C API; these helpers only run after the
-    // owning copy call succeeded.
-    private static func asAXValue(_ value: CFTypeRef) -> AXValue {
-        unsafeBitCast(value, to: AXValue.self)
+    // AX values arrive untyped from the C API; an app may return a different
+    // CF type than the attribute promises, so check before reinterpreting.
+    static func asAXValue(_ value: CFTypeRef) -> AXValue? {
+        guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        return unsafeBitCast(value, to: AXValue.self)
     }
 
-    private static func asAXElement(_ value: CFTypeRef) -> AXUIElement {
-        unsafeBitCast(value, to: AXUIElement.self)
+    static func asAXElement(_ value: CFTypeRef) -> AXUIElement? {
+        guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return unsafeBitCast(value, to: AXUIElement.self)
     }
 }

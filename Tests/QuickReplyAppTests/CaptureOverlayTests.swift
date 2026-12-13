@@ -205,6 +205,19 @@ struct CaptureOverlayTests {
             AccessibilityWindowRegionProvider.failureResult(for: .cannotComplete) == .unavailable)
     }
 
+    /// AX attributes arrive untyped; reinterpreting a CFString as AXValue or
+    /// AXUIElement would crash, so the type must be checked first.
+    @Test func axCastsRejectUnexpectedCFTypes() throws {
+        var point = CGPoint(x: 1, y: 2)
+        let value = try #require(AXValueCreate(.cgPoint, &point))
+        #expect(AccessibilityWindowRegionProvider.asAXValue(value) != nil)
+        #expect(AccessibilityWindowRegionProvider.asAXValue("text" as CFString) == nil)
+
+        let element = AXUIElementCreateSystemWide()
+        #expect(AccessibilityWindowRegionProvider.asAXElement(element) != nil)
+        #expect(AccessibilityWindowRegionProvider.asAXElement("text" as CFString) == nil)
+    }
+
     @Test func elementRegionIsClippedToItsWindowAndTinyOnesAreRejected() {
         let windowRect = CGRect(x: 100, y: 100, width: 400, height: 300)
 

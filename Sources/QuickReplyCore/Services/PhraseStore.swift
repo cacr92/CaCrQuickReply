@@ -470,25 +470,15 @@ public final class PhraseStore: ObservableObject {
         return additions.count
     }
 
+    /// One phrase per non-empty line, deduplicated by the same identity rules
+    /// as every other import so importing the same text twice adds nothing.
     @discardableResult
-    public func importLines(_ text: String) -> Int {
-        let lines = text.components(separatedBy: .newlines)
-        normalizeSortOrdersIfNeeded(reserving: lines.count)
-        var maxOrder = phrases.map(\.sortOrder).max() ?? 0
-        var additions: [Phrase] = []
-        for line in lines {
+    public func importLines(_ text: String) -> ImportSummary {
+        let newPhrases = text.components(separatedBy: .newlines).compactMap { line -> Phrase? in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            maxOrder += 1
-            var phrase = Phrase(content: trimmed)
-            phrase.sortOrder = maxOrder
-            additions.append(phrase)
+            return trimmed.isEmpty ? nil : Phrase(content: trimmed)
         }
-        if !additions.isEmpty {
-            phrases.append(contentsOf: additions)
-            save()
-        }
-        return additions.count
+        return importUnique(newPhrases)
     }
 
     /// Appends phrases that are not already present (title + content + group),

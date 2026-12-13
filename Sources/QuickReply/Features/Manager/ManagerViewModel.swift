@@ -757,8 +757,8 @@ final class ManagerViewModel: ObservableObject {
                 showStatus("无法识别文本编码，请将文件另存为 UTF-8 后重试", isError: true)
                 return false
             case .text(let text?):
-                let added = store.importLines(text)
-                showStatus("已导入 \(added) 条短语")
+                let summary = store.importLines(text)
+                showStatus(importStatus(added: summary.added, skipped: summary.skipped))
             }
             return true
         } catch {

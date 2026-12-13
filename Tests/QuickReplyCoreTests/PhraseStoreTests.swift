@@ -197,10 +197,23 @@ struct PhraseStoreTests {
         existing.sortOrder = Int.max - 1
         store.update(existing)
 
-        let added = store.importLines("line one\nline two")
+        let summary = store.importLines("line one\nline two")
 
-        #expect(added == 2)
+        #expect(summary.added == 2)
         #expect(Set(store.phrases.map(\.sortOrder)).count == 3)
+    }
+
+    @Test func importLinesSkipsExistingAndRepeatedRows() throws {
+        let store = try TestSupport.makeStore()
+
+        let first = store.importLines("第一行\n第一行\n  第二行  \n")
+        #expect(first.added == 2)
+        #expect(first.skipped == 1)
+
+        let second = store.importLines("第一行\n第二行\n第三行")
+        #expect(second.added == 1)
+        #expect(second.skipped == 2)
+        #expect(store.phrases.count == 3)
     }
 
     @Test func importUniqueNearMaxSortOrderDoesNotOverflow() throws {
@@ -280,7 +293,7 @@ struct PhraseStoreTests {
         #expect(other.phrases.map(\.title).sorted() == ["一", "二"])
 
         let addedLines = other.importLines("第一行\n\n  第二行  \n")
-        #expect(addedLines == 2)
+        #expect(addedLines.added == 2)
         #expect(other.phrases.count == 4)
     }
 
@@ -298,7 +311,7 @@ struct PhraseStoreTests {
         #expect(try store.importJSON(json) == 3)
         #expect(emissions == 1)
 
-        #expect(store.importLines("a\nb\nc") == 3)
+        #expect(store.importLines("a\nb\nc").added == 3)
         #expect(emissions == 2)
 
         #expect(store.importUnique([Phrase(title: "四", content: "4")]).added == 1)

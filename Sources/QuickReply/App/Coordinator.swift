@@ -493,6 +493,10 @@ final class Coordinator: NSObject {
                 settings: settings,
                 onOpenDataFolder: { [weak self] in self?.openDataFolder() },
                 onClearClipboardHistory: { [weak self] in self?.history.clear() },
+                onAccessibilityGranted: { [weak self] in
+                    guard let self else { return }
+                    self.applyHotKeyTrigger(self.settings.hotKeyTrigger)
+                },
                 shortcutConflict: { [weak self] shortcut, name in
                     guard let self else { return nil }
                     return HotKeys.shortcutConflict(

@@ -10,6 +10,8 @@ struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     var onOpenDataFolder: () -> Void = {}
     var onClearClipboardHistory: () -> Void = {}
+    /// Lets the coordinator re-apply a trigger that was waiting for access.
+    var onAccessibilityGranted: () -> Void = {}
     /// Names the action already using a recorded combo; nil means no conflict.
     var shortcutConflict: (KeyboardShortcuts.Shortcut, KeyboardShortcuts.Name) -> String? = {
         _, _ in nil
@@ -218,12 +220,21 @@ struct SettingsView: View {
     /// A negative preflight may be stale; the user-triggered buttons ask the
     /// system, whose answer is authoritative. Background refreshes stay quiet.
     private func refreshPermission(requestIfNeeded: Bool = true) {
-        permissionGranted = AccessibilityPermission.ensure(
+        let granted = AccessibilityPermission.ensure(
             hasAccess: { AccessibilityPermission.hasAccess() },
             requestAccess: {
                 requestIfNeeded ? AccessibilityPermission.requestIfNeeded() : false
             }
         )
+        let wasGranted = permissionGranted
+        permissionGranted = granted
+        if Self.didGrantAccess(wasGranted: wasGranted, isGranted: granted) {
+            onAccessibilityGranted()
+        }
+    }
+
+    static func didGrantAccess(wasGranted: Bool, isGranted: Bool) -> Bool {
+        isGranted && !wasGranted
     }
 
     private var appHeader: some View {

@@ -2,6 +2,7 @@
 
 ## 1.9.4
 
+- 修正辅助功能授权后「双击修饰键」仍不生效：未授权时选择双击触发只弹引导、不启动 `DoubleTapModifierMonitor`；设置页的「检查权限」和 `didBecomeActive` 只刷新本地 `@State`，而 `settings.$hotKeyTrigger` 已去重，不会再次触发，导致授权后双击无反应、必须重启。现 `SettingsView` 在权限由未授权变为已授权的瞬间通过 `onAccessibilityGranted` 通知 Coordinator，由 `applyHotKeyTrigger` 重新应用当前触发器；同时 `DoubleTapModifierMonitor.start()` 在重试前移除遗留的本地监听，避免授权恢复路径叠加出两个 `NSEvent` 本地监听。新增权限状态迁移用例。验证：`swift test --filter SettingsViewTests` 1 条全绿；`./Scripts/check.sh` 全绿（492 条测试、30 个套件）。
 - 修正标注编辑器在输入法组合期间按 Esc 会丢弃整段文字：窗口级 `performKeyEquivalent` 原先在文本视图收到按键前直接处理 Esc，只检查 `isEditingText`，不检查当前输入法的 `hasMarkedText()`，导致中文/日文输入法组合期间按 Esc 想收起候选窗时触发 `cancelTextEditing()`，整段已输入文字被丢弃。现新增 `AnnotationEditorKeyRouting.shouldCancelTextEditing`，仅在没有 marked text 且无修饰键时取消编辑，其余情况交还输入法。新增纯路由测试与真实内联文本视图 marked text 集成测试。验证：`swift test --filter AnnotationEditorTests` 16 条全绿；`./Scripts/check.sh` 全绿（491 条测试、29 个套件）。
 
 ## 1.9.3

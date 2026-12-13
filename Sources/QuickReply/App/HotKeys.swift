@@ -67,6 +67,12 @@ final class DoubleTapModifierMonitor {
 
     func start() {
         guard globalMonitor == nil else { return }
+        // A start without accessibility can leave the local monitor installed;
+        // replace it instead of stacking a second one after the grant.
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+            self.localMonitor = nil
+        }
         // Global covers other apps; local covers our own nonactivating panel.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
             self?.handle(event)

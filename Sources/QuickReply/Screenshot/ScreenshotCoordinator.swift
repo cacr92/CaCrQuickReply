@@ -40,6 +40,10 @@ final class ScreenshotCoordinator {
         )
     }
 
+    /// A selection overlay or editor already owns the screen and the keyboard;
+    /// opening Peek on top would steal key status and consume Esc/Return.
+    var isCaptureUIActive: Bool { isBusy }
+
     static func isBusy(
         overlay: Bool, editor: Bool, hud: Bool, capturing: Bool, postProcessing: Bool = false
     ) -> Bool {

@@ -586,4 +586,24 @@ struct EndToEndTests {
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 1)
         #expect(harness.coordinator.panel.isVisible == false)
     }
+
+    @Test func searchURLDoesNotOpenPeekWhileCaptureUIIsActive() throws {
+        let harness = try Harness()
+        harness.coordinator.captureUIActive = { true }
+
+        harness.coordinator.handle(url: URL(string: "quickreply://search?q=nihao")!)
+
+        #expect(!harness.coordinator.panel.isVisible)
+    }
+
+    @Test func searchURLOpensPeekWhenCaptureUIIsIdle() throws {
+        let harness = try Harness()
+        harness.coordinator.captureUIActive = { false }
+
+        harness.coordinator.handle(url: URL(string: "quickreply://search?q=nihao")!)
+
+        #expect(harness.coordinator.panel.isVisible)
+        #expect(harness.coordinator.peekVM.searchText == "nihao")
+        harness.coordinator.panel.hide()
+    }
 }

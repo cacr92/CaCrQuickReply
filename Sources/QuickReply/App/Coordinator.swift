@@ -37,6 +37,8 @@ final class Coordinator: NSObject {
     /// can run deterministically. Production keeps the defaults.
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
+    /// Test seam; production checks the real screenshot coordinator.
+    var captureUIActive: (() -> Bool)?
     /// Deleting a phrase disables its shortcut name in KeyboardShortcuts, so
     /// re-registering one (undo) must enable it again.
     var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = {
@@ -312,6 +314,9 @@ final class Coordinator: NSObject {
     }
 
     private func showPeek(searchText: String? = nil) {
+        // The screenshot overlay is a higher-level window; making Peek key
+        // would leave its local key monitor consuming Esc/Return unseen.
+        guard !(captureUIActive?() ?? screenshot.isCaptureUIActive) else { return }
         peekVM.reset()
         if let searchText { peekVM.searchText = searchText }
         let pointer = settings.panelPosition == .mouse ? NSEvent.mouseLocation : nil

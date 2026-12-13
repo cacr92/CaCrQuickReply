@@ -516,8 +516,9 @@ final class ManagerViewModel: ObservableObject {
         }
         store.restore(deleted.phrase, at: deleted.index)
         self.deleted = nil
-        selectedId = deleted.phrase.id
-        editing = store.phrase(id: deleted.phrase.id)
+        // A favorite/group/search filter may hide the restored row; `select`
+        // clears them so the editor and the list agree.
+        select(id: deleted.phrase.id)
         showStatus(taken ? "已撤销删除；原快捷键已被其他短语或全局热键占用，已清除" : "已撤销删除")
     }
 
@@ -609,8 +610,9 @@ final class ManagerViewModel: ObservableObject {
         copy.sortOrder = 0
         copy.lastVariables = nil
         store.add(copy)
-        selectedId = copy.id
-        editing = store.phrase(id: copy.id)
+        // A favorite/group/search filter may hide the copy; `select` clears
+        // them so the editor and the list agree.
+        select(id: copy.id)
         showStatus("已创建副本")
         return copy.id
     }

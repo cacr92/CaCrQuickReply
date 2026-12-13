@@ -337,6 +337,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == copyId)
     }
 
+    /// A favorite/search filter hides the new copy, so selecting it would leave
+    /// the editor and the list disagreeing about the current row.
+    @Test func duplicateUnderAFilterRevealsTheCopy() throws {
+        let (viewModel, store) = try makeViewModel()
+        let original = store.addNew(title: "原标题", content: "内容", group: "工作")
+        viewModel.switchFilter(.favorites)
+        viewModel.searchText = "无匹配"
+
+        let copyId = try #require(viewModel.duplicate(id: original.id))
+
+        #expect(viewModel.filter == .all)
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.visiblePhrases.contains { $0.id == copyId })
+        #expect(viewModel.selectedId == copyId)
+        #expect(viewModel.editing?.id == copyId)
+    }
+
     @Test func draftEditsAreCoalescedUntilCommit() async throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a", content: "old")
@@ -503,6 +520,25 @@ struct ManagerViewModelTests {
         #expect(viewModel.selectedId == phrase.id)
         #expect(viewModel.editing?.id == phrase.id)
         #expect(!viewModel.canUndoDelete)
+    }
+
+    /// Undo restores the phrase but the active filter/search may hide it; the
+    /// restored row must be visible wherever the editor points.
+    @Test func undoDeleteUnderAFilterRevealsTheRestoredPhrase() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "要撤销", content: "内容")
+        viewModel.select(id: phrase.id)
+        viewModel.delete(id: phrase.id)
+        viewModel.switchFilter(.favorites)
+        viewModel.searchText = "无匹配"
+
+        viewModel.undoDelete()
+
+        #expect(viewModel.filter == .all)
+        #expect(viewModel.searchText.isEmpty)
+        #expect(viewModel.visiblePhrases.contains { $0.id == phrase.id })
+        #expect(viewModel.selectedId == phrase.id)
+        #expect(viewModel.editing?.id == phrase.id)
     }
 
     /// A combo reassigned while the phrase was deleted must not come back with

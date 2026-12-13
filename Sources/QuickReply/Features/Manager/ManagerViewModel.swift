@@ -452,6 +452,11 @@ final class ManagerViewModel: ObservableObject {
         for id in ids {
             setShortcut(nil, .phrase(id))
         }
+        // The previous single-delete undo target is discarded too; clear its
+        // shortcut or it lingers in the defaults forever.
+        if let previous = deleted {
+            setShortcut(nil, .phrase(previous.phrase.id))
+        }
         deleted = nil
         store.delete(ids: ids)
         if let selectedId, ids.contains(selectedId) {

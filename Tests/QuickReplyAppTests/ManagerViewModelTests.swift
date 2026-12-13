@@ -512,6 +512,24 @@ struct ManagerViewModelTests {
         #expect(viewModel.deletedPhraseID == nil)
     }
 
+    @Test func batchDeleteClearsPreviousUndoTargetShortcut() throws {
+        let (viewModel, store) = try makeViewModel()
+        let single = store.addNew(title: "单删", content: "a")
+        let first = store.addNew(title: "一", content: "b")
+        let second = store.addNew(title: "二", content: "c")
+        var cleared: Set<KeyboardShortcuts.Name> = []
+        viewModel.setShortcut = { shortcut, name in
+            if shortcut == nil { cleared.insert(name) }
+        }
+
+        viewModel.delete(id: single.id)
+        viewModel.delete(ids: [first.id, second.id])
+
+        #expect(cleared == [.phrase(single.id), .phrase(first.id), .phrase(second.id)])
+        #expect(viewModel.deletedPhraseID == nil)
+        #expect(!viewModel.canUndoDelete)
+    }
+
     @Test func sortingByRecentUsageAndTitle() throws {
         let (viewModel, store) = try makeViewModel()
         let a = store.addNew(title: "B 短语")

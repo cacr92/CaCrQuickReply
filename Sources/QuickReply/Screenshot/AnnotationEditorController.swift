@@ -349,20 +349,18 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         // canvas frozen until it finishes.
         canvas.isLocked = true
         isWriting = true
-        let task = Task.detached(priority: .userInitiated) { [weak self] in
+        let task = Task { @MainActor [weak self] in
             do {
-                try data.write(to: url, options: .atomic)
-                await MainActor.run {
-                    self?.isWriting = false
-                    self?.canvas.isLocked = false
-                    self?.close()
-                }
+                try await Task.detached(priority: .userInitiated) {
+                    try data.write(to: url, options: .atomic)
+                }.value
+                self?.isWriting = false
+                self?.canvas.isLocked = false
+                self?.close()
             } catch {
-                await MainActor.run {
-                    self?.isWriting = false
-                    self?.canvas.isLocked = false
-                    self?.presentSaveError(error)
-                }
+                self?.isWriting = false
+                self?.canvas.isLocked = false
+                self?.presentSaveError(error)
             }
         }
         return task

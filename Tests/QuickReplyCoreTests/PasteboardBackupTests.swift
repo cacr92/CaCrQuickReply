@@ -122,6 +122,24 @@ struct PasteboardBackupTests {
         #expect(PasteboardBackup.capture(from: pasteboard) == nil)
     }
 
+    @Test func emptyPrivacyMarkerDoesNotRejectTheClipboard() throws {
+        let pasteboard = makePasteboard()
+        let item = NSPasteboardItem()
+        item.setDataProvider(
+            PrivacyMarkerDataProvider(),
+            forTypes: [.string, PasteboardBackup.concealedType]
+        )
+        pasteboard.clearContents()
+        #expect(pasteboard.writeObjects([item]))
+
+        let backup = try #require(PasteboardBackup.capture(from: pasteboard))
+        pasteboard.clearContents()
+
+        #expect(backup.restore(to: pasteboard))
+        #expect(pasteboard.string(forType: .string) == "secret")
+        #expect(pasteboard.types?.contains(PasteboardBackup.concealedType) == true)
+    }
+
     @Test func oversizedPasteboardIsNotSnapshotted() {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()
@@ -233,5 +251,14 @@ private final class PartialDataProvider: NSObject, NSPasteboardItemDataProvider 
     ) {
         guard type == .string else { return }
         item.setData(Data("text".utf8), forType: .string)
+    }
+}
+
+private final class PrivacyMarkerDataProvider: NSObject, NSPasteboardItemDataProvider {
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        guard type == .string else { return }
+        item.setData(Data("secret".utf8), forType: .string)
     }
 }

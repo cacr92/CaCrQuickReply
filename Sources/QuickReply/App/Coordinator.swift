@@ -742,9 +742,9 @@ final class Coordinator: NSObject {
     private func showClipboardUnavailableNotice() {
         ModalAlertPresenter.present(
             AppAlert.make(
-                message: "剪贴板内容过大，无法填入",
+                message: "剪贴板无法安全备份",
                 informative:
-                    "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请先清空剪贴板后重试。",
+                    "当前剪贴板包含暂时无法读取的表示，或总大小超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请重新复制后重试。",
                 buttons: ["好"]))
     }
 

@@ -129,6 +129,29 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "原始剪贴板")
     }
 
+    @Test func emptyPrivacyMarkerDoesNotBlockFill() {
+        let (service, pasteboard, spy, scheduler) = makeHarness()
+        let item = NSPasteboardItem()
+        item.setDataProvider(
+            PrivacyMarkerDataProvider(),
+            forTypes: [.string, PasteboardBackup.concealedType]
+        )
+        pasteboard.clearContents()
+        #expect(pasteboard.writeObjects([item]))
+
+        var unavailable = false
+        service.onClipboardUnavailable = { unavailable = true }
+        let didPaste = service.fill(
+            "新内容", pressEnter: false, restoreClipboard: true, restoreDelay: 0.25)
+
+        #expect(didPaste)
+        #expect(!unavailable)
+        #expect(spy.keys == [PasteService.commandVKeyCode])
+        scheduler.advance(by: .seconds(1))
+        #expect(pasteboard.string(forType: .string) == "secret")
+        #expect(pasteboard.types?.contains(PasteboardBackup.concealedType) == true)
+    }
+
     @Test func oversizedClipboardBlocksFillInsteadOfLosingTheOriginal() {
         let (service, pasteboard, spy, scheduler) = makeHarness(captureBackup: { _ in nil })
         var unavailable = false
@@ -458,5 +481,14 @@ struct PasteServiceTests {
         )
 
         #expect(pasteboard.data(forType: .png) == png)
+    }
+}
+
+private final class PrivacyMarkerDataProvider: NSObject, NSPasteboardItemDataProvider {
+    func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        guard type == .string else { return }
+        item.setData(Data("secret".utf8), forType: .string)
     }
 }

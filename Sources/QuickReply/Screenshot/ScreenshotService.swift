@@ -224,7 +224,7 @@ enum ScreenshotError: LocalizedError, Equatable {
             return "截图未能写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
         case .clipboardUnavailable:
             return
-                "原剪贴板超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免复制失败时丢失原内容，本次未复制截图；请先清空剪贴板后重试。"
+                "当前剪贴板包含暂时无法读取的表示，或总大小超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免复制失败时丢失原内容，本次未复制截图；请清空剪贴板或重新复制后重试。"
         case .timedOut: return "截图超时，请重试。"
         }
     }

@@ -69,6 +69,20 @@ enum ScreenshotGeometry {
         )
     }
 
+    /// Crops a full-display freeze snapshot (top-left pixel space) down to the
+    /// selection rect in the overlay's local point space.
+    static func cropSnapshot(_ snapshot: CGImage, to rect: CGRect, scale: CGFloat) -> CGImage? {
+        let imageBounds = CGRect(x: 0, y: 0, width: snapshot.width, height: snapshot.height)
+        let crop = CGRect(
+            x: (rect.minX * scale).rounded(),
+            y: (rect.minY * scale).rounded(),
+            width: (rect.width * scale).rounded(),
+            height: (rect.height * scale).rounded()
+        ).intersection(imageBounds)
+        guard crop.width >= 1, crop.height >= 1 else { return nil }
+        return snapshot.cropping(to: crop)
+    }
+
     /// The union of the region painted last frame and the new one, expanded to
     /// cover strokes/handles and clipped to the view. Interactive views use
     /// this to repaint only what changed instead of their whole bounds.
@@ -100,14 +114,18 @@ enum ScreenshotService {
         return CGRequestScreenCaptureAccess()
     }
 
-    static func capture(_ selection: ScreenshotSelection) async throws -> CGImage {
+    static func capture(
+        _ selection: ScreenshotSelection,
+        excludingWindowIDs: Set<CGWindowID> = []
+    ) async throws -> CGImage {
         // ScreenCaptureKit would raise the system screen-recording consent
         // dialog on every unattended UI-test run. A synthetic frame keeps the
         // whole overlay → copy/edit flow testable without TCC.
         if UITestMode.isActive() { return try syntheticImage(size: selection.pixelSize) }
         return try await ScreenCaptureService.captureArea(
             rect: selection.rect,
-            displayID: selection.displayID
+            displayID: selection.displayID,
+            excludingWindowIDs: excludingWindowIDs
         )
     }
 

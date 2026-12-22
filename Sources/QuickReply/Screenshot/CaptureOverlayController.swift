@@ -10,11 +10,11 @@ extension NSScreen {
 /// What the overlay hands back to `ScreenshotCoordinator`.
 enum CaptureOverlayResult {
     /// Plain region capture; the editor opens with the image.
-    case selection(ScreenshotSelection)
+    case selection(ScreenshotSelection, CGImage?)
     /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
-    case quickCopy(ScreenshotSelection, [any AnnotationObject])
+    case quickCopy(ScreenshotSelection, [any AnnotationObject], CGImage?)
     /// Same as quickCopy, but hands the flattened image to the full editor.
-    case edit(ScreenshotSelection, [any AnnotationObject])
+    case edit(ScreenshotSelection, [any AnnotationObject], CGImage?)
     /// The same region goes through manual scroll stitching.
     case scrollCapture(ScreenshotSelection)
 }
@@ -71,10 +71,20 @@ final class CaptureOverlayController {
     var hasPendingCompletion: Bool { completion != nil }
     private let style: StrokeStyle
     private let onStyleChanged: ((StrokeStyle) -> Void)?
+    private let snapshotProvider: @MainActor (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
 
-    init(style: StrokeStyle = StrokeStyle(), onStyleChanged: ((StrokeStyle) -> Void)? = nil) {
+    init(
+        style: StrokeStyle = StrokeStyle(),
+        onStyleChanged: ((StrokeStyle) -> Void)? = nil,
+        snapshotProvider:
+            @escaping @MainActor (ScreenshotSelection, Set<CGWindowID>)
+            async throws -> CGImage = {
+                try await ScreenshotService.capture($0, excludingWindowIDs: $1)
+            }
+    ) {
         self.style = style
         self.onStyleChanged = onStyleChanged
+        self.snapshotProvider = snapshotProvider
     }
 
     func start(
@@ -85,6 +95,7 @@ final class CaptureOverlayController {
         self.completion = completion
         finished = false
 
+        var snapshotSelections: [(CaptureOverlayView, ScreenshotSelection)] = []
         for screen in NSScreen.screens {
             guard let displayID = screen.displayID else { continue }
             let window = CaptureOverlayWindow(screen: screen)
@@ -109,14 +120,23 @@ final class CaptureOverlayController {
                 )
             }
 
-            view.onConfirm = { [weak self] rect in
-                self?.finish(.selection(selection(rect)))
+            view.onConfirm = { [weak self, weak view] rect in
+                guard let self else { return }
+                self.finish(
+                    .selection(
+                        selection(rect), self.croppedSnapshot(from: view, rect: rect)))
             }
-            view.onQuickCopy = { [weak self] rect, objects in
-                self?.finish(.quickCopy(selection(rect), objects))
+            view.onQuickCopy = { [weak self, weak view] rect, objects in
+                guard let self else { return }
+                self.finish(
+                    .quickCopy(
+                        selection(rect), objects, self.croppedSnapshot(from: view, rect: rect)))
             }
-            view.onEdit = { [weak self] rect, objects in
-                self?.finish(.edit(selection(rect), objects))
+            view.onEdit = { [weak self, weak view] rect, objects in
+                guard let self else { return }
+                self.finish(
+                    .edit(
+                        selection(rect), objects, self.croppedSnapshot(from: view, rect: rect)))
             }
             view.onScrollCapture = { [weak self] rect in
                 self?.finish(.scrollCapture(selection(rect)))
@@ -126,6 +146,7 @@ final class CaptureOverlayController {
             window.contentView = view
             windows.append(window)
             views.append(view)
+            snapshotSelections.append((view, selection(CGRect(origin: .zero, size: screen.frame.size))))
         }
 
         guard !windows.isEmpty else {
@@ -147,6 +168,25 @@ final class CaptureOverlayController {
             active.makeFirstResponder(view)
         }
 
+        // Freeze each display while the overlay is on screen; the snapshot is
+        // later cropped for the preview and the final copy/edit output. UI-test
+        // mode stubs capture with a flat synthetic frame, which would turn the
+        // whole overlay grey if painted over the live desktop.
+        if !UITestMode.isActive() {
+            let provider = snapshotProvider
+            let overlayWindowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
+            for (view, fullSelection) in snapshotSelections {
+                Task { @MainActor [weak self, weak view] in
+                    guard self?.finished == false else { return }
+                    guard let image = try? await provider(fullSelection, overlayWindowIDs) else {
+                        return
+                    }
+                    guard let self, !self.finished else { return }
+                    view?.setFrozenSnapshot(image)
+                }
+            }
+        }
+
         // Window suggestions arrive asynchronously; the overlay stays usable
         // with plain drag selection until then.
         Task { [weak self] in
@@ -156,6 +196,14 @@ final class CaptureOverlayController {
                 view.detectedWindows = detected
             }
         }
+    }
+
+    private func croppedSnapshot(from view: CaptureOverlayView?, rect: CGRect) -> CGImage? {
+        guard let view, let snapshot = view.frozenSnapshot, view.bounds.width > 0 else {
+            return nil
+        }
+        let scale = CGFloat(snapshot.width) / view.bounds.width
+        return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: scale)
     }
 
     /// Escape path shared with the overlay view; safe to call at any time.
@@ -274,6 +322,10 @@ final class CaptureOverlayView: NSView {
     private var selectionAtDragStart: CGRect = .zero
     private var selection: CGRect = .zero
     private var hoverRect: CGRect?
+    /// Full-display frame captured when the overlay opens, so the preview and
+    /// the exported image stay on the same moment even if windows change.
+    private(set) var frozenSnapshot: CGImage?
+    private var frozenSnapshotImage: NSImage?
     private var draft: (any AnnotationObject)?
     private(set) var annotations: [any AnnotationObject] = []
     /// Cleared whenever the user creates or changes something new, matching the
@@ -309,6 +361,13 @@ final class CaptureOverlayView: NSView {
     var isEditingText: Bool { inlineText.isEditing }
     /// Test seam: the inline field, so tests can type and commit without events.
     var textEditorField: AnnotationInlineTextView? { inlineText.field }
+
+    /// Freezes the overlay background on the given full-display snapshot.
+    func setFrozenSnapshot(_ image: CGImage) {
+        frozenSnapshot = image
+        frozenSnapshotImage = NSImage(cgImage: image, size: bounds.size)
+        needsDisplay = true
+    }
 
     init(
         screenFrame: CGRect,
@@ -371,13 +430,22 @@ final class CaptureOverlayView: NSView {
         defer { ctx.restoreGState() }
         ctx.clip(to: dirtyRect)
 
+        // Draw the frozen display whenever available; the dim layer sits on top
+        // and the hover/selection areas redraw the snapshot at full brightness.
+        if let frozenSnapshotImage {
+            drawFrozenSnapshot(frozenSnapshotImage, in: ctx)
+        }
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.28).cgColor)
         ctx.fill(bounds)
 
         if selection.isEmpty, let hoverRect {
-            ctx.setBlendMode(.clear)
-            ctx.fill(hoverRect)
-            ctx.setBlendMode(.normal)
+            if let frozenSnapshotImage {
+                drawFrozenSnapshot(frozenSnapshotImage, in: ctx, clippedTo: hoverRect)
+            } else {
+                ctx.setBlendMode(.clear)
+                ctx.fill(hoverRect)
+                ctx.setBlendMode(.normal)
+            }
             // Two-tone rim: a single hairline vanishes on matching content.
             ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.6).cgColor)
             ctx.setLineWidth(4)
@@ -389,10 +457,14 @@ final class CaptureOverlayView: NSView {
 
         guard selection.width > 0, selection.height > 0 else { return }
 
-        // Punch the selected region out of the dim layer.
-        ctx.setBlendMode(.clear)
-        ctx.fill(selection)
-        ctx.setBlendMode(.normal)
+        if let frozenSnapshotImage {
+            drawFrozenSnapshot(frozenSnapshotImage, in: ctx, clippedTo: selection)
+        } else {
+            // Punch the selected region out of the dim layer.
+            ctx.setBlendMode(.clear)
+            ctx.fill(selection)
+            ctx.setBlendMode(.normal)
+        }
 
         // A dark rim outside a white inner line stays visible on any content.
         ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.7).cgColor)
@@ -405,6 +477,24 @@ final class CaptureOverlayView: NSView {
         drawAnnotations(in: ctx)
         drawHandles(in: ctx)
         drawInfoLabel(in: ctx)
+    }
+
+    private func drawFrozenSnapshot(
+        _ image: NSImage,
+        in ctx: CGContext,
+        clippedTo clip: CGRect? = nil
+    ) {
+        ctx.saveGState()
+        if let clip { ctx.clip(to: clip) }
+        image.draw(
+            in: bounds,
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1,
+            respectFlipped: true,
+            hints: nil
+        )
+        ctx.restoreGState()
     }
 
     private func drawAnnotations(in ctx: CGContext) {

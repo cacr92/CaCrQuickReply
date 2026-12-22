@@ -337,16 +337,16 @@ final class QuickReplyUITests: XCTestCase {
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
-        let restoreToggle = window.switches["restoreClipboardToggle"]
-        XCTAssertTrue(restoreToggle.waitForExistence(timeout: 3))
-        let before = isOn(restoreToggle)
-        restoreToggle.click()
+        let enterToggle = window.switches["pressEnterDefaultToggle"]
+        XCTAssertTrue(enterToggle.waitForExistence(timeout: 3))
+        let before = isOn(enterToggle)
+        enterToggle.click()
 
         relaunch()
         openSettings()
         let reopened = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(reopened.waitForExistence(timeout: 5))
-        let reopenedToggle = reopened.switches["restoreClipboardToggle"]
+        let reopenedToggle = reopened.switches["pressEnterDefaultToggle"]
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
         XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across relaunch")
     }
@@ -941,6 +941,15 @@ final class QuickReplyUITests: XCTestCase {
             swatch.click()
             XCTAssertEqual(
                 swatch.value as? String, "已选择", "the \(color) swatch should become selected")
+        }
+        for width in ["1", "3", "6", "12"] {
+            let button = app.buttons["lineWidth:\(width)"]
+            XCTAssertTrue(
+                button.waitForExistence(timeout: 3),
+                "quick bar should offer the \(width)px width option")
+            button.click()
+            XCTAssertEqual(
+                button.value as? String, "已选择", "the \(width)px width should become selected")
         }
 
         app.buttons["color:blue"].click()

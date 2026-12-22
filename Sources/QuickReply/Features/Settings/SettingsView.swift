@@ -92,17 +92,10 @@ struct SettingsView: View {
 
             Section("填入行为") {
                 Toggle("默认填入后按回车（一键发送）", isOn: $settings.pressEnterByDefault)
-                Toggle("填入后还原剪贴板", isOn: $settings.restoreClipboard)
-                    .accessibilityIdentifier("restoreClipboardToggle")
-                if settings.restoreClipboard {
-                    HStack {
-                        Text("还原延迟")
-                        Slider(value: $settings.restoreDelay, in: SettingsStore.restoreDelayRange)
-                        Text(String(format: "%.2fs", settings.restoreDelay))
-                            .monospacedDigit()
-                            .frame(width: 48, alignment: .trailing)
-                    }
-                }
+                    .accessibilityIdentifier("pressEnterDefaultToggle")
+                Text("填入时会清除原剪贴板内容并写入该短语，不再备份或还原旧剪贴板。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("启动") {

@@ -24,16 +24,12 @@ struct EndToEndTests {
         let coordinator: Coordinator
 
         init(
-            restoreClipboard: Bool = true,
-            restoreDelay: TimeInterval = 0.25,
             access: Bool = true,
             wire: Bool = true
         ) throws {
             _ = NSApplication.shared
             store = try TestSupport.makeStore()
             settings = TestSupport.makeSettings()
-            settings.restoreClipboard = restoreClipboard
-            settings.restoreDelay = restoreDelay
             pasteboard = NSPasteboard(
                 name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
             history = ClipboardHistory(pasteboard: pasteboard)
@@ -108,7 +104,7 @@ struct EndToEndTests {
 
     // MARK: - Peek → fill pipeline
 
-    @Test func enterFillsSelectedPhraseAndRestoresClipboard() throws {
+    @Test func enterFillsSelectedPhraseAndClearsOldClipboard() throws {
         let harness = try Harness()
         let first = harness.store.addNew(title: "A", content: "内容 A")
         let second = harness.store.addNew(title: "B", content: "内容 B")
@@ -131,10 +127,9 @@ struct EndToEndTests {
         #expect(harness.store.phrase(id: first.id)?.useCount == 0)
         #expect(harness.pasteboard.string(forType: .string) == "内容 B")
 
-        harness.scheduler.advance(by: .milliseconds(240))
+        // The old clipboard is discarded, not restored later.
+        harness.scheduler.advance(by: .seconds(1))
         #expect(harness.pasteboard.string(forType: .string) == "内容 B")
-        harness.scheduler.advance(by: .milliseconds(20))
-        #expect(harness.pasteboard.string(forType: .string) == "用户剪贴板")
     }
 
     @Test func phraseWithAutoReturnPostsReturnKey() throws {
@@ -204,29 +199,10 @@ struct EndToEndTests {
         #expect(harness.history.items == ["用户复制的内容"])
 
         harness.scheduler.advance(by: .seconds(1))
-        #expect(harness.pasteboard.string(forType: .string) == "用户复制的内容")
+        #expect(harness.pasteboard.string(forType: .string) == "前缀 用户复制的内容 后缀")
     }
 
-    @Test func clipboardVariableIgnoresOurOwnPendingPaste() throws {
-        let harness = try Harness()
-        harness.store.addNew(content: "剪贴板：{clipboard}")
-        harness.setClipboard("用户复制的内容")
-
-        harness.coordinator.peekVM.confirmSelection()
-        harness.scheduler.advance(by: .milliseconds(120))
-        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：用户复制的内容")
-
-        // The first paste is still pending restore, so the live pasteboard holds
-        // our own text; the second fill must expand the user's clipboard instead.
-        harness.coordinator.peekVM.confirmSelection()
-        harness.scheduler.advance(by: .milliseconds(120))
-
-        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：用户复制的内容")
-    }
-
-    /// AppKit joins a multi-item clipboard with newlines; the pending snapshot
-    /// must expand to the same text or consecutive fills disagree.
-    @Test func clipboardVariableJoinsMultipleItemsDuringPendingRestore() throws {
+    @Test func clipboardVariableJoinsMultipleItems() throws {
         let harness = try Harness()
         harness.store.addNew(content: "剪贴板：{clipboard}")
         let first = NSPasteboardItem()
@@ -239,14 +215,10 @@ struct EndToEndTests {
         harness.coordinator.peekVM.confirmSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "剪贴板：第一行\n第二行")
-
-        harness.coordinator.peekVM.confirmSelection()
-        harness.scheduler.advance(by: .milliseconds(120))
-        #expect(harness.pasteboard.string(forType: .string) == "剪贴板：第一行\n第二行")
     }
 
-    @Test func restoreDisabledLeavesPhraseOnClipboard() throws {
-        let harness = try Harness(restoreClipboard: false)
+    @Test func fillLeavesPhraseOnClipboard() throws {
+        let harness = try Harness()
         harness.store.addNew(content: "保留在剪贴板")
         harness.setClipboard("原内容")
 
@@ -256,7 +228,7 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "保留在剪贴板")
     }
 
-    @Test func quittingInsideTheRestoreWindowPutsTheClipboardBack() throws {
+    @Test func quittingAfterFillLeavesPhraseOnClipboard() throws {
         let harness = try Harness()
         harness.store.addNew(content: "短语内容")
         harness.setClipboard("用户复制的内容")
@@ -265,9 +237,8 @@ struct EndToEndTests {
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
 
-        // Quit before the delayed restore fires; flush must restore the snapshot.
         harness.coordinator.flushPendingWrites()
-        #expect(harness.pasteboard.string(forType: .string) == "用户复制的内容")
+        #expect(harness.pasteboard.string(forType: .string) == "短语内容")
     }
 
     @Test func customVariablesPromptThenPasteExpandedText() throws {

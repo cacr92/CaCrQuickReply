@@ -220,15 +220,6 @@ final class Coordinator: NSObject {
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
         paste.onPasteFailed = { [weak self] in self?.showPasteFailureGuide() }
-        paste.onClipboardUnavailable = { [weak self] in
-            self?.showClipboardUnavailableNotice()
-        }
-        paste.onPasteRollbackFailed = { [weak self] in
-            self?.showPasteRollbackFailureNotice()
-        }
-        paste.onClipboardRestoreFailed = { [weak self] in
-            self?.showClipboardRestoreFailureNotice()
-        }
         paste.onPasteboardWrite = { [weak self] changeCount in
             self?.history.ignore(changeCount: changeCount)
         }
@@ -425,10 +416,8 @@ final class Coordinator: NSObject {
         }
     }
 
-    /// Flushes a debounced draft write and any pending clipboard restore before
-    /// the process exits.
+    /// Flushes a debounced draft write before the process exits.
     func flushPendingWrites() {
-        paste.restorePendingClipboardIfNeeded()
         store.flushPendingSave()
     }
 
@@ -447,9 +436,7 @@ final class Coordinator: NSObject {
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
-                pressEnter: pressEnter,
-                restoreClipboard: self.settings.restoreClipboard,
-                restoreDelay: self.settings.restoreDelay
+                pressEnter: pressEnter
             )
             if didPaste, let touchId {
                 self.store.touch(id: touchId)
@@ -736,32 +723,6 @@ final class Coordinator: NSObject {
             AppAlert.make(
                 message: "填入失败",
                 informative: "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。",
-                buttons: ["好"]))
-    }
-
-    private func showClipboardUnavailableNotice() {
-        ModalAlertPresenter.present(
-            AppAlert.make(
-                message: "剪贴板无法安全备份",
-                informative:
-                    "当前剪贴板包含暂时无法读取的表示，或总大小超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免填入失败时丢失原内容，本次未执行填入；请重新复制后重试。",
-                buttons: ["好"]))
-    }
-
-    private func showPasteRollbackFailureNotice() {
-        ModalAlertPresenter.present(
-            AppAlert.make(
-                message: "填入失败，且未能恢复剪贴板",
-                informative:
-                    "无法把要填入的内容写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。",
-                buttons: ["好"]))
-    }
-
-    private func showClipboardRestoreFailureNotice() {
-        ModalAlertPresenter.present(
-            AppAlert.make(
-                message: "未能恢复剪贴板",
-                informative: "填入已完成，但原剪贴板内容在恢复写入时失败，已被清空；请重新复制需要的内容。",
                 buttons: ["好"]))
     }
 

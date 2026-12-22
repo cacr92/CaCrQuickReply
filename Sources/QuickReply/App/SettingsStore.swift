@@ -17,13 +17,7 @@ enum PanelPosition: String, CaseIterable, Identifiable {
 }
 
 final class SettingsStore: ObservableObject {
-    /// Shared by the settings slider and the stored-value migration so the UI
-    /// never offers a delay that PasteService silently raises.
-    static let restoreDelayRange: ClosedRange<Double> = 0.15...0.6
-
     @Published var pressEnterByDefault: Bool { didSet { persist() } }
-    @Published var restoreClipboard: Bool { didSet { persist() } }
-    @Published var restoreDelay: Double { didSet { persist() } }
     @Published var hotKeyTrigger: HotKeyTrigger { didSet { persist() } }
     @Published var doubleTapModifier: DoubleTapDetector.Modifier { didSet { persist() } }
     @Published var clipboardHistoryPaused: Bool { didSet { persist() } }
@@ -46,11 +40,6 @@ final class SettingsStore: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         pressEnterByDefault = defaults.bool(forKey: "pressEnterByDefault")
-        restoreClipboard = defaults.object(forKey: "restoreClipboard") as? Bool ?? true
-        let storedRestoreDelay = defaults.object(forKey: "restoreDelay") as? Double ?? 0.25
-        restoreDelay = min(
-            max(storedRestoreDelay, Self.restoreDelayRange.lowerBound),
-            Self.restoreDelayRange.upperBound)
         hotKeyTrigger = defaults.string(forKey: "hotKeyTrigger").flatMap(HotKeyTrigger.init(rawValue:)) ?? .shortcut
         doubleTapModifier =
             defaults.string(forKey: "doubleTapModifier").flatMap(DoubleTapDetector.Modifier.init(rawValue:)) ?? .control
@@ -91,8 +80,6 @@ final class SettingsStore: ObservableObject {
 
     private func persist() {
         defaults.set(pressEnterByDefault, forKey: "pressEnterByDefault")
-        defaults.set(restoreClipboard, forKey: "restoreClipboard")
-        defaults.set(restoreDelay, forKey: "restoreDelay")
         defaults.set(hotKeyTrigger.rawValue, forKey: "hotKeyTrigger")
         defaults.set(doubleTapModifier.rawValue, forKey: "doubleTapModifier")
         defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")

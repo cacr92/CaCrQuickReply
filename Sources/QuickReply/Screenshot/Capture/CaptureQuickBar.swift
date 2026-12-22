@@ -61,9 +61,23 @@ final class CaptureQuickBarModel {
         }
     }
 
+    struct LineWidthPreset: Equatable, Sendable {
+        let width: CGFloat
+        let title: String
+    }
+
+    /// Quick border thickness choices next to the swatches; 1 and 12 are the
+    /// editor slider's limits and 3 matches the stored default width.
+    static let lineWidthPresets: [LineWidthPreset] = [
+        LineWidthPreset(width: 1, title: "细"),
+        LineWidthPreset(width: 3, title: "中"),
+        LineWidthPreset(width: 6, title: "粗"),
+        LineWidthPreset(width: 12, title: "特粗"),
+    ]
+
     private(set) var activeTool: Tool?
     var style = StrokeStyle(color: .red, lineWidth: 3)
-    /// Persists the last chosen color so the next capture starts with it.
+    /// Persists the last chosen color or width so the next capture starts with it.
     var onStyleChanged: ((StrokeStyle) -> Void)?
     /// Mirrors of the document's history availability, pushed by the owner.
     var canUndo = false
@@ -80,6 +94,12 @@ final class CaptureQuickBarModel {
     func selectColor(_ color: AnnotationColor) {
         guard style.color != color else { return }
         style.color = color
+        onStyleChanged?(style)
+    }
+
+    func selectLineWidth(_ width: CGFloat) {
+        guard style.lineWidth != width else { return }
+        style.lineWidth = width
         onStyleChanged?(style)
     }
 

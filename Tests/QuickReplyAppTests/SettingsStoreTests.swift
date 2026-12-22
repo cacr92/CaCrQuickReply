@@ -6,9 +6,7 @@ import Testing
 struct SettingsStoreTests {
     @Test func readsDefaults() {
         let store = SettingsStore(defaults: TestSupport.makeDefaults())
-        #expect(store.restoreClipboard == true)
         #expect(store.pressEnterByDefault == false)
-        #expect(abs(store.restoreDelay - 0.25) < 0.0001)
         #expect(store.hotKeyTrigger == .shortcut)
         #expect(store.doubleTapModifier == .control)
         #expect(store.clipboardHistoryPaused == false)
@@ -44,29 +42,13 @@ struct SettingsStoreTests {
         #expect(reloaded.annotationStyle == store.annotationStyle)
     }
 
-    @Test func restoreDelayIsClampedToTheSliderRange() {
-        let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        defaults.set(0.05, forKey: "restoreDelay")
-        let low = SettingsStore(defaults: defaults)
-        #expect(abs(low.restoreDelay - 0.15) < 0.0001)
-
-        defaults.set(1.5, forKey: "restoreDelay")
-        let high = SettingsStore(defaults: defaults)
-        #expect(abs(high.restoreDelay - 0.6) < 0.0001)
-    }
-
     @Test func persistsChanges() {
         let suite = "com.cacr92.quickreply.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = SettingsStore(defaults: defaults)
-        store.restoreClipboard = false
         store.pressEnterByDefault = true
-        store.restoreDelay = 0.4
         store.hotKeyTrigger = .doubleTapModifier
         store.doubleTapModifier = .option
         store.clipboardHistoryPaused = true
@@ -80,9 +62,7 @@ struct SettingsStoreTests {
         store.annotationArrowHead = .double
 
         let reloaded = SettingsStore(defaults: defaults)
-        #expect(reloaded.restoreClipboard == false)
         #expect(reloaded.pressEnterByDefault == true)
-        #expect(abs(reloaded.restoreDelay - 0.4) < 0.0001)
         #expect(reloaded.hotKeyTrigger == .doubleTapModifier)
         #expect(reloaded.doubleTapModifier == .option)
         #expect(reloaded.clipboardHistoryPaused == true)

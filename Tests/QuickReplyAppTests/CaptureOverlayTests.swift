@@ -699,6 +699,13 @@ struct CaptureOverlayTests {
         bar.refresh()
         #expect(blue.accessibilityValue() as? String == "已选择")
         #expect(try button("color:red").accessibilityValue() as? String == nil)
+
+        let thick = try button("lineWidth:6")
+        #expect(thick.accessibilityValue() as? String == nil)
+        model.style.lineWidth = 6
+        bar.refresh()
+        #expect(thick.accessibilityValue() as? String == "已选择")
+        #expect(try button("lineWidth:3").accessibilityValue() as? String == nil)
     }
 
     /// Dragging refreshes the bar on every mouse-move frame; the baked symbol
@@ -717,10 +724,42 @@ struct CaptureOverlayTests {
             model.select(tool)
             bar.refresh()
         }
-        #expect(bar.cachedIconCount <= CaptureQuickBarModel.Tool.allCases.count * 2)
+        for preset in CaptureQuickBarModel.lineWidthPresets {
+            model.selectLineWidth(preset.width)
+            bar.refresh()
+        }
+        #expect(
+            bar.cachedIconCount
+                <= (CaptureQuickBarModel.Tool.allCases.count
+                    + CaptureQuickBarModel.lineWidthPresets.count) * 2)
     }
 
     // MARK: - Overlay interaction
+
+    @Test func quickBarWidthButtonChangesStyleDrawnObjectsAndPersists() throws {
+        let (window, overlay) = makeOverlay()
+        var saved: StrokeStyle?
+        overlay.onStyleChanged = { saved = $0 }
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let thick = try #require(findButton("lineWidth:6", in: bar))
+        TestSupport.click(thick)
+        #expect(overlay.quickBarModel.style.lineWidth == 6)
+        #expect(saved?.lineWidth == 6)
+        #expect(thick.accessibilityValue() as? String == "已选择")
+
+        TestSupport.click(try #require(findButton("rectangle", in: bar)))
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+
+        let rectangle = try #require(overlay.annotations.first as? RectangleObject)
+        #expect(rectangle.style.lineWidth == 6)
+        window.contentView = nil
+    }
 
     @Test func overlayWindowIsANonactivatingKeyPanel() throws {
         _ = NSApplication.shared
@@ -775,6 +814,37 @@ struct CaptureOverlayTests {
 
         #expect(copied?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
         #expect(copied?.1.isEmpty == true)
+        window.contentView = nil
+    }
+
+    /// The overlay preview must draw the frozen display snapshot upright and
+    /// undimmed inside the selection instead of the live desktop.
+    @Test func frozenSnapshotRendersUprightAndUndimmedInsideTheSelection() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let overlay = CaptureOverlayView(screenFrame: frame, scale: 1)
+        let window = KeyRecordingWindow(
+            contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = overlay
+        overlay.layoutSubtreeIfNeeded()
+        overlay.setFrozenSnapshot(makeTopRedBottomBlueImage(width: 100, height: 100))
+        #expect(overlay.frozenSnapshot?.width == 100)
+        overlay.purpose = .scrollCapture
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 10, y: 30), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 90, y: 90), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 90, y: 90), in: overlay))
+
+        let rep = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
+        overlay.cacheDisplay(in: overlay.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / overlay.bounds.width
+        let top = try #require(
+            rep.colorAt(x: Int(30 * scale), y: Int(40 * scale))?.usingColorSpace(.deviceRGB))
+        let bottom = try #require(
+            rep.colorAt(x: Int(30 * scale), y: Int(75 * scale))?.usingColorSpace(.deviceRGB))
+        #expect(top.redComponent > 0.8 && top.blueComponent < 0.2, "top must stay red, not flipped")
+        #expect(bottom.blueComponent > 0.8 && bottom.redComponent < 0.2, "bottom must stay blue")
         window.contentView = nil
     }
 
@@ -1393,6 +1463,42 @@ struct CaptureOverlayTests {
         window.contentView = overlay
         overlay.layoutSubtreeIfNeeded()
         return (window, overlay)
+    }
+
+    /// A full-display snapshot whose top half is red and bottom half blue, so
+    /// rendering tests can catch a vertically flipped draw.
+    private func makeTopRedBottomBlueImage(width: Int, height: Int) -> CGImage {
+        let bytesPerRow = width * 4
+        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = y * bytesPerRow + x * 4
+                if y < height / 2 {
+                    bytes[offset] = 255
+                    bytes[offset + 3] = 255
+                } else {
+                    bytes[offset + 2] = 255
+                    bytes[offset + 3] = 255
+                }
+            }
+        }
+        guard
+            let provider = CGDataProvider(data: Data(bytes) as CFData),
+            let image = CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            )
+        else { fatalError("Unable to create snapshot test image") }
+        return image
     }
 
     /// Synthesises a mouse event at a point in the overlay's flipped view space.

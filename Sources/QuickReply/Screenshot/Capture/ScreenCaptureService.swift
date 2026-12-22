@@ -20,7 +20,8 @@ enum ScreenCaptureService {
     /// the space `SCStreamConfiguration.sourceRect` expects.
     static func captureArea(
         rect: CGRect,
-        displayID: CGDirectDisplayID
+        displayID: CGDirectDisplayID,
+        excludingWindowIDs: Set<CGWindowID> = []
     ) async throws -> CGImage {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
@@ -31,7 +32,10 @@ enum ScreenCaptureService {
                 throw ScreenCaptureError.noDisplay
             }
 
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            // The freeze snapshot is taken while the capture overlay is on
+            // screen, so exclude our overlay panels or the dim layer lands in it.
+            let excluded = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+            let filter = SCContentFilter(display: display, excludingWindows: excluded)
             let config = configuration(rect: rect, filter: filter)
 
             return try await SCScreenshotManager.captureImage(

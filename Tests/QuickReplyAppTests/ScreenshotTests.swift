@@ -147,6 +147,31 @@ struct ScreenshotTests {
         #expect(selection.pixelSize == CGSize(width: 200, height: 100))
     }
 
+    @Test func cropSnapshotUsesSelectionScaleAndTopLeftOrigin() throws {
+        let snapshot = TestSupport.makeRowIndexedImage(width: 40, height: 60)
+        let crop = try #require(
+            ScreenshotGeometry.cropSnapshot(
+                snapshot,
+                to: CGRect(x: 5, y: 10, width: 15, height: 12),
+                scale: 2
+            )
+        )
+        #expect(crop.width == 30)
+        #expect(crop.height == 24)
+        let top = try #require(TestSupport.color(of: crop, x: 0, y: 0))
+        let bottom = try #require(TestSupport.color(of: crop, x: 29, y: 23))
+        #expect(abs(top.redComponent - 20 / 255) < 0.02)
+        #expect(abs(bottom.redComponent - 43 / 255) < 0.02)
+
+        #expect(
+            ScreenshotGeometry.cropSnapshot(snapshot, to: .zero, scale: 2) == nil,
+            "an empty selection must not produce an image")
+        #expect(
+            ScreenshotGeometry.cropSnapshot(snapshot, to: CGRect(x: 80, y: 80, width: 10, height: 10), scale: 2)
+                == nil,
+            "a crop outside the display snapshot is discarded")
+    }
+
     @Test func modalAlertRestoresThePreviousApplication() {
         _ = NSApplication.shared
         let previous = NSRunningApplication.current
@@ -169,6 +194,26 @@ struct ScreenshotTests {
 
     // MARK: - Flow reentrancy
     // MARK: - Flow reentrancy
+
+    @Test func frozenSelectionSkipsASecondCapture() async {
+        let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
+        coordinator.captureImage = { _ in
+            Issue.record("a frozen overlay snapshot must be reused as-is")
+            return TestSupport.makeRowIndexedImage(height: 1)
+        }
+        let frozen = TestSupport.makeRowIndexedImage(width: 20, height: 10)
+        let selection = ScreenshotSelection(
+            rect: CGRect(x: 0, y: 0, width: 10, height: 5),
+            displayID: CGMainDisplayID(),
+            scale: 2,
+            screenFrame: .zero,
+            screenVisibleFrame: .zero
+        )
+        var received: CGImage?
+        coordinator.capture(selection, frozen: frozen) { received = $0 }
+
+        #expect(received?.width == 20 && received?.height == 10)
+    }
 
     @Test func secondCaptureIsBlockedWhileAFlowIsActive() {
         #expect(!ScreenshotCoordinator.isBusy(overlay: false, editor: false, hud: false, capturing: false))

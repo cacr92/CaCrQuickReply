@@ -398,6 +398,29 @@ struct AnnotationEditorTests {
         #expect(saved?.color == .purple)
     }
 
+    @Test func quickBarPersistsLineWidthChanges() {
+        let model = CaptureQuickBarModel()
+        var saved: StrokeStyle?
+        model.style = StrokeStyle(color: .red, lineWidth: 3)
+        model.onStyleChanged = { saved = $0 }
+
+        model.selectLineWidth(6)
+        #expect(model.style.lineWidth == 6)
+        #expect(saved?.lineWidth == 6)
+
+        saved = nil
+        model.selectLineWidth(6)
+        #expect(saved == nil, "re-selecting the same width must not persist again")
+    }
+
+    @Test func quickBarLineWidthPresetsCoverTheDefaultAndEditorRange() {
+        let widths = CaptureQuickBarModel.lineWidthPresets.map(\.width)
+        #expect(widths.contains(StrokeStyle().lineWidth), "the default width must be a quick choice")
+        #expect(widths == widths.sorted())
+        #expect(widths.allSatisfy { (1...12).contains($0) })
+        #expect(widths.first == 1 && widths.last == 12)
+    }
+
     @Test func propertiesPopoverRestylesTheSelectionAndStaysUndoable() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

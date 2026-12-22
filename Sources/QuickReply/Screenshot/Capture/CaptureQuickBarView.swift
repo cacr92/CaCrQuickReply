@@ -25,6 +25,8 @@ final class CaptureQuickBarView: NSView {
     /// Preset swatches instead of NSColorWell: its shared panel sits at the
     /// normal level and would open behind the screen-saver-level overlay.
     private var colorButtons: [AnnotationColor: NSButton] = [:]
+    private var widthButtons: [CGFloat: NSButton] = [:]
+    private var widthIcons: [CGFloat: (normal: NSImage, selected: NSImage)] = [:]
     private var separatorViews: [NSView] = []
     private var dragHandle: CaptureQuickBarDragHandle?
     private var dragStartPoint: CGPoint?
@@ -89,6 +91,11 @@ final class CaptureQuickBarView: NSView {
                     stack.addArrangedSubview(swatch)
                     colorButtons[color] = swatch
                 }
+                for preset in CaptureQuickBarModel.lineWidthPresets {
+                    let button = lineWidthButton(preset)
+                    stack.addArrangedSubview(button)
+                    widthButtons[preset.width] = button
+                }
                 stack.addArrangedSubview(separator())
             }
             if tool == .edit {
@@ -145,6 +152,32 @@ final class CaptureQuickBarView: NSView {
         return button
     }
 
+    private func lineWidthButton(_ preset: CaptureQuickBarModel.LineWidthPreset) -> NSButton {
+        let button = NSButton(title: "", target: self, action: #selector(lineWidthTapped(_:)))
+        button.identifier = NSUserInterfaceItemIdentifier("lineWidth:\(Int(preset.width))")
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.toolTip = "\(preset.title)（\(Int(preset.width)) px）"
+        button.setAccessibilityLabel("线宽：\(preset.title)")
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        return button
+    }
+
+    /// Draws a stroke at the real preset weight so users pick by sight.
+    private func widthIcon(_ width: CGFloat, color: NSColor) -> NSImage {
+        let size = NSSize(width: 16, height: 12)
+        return NSImage(size: size, flipped: false) { _ in
+            color.setFill()
+            let thickness = min(max(width, 1), size.height)
+            let bar = NSRect(
+                x: 0, y: (size.height - thickness) / 2, width: size.width, height: thickness)
+            NSBezierPath(roundedRect: bar, xRadius: thickness / 2, yRadius: thickness / 2).fill()
+            return true
+        }
+    }
+
     private func separator() -> NSView {
         let view = NSView()
         view.wantsLayer = true
@@ -176,6 +209,7 @@ final class CaptureQuickBarView: NSView {
         }
         normalIcons.removeAll()
         selectedIcons.removeAll()
+        widthIcons.removeAll()
         dragHandle?.color = palette.icon.withAlphaComponent(0.55)
         refresh()
         needsDisplay = true
@@ -206,6 +240,22 @@ final class CaptureQuickBarView: NSView {
                 (selected ? NSColor.controlAccentColor : palette.swatchBorder).cgColor
             button.setAccessibilityValue(selected ? "已选择" : nil)
         }
+        for (width, button) in widthButtons {
+            let icons: (normal: NSImage, selected: NSImage)
+            if let cached = widthIcons[width] {
+                icons = cached
+            } else {
+                icons = (
+                    normal: widthIcon(width, color: palette.icon),
+                    selected: widthIcon(width, color: .controlAccentColor)
+                )
+                widthIcons[width] = icons
+            }
+            let selected = model.style.lineWidth == width
+            button.image = selected ? icons.selected : icons.normal
+            button.state = selected ? .on : .off
+            button.setAccessibilityValue(selected ? "已选择" : nil)
+        }
     }
 
     private func icon(
@@ -223,8 +273,10 @@ final class CaptureQuickBarView: NSView {
         return image
     }
 
-    /// Test seam: how many baked symbol images the bar currently holds.
-    var cachedIconCount: Int { normalIcons.count + selectedIcons.count }
+    /// Test seam: how many baked images the bar currently holds.
+    var cachedIconCount: Int {
+        normalIcons.count + selectedIcons.count + widthIcons.count * 2
+    }
 
     // MARK: - Dragging
 
@@ -302,6 +354,14 @@ final class CaptureQuickBarView: NSView {
             let color = AnnotationColor(rawValue: String(raw.dropFirst("color:".count)))
         else { return }
         model.selectColor(color)
+        refresh()
+    }
+
+    @objc private func lineWidthTapped(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue,
+            let width = Double(raw.dropFirst("lineWidth:".count))
+        else { return }
+        model.selectLineWidth(CGFloat(width))
         refresh()
     }
 }

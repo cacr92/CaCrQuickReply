@@ -55,10 +55,12 @@ final class ScreenshotCoordinator {
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
-            case .selection(let selection):
-                self.capture(selection) { image in self.showEditor(image: image, selection: selection) }
-            case .quickCopy(let selection, let objects):
-                self.capture(selection) { [weak self] image in
+            case .selection(let selection, let frozen):
+                self.capture(selection, frozen: frozen) { image in
+                    self.showEditor(image: image, selection: selection)
+                }
+            case .quickCopy(let selection, let objects, let frozen):
+                self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
                     self.pendingPostProcessing += 1
                     // Encode off the main thread: a 5K pixelated selection
@@ -82,8 +84,8 @@ final class ScreenshotCoordinator {
                         await MainActor.run { self.pendingPostProcessing -= 1 }
                     }
                 }
-            case .edit(let selection, let objects):
-                self.capture(selection) { [weak self] image in
+            case .edit(let selection, let objects, let frozen):
+                self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
                     self.pendingPostProcessing += 1
                     self.renderOffMain(
@@ -110,8 +112,8 @@ final class ScreenshotCoordinator {
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
-            case .selection(let selection), .scrollCapture(let selection),
-                .quickCopy(let selection, _), .edit(let selection, _):
+            case .selection(let selection, _), .scrollCapture(let selection),
+                .quickCopy(let selection, _, _), .edit(let selection, _, _):
                 self.startScrolling(selection: selection)
             }
         }
@@ -131,7 +133,17 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func capture(_ selection: ScreenshotSelection, then handle: @escaping (CGImage) -> Void) {
+    func capture(
+        _ selection: ScreenshotSelection,
+        frozen: CGImage?,
+        then handle: @escaping (CGImage) -> Void
+    ) {
+        // Reuse the overlay's frozen frame so what was selected is exactly what
+        // gets copied or edited, even if the underlying window changed since.
+        if let frozen {
+            handle(frozen)
+            return
+        }
         isCapturing = true
         let operation = captureImage
         let timeout = captureTimeout

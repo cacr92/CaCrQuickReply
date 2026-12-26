@@ -944,14 +944,7 @@ final class CaptureOverlayView: NSView {
             let distance = hypot(current.x - dragStart.x, current.y - dragStart.y)
             guard distance > Self.windowDragThreshold else { return }
             self.dragMode = .creating
-            selection = CaptureSelectionGeometry.rect(
-                from: dragStart,
-                to: current,
-                in: bounds,
-                minSize: CGSize(width: 1, height: 1)
-            )
-            annotations.removeAll()
-            redoAnnotations.removeAll()
+            fallthrough
         case .creating:
             if event.modifierFlags.contains(.shift) {
                 selection = CaptureSelectionGeometry.rect(

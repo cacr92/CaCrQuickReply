@@ -1192,6 +1192,29 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test(arguments: [true, false])
+    func firstDragFromSuggestedWindowHonorsShift(square: Bool) throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        overlay.detectedWindows = [
+            DetectedWindow(
+                id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY),
+                title: nil, appName: nil, ownerPID: 7)
+        ]
+        let start = CGPoint(x: 160, y: 160)
+        let end = CGPoint(x: 380, y: 280)
+        let flags: NSEvent.ModifierFlags = square ? [.shift] : []
+        var copied: CGRect?
+        overlay.onQuickCopy = { rect, _ in copied = rect }
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay, modifierFlags: [.option]))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay, modifierFlags: flags))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay, modifierFlags: flags))
+        TestSupport.click(try #require(findButton("copy", in: overlay)))
+        let rect = try #require(copied)
+        #expect((rect.width == rect.height) == square)
+        #expect(rect.origin == start)
+    }
+
     @Test func nearbyPointerCannotReuseAnAdjacentRegion() {
         let window = DetectedWindow(
             id: 7, frame: CGRect(x: 0, y: 0, width: 500, height: 400), title: nil, appName: nil, ownerPID: 42)

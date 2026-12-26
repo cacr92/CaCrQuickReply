@@ -45,6 +45,26 @@ private func cleanUpTestRunResources() {
     testRunResources.cleanUp()
 }
 
+/// Swift Testing makes a fresh suite instance per case. Keep its boards alive until all consumers finish.
+@MainActor
+final class TestPasteboards {
+    private var boards: [NSPasteboard] = []
+
+    func make() -> NSPasteboard {
+        let board = NSPasteboard.withUniqueName()
+        boards.append(board)
+        return board
+    }
+
+    func makeHistory() -> ClipboardHistory {
+        ClipboardHistory(pasteboard: make())
+    }
+
+    deinit {
+        for board in boards { board.releaseGlobally() }
+    }
+}
+
 /// Shared fixtures for the app-target test suites.
 enum TestSupport {
     // These events are passed directly to offscreen views, never to the system event queue.
@@ -100,12 +120,6 @@ enum TestSupport {
     /// SettingsStore backed by an isolated UserDefaults suite.
     static func makeSettings() -> SettingsStore {
         SettingsStore(defaults: makeDefaults())
-    }
-
-    /// ClipboardHistory backed by a private pasteboard.
-    static func makeHistory() -> ClipboardHistory {
-        ClipboardHistory(
-            pasteboard: NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)")))
     }
 
     /// Sends a button's action directly. `performClick` posts an event into

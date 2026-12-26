@@ -8,6 +8,8 @@ import Testing
 
 @MainActor
 struct MenuAndStatusBarTests {
+    private let pasteboards = TestPasteboards()
+
     @Test func variableAccessoryScrollsOnlyWhenNeededAndRetainsValues() throws {
         _ = NSApplication.shared
         let short = Coordinator.variableAccessory(["a"], defaults: ["a": "默认值"], previous: [:], maxHeight: 260)
@@ -129,7 +131,7 @@ struct MenuAndStatusBarTests {
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         let scheduler = DispatchQueue.test

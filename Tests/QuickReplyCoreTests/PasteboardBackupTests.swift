@@ -3,13 +3,15 @@ import QuickReplyCore
 import Testing
 
 @MainActor
-struct PasteboardBackupTests {
-    private func makePasteboard() -> NSPasteboard {
-        NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+final class PasteboardBackupTests {
+    private let privateBoard = NSPasteboard.withUniqueName()
+
+    deinit {
+        privateBoard.releaseGlobally()
     }
 
     @Test func captureAndRestore() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始内容", forType: .string)
 
@@ -24,7 +26,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func restoreEmptyBackupClearsPasteboard() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))
 
         pasteboard.clearContents()
@@ -35,7 +37,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func restoresEveryItemAndType() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         let first = NSPasteboardItem()
         first.setString("plain", forType: .string)
@@ -57,7 +59,7 @@ struct PasteboardBackupTests {
     /// AppKit joins the text of every item with newlines and skips items
     /// without a text representation; the backup must expose the same text.
     @Test func stringJoinsEveryTextItemLikeAppKit() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         let first = NSPasteboardItem()
         first.setString("第一项", forType: .string)
@@ -76,7 +78,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func failedWritePreservesANewerCopy() throws {
-        let board = makePasteboard()
+        let board = privateBoard
         board.clearContents()
         board.setString("原始内容", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: board))
@@ -90,7 +92,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func retryStopsWhenAnotherAppCopiesDuringRestore() {
-        let board = makePasteboard()
+        let board = privateBoard
         let backup = PasteboardBackup(items: [.init(values: [.string: Data("A".utf8)])])
         var attempts = 0
         let success = backup.restore(to: board) { board, _ in
@@ -105,7 +107,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func restoreRetriesOnceAfterAWriteFailure() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始内容", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))
@@ -121,7 +123,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func restoreReportsFailureAfterRetrying() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始内容", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))
@@ -139,7 +141,7 @@ struct PasteboardBackupTests {
     /// A type the board advertises but cannot supply means the snapshot is
     /// incomplete; restoring it would silently drop that representation.
     @Test func partialSnapshotIsRefused() {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         let item = NSPasteboardItem()
         item.setDataProvider(PartialDataProvider(), forTypes: [.string, .rtf])
         pasteboard.clearContents()
@@ -152,7 +154,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func emptyPrivacyMarkerDoesNotRejectTheClipboard() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         let item = NSPasteboardItem()
         item.setDataProvider(
             PrivacyMarkerDataProvider(),
@@ -170,7 +172,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func oversizedPasteboardIsNotSnapshotted() {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setData(Data(repeating: 1, count: 11), forType: .png)
 
@@ -186,7 +188,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func pasteboardExactlyAtTheLimitIsSnapshotted() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setData(Data(repeating: 1, count: 10), forType: .png)
 
@@ -196,7 +198,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func transactionWritesAndReportsItsChangeCount() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))
@@ -214,7 +216,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func transactionRestoresClipboardWhenTheWriteFails() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))
@@ -227,7 +229,7 @@ struct PasteboardBackupTests {
     }
 
     @Test func transactionReportsLostBackupWhenRestoreAlsoFails() {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         let backup = PasteboardBackup(items: [
             .init(values: [.string: Data("原始".utf8)])
@@ -247,7 +249,7 @@ struct PasteboardBackupTests {
     /// Another app may copy between the snapshot and our clear; the newer
     /// clipboard content must win over the stale fill.
     @Test func transactionAbortsWhenTheClipboardChangedAfterTheSnapshot() throws {
-        let pasteboard = makePasteboard()
+        let pasteboard = privateBoard
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
         let backup = try #require(PasteboardBackup.capture(from: pasteboard))

@@ -9,6 +9,8 @@ import Testing
 /// rendering. Capture itself needs TCC and is covered by the UI-test layer.
 @MainActor
 struct ScreenshotTests {
+    private let pasteboards = TestPasteboards()
+
     @Test func captureWithTimeoutReturnsTheImage() async throws {
         let image = TestSupport.makeRowIndexedImage(height: 1)
         let result = try await ScreenshotCoordinator.captureWithTimeout(
@@ -340,16 +342,14 @@ struct ScreenshotTests {
     }
 
     @Test func copyToPasteboardWritesPNG() throws {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let image = TestSupport.makeImage()
         try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard)
         #expect(pasteboard.data(forType: .png) != nil)
     }
 
     @Test func copyFailureRestoresPreviousClipboard() {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         pasteboard.clearContents()
         pasteboard.setString("keep", forType: .string)
         let image = TestSupport.makeImage()
@@ -369,8 +369,7 @@ struct ScreenshotTests {
     /// A failed write whose rollback also fails must not be reported as an
     /// encoding problem: the clipboard is already gone.
     @Test func copyFailureWithFailedRollbackReportsTheLostClipboard() {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         pasteboard.clearContents()
         pasteboard.setString("keep", forType: .string)
         let image = TestSupport.makeImage()
@@ -388,8 +387,7 @@ struct ScreenshotTests {
     /// Refusing is the only safe option: clearing an unbackupable clipboard and
     /// then failing the write would lose the original for good.
     @Test func copyRefusesToClearAnUnbackupableClipboard() {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         pasteboard.clearContents()
         let payload = Data(repeating: 1, count: 11)
         pasteboard.setData(payload, forType: .png)
@@ -407,8 +405,8 @@ struct ScreenshotTests {
     }
 
     @Test func screenshotCopyPreservesChangesDuringEncoding() throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = pasteboards.make()
+
         board.setString("开始复制", forType: .string)
         let copy = ScreenshotService.preparePNGCopy(to: board)
         board.clearContents()
@@ -423,8 +421,7 @@ struct ScreenshotTests {
     /// A clipboard that changed after the snapshot belongs to the user (or
     /// another app); the screenshot copy must not clobber it.
     @Test func copyAbortsWhenTheClipboardChangedAfterTheSnapshot() {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         pasteboard.clearContents()
         pasteboard.setString("原始", forType: .string)
 
@@ -1200,8 +1197,7 @@ struct ScreenshotTests {
             ))
 
         let rendered = try #require(editor.render())
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         try ScreenshotService.copyToPasteboard(rendered, pasteboard: pasteboard)
 
         let data = try #require(pasteboard.data(forType: .png))

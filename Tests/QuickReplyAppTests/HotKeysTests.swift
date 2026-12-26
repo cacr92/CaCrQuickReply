@@ -8,6 +8,8 @@ import Testing
 
 @MainActor
 struct HotKeysTests {
+    private let pasteboards = TestPasteboards()
+
     @Test func phraseShortcutNamesAreSafeForObservation() {
         #expect(!KeyboardShortcuts.Name.phrase(UUID()).rawValue.contains("."))
     }
@@ -171,7 +173,7 @@ struct HotKeysTests {
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         var enabled: [String] = []
@@ -301,7 +303,7 @@ struct HotKeysTests {
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         coordinator.doubleTapMonitor.installGlobal = TestSupport.installLocalKeyMonitor

@@ -10,9 +10,31 @@ import Testing
 /// deallocate when released (i.e. no retain cycles and no system-side keeps).
 @MainActor
 struct MemoryTests {
+    private let pasteboards = TestPasteboards()
+
+    @Test func privatePasteboardsAreDistinctAndReleasedWithTheirOwner() throws {
+        weak var owner: TestPasteboards?
+        let name: NSPasteboard.Name
+        do {
+            let fixture = TestPasteboards()
+            owner = fixture
+            let first = fixture.make()
+            let second = fixture.make()
+            name = first.name
+            #expect(name != second.name)
+            try #require(first.setString("仅本用例", forType: .string))
+            #expect(first.string(forType: .string) == "仅本用例")
+            #expect(second.string(forType: .string) == nil)
+        }
+        #expect(owner == nil)
+        let reopened = NSPasteboard(name: name)
+        defer { reopened.releaseGlobally() }
+        #expect(reopened.string(forType: .string) == nil)
+    }
+
     @Test func peekViewModelDeallocates() throws {
         let store = try TestSupport.makeStore()
-        let history = TestSupport.makeHistory()
+        let history = pasteboards.makeHistory()
         weak var weakViewModel: PeekViewModel?
         do {
             let viewModel = PeekViewModel(store: store, history: history, settings: TestSupport.makeSettings())
@@ -67,7 +89,7 @@ struct MemoryTests {
     }
 
     @Test func clipboardHistoryDeallocatesAndStopsTimer() {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         weak var weakHistory: ClipboardHistory?
         do {
             let history = ClipboardHistory(pasteboard: pasteboard)
@@ -114,8 +136,8 @@ struct MemoryTests {
 
     @Test func isolatedReceiverIsReleasedWithItsPasteService() {
         _ = NSApplication.shared
-        let board = NSPasteboard(name: .init("test.receiver.\(UUID().uuidString)"))
-        defer { board.releaseGlobally() }
+        let board = pasteboards.make()
+
         weak var released: UITestPasteTarget?
         autoreleasepool {
             let target = UITestPasteTarget(board: board)
@@ -141,8 +163,7 @@ struct MemoryTests {
         _ = NSApplication.shared
         let store = try TestSupport.makeStore()
         let settings = TestSupport.makeSettings()
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
 
         weak var weakCoordinator: Coordinator?

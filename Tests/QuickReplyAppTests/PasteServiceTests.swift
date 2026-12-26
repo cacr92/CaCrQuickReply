@@ -10,13 +10,14 @@ import Testing
 /// virtual time. The old clipboard is cleared instead of backed up.
 @MainActor
 struct PasteServiceTests {
+    private let pasteboards = TestPasteboards()
+
     private func makeHarness(
         access: Bool = true,
         onRequestAccess: @escaping () -> Bool = { false },
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) -> (PasteService, NSPasteboard, KeyEventSpy, TestSchedulerOf<DispatchQueue>) {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let spy = KeyEventSpy()
         let scheduler = DispatchQueue.test
         let service = PasteService(
@@ -32,8 +33,8 @@ struct PasteServiceTests {
 
     @Test func isolatedPasteTargetConsumesOnlyPasteAndRequestedReturn() throws {
         _ = NSApplication.shared
-        let board = NSPasteboard(name: .init("test.receiver.\(UUID().uuidString)"))
-        defer { board.releaseGlobally() }
+        let board = pasteboards.make()
+
         let target = UITestPasteTarget(board: board)
         defer { target.close() }
         let time = DispatchQueue.test
@@ -134,8 +135,8 @@ struct PasteServiceTests {
     }
 
     @Test func emptyPayloadSkipsPermissionCheck() {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = pasteboards.make()
+
         let service = PasteService(
             pasteboard: board,
             checkAccess: {
@@ -164,8 +165,8 @@ struct PasteServiceTests {
     }
 
     @Test func ownershipVersionSurvivesNormalWrite() {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
+        let board = pasteboards.make()
+
         let item = NSPasteboardItem()
         item.setString("短语", forType: .string)
         let claimed = board.clearContents()
@@ -183,7 +184,7 @@ struct PasteServiceTests {
             }
             return success
         })
-        defer { board.releaseGlobally() }
+
         var ignored: Int?
         service.onPasteboardWrite = { version in
             ignored = version
@@ -229,8 +230,7 @@ struct PasteServiceTests {
     }
 
     @Test func failedReturnReportsFailureWithoutRetryingThePaste() {
-        let (service, board, spy, scheduler) = makeHarness()
-        defer { board.releaseGlobally() }
+        let (service, _, spy, scheduler) = makeHarness()
         var failed = false
         service.onPasteFailed = { failed = $0 == .returnKey }
         spy.failingKey = 36

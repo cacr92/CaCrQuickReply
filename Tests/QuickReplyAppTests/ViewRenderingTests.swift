@@ -9,6 +9,8 @@ import Testing
 /// per the project rule for UI verification without touching the production app.
 @MainActor
 struct ViewRenderingTests {
+    private let pasteboards = TestPasteboards()
+
     /// Renders the view offscreen with a real bitmap pass and returns the
     /// result, so callers can compare states instead of trusting their input.
     @discardableResult
@@ -148,8 +150,7 @@ struct ViewRenderingTests {
         store.touch(id: favorite.id)
         store.addNew(title: "邮箱", content: "hi@example.com", group: "工作")
 
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         pasteboard.clearContents()
         pasteboard.setString("剪贴板内容", forType: .string)
         let history = ClipboardHistory(pasteboard: pasteboard)
@@ -194,7 +195,7 @@ struct ViewRenderingTests {
 
     @Test func peekGroupsHaveBoundedHeight() throws {
         let store = try TestSupport.makeStore()
-        let vm = PeekViewModel(store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         let normal = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: 400))
         #expect(normal.fittingSize.height < 100)
         store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
@@ -209,7 +210,7 @@ struct ViewRenderingTests {
         store.addNew(
             title: "短语", content: "内容", group: String(repeating: "超长分组", count: 40))
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         renderOffscreen(PeekView(viewModel: viewModel), size: NSSize(width: 400, height: 440))
     }
 
@@ -221,7 +222,7 @@ struct ViewRenderingTests {
             store.addNew(title: "短语 \(index)", content: "内容 \(index)", group: "分组\(index)")
         }
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         renderOffscreen(PeekView(viewModel: viewModel), size: NSSize(width: 400, height: 440))
     }
 

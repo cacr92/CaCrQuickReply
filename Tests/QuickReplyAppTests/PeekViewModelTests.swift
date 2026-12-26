@@ -8,6 +8,8 @@ import Testing
 
 @MainActor
 struct PeekViewModelTests {
+    private let pasteboards = TestPasteboards()
+
     @Test func importedReservedGroupsStayDistinctAndKeepTheirIdentities() throws {
         let store = try TestSupport.makeStore()
         let imported = Phrase(content: "导入内容", group: "未分组")
@@ -19,7 +21,7 @@ struct PeekViewModelTests {
         #expect(store.importUnique(rows).added == 3)
         let loaded = PhraseStore(fileURL: store.fileURL)
         let peek = PeekViewModel(
-            store: loaded, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: loaded, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         let chips = peek.filterChips
         #expect(Set(chips.map(\.title)).count == chips.count)
         #expect(chips.first { $0.key == "group:未分组" }?.title == "未分组（分组 2）")
@@ -45,7 +47,7 @@ struct PeekViewModelTests {
         store.toggleFavorite(id: favorite.id)
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         #expect(viewModel.entries.count == 2)
         guard case .phrase(let first) = viewModel.entries.first else {
             Issue.record("first entry should be a phrase")
@@ -62,7 +64,7 @@ struct PeekViewModelTests {
         store.touch(id: b.id)
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         viewModel.filter = .favorites
         #expect(viewModel.entries.count == 1)
@@ -80,7 +82,7 @@ struct PeekViewModelTests {
     @Test func escapeActionClearsSearchThenFilterThenCloses() throws {
         let store = try TestSupport.makeStore()
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         #expect(viewModel.escapeAction == .close)
 
         viewModel.filter = .favorites
@@ -102,7 +104,7 @@ struct PeekViewModelTests {
         let store = try TestSupport.makeStore()
         store.addNew(title: "A", content: "aaa")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         viewModel.hoveredIndex = 0
         viewModel.searchText = "a"
@@ -119,7 +121,7 @@ struct PeekViewModelTests {
         store.addNew(title: "邮箱", content: "hello@example.com")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         viewModel.searchText = "您好"
         #expect(viewModel.entries.count == 1)
@@ -140,7 +142,7 @@ struct PeekViewModelTests {
         store.addNew(title: "B", content: "b")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         #expect(viewModel.selectionIndex == 0)
         viewModel.moveSelection(1)
         #expect(viewModel.selectionIndex == 1)
@@ -155,7 +157,7 @@ struct PeekViewModelTests {
         store.addNew(title: "A", content: "a")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         var received: PeekEntry?
         var override: Bool?
         viewModel.onFill = { entry, pressEnterOverride in
@@ -178,7 +180,7 @@ struct PeekViewModelTests {
         store.addNew(title: "B", content: "b")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         var received: PeekEntry?
         viewModel.onFill = { entry, _ in received = entry }
 
@@ -197,7 +199,7 @@ struct PeekViewModelTests {
         store.addNew(title: "A", content: "a")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         var override: Bool?
         viewModel.onFill = { _, value in override = value }
 
@@ -211,7 +213,7 @@ struct PeekViewModelTests {
         let phrase = store.addNew(title: "A", content: "a")
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         guard case .phrase(let entry) = try #require(viewModel.entries.first) else {
             Issue.record("expected a phrase entry")
             return
@@ -227,7 +229,7 @@ struct PeekViewModelTests {
         let b = store.addNew(title: "B", content: "bbb")
         let scheduler = DispatchQueue.test
         let vm = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings(),
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings(),
             scheduler: scheduler.eraseToAnyScheduler())
         #expect(vm.entries.first?.phraseValue?.id == a.id)
         vm.toggleFavorite(.phrase(b))
@@ -248,7 +250,7 @@ struct PeekViewModelTests {
         let store = try TestSupport.makeStore()
         let a = store.addNew(title: "A", content: "aaa")
         let b = store.addNew(title: "B", content: "bbb")
-        let vm = PeekViewModel(store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         let row = try #require(vm.entries.first)
         var filled: [UUID] = []
         vm.onFill = { entry, _ in
@@ -267,7 +269,7 @@ struct PeekViewModelTests {
         let b = store.addNew(title: "B", content: "bbb")
         let scheduler = DispatchQueue.test
         let vm = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings(),
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings(),
             scheduler: scheduler.eraseToAnyScheduler())
         #expect(vm.entries.first?.phraseValue?.id == a.id)
         var filled: UUID?
@@ -284,7 +286,7 @@ struct PeekViewModelTests {
         let a = store.addNew(title: "A", content: "aaa")
         let b = store.addNew(title: "B", content: "bbb")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         viewModel.selectionIndex = 0
         guard case .phrase(let selected)? = viewModel.entries.first else {
             Issue.record("first entry should be a phrase")
@@ -312,7 +314,7 @@ struct PeekViewModelTests {
         store.toggleFavorite(id: second.id)
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         viewModel.filter = .favorites
         #expect(viewModel.entries.count == 2)
         viewModel.selectionIndex = 1
@@ -325,7 +327,7 @@ struct PeekViewModelTests {
     }
 
     @Test func clipboardItemsCanBeRemovedAndCleared() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
         for text in ["A", "B"] {
             pasteboard.clearContents()
@@ -346,7 +348,7 @@ struct PeekViewModelTests {
     }
 
     @Test func clipboardFilterListsHistory() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
         pasteboard.clearContents()
         pasteboard.setString("复制来的文字", forType: .string)
@@ -380,8 +382,7 @@ struct PeekViewModelTests {
     }
 
     @Test func clipboardSearchUsesFullTextBeyondThePreview() throws {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
         let text = String(repeating: "a", count: 400) + "needle"
         pasteboard.clearContents()
@@ -398,8 +399,7 @@ struct PeekViewModelTests {
     }
 
     @Test func clipboardSearchIsBoundedToTheScanLimit() throws {
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
         let limit = FuzzySearch.maximumSearchLength
         let within = String(repeating: "a", count: limit - 10) + "needle"
@@ -426,7 +426,7 @@ struct PeekViewModelTests {
     @Test func resetClearsSearchFilterAndSelection() throws {
         let store = try TestSupport.makeStore()
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         viewModel.searchText = "x"
         viewModel.filter = .favorites
         viewModel.selectionIndex = 1
@@ -442,7 +442,7 @@ struct PeekViewModelTests {
         let store = try TestSupport.makeStore()
         let first = store.addNew(title: "A", content: "a")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         #expect(viewModel.entries.count == 1)  // fills the cache
 
         store.addNew(title: "B", content: "b")
@@ -463,7 +463,7 @@ struct PeekViewModelTests {
         store.toggleFavorite(id: favorite.id)
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         #expect(viewModel.entries.count == 2)  // fills the cache
 
         viewModel.searchText = "hello"
@@ -475,7 +475,7 @@ struct PeekViewModelTests {
     }
 
     @Test func cachedEntriesRefreshWhenHistoryChanges() throws {
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+        let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
         let viewModel = PeekViewModel(
             store: try TestSupport.makeStore(), history: history, settings: TestSupport.makeSettings())
@@ -491,7 +491,7 @@ struct PeekViewModelTests {
 
     @Test func confirmingEmptyListDoesNothing() throws {
         let viewModel = PeekViewModel(
-            store: try TestSupport.makeStore(), history: TestSupport.makeHistory(), settings: TestSupport.makeSettings()
+            store: try TestSupport.makeStore(), history: pasteboards.makeHistory(), settings: TestSupport.makeSettings()
         )
         var filled = false
         viewModel.onFill = { _, _ in filled = true }
@@ -508,7 +508,7 @@ struct PeekViewModelTests {
         let store = try TestSupport.makeStore()
         let phrase = store.addNew(title: "A", content: "aaa", group: "  工作  ")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         viewModel.filter = .group("工作")
 
@@ -524,7 +524,7 @@ struct PeekViewModelTests {
         let grouped = store.addNew(title: "分组", group: "工作")
         let loose = store.addNew(title: "未分组", group: "  ")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         #expect(viewModel.ungroupedCount == 1)
         viewModel.filter = .ungrouped
@@ -545,7 +545,7 @@ struct PeekViewModelTests {
         store.update(updated)
 
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
         guard case .phrase(let first)? = viewModel.entries.first else {
             Issue.record("expected a phrase")
             return
@@ -556,7 +556,7 @@ struct PeekViewModelTests {
 
     @Test func createPhraseCallbacksCarryClipboardAndSearchText() throws {
         let viewModel = PeekViewModel(
-            store: try TestSupport.makeStore(), history: TestSupport.makeHistory(), settings: TestSupport.makeSettings()
+            store: try TestSupport.makeStore(), history: pasteboards.makeHistory(), settings: TestSupport.makeSettings()
         )
         var created: [String] = []
         viewModel.onCreatePhrase = { created.append($0) }
@@ -576,7 +576,7 @@ struct PeekViewModelTests {
         store.addNew(title: "B", group: "问候")
         store.addNew(title: "C")
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
 
         let chips = viewModel.filterChips
         try #require(
@@ -591,7 +591,7 @@ struct PeekViewModelTests {
         let settings = TestSupport.makeSettings()
         settings.peekFilterOrder = ["clipboard", "all", "group:工作"]
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: settings)
+            store: store, history: pasteboards.makeHistory(), settings: settings)
 
         // Saved keys come first; chips missing from the saved order keep the
         // default order and are appended after them.
@@ -608,7 +608,7 @@ struct PeekViewModelTests {
         store.addNew(title: "A", group: "工作")
         let settings = SettingsStore(defaults: defaults)
         let viewModel = PeekViewModel(
-            store: store, history: TestSupport.makeHistory(), settings: settings)
+            store: store, history: pasteboards.makeHistory(), settings: settings)
 
         // Dropping the last built-in chip onto the first one lands before it.
         #expect(viewModel.moveFilterChip("clipboard", to: "all"))

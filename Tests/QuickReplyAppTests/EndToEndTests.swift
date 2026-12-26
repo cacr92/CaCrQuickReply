@@ -12,6 +12,8 @@ import Testing
 /// events and virtual time only (no real ⌘V, clipboard or global hotkeys).
 @MainActor
 struct EndToEndTests {
+    private let pasteboards = TestPasteboards()
+
     @MainActor
     private final class Harness {
         let spy = KeyEventSpy()
@@ -32,8 +34,7 @@ struct EndToEndTests {
             _ = NSApplication.shared
             store = try TestSupport.makeStore()
             settings = TestSupport.makeSettings()
-            pasteboard = NSPasteboard(
-                name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
+            pasteboard = NSPasteboard.withUniqueName()
             history = ClipboardHistory(pasteboard: pasteboard)
             let spy = self.spy
             paste = PasteService(
@@ -51,6 +52,8 @@ struct EndToEndTests {
             coordinator.setPhraseHandler = { _, _ in Issue.record("Unexpected global shortcut registration") }
             if wire { coordinator.wireFlows() }
         }
+
+        deinit { pasteboard.releaseGlobally() }
 
         func setClipboard(_ text: String) {
             pasteboard.clearContents()
@@ -594,7 +597,7 @@ struct EndToEndTests {
         let coordinator = Coordinator(
             store: store,
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         var notices: [String] = []
@@ -628,7 +631,7 @@ struct EndToEndTests {
         let coordinator = Coordinator(
             store: store,
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         var saveNotices: [String] = []
@@ -653,7 +656,7 @@ struct EndToEndTests {
         let coordinator = Coordinator(
             store: store,
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         var notices: [String] = []
@@ -676,7 +679,7 @@ struct EndToEndTests {
         let coordinator = Coordinator(
             store: store,
             settings: TestSupport.makeSettings(),
-            history: TestSupport.makeHistory(),
+            history: pasteboards.makeHistory(),
             paste: PasteService()
         )
         var saveNotices: [String] = []

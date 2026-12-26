@@ -1048,6 +1048,15 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.isEmpty)
     }
 
+    @Test(arguments: [AnnotationTool.pixelate, .spotlight])
+    func canvasRejectsZeroAreaMasks(_ tool: AnnotationTool) {
+        let (canvas, window) = makeCanvasWindow()
+        defer { window.contentView = nil }
+        canvas.tool = tool
+        drag(canvas, window, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 80, y: 20))
+        #expect(canvas.document.objects.isEmpty)
+    }
+
     @Test func canvasDragsSelectedObject() throws {
         let (canvas, window) = makeCanvasWindow()
         let object = RectangleObject(

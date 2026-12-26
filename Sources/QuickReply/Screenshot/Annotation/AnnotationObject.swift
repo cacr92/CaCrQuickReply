@@ -197,8 +197,7 @@ public protocol AnnotationObject: AnyObject, Sendable {
     var bounds: CGRect { get }
     /// The drawn path's own rect, without the stroke `bounds` covers.
     var pathBounds: CGRect { get }
-    /// Whether a mouse-up should commit this draft. Stroke objects override it
-    /// because their padded `bounds` makes a plain click look like a drawing.
+    /// Line, arrow and freehand strokes can have length without enclosing an area.
     var isMeaningful: Bool { get }
     func hitTest(point: CGPoint, threshold: CGFloat) -> Bool
     func render(in context: CGContext)
@@ -221,6 +220,6 @@ extension AnnotationObject {
 
     public var isMeaningful: Bool {
         let bounds = pathBounds
-        return bounds.width >= 1 || bounds.height >= 1
+        return !bounds.isEmpty && (bounds.width >= 1 || bounds.height >= 1)
     }
 }

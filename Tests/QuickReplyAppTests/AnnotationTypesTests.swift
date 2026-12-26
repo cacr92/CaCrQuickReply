@@ -117,6 +117,18 @@ struct AnnotationTypesTests {
         #expect(horizontal.points.allSatisfy { $0.y == 20 })
     }
 
+    @Test(arguments: [AnnotationTool.pixelate, .spotlight, .rectangle, .ellipse, .highlighter])
+    func areaToolsRequireANonemptyPath(_ tool: AnnotationTool) throws {
+        func draft(to end: CGPoint) throws -> any AnnotationObject {
+            try #require(AnnotationObjectFactory.make(tool: tool, from: .zero, to: end, style: StrokeStyle()))
+        }
+
+        #expect(try !draft(to: CGPoint(x: 0, y: 20)).isMeaningful)
+        #expect(try !draft(to: CGPoint(x: 20, y: 0)).isMeaningful)
+        #expect(try draft(to: CGPoint(x: 1, y: 1)).isMeaningful)
+        #expect(try draft(to: CGPoint(x: 0.5, y: 20)).isMeaningful)
+    }
+
     /// A click has no dragged extent; stroke bounds pad by line width and the
     /// arrow head, which used to make it pass the minimum-size check.
     @Test func clickIsNotMeaningfulForStrokeTools() {

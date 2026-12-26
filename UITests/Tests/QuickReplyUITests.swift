@@ -16,7 +16,7 @@ final class QuickReplyUITests: XCTestCase {
         // container (the app under test cannot write there) and it cannot write
         // /tmp at all. Point both at /tmp and let the unsandboxed app create it;
         // the runner only reads it, which its read-only "/" exception allows.
-        supportDir = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        supportDir = URL(fileURLWithPath: "/tmp/CaCrQuickReply-UITests-\(getuid())", isDirectory: true)
             .appendingPathComponent("QuickReplyUITest-\(UUID().uuidString)", isDirectory: true)
 
         app = XCUIApplication()

@@ -726,7 +726,7 @@ public final class PhraseStore: ObservableObject {
 
     private func createDailyBackupIfNeeded() {
         let day = Calendar.current.startOfDay(for: Date())
-        guard lastBackupDay != day, !backupInFlight else { return }
+        guard !isReadOnly, lastBackupDay != day, !backupInFlight else { return }
         backupInFlight = true
         let url = fileURL
         // Many attachment-heavy libraries make the JSON large; copying it on the
@@ -747,7 +747,7 @@ public final class PhraseStore: ObservableObject {
     /// Returns false when the snapshot could not be written.
     @discardableResult
     public func createDailyBackup(now: Date = Date(), keep: Int = 7) -> Bool {
-        Self.createDailyBackup(at: fileURL, now: now, keep: keep)
+        !isReadOnly && Self.createDailyBackup(at: fileURL, now: now, keep: keep)
     }
 
     static func createDailyBackup(
@@ -757,7 +757,10 @@ public final class PhraseStore: ObservableObject {
         copyItem: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
     ) -> Bool {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { return true }
+        func type(of item: URL) -> FileAttributeType? {
+            try? fm.attributesOfItem(atPath: item.path)[.type] as? FileAttributeType
+        }
+        guard type(of: url) == .typeRegular else { return false }
         let directory = url.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -768,12 +771,14 @@ public final class PhraseStore: ObservableObject {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
+        guard type(of: directory) == .typeDirectory else { return false }
         let destination = directory.appendingPathComponent("phrases-\(formatter.string(from: now)).json")
-        if !fm.fileExists(atPath: destination.path) {
+        if let existing = type(of: destination) {
+            guard existing == .typeRegular else { return false }
+        } else {
             // Copy to a temp name so a failed copy cannot leave a partial file
             // that the existence check would treat as a complete backup.
-            let temp = destination.appendingPathExtension("tmp")
-            try? fm.removeItem(at: temp)
+            let temp = directory.appendingPathComponent(".\(UUID()).tmp")
             do {
                 try copyItem(url, temp)
                 try fm.moveItem(at: temp, to: destination)
@@ -788,7 +793,14 @@ public final class PhraseStore: ObservableObject {
 
         let files =
             (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
-            .filter { $0.lastPathComponent.hasPrefix("phrases-") && $0.pathExtension == "json" }
+            .filter { file in
+                let name = file.lastPathComponent
+                guard name.count == 23, name.hasPrefix("phrases-"), name.hasSuffix(".json"),
+                    let date = formatter.date(from: String(name.dropFirst(8).dropLast(5))),
+                    name == "phrases-\(formatter.string(from: date)).json"
+                else { return false }
+                return type(of: file) == .typeRegular
+            }
             .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
         for stale in files.dropLast(max(0, keep)) {
             try? fm.removeItem(at: stale)

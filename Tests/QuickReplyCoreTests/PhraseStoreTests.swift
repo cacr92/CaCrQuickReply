@@ -627,6 +627,31 @@ struct PhraseStoreTests {
         #expect(loaded.phrases.map(\.title) == ["已存在"])
     }
 
+    @Test func backupPruningLeavesUnrelatedFilesAndDirectoriesAlone() throws {
+        let root = try TestSupport.makeTempDirectory()
+        let source = root.appendingPathComponent("phrases.json")
+        try Data("[]".utf8).write(to: source)
+        let fm = FileManager.default
+        let folder = root.appendingPathComponent("Backups")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let temporary = "phrases-\(formatter.string(from: day)).json.tmp"
+        let names = ["phrases-000-custom.json", "phrases-2000-02-31.json", temporary]
+        for name in names { try Data([7]).write(to: folder.appendingPathComponent(name)) }
+        let subfolder = folder.appendingPathComponent("phrases-1998-01-01.json")
+        try fm.createDirectory(at: subfolder, withIntermediateDirectories: true)
+        let link = folder.appendingPathComponent("phrases-1999-01-01.json")
+        try fm.createSymbolicLink(at: link, withDestinationURL: source)
+        #expect(PhraseStore.createDailyBackup(at: source, now: day, keep: 1))
+        for name in names { #expect(try Data(contentsOf: folder.appendingPathComponent(name)) == Data([7])) }
+        #expect(fm.fileExists(atPath: subfolder.path))
+        #expect(fm.fileExists(atPath: link.path))
+        #expect(!PhraseStore.createDailyBackup(at: subfolder, now: day, keep: 1))
+    }
+
     @Test func dailyBackupFailureCanBeRetried() throws {
         let directory = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -19,15 +19,33 @@ struct AutomationTests {
         #expect(UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
     }
 
+    @Test func cleanupCannotDeleteUnrelatedSiblingsOfAnOverride() throws {
+        let parent = try TestSupport.makeTempDirectory()
+        let unrelated = parent.appendingPathComponent("QuickReplyUITest-\(UUID())")
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
+        let current = parent.appendingPathComponent("QuickReplyUITest-\(UUID())")
+        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path])
+        #expect(FileManager.default.fileExists(atPath: unrelated.path))
+    }
+
     @Test func uiTestModeCleansUpPreviousRunDataOnLaunch() throws {
         let parent = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: parent) }
-        let old = parent.appendingPathComponent("QuickReplyUITest-OLD", isDirectory: true)
-        let current = parent.appendingPathComponent("QuickReplyUITest-CURRENT", isDirectory: true)
+        let old = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        let current = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
         let unrelated = parent.appendingPathComponent("OtherFolder", isDirectory: true)
-        for dir in [old, current, unrelated] {
+        let active = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        let unowned = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        for dir in [old, current, unrelated, active, unowned] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+        try Data().write(to: old.appendingPathComponent(".instance.lock"))
+        guard case .acquired(let lock) = SingleInstanceLock.acquire(at: active.appendingPathComponent(".instance.lock"))
+        else {
+            Issue.record("Could not acquire test lock")
+            return
+        }
+        defer { lock.release() }
         let oldSuite = UITestMode.defaultsSuitePrefix + old.lastPathComponent
         UserDefaults.standard.removePersistentDomain(forName: oldSuite)
         defer { UserDefaults.standard.removePersistentDomain(forName: oldSuite) }
@@ -35,7 +53,9 @@ struct AutomationTests {
         leaked?.set(true, forKey: "leaked")
         #expect(leaked?.bool(forKey: "leaked") == true)
 
-        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path])
+        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path], root: parent)
+        #expect(FileManager.default.fileExists(atPath: active.path))
+        #expect(FileManager.default.fileExists(atPath: unowned.path))
 
         #expect(!FileManager.default.fileExists(atPath: old.path))
         #expect(FileManager.default.fileExists(atPath: current.path))

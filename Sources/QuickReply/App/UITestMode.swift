@@ -23,26 +23,36 @@ enum UITestMode {
         return defaultsSuitePrefix + URL(fileURLWithPath: dir).lastPathComponent
     }
 
-    /// The runner is sandboxed and cannot delete anything under /tmp, so the
-    /// test app removes support dirs and per-run defaults suites left by
-    /// earlier runs at launch instead. Runs never overlap: XCUITest owns the
-    /// screen and the pointer.
+    // Only the test app can remove the sandboxed runner's data. The lock
+    // identifies created runs and protects any still active in another task.
     static func cleanUpPreviousRuns(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        root: URL = URL(fileURLWithPath: "/tmp/CaCrQuickReply-UITests-\(getuid())", isDirectory: true)
     ) {
-        guard isActive(environment: environment),
-            let dir = environment["QUICKREPLY_SUPPORT_DIR"]
+        let fm = FileManager.default
+        func isRun(_ url: URL) -> Bool {
+            let name = url.lastPathComponent
+            guard name.hasPrefix(supportDirectoryPrefix),
+                let id = UUID(uuidString: String(name.dropFirst(supportDirectoryPrefix.count)))
+            else { return false }
+            return name == supportDirectoryPrefix + id.uuidString
+                && (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeDirectory
+        }
+        guard let current = savePanelDirectory(environment: environment), isRun(current),
+            current.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL,
+            let attributes = try? fm.attributesOfItem(atPath: root.path),
+            attributes[.type] as? FileAttributeType == .typeDirectory,
+            (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+            let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         else { return }
-        let current = URL(fileURLWithPath: dir, isDirectory: true).standardizedFileURL
-        let parent = current.deletingLastPathComponent()
-        let entries =
-            (try? FileManager.default.contentsOfDirectory(
-                at: parent, includingPropertiesForKeys: nil)) ?? []
-        for entry in entries where entry.lastPathComponent.hasPrefix(supportDirectoryPrefix) {
-            guard entry.standardizedFileURL != current else { continue }
-            try? FileManager.default.removeItem(at: entry)
-            UserDefaults.standard.removePersistentDomain(
-                forName: defaultsSuitePrefix + entry.lastPathComponent)
+        for entry in entries where entry.lastPathComponent != current.lastPathComponent && isRun(entry) {
+            let marker = entry.appendingPathComponent(".instance.lock")
+            guard (try? fm.attributesOfItem(atPath: marker.path)[.type] as? FileAttributeType) == .typeRegular,
+                case .acquired(let lock) = SingleInstanceLock.acquire(at: marker)
+            else { continue }
+            defer { lock.release() }
+            do { try fm.removeItem(at: entry) } catch { continue }
+            UserDefaults.standard.removePersistentDomain(forName: defaultsSuitePrefix + entry.lastPathComponent)
         }
     }
 

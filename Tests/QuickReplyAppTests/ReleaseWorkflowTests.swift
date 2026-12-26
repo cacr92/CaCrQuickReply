@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+
+struct ReleaseWorkflowTests {
+    // Use the system YAML parser without adding a package to the app's dependency graph.
+    private func workflow(_ name: String) throws -> [String: Any] {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent(".github/workflows/\(name).yml")
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ruby")
+        process.arguments = [
+            "-ryaml", "-rjson", "-e",
+            """
+            workflow = YAML.safe_load(File.read(ARGV.first))
+            # YAML 1.1 treats the unquoted key "on" as true.
+            workflow["on"] ||= workflow.delete(true)
+            print JSON.generate(workflow)
+            """, file.path,
+        ]
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func onlyReleaseListensForVersionFilePushesToMain() throws {
+        let ci = try #require(workflow("ci")["on"] as? [String: Any])
+        #expect(Set(ci.keys) == ["workflow_call", "workflow_dispatch"])
+
+        let flow = try workflow("release")
+        let release = try #require(flow["on"] as? [String: Any])
+        #expect(Set(release.keys) == ["push", "workflow_dispatch"])
+        let push = try #require(release["push"] as? [String: [String]])
+        #expect(push == ["branches": ["main"], "paths": ["Resources/Info.plist"]])
+
+        let jobs = try #require(flow["jobs"] as? [String: [String: Any]])
+        #expect(jobs["verify"]?["uses"] as? String == "./.github/workflows/ci.yml")
+        #expect(
+            jobs["verify"]?["if"] as? String
+                == "needs.check.outputs.version != '' || github.event_name == 'workflow_dispatch'")
+        #expect(jobs["release"]?["needs"] as? [String] == ["check", "verify"])
+        #expect(jobs["release"]?["if"] as? String == "needs.check.outputs.version != ''")
+    }
+
+    enum Outcome {
+        case skip, publish, error
+    }
+
+    @Test(arguments: [
+        ("1.0.1", "1.0.1", "v1.0.0", Outcome.skip),
+        ("1.0.2", "1.0.1", "v1.0.0", Outcome.skip),
+        ("1.0.0", "1.0.1", "v1.0.1", Outcome.skip),
+        ("1.0.0", "1.0.1", "v1.1.0", Outcome.skip),
+        ("1.0.9", "1.0.10", "v1.0.9", Outcome.publish),
+        ("1.0.0", "1.0.1", "", Outcome.publish),
+        ("", "1.0.1", "v1.0.1", Outcome.skip),
+        ("", "1.0.1", "v1.0.0", Outcome.publish),
+        ("1.0.0", "1.0.1", "api-error", Outcome.error),
+        ("1.0.0", "1.0.1", "not-a-tag", Outcome.error),
+        ("1.0.0", "1.0", "v1.0.0", Outcome.error),
+        ("1.0.0", "1.0.1000", "v1.0.0", Outcome.error),
+    ])
+    func versionGate(previous: String, current: String, latest: String, expected: Outcome) throws {
+        let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
+        let steps = try #require(jobs["check"]?["steps"] as? [[String: Any]])
+        let script = try #require(steps.first { $0["id"] as? String == "version" }?["run"] as? String)
+        let dir = try TestSupport.makeTempDirectory()
+        let output = dir.appendingPathComponent("output")
+        let gh = dir.appendingPathComponent("gh")
+        // The version gate reads two immutable GitHub refs and the published tag.
+        let stub = """
+            #!/bin/sh
+            case "$*" in
+                api*ref=after*) cat current.plist ;;
+                api*ref=before*) cat previous.plist ;;
+                "release list"*) [ "$TAG" != "api-error" ] || exit 1; echo "$TAG" ;;
+                *) exit 1 ;;
+            esac
+            """
+        try stub.write(to: gh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh.path)
+        for (file, value) in ["previous.plist": previous, "current.plist": current] {
+            let plist = try PropertyListEncoder().encode(["CFBundleShortVersionString": value])
+            try plist.write(to: dir.appendingPathComponent(file))
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-c", script]
+        process.currentDirectoryURL = dir
+        process.environment = [
+            "PATH": "\(dir.path):/bin:/usr/bin", "GH_REPO": "example/repo", "GITHUB_OUTPUT": output.path,
+            "GITHUB_SHA": "after", "BEFORE": previous.isEmpty ? "" : "before", "TAG": latest,
+            "GITHUB_EVENT_NAME": previous.isEmpty ? "workflow_dispatch" : "push",
+        ]
+        let log = Pipe()
+        process.standardOutput = log
+        process.standardError = log
+        try Data().write(to: output)
+        try process.run()
+        let messages = String(decoding: log.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect((process.terminationStatus != 0) == (expected == .error), "Gate log: \(messages)")
+        let result = try String(contentsOf: output, encoding: .utf8)
+        #expect(result == (expected == .publish ? "version=\(current)\n" : ""), "Gate log: \(messages)")
+    }
+}

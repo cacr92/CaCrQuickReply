@@ -260,7 +260,11 @@ XCUITest 会真实占用屏幕与鼠标，且本机合成按键可能触发系�
 
 ### 发布流程
 
-CI 在 `.github/workflows/release.yml`：每次推送 `main` 只比较版本号，**仅当 `Resources/Info.plist` 的 `CFBundleShortVersionString` 与最新 release tag 不同**时才执行构建、测试、打包、生成签名 appcast 并创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+**普通推送和 PR 不会自动启动 CI 或 Release。** 只有推送到 `main` 且改动了 `Resources/Info.plist` 时，GitHub 才会自动启动 Release。它先比较整次推送前后的 `CFBundleShortVersionString`。只改其他字段或回退版本时，流程在这一步结束。
+
+当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 调用 CI 执行一次 `./Scripts/check.sh --coverage`，通过后再打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+
+需要单独验证时，在 GitHub Actions 中手动运行 **CI**。若发布失败，可以修复后手动运行 **Release** 重试。手动运行 Release 会执行检查，只有版本高于最新发布版本或尚无发布记录时才会发布。
 
 首次使用需在仓库 Secrets 中配置：
 

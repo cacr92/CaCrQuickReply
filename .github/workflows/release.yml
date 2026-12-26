@@ -1,10 +1,10 @@
 name: Release
 
-# Only builds when the version in Resources/Info.plist changes; ordinary pushes
-# to main run the check job and stop there.
+# Filter ordinary pushes before GitHub creates a workflow run.
 on:
   push:
     branches: [main]
+    paths: [Resources/Info.plist]
   workflow_dispatch:
 
 concurrency:
@@ -18,69 +18,67 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      changed: ${{ steps.version.outputs.changed }}
-      verify: ${{ steps.version.outputs.verify }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Compare version with latest release
+      - name: Check version increase
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+        shell: python
         run: |
-          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # Never turn an API/network failure into "first release": that would
-          # build and publish on every push until the outage ends.
-          if ! latest=$(gh release list --limit 1 --json tagName -q '.[0].tagName'); then
-            echo "::error::无法读取 release 列表（网络或权限错误），已中止，不按首次发布处理。"
-            exit 1
-          fi
+          import os
+          import plistlib
+          import re
+          import subprocess
 
-          changed=false
-          if [ -z "$latest" ]; then
-            echo "首次发布：v$version"
-            changed=true
-          else
-            latest_version="${latest#v}"
-            if [ "$version" = "$latest_version" ]; then
-              echo "版本未变化（${version}），跳过构建。"
-            else
-              highest=$(printf '%s\n%s\n' "$version" "$latest_version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-              if [ "$highest" = "$version" ]; then
-                echo "版本提升：$latest → v$version"
-                changed=true
-              else
-                echo "版本 $version 不高于最新 release ${latest}，跳过构建。"
-              fi
-            fi
-          fi
+          def read_version(ref):
+              path = f"repos/{os.environ['GH_REPO']}/contents/Resources/Info.plist?ref={ref}"
+              data = subprocess.check_output(["gh", "api", path, "-H", "Accept: application/vnd.github.raw+json"])
+              return plistlib.loads(data)["CFBundleShortVersionString"]
 
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          # A manual run still runs the coverage gate even when nothing is
-          # published, so the documented "or manual dispatch" path exists.
-          if [ "$changed" = "true" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "verify=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "verify=false" >> "$GITHUB_OUTPUT"
-          fi
+          def version_key(value):
+              if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", value):
+                  raise SystemExit(f"无效版本号 {value!r}")
+              parts = tuple(map(int, value.split(".")))
+              if max(parts) > 999:
+                  raise SystemExit(f"版本号每段必须在 0–999 之间，当前为 {value}")
+              return parts
+
+          version = read_version(os.environ["GITHUB_SHA"])
+          current = version_key(version)
+          before = os.environ["BEFORE"]
+          # Compare the entire push even if its final commit only edits code.
+          if before and before != "0" * 40:
+              previous = read_version(before)
+              if current <= version_key(previous):
+                  print(f"推送前后版本未提升（{previous} → {version}），跳过构建。")
+                  raise SystemExit(0)
+
+          # A failed API call must never be mistaken for an empty release list.
+          latest = subprocess.check_output(
+              ["gh", "release", "list", "--limit", "1", "--json", "tagName", "-q", ".[].tagName"],
+              text=True,
+          ).strip()
+          if latest and current <= version_key(latest.removeprefix("v")):
+              print(f"版本 {version} 不高于最新发布 {latest}，跳过发布。")
+              raise SystemExit(0)
+
+          print(f"准备发布 v{version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
 
   verify:
     needs: check
-    if: needs.check.outputs.verify == 'true'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Lint, test and coverage
-        # Release builds must not skip the coverage floor enforced by the gate.
-        run: ./Scripts/check.sh --coverage
+    if: needs.check.outputs.version != '' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
 
   release:
     needs: [check, verify]
-    if: needs.check.outputs.changed == 'true'
+    if: needs.check.outputs.version != ''
     permissions:
       contents: write
     # combine-schedulers 1.2.2 declares swift-tools-version 6.4, which the
@@ -167,6 +165,7 @@ jobs:
             "dist/CaCrQuickReply-$VERSION.dmg" \
             "dist/CaCrQuickReply-$VERSION.zip" \
             dist/appcast.xml \
+            --target "$GITHUB_SHA" \
             --title "CaCrQuickReply $VERSION" \
             --generate-notes
 

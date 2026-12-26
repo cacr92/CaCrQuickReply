@@ -6,6 +6,19 @@ import QuickReplyCore
 import ServiceManagement
 import SwiftUI
 
+struct LoginItemState {
+    var enabled = false
+    var error: String?
+
+    mutating func refresh(_ status: SMAppService.Status?) {
+        guard let status else { return }
+        enabled = status == .enabled
+        error =
+            status == .requiresApproval
+            ? "需在“系统设置 → 通用 → 登录项”中允许 \(AppInfo.displayName) 登录时启动。" : nil
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     var onOpenDataFolder: () -> Void = {}
@@ -17,8 +30,11 @@ struct SettingsView: View {
         _, _ in nil
     }
 
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var launchError: String?
+    var loginStatus: () -> SMAppService.Status? = {
+        UITestMode.isActive() ? nil : SMAppService.mainApp.status
+    }
+
+    @State private var login = LoginItemState()
     @State private var permissionGranted = AccessibilityPermission.hasAccess()
 
     var body: some View {
@@ -99,33 +115,10 @@ struct SettingsView: View {
             }
 
             Section("启动") {
-                Toggle("登录时自动启动", isOn: $launchAtLogin)
+                Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: setLaunchAtLogin))
                     .accessibilityIdentifier("launchAtLoginToggle")
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
-                        // UI tests must never register the test bundle as a real login item.
-                        guard !UITestMode.isActive() else { return }
-                        launchError = nil
-                        do {
-                            if enabled {
-                                try SMAppService.mainApp.register()
-                            } else {
-                                try SMAppService.mainApp.unregister()
-                            }
-                        } catch {
-                            launchError = "设置失败：\(error.localizedDescription)"
-                        }
-                        // register() may leave the service awaiting user approval,
-                        // so the toggle must reflect the system's actual status.
-                        let status = SMAppService.mainApp.status
-                        launchAtLogin = status == .enabled
-                        if enabled, status == .requiresApproval {
-                            launchError =
-                                "需在“系统设置 → 通用 → 登录项”中允许 \(AppInfo.displayName) 登录时启动。"
-                        }
-                    }
-                if let launchError {
-                    Text(launchError)
+                if let error = login.error {
+                    Text(error)
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -181,11 +174,33 @@ struct SettingsView: View {
         .frame(width: 480, height: 620)
         .onAppear {
             refreshPermission(requestIfNeeded: false)
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            login.refresh(loginStatus())
         }
-        // Refresh after the user grants permission in System Settings and comes back.
+        // Settings can change without closing this window.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermission(requestIfNeeded: false)
+            login.refresh(loginStatus())
+        }
+    }
+
+    // A refresh must never re-register an item disabled in System Settings.
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        guard !UITestMode.isActive() else {
+            login.enabled = enabled
+            return
+        }
+        login.refresh(loginStatus())
+        guard enabled != login.enabled else { return }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            login.refresh(loginStatus())
+        } catch {
+            login.refresh(loginStatus())
+            login.error = "设置失败：\(error.localizedDescription)"
         }
     }
 

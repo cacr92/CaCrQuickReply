@@ -5,7 +5,7 @@ import Foundation
 /// Keeps an area bright while everything outside every spotlight is dimmed.
 /// The dimming is drawn once for all spotlights by `renderDim`, so several
 /// spotlights share one shade instead of stacking.
-public final class SpotlightObject: AnnotationObject, @unchecked Sendable {
+public final class SpotlightObject: RectBasedAnnotation, @unchecked Sendable {
     public static let defaultDimOpacity: CGFloat = 0.55
     public static let defaultCornerRadius: CGFloat = 8
 
@@ -28,15 +28,6 @@ public final class SpotlightObject: AnnotationObject, @unchecked Sendable {
 
     /// Drawn by `renderDim` instead.
     public func render(in ctx: CGContext) {}
-
-    public func move(by delta: CGSize) {
-        rect.origin.x += delta.width
-        rect.origin.y += delta.height
-    }
-
-    public func resize(to newBounds: CGRect) {
-        rect = newBounds
-    }
 
     public func copy() -> any AnnotationObject {
         let copy = SpotlightObject(rect: rect, style: style)

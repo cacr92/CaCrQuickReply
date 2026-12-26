@@ -2,7 +2,7 @@ import CoreGraphics
 // Adapted from Capso (MIT) — https://github.com/lzhgus/Capso
 import Foundation
 
-public final class PixelateObject: AnnotationObject, @unchecked Sendable {
+public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
     public let id = ObjectID()
     public var style: StrokeStyle
     public var rect: CGRect
@@ -144,15 +144,6 @@ public final class PixelateObject: AnnotationObject, @unchecked Sendable {
         downsampledContext.interpolationQuality = .low
         downsampledContext.draw(image, in: CGRect(x: 0, y: 0, width: tinyWidth, height: tinyHeight))
         return downsampledContext.makeImage()
-    }
-
-    public func move(by delta: CGSize) {
-        rect.origin.x += delta.width
-        rect.origin.y += delta.height
-    }
-
-    public func resize(to newBounds: CGRect) {
-        rect = newBounds
     }
 
     public func copy() -> any AnnotationObject {

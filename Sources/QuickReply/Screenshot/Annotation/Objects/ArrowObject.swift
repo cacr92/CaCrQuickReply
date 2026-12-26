@@ -2,7 +2,7 @@ import CoreGraphics
 // Adapted from Capso (MIT) — https://github.com/lzhgus/Capso
 import Foundation
 
-public final class ArrowObject: AnnotationObject, @unchecked Sendable {
+public final class ArrowObject: TwoPointAnnotation, @unchecked Sendable {
     public let id = ObjectID()
     public var style: StrokeStyle
     public var start: CGPoint
@@ -14,12 +14,6 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         self.start = start
         self.end = end
         self.style = style
-    }
-
-    /// Endpoints only: `bounds` includes the arrowhead, so a click would
-    /// otherwise commit a stray head.
-    public var isMeaningful: Bool {
-        abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1
     }
 
     /// Arrowhead length scales with stroke width for visual consistency.
@@ -58,29 +52,6 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         case .double, .filled: return length * 1.2
         case .tapered: return length * 1.3
         }
-    }
-
-    public var pathBounds: CGRect {
-        let control = controlPoint ?? start
-        let minX = min(min(start.x, end.x), control.x)
-        let minY = min(min(start.y, end.y), control.y)
-        let maxX = max(max(start.x, end.x), control.x)
-        let maxY = max(max(start.y, end.y), control.y)
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-    }
-
-    public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
-        if let controlPoint {
-            return AnnotationGeometry.distanceToQuadraticCurve(
-                point: point,
-                start: start,
-                control: controlPoint,
-                end: end
-            ) <= threshold + style.lineWidth / 2
-        }
-
-        return AnnotationGeometry.distanceToSegment(point: point, start: start, end: end)
-            <= threshold + style.lineWidth / 2
     }
 
     public func render(in ctx: CGContext) {
@@ -193,24 +164,6 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         ctx.addLines(between: left + right.reversed())
         ctx.closePath()
         ctx.fillPath()
-    }
-
-    public func move(by delta: CGSize) {
-        start.x += delta.width
-        start.y += delta.height
-        end.x += delta.width
-        end.y += delta.height
-        controlPoint?.x += delta.width
-        controlPoint?.y += delta.height
-    }
-
-    public func resize(to newBounds: CGRect) {
-        let old = pathBounds
-        start = AnnotationGeometry.mapPoint(start, from: old, to: newBounds)
-        end = AnnotationGeometry.mapPoint(end, from: old, to: newBounds)
-        controlPoint = controlPoint.map {
-            AnnotationGeometry.mapPoint($0, from: old, to: newBounds)
-        }
     }
 
     public func copy() -> any AnnotationObject {

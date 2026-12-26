@@ -208,18 +208,81 @@ public protocol AnnotationObject: AnyObject, Sendable {
 }
 
 extension AnnotationObject {
-    /// Minimum-size checks use this so a click with no drag cannot commit a
-    /// stroke dot.
-    public var pathBounds: CGRect {
-        switch self {
-        case let rectangle as RectangleObject: return rectangle.rect
-        case let ellipse as EllipseObject: return ellipse.rect
-        default: return bounds
-        }
-    }
+    public var pathBounds: CGRect { bounds }
 
     public var isMeaningful: Bool {
         let bounds = pathBounds
         return !bounds.isEmpty && (bounds.width >= 1 || bounds.height >= 1)
+    }
+}
+
+public protocol RectBasedAnnotation: AnnotationObject {
+    var rect: CGRect { get set }
+}
+
+extension RectBasedAnnotation {
+    public var pathBounds: CGRect { rect }
+
+    public func move(by delta: CGSize) {
+        rect.origin.x += delta.width
+        rect.origin.y += delta.height
+    }
+
+    public func resize(to newBounds: CGRect) {
+        rect = newBounds
+    }
+}
+
+public protocol TwoPointAnnotation: AnnotationObject {
+    var start: CGPoint { get set }
+    var end: CGPoint { get set }
+    var controlPoint: CGPoint? { get set }
+}
+
+extension TwoPointAnnotation {
+    /// A click can have padded bounds even before the user draws the shaft.
+    public var isMeaningful: Bool {
+        abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1
+    }
+
+    public var pathBounds: CGRect {
+        let control = controlPoint ?? start
+        let minX = min(min(start.x, end.x), control.x)
+        let minY = min(min(start.y, end.y), control.y)
+        let maxX = max(max(start.x, end.x), control.x)
+        let maxY = max(max(start.y, end.y), control.y)
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
+        if let controlPoint {
+            return AnnotationGeometry.distanceToQuadraticCurve(
+                point: point,
+                start: start,
+                control: controlPoint,
+                end: end
+            ) <= threshold + style.lineWidth / 2
+        }
+
+        return AnnotationGeometry.distanceToSegment(point: point, start: start, end: end)
+            <= threshold + style.lineWidth / 2
+    }
+
+    public func move(by delta: CGSize) {
+        start.x += delta.width
+        start.y += delta.height
+        end.x += delta.width
+        end.y += delta.height
+        controlPoint?.x += delta.width
+        controlPoint?.y += delta.height
+    }
+
+    public func resize(to newBounds: CGRect) {
+        let old = pathBounds
+        start = AnnotationGeometry.mapPoint(start, from: old, to: newBounds)
+        end = AnnotationGeometry.mapPoint(end, from: old, to: newBounds)
+        controlPoint = controlPoint.map {
+            AnnotationGeometry.mapPoint($0, from: old, to: newBounds)
+        }
     }
 }

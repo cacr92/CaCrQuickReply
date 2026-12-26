@@ -2,7 +2,7 @@ import CoreGraphics
 // Adapted from Capso (MIT) — https://github.com/lzhgus/Capso
 import Foundation
 
-public final class RectangleObject: AnnotationObject, @unchecked Sendable {
+public final class RectangleObject: RectBasedAnnotation, @unchecked Sendable {
     public let id = ObjectID()
     public var style: StrokeStyle
     public var rect: CGRect
@@ -44,15 +44,6 @@ public final class RectangleObject: AnnotationObject, @unchecked Sendable {
             ctx.strokePath()
         }
         ctx.restoreGState()
-    }
-
-    public func move(by delta: CGSize) {
-        rect.origin.x += delta.width
-        rect.origin.y += delta.height
-    }
-
-    public func resize(to newBounds: CGRect) {
-        rect = newBounds
     }
 
     public func copy() -> any AnnotationObject {

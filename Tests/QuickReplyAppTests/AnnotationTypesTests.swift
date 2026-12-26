@@ -187,6 +187,39 @@ struct AnnotationTypesTests {
             AnnotationGeometry.distanceToSegment(point: CGPoint(x: 3, y: 4), start: start, end: start) == 5)
     }
 
+    @Test func areaAndStrokeTransformsPreserveGeometryThroughTheDocumentInterface() {
+        let rect = CGRect(x: 20, y: 30, width: 40, height: 50)
+        let target = CGRect(x: 10, y: 15, width: 30, height: 20)
+        let delta = CGSize(width: 7, height: -3)
+        let areas: [any RectBasedAnnotation] = [
+            RectangleObject(rect: rect), EllipseObject(rect: rect),
+            PixelateObject(rect: rect), SpotlightObject(rect: rect),
+        ]
+        for area in areas {
+            let object: any AnnotationObject = area
+            object.move(by: delta)
+            #expect(object.pathBounds == rect.offsetBy(dx: 7, dy: -3))
+            object.resize(to: target)
+            #expect(area.rect == target)
+        }
+
+        let end = CGPoint(x: 60, y: 30)
+        let strokes: [any TwoPointAnnotation] = [
+            LineObject(start: rect.origin, end: end), ArrowObject(start: rect.origin, end: end),
+        ]
+        for stroke in strokes {
+            stroke.controlPoint = CGPoint(x: 40, y: 80)
+            let object: any AnnotationObject = stroke
+            #expect(object.hitTest(point: CGPoint(x: 40, y: 55), threshold: 0))
+            object.move(by: delta)
+            #expect(object.pathBounds == rect.offsetBy(dx: 7, dy: -3))
+            object.resize(to: target)
+            #expect(stroke.start == target.origin)
+            #expect(stroke.end == CGPoint(x: 40, y: 15))
+            #expect(stroke.controlPoint == CGPoint(x: 25, y: 35))
+        }
+    }
+
     @Test func quadraticCurveHitsBothEnds() {
         let start = CGPoint(x: 0, y: 0)
         let control = CGPoint(x: 50, y: 100)

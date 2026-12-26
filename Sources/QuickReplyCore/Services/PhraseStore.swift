@@ -161,21 +161,21 @@ public final class PhraseStore: ObservableObject {
 
     /// Imported data may carry values up to `Int.max`; renumber once before any
     /// `+ 1` so growing the list can never trap on integer overflow.
-    private func nextSortOrder() -> Int {
-        normalizeSortOrdersIfNeeded(reserving: 1)
-        return (phrases.map(\.sortOrder).max() ?? 0) + 1
+    private func nextSortOrder(reserving headroom: Int = 1) -> Int {
+        let maximum = phrases.lazy.map(\.sortOrder).max() ?? 0
+        guard maximum > Int.max - headroom else { return maximum + 1 }
+        assignSortOrders(sortedPhrases().map(\.id))
+        return phrases.count
     }
 
-    /// `headroom` is the number of orders about to be appended; a single
-    /// import can need many, so checking only for exact `Int.max` is late.
-    private func normalizeSortOrdersIfNeeded(reserving headroom: Int = 1) {
-        guard (phrases.map(\.sortOrder).max() ?? 0) > Int.max - headroom else { return }
-        let ordered = sortedPhrases().map(\.id)
+    private func assignSortOrders(_ ordered: [UUID]) {
         var indexByID: [UUID: Int] = [:]
         for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
+        var updated = phrases
         for (order, id) in ordered.enumerated() {
-            if let index = indexByID[id] { phrases[index].sortOrder = order }
+            if let index = indexByID[id] { updated[index].sortOrder = order }
         }
+        phrases = updated
     }
 
     /// Returns the draft even if storage is protected. Callers displaying it
@@ -302,13 +302,13 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
-    public func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
-        guard permitWrite() else { return }
-        guard !ids.isEmpty else { return }
+    private func set<Value: Equatable>(
+        _ key: WritableKeyPath<Phrase, Value>, to value: Value, matching matches: (Phrase) -> Bool
+    ) {
         var updated = phrases
         var changed = false
-        for index in updated.indices where ids.contains(updated[index].id) {
-            updated[index].isFavorite = isFavorite
+        for index in phrases.indices where matches(phrases[index]) && phrases[index][keyPath: key] != value {
+            updated[index][keyPath: key] = value
             changed = true
         }
         guard changed else { return }
@@ -316,35 +316,21 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
+    public func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
+        guard permitWrite(), !ids.isEmpty else { return }
+        set(\.isFavorite, to: isFavorite) { ids.contains($0.id) }
+    }
+
     public func setGroup(ids: Set<UUID>, group: String?) {
-        guard permitWrite() else { return }
-        guard !ids.isEmpty else { return }
-        let target = Self.normalizedGroup(group)
-        var updated = phrases
-        var changed = false
-        for index in updated.indices where ids.contains(updated[index].id) {
-            updated[index].group = target
-            changed = true
-        }
-        guard changed else { return }
-        phrases = updated
-        save()
+        guard permitWrite(), !ids.isEmpty else { return }
+        set(\.group, to: Self.normalizedGroup(group)) { ids.contains($0.id) }
     }
 
     /// Renames a group in place; an empty target removes the group.
     public func renameGroup(_ old: String, to new: String) {
         guard permitWrite() else { return }
-        let target = Self.normalizedGroup(new)
-        var updated = phrases
-        var changed = false
         let source = Self.normalizedGroup(old)
-        for index in updated.indices where Self.normalizedGroup(updated[index].group) == source {
-            updated[index].group = target
-            changed = true
-        }
-        guard changed else { return }
-        phrases = updated
-        save()
+        set(\.group, to: Self.normalizedGroup(new)) { Self.normalizedGroup($0.group) == source }
     }
 
     /// Removes a group without deleting its phrases (they become ungrouped).
@@ -356,18 +342,10 @@ public final class PhraseStore: ObservableObject {
         guard permitWrite() else { return }
         guard let destination = Self.normalizedGroup(target), !destination.isEmpty else { return }
         let sources = Set(groups.compactMap(Self.normalizedGroup))
-        var updated = phrases
-        var changed = false
-        for index in updated.indices {
-            guard let current = Self.normalizedGroup(updated[index].group), sources.contains(current) else {
-                continue
-            }
-            updated[index].group = destination
-            changed = true
+        set(\.group, to: destination) { phrase in
+            guard let current = Self.normalizedGroup(phrase.group) else { return false }
+            return sources.contains(current)
         }
-        guard changed else { return }
-        phrases = updated
-        save()
     }
 
     public static func normalizedGroup(_ group: String?) -> String? {
@@ -445,13 +423,7 @@ public final class PhraseStore: ObservableObject {
         for index in global.indices where visibleSet.contains(global[index]) {
             if let next = iterator.next() { global[index] = next }
         }
-        var indexByID: [UUID: Int] = [:]
-        for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
-        var updated = phrases
-        for (order, id) in global.enumerated() {
-            if let index = indexByID[id] { updated[index].sortOrder = order }
-        }
-        phrases = updated
+        assignSortOrders(global)
         save()
     }
 
@@ -504,23 +476,23 @@ public final class PhraseStore: ObservableObject {
     public func importParsed(_ imported: [Phrase]) -> Int {
         guard permitWrite() else { return 0 }
         var existing = Set(phrases.map(\.id))
-        normalizeSortOrdersIfNeeded(reserving: imported.count)
-        var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         // Daily backups copy the library as written, whose array stays in insertion order after a drag.
         var additions = imported.filter { existing.insert($0.id).inserted }
         additions.sort(by: Self.isOrderedBefore)
+        appendImported(&additions)
+        return additions.count
+    }
+
+    private func appendImported(_ additions: inout [Phrase]) {
+        // Reserve only for accepted rows so an all-duplicate import never renumbers the library.
+        guard !additions.isEmpty else { return }
+        let firstOrder = nextSortOrder(reserving: additions.count)
         for index in additions.indices {
-            maxOrder += 1
-            additions[index].sortOrder = maxOrder
+            additions[index].sortOrder = firstOrder + index
             additions[index].group = Self.normalizedGroup(additions[index].group)
         }
-        // One @Published emission; subscribers would otherwise rescan the
-        // growing list once per imported row.
-        if !additions.isEmpty {
-            phrases.append(contentsOf: additions)
-            save()
-        }
-        return additions.count
+        phrases.append(contentsOf: additions)
+        save()
     }
 
     /// One phrase per non-empty line, deduplicated by the same identity rules
@@ -570,28 +542,14 @@ public final class PhraseStore: ObservableObject {
         guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }
         var keys = Set(phrases.map(Self.identityKey))
         var used = Set(phrases.map(\.id))
-        normalizeSortOrdersIfNeeded(reserving: newPhrases.count)
-        var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         var additions: [Phrase] = []
-        var skipped = 0
         for var phrase in newPhrases {
-            let key = Self.identityKey(phrase)
-            guard !keys.contains(key) else {
-                skipped += 1
-                continue
-            }
-            keys.insert(key)
+            guard keys.insert(Self.identityKey(phrase)).inserted else { continue }
             Self.reserveID(&phrase, in: &used)
-            maxOrder += 1
-            phrase.sortOrder = maxOrder
-            phrase.group = Self.normalizedGroup(phrase.group)
             additions.append(phrase)
         }
-        if !additions.isEmpty {
-            phrases.append(contentsOf: additions)
-            save()
-        }
-        return ImportSummary(added: additions.count, skipped: skipped)
+        appendImported(&additions)
+        return ImportSummary(added: additions.count, skipped: newPhrases.count - additions.count)
     }
 
     /// A struct keeps the fields apart; joining them with a delimiter lets

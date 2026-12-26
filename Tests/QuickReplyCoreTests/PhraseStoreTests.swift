@@ -773,6 +773,31 @@ struct PhraseStoreTests {
         #expect(try Data(contentsOf: backups.appendingPathComponent(files[0])) == Data("[]".utf8))
     }
 
+    @Test func equivalentBatchChangesAndDuplicateImportsLeaveStorageUntouched() throws {
+        let store = try TestSupport.makeStore()
+        let row = Phrase(title: "a", content: "body", group: "工作", sortOrder: Int.max)
+        store.add(row)
+        let generation = store.writeGeneration
+        var emissions = 0
+        let observer = store.$phrases.dropFirst().sink { _ in emissions += 1 }
+        defer { observer.cancel() }
+
+        store.setFavorite(ids: [row.id], isFavorite: false)
+        store.setGroup(ids: [row.id], group: " 工作 ")
+        store.renameGroup("工作", to: "工作")
+        store.mergeGroups(["工作", "其他"], into: "工作")
+        #expect(store.importParsed([row]) == 0)
+        #expect(store.importUnique([row]) == ImportSummary(added: 0, skipped: 1))
+        #expect(store.writeGeneration == generation)
+        #expect(store.phrases.first?.sortOrder == Int.max)
+        #expect(emissions == 0)
+
+        store.setFavorite(ids: [row.id], isFavorite: true)
+        #expect(store.writeGeneration == generation + 1)
+        #expect(emissions == 1)
+        #expect(PhraseStore(fileURL: store.fileURL).phrase(id: row.id)?.isFavorite == true)
+    }
+
     @Test func groupRenameMergeAndDelete() throws {
         let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a", group: "工作")

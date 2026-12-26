@@ -636,6 +636,37 @@ struct ManagerViewModelTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func reimportedPhraseDoesNotLoseShortcutOnLaterDelete(batch: Bool) async throws {
+        let (vm, store) = try makeViewModel()
+        let a = store.addNew(content: "A")
+        let b = store.addNew(content: "B")
+        let key = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        vm.setShortcut(key, .phrase(a.id))
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("saved.json")
+        try PhraseStore.encodeJSON([a]).write(to: file)
+        vm.delete(id: a.id)
+        #expect(await vm.importFile(at: file))
+        #expect(!vm.canUndoDelete)
+        if batch { vm.delete(ids: [b.id]) } else { vm.delete(id: b.id) }
+        #expect(vm.getShortcut(.phrase(a.id)) == key)
+        #expect(store.phrase(id: a.id) != nil)
+    }
+
+    @Test func reimportedPhraseCannotReclaimAnOccupiedKey() async throws {
+        let (vm, store) = try makeViewModel()
+        let a = Phrase(content: "重新导入")
+        let b = store.addNew(content: "在用")
+        let key = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        vm.setShortcut(key, .phrase(a.id))
+        vm.setShortcut(key, .phrase(b.id))
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("saved.json")
+        try PhraseStore.encodeJSON([a]).write(to: file)
+        #expect(await vm.importFile(at: file))
+        #expect(vm.getShortcut(.phrase(a.id)) == nil)
+        #expect(vm.getShortcut(.phrase(b.id)) == key)
+    }
+
     @Test func deletedPhraseShortcutSurvivesForUndoAndClearsWhenSuperseded() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "一", content: "a")

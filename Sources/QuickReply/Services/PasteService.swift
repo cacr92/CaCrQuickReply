@@ -9,7 +9,13 @@ import QuickReplyCore
 /// restored, so an oversized clipboard can never block filling.
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
-    var onPasteFailed: (() -> Void)?
+    enum Failure: String {
+        case clipboard = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
+        case pasteKey = "无法生成粘贴按键，内容已写入剪贴板，请手动粘贴。"
+        case returnKey = "已发送粘贴按键，但无法生成回车按键，请先检查输入框。"
+    }
+
+    var onPasteFailed: ((Failure) -> Void)?
     /// Reports the change count of each pasteboard write we make, so clipboard
     /// history can skip exactly our own writes instead of a wall-clock window.
     var onPasteboardWrite: ((Int) -> Void)?
@@ -17,7 +23,7 @@ final class PasteService {
     private let pasteboard: NSPasteboard
     private let checkAccess: () -> Bool
     private let requestAccess: () -> Bool
-    private let postKey: (CGKeyCode, CGEventFlags) -> Void
+    private let postKey: (CGKeyCode, CGEventFlags) -> Bool
     private let write: (NSPasteboard, [NSPasteboardItem]) -> Bool
     private let scheduler: AnySchedulerOf<DispatchQueue>
 
@@ -39,11 +45,11 @@ final class PasteService {
         pasteboard: NSPasteboard = UITestMode.pasteboard,
         checkAccess: @escaping () -> Bool = { AccessibilityPermission.hasAccess() },
         requestAccess: @escaping () -> Bool = { AccessibilityPermission.requestIfNeeded() },
-        postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = { keyCode, flags in
+        postKey: @escaping (CGKeyCode, CGEventFlags) -> Bool = { keyCode, flags in
             // A pinned UI-test grant exercises the fill pipeline; never type
             // into whatever app happens to be frontmost during an automated run.
-            guard UITestMode.postEventAccessOverride() == nil else { return }
-            PasteService.postKeyToSystem(keyCode, flags)
+            guard !UITestMode.isActive() else { return true }
+            return PasteService.postKeyToSystem(keyCode, flags)
         },
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
         scheduler: AnySchedulerOf<DispatchQueue> = .main
@@ -96,7 +102,7 @@ final class PasteService {
             itemBuilt = item.setData(Data(), forType: type) && itemBuilt
         }
         guard itemBuilt else {
-            onPasteFailed?()
+            onPasteFailed?(.clipboard)
             return false
         }
 
@@ -106,20 +112,23 @@ final class PasteService {
         guard targetIsCurrent() else { return false }
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
-            onPasteFailed?()
+            onPasteFailed?(.clipboard)
             return false
         }
         let writtenVersion = pasteboard.changeCount
         onPasteboardWrite?(writtenVersion)
 
         guard targetIsCurrent() else { return false }
-        postKey(Self.commandVKeyCode, .maskCommand)  // ⌘V
+        guard postKey(Self.commandVKeyCode, .maskCommand) else {
+            onPasteFailed?(.pasteKey)
+            return false
+        }
         if pressEnter {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
                 guard let self, returnIsCurrent(), targetIsCurrent(),
                     self.pasteboard.changeCount == writtenVersion
                 else { return }
-                self.postKey(36, [])  // Return
+                if !self.postKey(36, []) { self.onPasteFailed?(.returnKey) }
             }
         }
         return true
@@ -173,14 +182,23 @@ final class PasteService {
         return nil
     }
 
-    static func postKeyToSystem(_ keyCode: CGKeyCode, _ flags: CGEventFlags) {
+    static func postKeyToSystem(
+        _ keyCode: CGKeyCode, _ flags: CGEventFlags,
+        make: (CGEventSource?, CGKeyCode, Bool) -> CGEvent? = {
+            CGEvent(keyboardEventSource: $0, virtualKey: $1, keyDown: $2)
+        },
+        post: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+    ) -> Bool {
+        // Create both halves before posting either. CGEvent.post has no delivery receipt.
         let source = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        down?.flags = flags
-        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        up?.flags = flags
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        guard let down = make(source, keyCode, true), let up = make(source, keyCode, false) else {
+            return false
+        }
+        down.flags = flags
+        up.flags = flags
+        post(down)
+        post(up)
+        return true
     }
 }
 

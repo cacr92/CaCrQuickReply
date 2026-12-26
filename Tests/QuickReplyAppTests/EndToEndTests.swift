@@ -174,6 +174,19 @@ struct EndToEndTests {
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
     }
 
+    @Test func failedPasteEventDoesNotCountUsageOrSendReturn() throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(content: "正文", pressEnterAfter: true)
+        harness.spy.failingKey = PasteService.commandVKeyCode
+        var failed = false
+        harness.paste.onPasteFailed = { failed = $0 == .pasteKey }
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+        #expect(failed)
+    }
+
     @Test func changedTargetCancelsReturnAfterPaste() throws {
         let harness = try Harness()
         harness.store.addNew(content: "正文", pressEnterAfter: true)

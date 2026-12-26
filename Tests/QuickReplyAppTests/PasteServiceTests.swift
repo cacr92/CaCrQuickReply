@@ -49,7 +49,7 @@ struct PasteServiceTests {
     @Test func writeFailureReportsFailureAfterClearingTheOldClipboard() {
         let (service, pasteboard, spy, _) = makeHarness(write: { _, _ in false })
         var pasteFailed = false
-        service.onPasteFailed = { pasteFailed = true }
+        service.onPasteFailed = { pasteFailed = $0 == .clipboard }
         pasteboard.clearContents()
         pasteboard.setString("原始剪贴板", forType: .string)
 
@@ -118,7 +118,11 @@ struct PasteServiceTests {
                 Issue.record("Unexpected permission check")
                 return false
             },
-            requestAccess: { false }, postKey: { _, _ in Issue.record("Unexpected key") })
+            requestAccess: { false },
+            postKey: { _, _ in
+                Issue.record("Unexpected key")
+                return false
+            })
         #expect(!service.fill("", rtfData: Data(), imageData: Data(), pressEnter: true))
     }
 
@@ -143,6 +147,37 @@ struct PasteServiceTests {
         scheduler.advance(by: .milliseconds(60))
         #expect(spy.keys == [PasteService.commandVKeyCode])
         #expect(board.string(forType: .string) == "新的复制")
+    }
+
+    @Test(arguments: [true, false]) func incompleteKeyPairsAreNeverPosted(missingDown: Bool) {
+        var posts = 0
+        let success = PasteService.postKeyToSystem(
+            PasteService.commandVKeyCode, .maskCommand,
+            make: { _, _, isDown in isDown == missingDown ? nil : CGEvent(source: nil) },
+            post: { _ in posts += 1 })
+        #expect(!success)
+        #expect(posts == 0)
+    }
+
+    @Test func completeKeyPairsCarryFlagsInOrder() {
+        var events: [CGEvent] = []
+        let success = PasteService.postKeyToSystem(
+            PasteService.commandVKeyCode, .maskCommand, post: { events.append($0) })
+        #expect(success)
+        #expect(events.map(\.type) == [.keyDown, .keyUp])
+        #expect(events.allSatisfy { $0.flags == .maskCommand })
+    }
+
+    @Test func failedReturnReportsFailureWithoutRetryingThePaste() {
+        let (service, board, spy, scheduler) = makeHarness()
+        defer { board.releaseGlobally() }
+        var failed = false
+        service.onPasteFailed = { failed = $0 == .returnKey }
+        spy.failingKey = 36
+        #expect(service.fill("正常粘贴", pressEnter: true))
+        scheduler.advance(by: .seconds(1))
+        #expect(spy.keys == [PasteService.commandVKeyCode])
+        #expect(failed)
     }
 
     @Test func fillWithEnterPostsReturnAfterCommandV() {

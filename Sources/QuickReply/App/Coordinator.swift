@@ -231,7 +231,7 @@ final class Coordinator: NSObject {
         panel.onEscape = { [weak self] in self?.dismissPeek() }
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
-        paste.onPasteFailed = { [weak self] in self?.showPasteFailureGuide() }
+        paste.onPasteFailed = { [weak self] failure in self?.showPasteFailureGuide(failure) }
         paste.onPasteboardWrite = { [weak self] changeCount in
             self?.history.ignore(changeCount: changeCount)
         }
@@ -403,7 +403,7 @@ final class Coordinator: NSObject {
         let usesClipboard = TemplateEngine.usesClipboard(phrase.content)
         let input = usesClipboard ? paste.clipboardTemplate : nil
         guard !usesClipboard || input != nil else {
-            paste.onPasteFailed?()
+            paste.onPasteFailed?(.clipboard)
             return
         }
         let clipboardText = input?.text
@@ -762,11 +762,11 @@ final class Coordinator: NSObject {
             settingsURL: AccessibilityPermission.settingsURL)
     }
 
-    private func showPasteFailureGuide() {
+    private func showPasteFailureGuide(_ failure: PasteService.Failure) {
         ModalAlertPresenter.present(
             AppAlert.make(
                 message: "填入失败",
-                informative: "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。",
+                informative: failure.rawValue,
                 buttons: ["好"]))
     }
 

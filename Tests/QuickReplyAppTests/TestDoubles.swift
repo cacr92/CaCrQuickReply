@@ -7,7 +7,12 @@ final class KeyEventSpy {
 
     var keys: [CGKeyCode] { events.map(\.key) }
 
-    func record(_ key: CGKeyCode, _ flags: CGEventFlags) {
+    var failingKey: CGKeyCode?
+
+    @discardableResult
+    func record(_ key: CGKeyCode, _ flags: CGEventFlags) -> Bool {
+        guard key != failingKey else { return false }
         events.append((key, flags))
+        return true
     }
 }

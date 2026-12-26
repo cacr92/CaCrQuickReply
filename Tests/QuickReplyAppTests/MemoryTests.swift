@@ -234,14 +234,14 @@ struct MemoryTests {
         let image = TestSupport.makeImage()
         let (started, startedContinuation) = AsyncStream<Void>.makeStream()
         let hang = HangingTask(started: startedContinuation)
-        let timeout = TimeoutActionBox()
+        let timeout = TestSupport.captureTimeout(after: 3)
         weak var weakController: ScrollCaptureController?
         var task: Task<Void, Never>?
         do {
             let controller = ScrollCaptureController(
                 config: ScrollCaptureConfig(captureRect: .zero, displayID: 1))
             controller.sleepBeforeFrame = { _ in }
-            controller.frameCaptureScheduleTimeout = { _, action in timeout.store(action) }
+            controller.frameCaptureScheduleTimeout = timeout.schedule
             controller.captureImageOverride = {
                 // Ignores cancellation, like a hung ScreenCaptureKit call.
                 await hang.suspend()
@@ -253,8 +253,7 @@ struct MemoryTests {
 
         var startedIterator = started.makeAsyncIterator()
         _ = await startedIterator.next()
-        // Fire the scheduled timeout instead of waiting for the real delay.
-        (await timeout.waitForAction())()
+        await timeout.advance()
         await task?.value
         #expect(
             weakController == nil,

@@ -31,13 +31,13 @@ struct ScreenshotTests {
     }
 
     @Test(arguments: 0..<16) func captureWithTimeoutFailsWithoutRealWaiting(_ iteration: Int) async {
-        let timeout = TimeoutActionBox()
+        let timeout = TestSupport.captureTimeout(after: 60)
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
         let task = Task { () -> Result<CGImage, Error> in
             do {
                 let image = try await ScreenshotCoordinator.captureWithTimeout(
                     60,
-                    scheduleTimeout: { _, action in timeout.store(action) },
+                    scheduleTimeout: timeout.schedule,
                     operation: {
                         for await _ in frames {}
                         return TestSupport.makeRowIndexedImage(height: 1)
@@ -48,8 +48,7 @@ struct ScreenshotTests {
                 return .failure(error)
             }
         }
-        let fireTimeout = await timeout.waitForAction()
-        fireTimeout()
+        await timeout.advance()
 
         let result = await task.value
         continuation.finish()
@@ -59,14 +58,14 @@ struct ScreenshotTests {
         }
     }
     @Test func captureTimeoutCancelsWithoutRealWaiting() async {
-        let timeout = TimeoutActionBox()
+        let timeout = TestSupport.captureTimeout(after: 60)
         let cancelled = LockedFlag()
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
         let task = Task { () -> Result<CGImage, Error> in
             do {
                 let image = try await ScreenshotCoordinator.captureWithTimeout(
                     60,
-                    scheduleTimeout: { _, action in timeout.store(action) },
+                    scheduleTimeout: timeout.schedule,
                     operation: {
                         await withTaskCancellationHandler {
                             for await _ in frames {}
@@ -81,8 +80,7 @@ struct ScreenshotTests {
                 return .failure(error)
             }
         }
-        let fireTimeout = await timeout.waitForAction()
-        fireTimeout()
+        await timeout.advance()
 
         let result = await task.value
         continuation.finish()

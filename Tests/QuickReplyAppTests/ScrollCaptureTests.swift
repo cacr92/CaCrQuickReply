@@ -162,13 +162,15 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
                 displayID: 1
             ))
-        let timeout = TimeoutActionBox()
-        controller.frameCaptureScheduleTimeout = { _, action in timeout.store(action) }
-        let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
+        let timeout = TestSupport.captureTimeout(after: controller.frameCaptureTimeout)
+        controller.frameCaptureScheduleTimeout = timeout.schedule
+        let (frames, continuation) = AsyncStream<CGImage>.makeStream()
+        defer { continuation.finish() }
         controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = {
+        controller.captureImageOverride = {
             for await frame in frames { return frame }
-            return nil
+            // Returning nil from captureFrameOverride would itself simulate a timeout.
+            throw ScrollCaptureFailure.noDisplay
         }
         let (completions, completionContinuation) =
             AsyncStream<(CGImage?, ScrollCaptureFailure?, Bool)>.makeStream()
@@ -180,10 +182,7 @@ struct ScrollStitcherTests {
                 completionContinuation.finish()
             }
         )
-        // Fire the scheduled timeout instead of waiting for the real delay.
-        let fireTimeout = await timeout.waitForAction()
-        fireTimeout()
-        continuation.finish()
+        await timeout.advance()
 
         var completionIterator = completions.makeAsyncIterator()
         let result = await completionIterator.next()

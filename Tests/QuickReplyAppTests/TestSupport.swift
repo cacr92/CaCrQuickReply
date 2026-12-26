@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import Foundation
 import QuickReplyCore
 import Testing
@@ -174,35 +175,24 @@ enum TestSupport {
     static func color(of image: CGImage, x: Int, y: Int) -> NSColor? {
         NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
     }
-}
 
-/// Captures an injected async timeout action so tests can fire it
-/// deterministically instead of waiting for a real dispatch delay.
-final class TimeoutActionBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: (@Sendable () -> Void)?
-    private var waiters: [CheckedContinuation<(@Sendable () -> Void), Never>] = []
-
-    /// Waits without spinning until the production code schedules its timeout.
-    func waitForAction() async -> @Sendable () -> Void {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if let stored {
-                lock.unlock()
-                continuation.resume(returning: stored)
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
+    static func captureTimeout(after seconds: TimeInterval) -> (
+        schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void,
+        advance: () async -> Void
+    ) {
+        let scheduler = DispatchQueue.test
+        let (registered, signal) = AsyncStream<Void>.makeStream()
+        return (
+            { delay, action in
+                #expect(delay == seconds)
+                scheduler.schedule(after: scheduler.now.advanced(by: .seconds(delay)), action)
+                signal.finish()
+            },
+            {
+                // Capture runs in a separate task and can register its deadline after the test starts.
+                for await _ in registered {}
+                await scheduler.run()
             }
-        }
-    }
-
-    func store(_ action: @escaping @Sendable () -> Void) {
-        lock.lock()
-        stored = action
-        let pending = waiters
-        waiters.removeAll()
-        lock.unlock()
-        for waiter in pending { waiter.resume(returning: action) }
+        )
     }
 }

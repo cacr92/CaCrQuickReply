@@ -297,6 +297,38 @@ struct ScreenshotTests {
         #expect(ScreenshotCoordinator.flatten(image, [pixelate]) == nil)
     }
 
+    @Test(arguments: [CGFloat(1), CGFloat(2)])
+    func editorPNGPreservesCaptureScale(scale: CGFloat) async throws {
+        _ = NSApplication.shared
+        let image = TestSupport.makeImage(width: 400, height: 200)
+        let editor = AnnotationEditorController(image: image, scale: scale)
+        defer { editor.close() }
+        let encoded = await editor.exportAction(image, [])
+        let data = try #require(encoded)
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 400)
+        #expect(rep.pixelsHigh == 200)
+        #expect(abs(rep.size.width - 400 / scale) < 0.5)
+        #expect(abs(rep.size.height - 200 / scale) < 0.5)
+        let outside = RectangleObject(rect: CGRect(x: -60, y: 230, width: 100, height: 40))
+        let expanded = await editor.exportAction(image, [outside])
+        let expandedData = try #require(expanded)
+        let expandedRep = try #require(NSBitmapImageRep(data: expandedData))
+        #expect(expandedRep.pixelsWide > 400)
+        #expect(expandedRep.pixelsHigh > 200)
+        #expect(abs(expandedRep.size.width - CGFloat(expandedRep.pixelsWide) / scale) < 0.5)
+        #expect(abs(expandedRep.size.height - CGFloat(expandedRep.pixelsHigh) / scale) < 0.5)
+    }
+
+    @Test func quickCopyPreservesRetinaPointSizeWithAnnotations() throws {
+        let image = TestSupport.makeImage(width: 400, height: 200)
+        let object = RectangleObject(rect: CGRect(x: 10, y: 20, width: 100, height: 70))
+        let data = try #require(ScreenshotCoordinator.quickCopyPNGData(image, objects: [object], scale: 2))
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 400 && rep.pixelsHigh == 200)
+        #expect(abs(rep.size.width - 200) < 0.5 && abs(rep.size.height - 100) < 0.5)
+    }
+
     @Test func quickCopyEncodesAnnotatedPNG() throws {
         let image = TestSupport.makeImage(width: 120, height: 80)
         let rectangle = RectangleObject(rect: CGRect(x: 10, y: 10, width: 40, height: 30))

@@ -68,7 +68,7 @@ final class ScreenshotCoordinator {
                     // stalled the overlay while PNG encoding ran on main.
                     Task.detached(priority: .userInitiated) { [weak self] in
                         guard let self else { return }
-                        let data = Self.quickCopyPNGData(image, objects: objects)
+                        let data = Self.quickCopyPNGData(image, objects: objects, scale: selection.scale)
                         if let data {
                             do {
                                 try await MainActor.run {
@@ -231,10 +231,10 @@ final class ScreenshotCoordinator {
     /// Flatten and encode the quick-copy PNG; called from a detached task so
     /// the main thread never waits for a large image.
     nonisolated static func quickCopyPNGData(
-        _ image: CGImage, objects: [any AnnotationObject]
+        _ image: CGImage, objects: [any AnnotationObject], scale: CGFloat = 1
     ) -> Data? {
         guard let flattened = flatten(image, objects) else { return nil }
-        return ScreenshotService.pngData(from: flattened)
+        return ScreenshotService.pngData(from: flattened, scale: scale)
     }
 
     private func startScrolling(selection: ScreenshotSelection) {

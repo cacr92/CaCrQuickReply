@@ -217,8 +217,13 @@ enum ScreenshotService {
         try data.write(to: url, options: .atomic)
     }
 
-    nonisolated static func pngData(from image: CGImage) -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    nonisolated static func pngData(from image: CGImage, scale: CGFloat = 1) -> Data? {
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        // Persist the point size as PNG resolution metadata without resampling the pixels.
+        if scale.isFinite, scale > 0 {
+            bitmap.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        }
+        return bitmap.representation(using: .png, properties: [:])
     }
 }
 

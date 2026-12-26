@@ -90,13 +90,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var copyAction: ((Data) -> Result<Void, Error>)?
     /// Renders and PNG-encodes a snapshot; runs off the main thread so a large
     /// image (pixelate, 5K canvas) cannot freeze the editor.
-    var exportAction: @Sendable (CGImage, [any AnnotationObject]) async -> Data? = { image, objects in
-        guard
-            let rendered = AnnotationRenderer.render(
-                sourceImage: image, objects: objects, expandsCanvas: true)
-        else { return nil }
-        return ScreenshotService.pngData(from: rendered)
-    }
+    var exportAction: @Sendable (CGImage, [any AnnotationObject]) async -> Data?
     private(set) var exportTask: Task<Void, Never>?
     private var isExporting = false
     private var isWriting = false
@@ -152,6 +146,13 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let effectiveScale =
             scale ?? screen?.backingScaleFactor
             ?? NSScreen.main?.backingScaleFactor ?? 2
+        exportAction = { image, objects in
+            guard
+                let rendered = AnnotationRenderer.render(
+                    sourceImage: image, objects: objects, expandsCanvas: true)
+            else { return nil }
+            return ScreenshotService.pngData(from: rendered, scale: effectiveScale)
+        }
         let contentSize = Self.editorContentSize(
             imageWidth: image.width, imageHeight: image.height, scale: effectiveScale)
         window = AnnotationEditorWindow(

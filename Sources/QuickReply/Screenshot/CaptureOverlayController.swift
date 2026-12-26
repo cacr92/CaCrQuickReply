@@ -922,9 +922,6 @@ final class CaptureOverlayView: NSView {
             case .resize(let handle): dragMode = .resizing(handle)
             }
             selectionAtDragStart = selection
-            // Moving or resizing shifts annotation coordinates; earlier redo
-            // entries would land on the wrong pixels.
-            redoAnnotations.removeAll()
         } else {
             dragMode = .creating
             selection = .zero
@@ -1159,6 +1156,9 @@ final class CaptureOverlayView: NSView {
     /// origin moves they must shift the other way to keep covering the same
     /// screen content (e.g. a mosaic over sensitive text).
     private func moveAnnotations(from oldSelection: CGRect, to newSelection: CGRect) {
+        // A click or a drag clamped at the display edge leaves the redo coordinates valid.
+        guard oldSelection != newSelection else { return }
+        redoAnnotations.removeAll()
         let delta = CGSize(
             width: (oldSelection.minX - newSelection.minX) * scale,
             height: (oldSelection.minY - newSelection.minY) * scale

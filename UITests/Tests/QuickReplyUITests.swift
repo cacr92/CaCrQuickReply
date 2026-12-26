@@ -989,7 +989,12 @@ final class QuickReplyUITests: XCTestCase {
 
         undo.click()
         XCTAssertTrue(redo.isEnabled, "undo should enable redo")
+        rectangle.click()
+        let center = overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.38))
+        center.click()
+        XCTAssertTrue(redo.isEnabled)
         redo.click()
+        XCTAssertTrue(undo.isEnabled, "a click without a drag must leave the annotation redoable")
         XCTAssertFalse(redo.isEnabled, "redo should be consumed")
 
         overlay.rightClick()

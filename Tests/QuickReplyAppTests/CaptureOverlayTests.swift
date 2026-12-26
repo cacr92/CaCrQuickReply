@@ -932,6 +932,34 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test(arguments: [true, false]) func clickPreservesRedoUntilGeometryChanges(resize: Bool) throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        func gesture(_ start: CGPoint, to end: CGPoint? = nil) {
+            overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+            if let end { overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay)) }
+            overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end ?? start, in: overlay))
+        }
+        gesture(CGPoint(x: 100, y: 100), to: CGPoint(x: 400, y: 300))
+        overlay.quickBarModel.select(.rectangle)
+        gesture(CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
+        overlay.quickBarModel.select(.rectangle)
+        let undo = try #require(findButton("undo", in: overlay))
+        let redo = try #require(findButton("redo", in: overlay))
+        TestSupport.click(undo)
+        let start = resize ? CGPoint(x: 400, y: 300) : CGPoint(x: 200, y: 200)
+        gesture(start)
+        gesture(start, to: start)
+        #expect(redo.isEnabled)
+        TestSupport.click(redo)
+        #expect(overlay.annotations.count == 1)
+        TestSupport.click(undo)
+        #expect(redo.isEnabled)
+        gesture(start, to: CGPoint(x: start.x + 20, y: start.y))
+        #expect(!redo.isEnabled)
+        #expect(overlay.annotations.isEmpty)
+    }
+
     /// Undo/redo must work from the bar buttons and from ⌘Z / ⇧⌘Z, and a new
     /// stroke after an undo must discard the redo history.
     @Test func quickBarUndoesAndRedoesAnnotations() throws {

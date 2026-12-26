@@ -879,11 +879,29 @@ final class ManagerViewModel: ObservableObject {
         guard beginExport() else { return false }
         defer { endExport() }
         let subset = phrases ?? store.sortedPhrases()
+        let library = store.fileURL
         do {
-            try await Task.detached(priority: .userInitiated) {
+            let written = try await Task.detached(priority: .userInitiated) {
                 let data = try PhraseStore.encodeJSON(subset)
+                // The save panel also allows aliases and different spellings of the live file.
+                guard
+                    url.standardizedFileURL.resolvingSymlinksInPath().path
+                        != library.standardizedFileURL.resolvingSymlinksInPath().path
+                else { return false }
+                if let target = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier,
+                    let source = try? library.resourceValues(forKeys: [.fileResourceIdentifierKey])
+                        .fileResourceIdentifier,
+                    target.isEqual(source)
+                {
+                    return false
+                }
                 try data.write(to: url, options: .atomic)
+                return true
             }.value
+            guard written else {
+                showStatus("导出失败：不能覆盖当前短语库，请选择其他文件。", isError: true)
+                return false
+            }
             showStatus("已导出 \(subset.count) 条到 \(url.lastPathComponent)")
             return true
         } catch {

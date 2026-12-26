@@ -1158,6 +1158,27 @@ struct ManagerViewModelTests {
         #expect(store.phrases.isEmpty)
     }
 
+    @Test func exportCannotOverwriteLibraryThroughAliasesOrDirectly() async throws {
+        let (viewModel, store) = try makeViewModel()
+        let first = store.addNew(title: "一")
+        store.addNew(title: "二")
+        await store.waitForPendingWrites()
+        let file = store.fileURL
+        let original = try Data(contentsOf: file)
+        let root = file.deletingLastPathComponent()
+        let link = root.appendingPathComponent("link.json")
+        let alias = root.appendingPathComponent("alias.json")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        try FileManager.default.linkItem(at: file, to: alias)
+        for target in [link, alias, file] {
+            #expect(await viewModel.exportFile(to: target, phrases: [first]) == false)
+            #expect(viewModel.statusMessage.contains("短语库"))
+            #expect(try Data(contentsOf: file) == original)
+        }
+        #expect(await viewModel.exportFile(to: file) == false)
+        #expect(await viewModel.exportFile(to: root.appendingPathComponent("备份.json")))
+    }
+
     @Test func exportCurrentFilterWritesOnlyVisiblePhrases() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "工作", group: "工作")

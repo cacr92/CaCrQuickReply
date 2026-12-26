@@ -384,12 +384,18 @@ final class Coordinator: NSObject {
             )
             return
         }
-        let clipboardText =
-            TemplateEngine.usesClipboard(phrase.content) ? paste.clipboardTemplateString : nil
+        let usesClipboard = TemplateEngine.usesClipboard(phrase.content)
+        let input = usesClipboard ? paste.clipboardTemplate : nil
+        guard !usesClipboard || input != nil else {
+            paste.onPasteFailed?()
+            return
+        }
+        let clipboardText = input?.text
+        let markers = input?.markers ?? []
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
         guard !result.customVariables.isEmpty else {
-            performPaste(text: result.text, pressEnter: pressEnter, touchId: phrase.id)
+            performPaste(text: result.text, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
             return
         }
 
@@ -415,7 +421,7 @@ final class Coordinator: NSObject {
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         previousApp?.activate()
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
-            self?.performPaste(text: finalText, pressEnter: pressEnter, touchId: phrase.id)
+            self?.performPaste(text: finalText, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
         }
     }
 
@@ -428,6 +434,7 @@ final class Coordinator: NSObject {
         text: String,
         rtfData: Data? = nil,
         imageData: Data? = nil,
+        markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
         touchId: UUID?
     ) {
@@ -439,6 +446,7 @@ final class Coordinator: NSObject {
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
+                markers: markers,
                 pressEnter: pressEnter
             )
             if didPaste, let touchId {

@@ -27,7 +27,13 @@ final class PasteService {
     var pasteboardString: String? { pasteboard.string(forType: .string) }
 
     /// Clipboard text for `{clipboard}` templates, read before the fill clears the board.
-    var clipboardTemplateString: String? { pasteboard.string(forType: .string) }
+    var clipboardTemplate: (text: String?, markers: Set<NSPasteboard.PasteboardType>)? {
+        let version = pasteboard.changeCount
+        let text = pasteboard.string(forType: .string)
+        let markers = PasteboardBackup.markerTypes.intersection(pasteboard.types ?? [])
+        guard pasteboard.changeCount == version else { return nil }
+        return (text, text?.isEmpty == false ? markers : [])
+    }
 
     init(
         pasteboard: NSPasteboard = .general,
@@ -55,6 +61,7 @@ final class PasteService {
         _ text: String,
         rtfData: Data? = nil,
         imageData: Data? = nil,
+        markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool
     ) -> Bool {
         // Preflight can report false even though the grant is in place, so a
@@ -78,6 +85,9 @@ final class PasteService {
             itemBuilt =
                 item.setData(imageData, forType: Self.imagePasteboardType(for: imageData))
                 && itemBuilt
+        }
+        for type in markers {
+            itemBuilt = item.setData(Data(), forType: type) && itemBuilt
         }
         guard itemBuilt else {
             onPasteFailed?()

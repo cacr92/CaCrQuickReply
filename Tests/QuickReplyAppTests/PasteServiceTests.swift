@@ -103,10 +103,10 @@ struct PasteServiceTests {
         let (service, pasteboard, _, _) = makeHarness()
         pasteboard.clearContents()
         pasteboard.setString("用户复制的内容", forType: .string)
-        #expect(service.clipboardTemplateString == "用户复制的内容")
+        #expect(service.clipboardTemplate?.text == "用户复制的内容")
 
         service.fill("新短语", pressEnter: false)
-        #expect(service.clipboardTemplateString == "新短语")
+        #expect(service.clipboardTemplate?.text == "新短语")
     }
 
     @Test func consecutiveFillsReplaceClipboardWithLatestPhrase() {

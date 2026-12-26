@@ -281,6 +281,23 @@ struct PhraseStoreTests {
         #expect(store.sortedPhrases().map(\.id) == order)
     }
 
+    @Test func restoringReorderedSnapshotKeepsManualOrderAndExplicitSubsetOrder() throws {
+        let source = try TestSupport.makeStore()
+        for title in ["A", "B", "C"] { source.addNew(title: title) }
+        source.move(fromOffsets: IndexSet(integer: 2), toOffset: 0, within: source.sortedPhrases().map(\.id))
+        let restored = try TestSupport.makeStore()
+        restored.addNew(title: "先前")
+        let snapshot = try Data(contentsOf: source.fileURL)
+        #expect(try restored.importJSON(snapshot) == 3)
+        #expect(restored.sortedPhrases().map(\.title) == ["先前", "C", "A", "B"])
+        #expect(try restored.importJSON(snapshot) == 0)
+
+        let subset = Array(source.sortedPhrases().reversed())
+        let other = try TestSupport.makeStore()
+        #expect(try other.importJSON(source.exportJSON(subset)) == 3)
+        #expect(other.sortedPhrases().map(\.title) == ["B", "A", "C"])
+    }
+
     @Test func importExportRoundtrip() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "一", content: "1")

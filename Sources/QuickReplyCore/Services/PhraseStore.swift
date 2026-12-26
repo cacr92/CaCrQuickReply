@@ -430,12 +430,12 @@ public final class PhraseStore: ObservableObject {
     // MARK: - Import / Export
 
     public func exportJSON() throws -> Data {
-        try exportJSON(sortedPhrases())
+        try Self.encodeJSON(sortedPhrases())
     }
 
     /// Exports an explicit subset (e.g. the current filter) without reordering.
     public func exportJSON(_ phrases: [Phrase]) throws -> Data {
-        try Self.encodeJSON(phrases)
+        try Self.encodeJSON(phrases, preservingArrayOrder: true)
     }
 
     /// Decoding is static so importers can parse large backups off the main thread.
@@ -443,8 +443,12 @@ public final class PhraseStore: ObservableObject {
         try decoder.decode([Phrase].self, from: data)
     }
 
-    public static func encodeJSON(_ phrases: [Phrase]) throws -> Data {
-        try encoder.encode(phrases)
+    public static func encodeJSON(_ phrases: [Phrase], preservingArrayOrder: Bool = false) throws -> Data {
+        guard preservingArrayOrder else { return try encoder.encode(phrases) }
+        // A filtered export can be in search or usage order, unlike a library snapshot.
+        var ordered = phrases
+        for index in ordered.indices { ordered[index].sortOrder = index + 1 }
+        return try encoder.encode(ordered)
     }
 
     @discardableResult
@@ -458,13 +462,13 @@ public final class PhraseStore: ObservableObject {
         var existing = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded(reserving: imported.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
-        var additions: [Phrase] = []
-        for var phrase in imported where !existing.contains(phrase.id) {
+        // Daily backups copy the library as written, whose array stays in insertion order after a drag.
+        var additions = imported.filter { existing.insert($0.id).inserted }
+        additions.sort(by: Self.isOrderedBefore)
+        for index in additions.indices {
             maxOrder += 1
-            phrase.sortOrder = maxOrder
-            phrase.group = Self.normalizedGroup(phrase.group)
-            additions.append(phrase)
-            existing.insert(phrase.id)
+            additions[index].sortOrder = maxOrder
+            additions[index].group = Self.normalizedGroup(additions[index].group)
         }
         // One @Published emission; subscribers would otherwise rescan the
         // growing list once per imported row.

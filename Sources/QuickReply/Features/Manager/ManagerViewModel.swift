@@ -882,10 +882,11 @@ final class ManagerViewModel: ObservableObject {
         guard beginExport() else { return false }
         defer { endExport() }
         let subset = phrases ?? store.sortedPhrases()
+        let isSubset = phrases != nil
         let library = store.fileURL
         do {
             let written = try await Task.detached(priority: .userInitiated) {
-                let data = try PhraseStore.encodeJSON(subset)
+                let data = try PhraseStore.encodeJSON(subset, preservingArrayOrder: isSubset)
                 // The save panel also allows aliases and different spellings of the live file.
                 guard
                     url.standardizedFileURL.resolvingSymlinksInPath().path

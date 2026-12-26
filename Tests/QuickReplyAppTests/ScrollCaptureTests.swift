@@ -11,6 +11,15 @@ private actor ScrollCaptureFrameQueue {
         self.frames = frames
     }
 
+    private var hasFinalFrame: Bool { frames.count == 1 }
+
+    nonisolated func replayUntilDone(on controller: ScrollCaptureController) {
+        controller.sleepBeforeFrame = { [weak controller] _ in
+            if await self.hasFinalFrame { controller?.finish() }
+        }
+        controller.captureFrameOverride = { await self.next() }
+    }
+
     func next() -> CGImage? {
         guard !frames.isEmpty else { return nil }
         return frames.removeFirst()
@@ -98,7 +107,14 @@ struct ScrollStitcherTests {
             return TestSupport.makeRowIndexedImage(height: 100)
         }
         controller.sleepBeforeFrame = { [weak controller] _ in controller?.stop() }
-        await controller.start(onProgress: { _ in }, onComplete: { _, _, _ in }).value
+        await controller.start(
+            onProgress: { _ in },
+            onComplete: { image, failure, limit in
+                #expect(image == nil)
+                #expect(failure == nil)
+                #expect(!limit)
+            }
+        ).value
         #expect(controller.isCancelled)
     }
 
@@ -380,17 +396,12 @@ struct ScrollStitcherTests {
             TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
         }
         let frameQueue = ScrollCaptureFrameQueue(frames)
-        let calls = CaptureCallCounter()
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
-        controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = { [weak controller] in
-            if await calls.tick() == frames.count { controller?.stop() }
-            return await frameQueue.next()
-        }
+        frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, _, _ in 0 }
 
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
@@ -421,8 +432,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
-        controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = { await frameQueue.next() }
+        frameQueue.replayUntilDone(on: controller)
         let positionsByFrame = Dictionary(
             uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
         controller.verticalOffsetOverride = { earlier, later, _ in
@@ -433,9 +443,7 @@ struct ScrollStitcherTests {
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
             continuation in
             controller.start(
-                onProgress: { progress in
-                    if progress.frameCount == 3 { controller.stop() }
-                },
+                onProgress: { _ in },
                 onComplete: { image, failure, reachedLimit in
                     continuation.resume(returning: (image, failure, reachedLimit))
                 }
@@ -508,17 +516,12 @@ struct ScrollStitcherTests {
             TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
         }
         let frameQueue = ScrollCaptureFrameQueue(frames)
-        let calls = CaptureCallCounter()
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
-        controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = { [weak controller] in
-            if await calls.tick() == frames.count { controller?.stop() }
-            return await frameQueue.next()
-        }
+        frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, later, _ in recovers && later === frames.last ? 20 : nil }
 
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
@@ -584,16 +587,11 @@ struct ScrollStitcherTests {
             TestSupport.makeRowIndexedImage(height: 100, firstRow: 40),
         ]
         #expect(!ScrollCaptureController.framesLookIdentical(frames[1], frames[2]))
-        let queue = ScrollCaptureFrameQueue(frames)
-        let calls = CaptureCallCounter()
+        let frameQueue = ScrollCaptureFrameQueue(frames)
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
-        controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = { [weak controller] in
-            if await calls.tick() == frames.count { controller?.stop() }
-            return await queue.next()
-        }
+        frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, next, _ in next === frames[2] ? 0 : 20 }
         let result: (Int?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
             controller.start(onProgress: { _ in }) { image, failure, _ in
@@ -607,17 +605,12 @@ struct ScrollStitcherTests {
     @Test func stableFixedRegionKeepsCapturing() async throws {
         let (frames, positions) = fixedRegionFrames(footerChanges: false)
         let frameQueue = ScrollCaptureFrameQueue(frames)
-        let calls = CaptureCallCounter()
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
-        controller.sleepBeforeFrame = { _ in }
-        controller.captureFrameOverride = { [weak controller] in
-            if await calls.tick() == frames.count { controller?.stop() }
-            return await frameQueue.next()
-        }
+        frameQueue.replayUntilDone(on: controller)
         let positionsByFrame = Dictionary(
             uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
         controller.verticalOffsetOverride = { earlier, later, _ in

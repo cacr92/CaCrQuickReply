@@ -274,6 +274,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void
     ) async -> (CGImage?, ScrollCaptureFailure?, Bool) {
         // Capture initial frame
+        guard !isCancelled else { return (nil, nil, false) }
         guard let firstFrame = await captureFrame(), !isCancelled else {
             return (nil, lastFailure, false)
         }
@@ -345,6 +346,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 }
                 continue
             }
+            guard !isCancelled else { break }
             captureFailures.recordSuccess()
             // A fresh frame can prove that alignment recovered or the page returned to the baseline.
             unresolvedTail = false
@@ -456,6 +458,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 ))
         }
 
+        // Cancellation drops all strips instead of allocating a full-size output bitmap.
+        guard !isCancelled else { return (nil, nil, false) }
         let merged = stitcher.mergedImage
         let failure =
             incompleteFailure

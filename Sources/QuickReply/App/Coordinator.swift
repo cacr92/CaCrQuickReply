@@ -158,18 +158,17 @@ final class Coordinator: NSObject {
     /// order as the manager sidebar, so no group is missing or phantom there.
     static func quickGroups(for phrases: [Phrase]) -> [QuickPhraseGroup] {
         let sorted = PhraseStore.manualOrdered(phrases)
-        let snapshot = PhraseGroupSnapshot(phrases: sorted)
-        var groups = snapshot.groups.map { group in
+        // Group after sorting to preserve manual order without rescanning the library for each submenu.
+        var buckets = Dictionary(grouping: sorted) { PhraseStore.normalizedGroup($0.group) ?? "" }
+        let ungrouped = buckets.removeValue(forKey: "") ?? []
+        let names = buckets.keys.sorted()
+        var groups = names.map { name in
             QuickPhraseGroup(
-                title: PhraseStore.groupTitle(group, among: snapshot.groups),
-                phrases: PhraseScope.group(group).filter(sorted).map { ($0.displayTitle, $0.id) }
-            )
+                title: PhraseStore.groupTitle(name, among: names),
+                phrases: (buckets[name] ?? []).map { ($0.displayTitle, $0.id) })
         }
-        let ungrouped = PhraseScope.ungrouped.filter(sorted)
         if !ungrouped.isEmpty {
-            groups.append(
-                QuickPhraseGroup(
-                    title: "未分组", phrases: ungrouped.map { ($0.displayTitle, $0.id) }))
+            groups.append(QuickPhraseGroup(title: "未分组", phrases: ungrouped.map { ($0.displayTitle, $0.id) }))
         }
         return groups
     }

@@ -79,7 +79,6 @@ final class ManagerViewModel: ObservableObject {
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?
-    private var countsCache: [ManagerFilter: Int]?
     private var deleted: (phrase: Phrase, index: Int, shortcut: KeyboardShortcuts.Shortcut?)?
 
     var deletedPhraseID: UUID? { deleted?.phrase.id }
@@ -112,7 +111,6 @@ final class ManagerViewModel: ObservableObject {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.visibleCache = nil
-                self.countsCache = nil
                 self.scheduler.schedule { [weak self] in
                     guard let self else { return }
                     self.resetFilterIfGroupDisappeared()
@@ -221,27 +219,14 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func count(for filter: ManagerFilter) -> Int {
-        let counts = countsCache ?? makeCounts()
-        countsCache = counts
-        if case .group(let group) = filter {
-            return counts[.group(PhraseStore.normalizedGroup(group) ?? group)] ?? 0
+        switch filter {
+        case .all: return store.phrases.count
+        case .favorites: return store.groupSnapshot.favoriteCount
+        case .ungrouped: return store.groupSnapshot.ungroupedCount
+        case .group(let name):
+            guard let group = PhraseStore.normalizedGroup(name) else { return 0 }
+            return store.groupSnapshot.countsByGroup[group] ?? 0
         }
-        return counts[filter] ?? 0
-    }
-
-    /// One pass over the store for every sidebar badge; the sidebar asks for
-    /// all of them on each render.
-    private func makeCounts() -> [ManagerFilter: Int] {
-        let snapshot = PhraseGroupSnapshot(phrases: store.phrases)
-        var counts: [ManagerFilter: Int] = [
-            .all: store.phrases.count,
-            .favorites: snapshot.favoriteCount,
-            .ungrouped: snapshot.ungroupedCount,
-        ]
-        for (group, count) in snapshot.countsByGroup {
-            counts[.group(group)] = count
-        }
-        return counts
     }
 
     /// Empty-list copy must name the active filter; a filtered-out library is

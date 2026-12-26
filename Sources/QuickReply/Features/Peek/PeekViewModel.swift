@@ -133,7 +133,7 @@ final class PeekViewModel: ObservableObject {
     var groups: [String] { store.groups }
 
     var ungroupedCount: Int {
-        PhraseGroupSnapshot(phrases: store.phrases).ungroupedCount
+        store.groupSnapshot.ungroupedCount
     }
 
     /// Chips in display order: the user's saved order first, then anything new

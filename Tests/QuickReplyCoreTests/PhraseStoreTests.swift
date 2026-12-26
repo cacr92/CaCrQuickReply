@@ -5,6 +5,22 @@ import Testing
 @testable import QuickReplyCore
 
 struct PhraseStoreTests {
+    @Test func groupQueriesShareOneSnapshotUntilPhrasesChange() throws {
+        let store = try TestSupport.makeStore()
+        let row = store.addNew(content: "首条", group: " 工作 ")
+        #expect(store.groups == ["工作"])
+        #expect(store.cachedGroupSnapshot?.count(for: "工作") == 1)
+        store.toggleFavorite(id: row.id)
+        #expect(store.cachedGroupSnapshot == nil)
+        _ = store.groups
+        #expect(store.cachedGroupSnapshot?.favoriteCount == 1)
+        store.setGroup(ids: [row.id], group: nil)
+        #expect(store.groups.isEmpty)
+        #expect(store.cachedGroupSnapshot?.ungroupedCount == 1)
+        store.delete(id: row.id)
+        #expect(store.cachedGroupSnapshot == nil)
+    }
+
     @Test func crudAndPersistenceRoundtrip() throws {
         let store = try TestSupport.makeStore()
         #expect(store.phrases.isEmpty)

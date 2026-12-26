@@ -274,6 +274,17 @@ struct MenuAndStatusBarTests {
         #expect(filled == id)
     }
 
+    @Test func quickGroupsPlaceEveryRowOnceAcrossManyGroups() throws {
+        let rows = (0..<200).map { index in
+            Phrase(content: "\(index)", group: " 项目\(index % 100) ", sortOrder: index)
+        }
+        let groups = Coordinator.quickGroups(for: rows.reversed())
+        #expect(groups.count == 100)
+        #expect(Set(groups.flatMap { $0.phrases.map(\.id) }) == Set(rows.map(\.id)))
+        let first = try #require(groups.first { $0.title == "项目0" })
+        #expect(first.phrases.map(\.title) == ["0", "100"])
+    }
+
     @Test func quickGroupsMirrorSidebarGroupsInManualOrder() throws {
         let a = Phrase(title: "A", content: "a", group: "常用", sortOrder: 2)
         let b = Phrase(title: "B", content: "b", group: "工作", sortOrder: 1)

@@ -13,7 +13,10 @@ public struct ImportSummary: Equatable {
 }
 
 public final class PhraseStore: ObservableObject {
-    @Published public private(set) var phrases: [Phrase] = []
+    @Published public private(set) var phrases: [Phrase] = [] {
+        didSet { cachedGroupSnapshot = nil }
+    }
+    private(set) var cachedGroupSnapshot: PhraseGroupSnapshot?
     /// Set when the data file could not be decoded and a `.corrupt` copy was kept.
     /// Published because asynchronous loading can finish after observers exist.
     @Published public private(set) var recoveryNotice: String?
@@ -102,8 +105,13 @@ public final class PhraseStore: ObservableObject {
     /// Groups are derived from the phrases that use them, so every surface
     /// (sidebar, editor menu, peek chips, status menu) shows the same list and
     /// an empty group disappears once its last phrase is moved away.
-    public var groups: [String] {
-        PhraseGroupSnapshot(phrases: phrases).groups
+    public var groups: [String] { groupSnapshot.groups }
+
+    public var groupSnapshot: PhraseGroupSnapshot {
+        if let cachedGroupSnapshot { return cachedGroupSnapshot }
+        let snapshot = PhraseGroupSnapshot(phrases: phrases)
+        cachedGroupSnapshot = snapshot
+        return snapshot
     }
 
     /// Manual order; tie-breaks keep the list stable when imported data reuses

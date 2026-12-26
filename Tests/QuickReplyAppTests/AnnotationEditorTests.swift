@@ -279,6 +279,42 @@ struct AnnotationEditorTests {
         editor.close()
     }
 
+    @Test(arguments: [AnnotationTool.rectangle, .ellipse])
+    func highlighterStyleDoesNotLeakIntoTheNextShape(tool: AnnotationTool) throws {
+        _ = NSApplication.shared
+        var saved: StrokeStyle?
+        let initial = StrokeStyle(color: .blue, lineWidth: 5)
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(), style: initial, onStyleChange: { saved = $0 })
+        defer { editor.close() }
+        let canvas = editor.canvas
+        let end = CGPoint(x: 30, y: 20)
+        canvas.tool = .highlighter
+        let highlight = try #require(canvas.makeObject(from: .zero, to: end))
+        canvas.document.addObject(highlight)
+        editor.refreshStyleControls()
+        #expect(canvas.currentStyle.filled)
+        #expect(editor.lineWidthSlider?.doubleValue == 12)
+        editor.applyColor(.green)
+        #expect(highlight.style.color == .green)
+        var expected = initial
+        expected.color = .green
+        #expect(saved == expected)
+        canvas.tool = tool
+        editor.refreshStyleControls()
+        let next = try #require(canvas.makeObject(from: .zero, to: end))
+        #expect(next.style == expected)
+        #expect(editor.lineWidthSlider?.doubleValue == 5)
+        editor.applyLineWidth(8)
+        #expect(highlight.style.lineWidth == 12)
+        canvas.tool = .select
+        editor.refreshStyleControls()
+        #expect(canvas.document.selectedObject === highlight)
+        #expect(editor.lineWidthSlider?.doubleValue == 12)
+        #expect(highlight.style.opacity == 0.35)
+        #expect(highlight.style.filled)
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

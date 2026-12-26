@@ -1058,8 +1058,9 @@ final class QuickReplyUITests: XCTestCase {
 
     /// The editor toolbar exposes the tool picker plus the colour/line-width
     /// controls; the previous test only opened and closed the window.
-    func testScreenshotEditorExposesToolStyleControls() {
+    func testScreenshotEditorExposesToolStyleControls() throws {
         let overlay = openCaptureOverlay()
+        let displayLeft = overlay.frame.minX
         dragSelection(in: overlay)
 
         app.buttons["edit"].click()
@@ -1075,6 +1076,12 @@ final class QuickReplyUITests: XCTestCase {
             window.descendants(matching: .any)["annotationLineWidth"].exists,
             "editor should expose the line-width control")
 
+        // Keep the toolbar away from unrelated system dialogs in the middle of the display.
+        let shift = window.frame.minX - displayLeft - 8
+        if shift > 8 {
+            let title = window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.025))
+            title.click(forDuration: 0.1, thenDragTo: title.withOffset(CGVector(dx: -shift, dy: 0)))
+        }
         let properties = window.buttons["annotationProperties"]
         XCTAssertTrue(properties.waitForExistence(timeout: 5), "editor should offer style properties")
         properties.click()
@@ -1089,6 +1096,16 @@ final class QuickReplyUITests: XCTestCase {
             pattern.waitForNonExistence(timeout: 3),
             "clicking outside should dismiss the properties popover")
         XCTAssertTrue(window.exists, "dismissing the popover must not close the editor")
+
+        let width = window.descendants(matching: .any)["annotationLineWidth"]
+        let originalWidth = String(describing: try XCTUnwrap(width.value))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).click()
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        XCTAssertNotEqual(String(describing: try XCTUnwrap(width.value)), originalWidth)
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        XCTAssertEqual(String(describing: try XCTUnwrap(width.value)), originalWidth)
 
         // Click the arrow segment; the editor must stay open and responsive.
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()

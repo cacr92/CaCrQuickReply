@@ -34,6 +34,7 @@ final class AnnotationCanvasView: NSView {
     var tool: AnnotationTool = .select {
         didSet {
             commitTextEditing()
+            if tool != oldValue { previousToolSelection = tool == .select ? nil : document.selectedObjectID }
             draft = nil
             // Selection handles are only drawn for the select tool; switching
             // tools must clear them immediately instead of on the next edit.
@@ -41,7 +42,13 @@ final class AnnotationCanvasView: NSView {
             window?.invalidateCursorRects(for: self)
         }
     }
-    var currentStyle: StrokeStyle
+    // Object-only properties such as a highlighter’s opacity must not become drawing defaults.
+    var drawingStyle: StrokeStyle
+    private var previousToolSelection: ObjectID?
+    var styleSelection: (any AnnotationObject)? {
+        document.selectedObjectID == previousToolSelection ? nil : document.selectedObject
+    }
+    var currentStyle: StrokeStyle { styleSelection?.style ?? drawingStyle }
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     /// Fires after any document mutation so the toolbar can refresh undo state.
@@ -83,7 +90,7 @@ final class AnnotationCanvasView: NSView {
 
     init(sourceImage: CGImage, style: StrokeStyle = StrokeStyle()) {
         self.sourceImage = sourceImage
-        currentStyle = style
+        drawingStyle = style
         document = AnnotationDocument(
             imageSize: CGSize(width: sourceImage.width, height: sourceImage.height)
         )
@@ -537,7 +544,7 @@ final class AnnotationCanvasView: NSView {
         from start: CGPoint,
         to end: CGPoint
     ) -> (any AnnotationObject)? {
-        AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: currentStyle)
+        AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: drawingStyle)
     }
 
     /// Shows an editable text field at the clicked spot, in the final style, so
@@ -560,7 +567,7 @@ final class AnnotationCanvasView: NSView {
             at: origin,
             within: rect,
             pointSize: textPointSize,
-            textColor: currentStyle.color.nsColor.withAlphaComponent(currentStyle.opacity),
+            textColor: drawingStyle.color.nsColor.withAlphaComponent(drawingStyle.opacity),
             onCommit: { [weak self] in self?.commitTextEditing() },
             onCancel: { [weak self] in self?.cancelTextEditing() }
         )
@@ -589,7 +596,7 @@ final class AnnotationCanvasView: NSView {
                 pointSize: textPointSize,
                 pixelsPerPoint: pixelsPerPoint,
                 origin: finished.origin,
-                style: currentStyle
+                style: drawingStyle
             )
         else { return }
         document.addObject(object)

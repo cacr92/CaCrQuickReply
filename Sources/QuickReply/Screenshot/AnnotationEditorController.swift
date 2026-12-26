@@ -690,9 +690,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// objects, the selected annotation, and the toolbar observers at once.
     private func applyStrokeStyle(_ mutate: (inout StrokeStyle) -> Void) {
         guard !canvas.isLocked else { return }
-        mutate(&canvas.currentStyle)
-        canvas.document.updateSelectedStyle(mutate)
-        onStyleChange?(canvas.currentStyle)
+        mutate(&canvas.drawingStyle)
+        if canvas.styleSelection != nil { canvas.document.updateSelectedStyle(mutate) }
+        onStyleChange?(canvas.drawingStyle)
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
@@ -704,7 +704,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     ) {
         guard
             !canvas.isLocked,
-            let object = canvas.document.selectedObject as? T,
+            let object = canvas.styleSelection as? T,
             object[keyPath: keyPath] != value
         else { return }
         canvas.document.updateSelectedObject { ($0 as? T)?[keyPath: keyPath] = value }
@@ -733,7 +733,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func applyTextSize(_ size: CGFloat) {
         guard !canvas.isLocked else { return }
         canvas.textPointSize = size
-        canvas.document.updateSelectedTextSize(size / canvasPointScale)
+        if canvas.styleSelection != nil { canvas.document.updateSelectedTextSize(size / canvasPointScale) }
         canvas.needsDisplay = true
         refreshUndoButtons()
     }
@@ -757,8 +757,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// Mirrors the selected object's style into the toolbar; with no selection
     /// the controls keep the defaults used for the next object.
     func refreshStyleControls() {
-        let selected = canvas.document.selectedObject
-        if let selected { canvas.currentStyle = selected.style }
+        let selected = canvas.styleSelection
         let style = canvas.currentStyle
         colorWell?.color = style.color.nsColor
         lineWidthSlider?.doubleValue = style.lineWidth
@@ -794,7 +793,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private var patternIsApplicable: Bool {
-        if let selected = canvas.document.selectedObject {
+        if let selected = canvas.styleSelection {
             if let arrow = selected as? ArrowObject, arrow.style.arrowHead == .tapered {
                 return false
             }

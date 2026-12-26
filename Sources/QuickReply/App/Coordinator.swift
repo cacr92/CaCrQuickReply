@@ -585,23 +585,30 @@ final class Coordinator: NSObject {
     @objc private func captureAreaFromMenu() { screenshot.captureArea() }
     @objc private func captureScrollingFromMenu() { screenshot.captureScrolling() }
 
+    private func makeWindow<Content: View>(
+        title: String, size: NSSize, additionalStyle: NSWindow.StyleMask = [], content: Content
+    ) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: NSWindow.StyleMask([.titled, .closable]).union(additionalStyle),
+            backing: .buffered, defer: false)
+        window.title = title
+        window.contentView = NSHostingView(rootView: content)
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        return window
+    }
+
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }
         if let presentManager { return presentManager() }
         if managerWindow == nil {
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = "\(AppInfo.displayName) · 短语管理"
-            window.contentView = NSHostingView(rootView: ManagerView(viewModel: managerVM))
-            window.center()
-            window.isReleasedWhenClosed = false
+            let window = makeWindow(
+                title: "\(AppInfo.displayName) · 短语管理", size: NSSize(width: 920, height: 600),
+                additionalStyle: [.miniaturizable, .resizable], content: ManagerView(viewModel: managerVM))
             window.setFrameAutosaveName("ManagerWindow")
             window.minSize = NSSize(width: 900, height: 580)
-            window.delegate = self
             managerWindow = window
         }
         activateApp()
@@ -623,18 +630,9 @@ final class Coordinator: NSObject {
                     return self.managerVM.shortcutConflict(for: shortcut, excluding: name)
                 }
             )
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 480, height: 620),
-                styleMask: [.titled, .closable],
-                backing: .buffered,
-                defer: false
-            )
-            window.title = "\(AppInfo.displayName) 设置"
-            window.contentView = NSHostingView(rootView: view)
-            window.center()
-            window.isReleasedWhenClosed = false
+            let window = makeWindow(
+                title: "\(AppInfo.displayName) 设置", size: NSSize(width: 480, height: 620), content: view)
             window.isRestorable = false
-            window.delegate = self
             settingsWindow = window
         }
         activateApp()
@@ -721,18 +719,9 @@ final class Coordinator: NSObject {
             hotKeyDescription: HotKeys.triggerDescription(settings: settings),
             onFinish: { [weak self] in self?.finishOnboarding() }
         )
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 440),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "欢迎使用 \(AppInfo.displayName)"
-        window.contentView = NSHostingView(rootView: view)
-        window.center()
-        window.isReleasedWhenClosed = false
+        let window = makeWindow(
+            title: "欢迎使用 \(AppInfo.displayName)", size: NSSize(width: 520, height: 440), content: view)
         window.isRestorable = false
-        window.delegate = self
         onboardingWindow = window
         activateApp()
         window.makeKeyAndOrderFront(nil)

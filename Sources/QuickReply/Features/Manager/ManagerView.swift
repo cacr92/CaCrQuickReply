@@ -118,7 +118,7 @@ struct ManagerView: View {
 
     @ViewBuilder
     private func groupMenu(_ group: String) -> some View {
-        Button("重命名分组…") { promptRenameGroup(group) }
+        Button("重命名分组…") { promptGroupName(renaming: group) }
         Button("删除分组（保留短语）", role: .destructive) { confirmDeleteGroup(group) }
         if viewModel.groups.count > 1 {
             Menu("合并到") {
@@ -507,7 +507,7 @@ struct ManagerView: View {
                                     }
                                 }
                                 Divider()
-                                Button("新增分组…") { promptNewGroup() }
+                                Button("新增分组…") { promptGroupName() }
                             } label: {
                                 HStack(spacing: 6) {
                                     Text(groupTitle(phrase.group))
@@ -751,31 +751,24 @@ struct ManagerView: View {
         viewModel.delete(id: id)
     }
 
-    private func promptNewGroup() {
+    private func promptGroupName(renaming group: String? = nil) {
+        let creating = group == nil
         let alert = AppAlert.make(
-            message: "新增分组", informative: "输入分组名称，创建后会用于当前短语。",
-            buttons: ["创建", "取消"])
-        let field = NSTextField(string: "")
-        field.placeholderString = "例如：售后"
+            message: creating ? "新增分组" : "重命名分组",
+            informative: creating ? "输入分组名称，创建后会用于当前短语。" : "留空并确认会移除分组，短语移到未分组。",
+            buttons: [creating ? "创建" : "重命名", "取消"])
+        let field = NSTextField(string: group ?? "")
+        if creating { field.placeholderString = "例如：售后" }
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        viewModel.groupBinding.wrappedValue = name
-    }
-
-    private func promptRenameGroup(_ group: String) {
-        let alert = AppAlert.make(
-            message: "重命名分组", informative: "留空并确认会移除分组，短语移到未分组。",
-            buttons: ["重命名", "取消"])
-        let field = NSTextField(string: group)
-        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        viewModel.renameGroup(group, to: field.stringValue)
+        if let group {
+            viewModel.renameGroup(group, to: name)
+        } else if !name.isEmpty {
+            viewModel.groupBinding.wrappedValue = name
+        }
     }
 
     private func confirmDeleteGroup(_ group: String) {

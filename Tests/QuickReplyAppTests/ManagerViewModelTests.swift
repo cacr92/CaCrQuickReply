@@ -867,6 +867,16 @@ struct ManagerViewModelTests {
         #expect(viewModel.batchSelection.isEmpty)
     }
 
+    @Test func confirmingAnEmptyRenameMovesPhrasesToUngrouped() throws {
+        let (viewModel, store) = try makeViewModel()
+        let phrase = store.addNew(title: "a", group: "工作")
+        viewModel.filter = .group("工作")
+        viewModel.renameGroup("工作", to: "  \n")
+        let saved = try #require(PhraseStore(fileURL: store.fileURL).phrase(id: phrase.id))
+        #expect(saved.group == nil)
+        #expect(viewModel.filter == .ungrouped)
+    }
+
     @Test func groupRenameAndDeleteUpdateTheCurrentFilter() throws {
         let (viewModel, store) = try makeViewModel()
         let phrase = store.addNew(title: "a", group: "工作")

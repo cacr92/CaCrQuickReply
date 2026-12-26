@@ -231,6 +231,18 @@ public enum ExcelImporter {
         var phrases: [Phrase] = []
         var skippedRows = 0
         for (row, header) in dataRows {
+            // A shifted table's banner can itself start in the positional content column.
+            if header == nil, let headerMapping, headerMapping.count > 1,
+                merges.contains(where: { merge in
+                    merge.rows.contains(row.reference) && merge.first == "C"
+                        && headerMapping.values.allSatisfy {
+                            !columnBefore($0, merge.first) && !columnBefore(merge.last, $0)
+                        }
+                })
+            {
+                skippedRows += 1
+                continue
+            }
             // Above a recognized header, keep vertical merges but do not spread a banner into column C.
             let columns = header.map { Array($0.values) } ?? (headerIndex == nil ? ["A", "B", "C"] : nil)
             let cells = cells(for: row, columns: columns)

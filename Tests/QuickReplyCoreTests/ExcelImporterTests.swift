@@ -95,6 +95,20 @@ struct ExcelImporterTests {
         #expect(result.skippedRows == 1)
     }
 
+    @Test func shiftedMergedBannerDoesNotBecomePositionalContent() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" t="inlineStr"><is><t>短语列表</t></is></c></row>
+            <row r="2"><c r="C2" t="inlineStr"><is><t>分类</t></is></c>
+            <c r="D2" t="inlineStr"><is><t>标题</t></is></c><c r="E2" t="inlineStr"><is><t>内容</t></is></c></row>
+            <row r="3"><c r="E3" t="inlineStr"><is><t>您好</t></is></c></row>
+            </sheetData><mergeCells count="1"><mergeCell ref="C1:E1"/></mergeCells></worksheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet))
+        #expect(result.phrases.map(\.content) == ["您好"])
+        #expect(result.skippedRows == 1)
+    }
+
     @Test func titleRowAboveHeaderIsCountedAsSkipped() throws {
         let data = try workbook(rows: [
             ["短语列表", nil, nil],

@@ -281,6 +281,24 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
 
+    func testMovingLastUngroupedPhraseRestoresAllRows() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": #"[""]"#])
+        openManager()
+        let ungrouped = app.descendants(matching: .any)["sidebarFilter_ungrouped"]
+        XCTAssertTrue(ungrouped.waitForExistence(timeout: 5))
+        ungrouped.click()
+        XCTAssertTrue(app.staticTexts["导入样例0"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["稍后回复"].exists)
+        app.descendants(matching: .any)["groupMenuButton"].click()
+        let common = app.menuItems["常用"]
+        XCTAssertTrue(common.waitForExistence(timeout: 3))
+        common.click()
+        XCTAssertNotNil(try waitForStoredGroup(of: "导入样例0", toEqual: "常用"))
+        XCTAssertTrue(ungrouped.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["稍后回复"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["导入样例0"].exists)
+    }
+
     func testImportedGroupIsDistinctFromUngrouped() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": #"["未分组",""]"#])
         openManager()

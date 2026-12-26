@@ -84,6 +84,27 @@ struct ManagerViewModelTests {
         #expect(viewModel.filter == .all)
     }
 
+    @Test func movingLastUngroupedPhraseRestoresAllWithoutLosingTheDraft() throws {
+        let (vm, store) = try makeViewModel()
+        let clock = DispatchQueue.test
+        vm.scheduler = clock.eraseToAnyScheduler()
+        store.addNew(title: "原分组", group: "工作")
+        let first = store.addNew(title: "先移动")
+        let last = store.addNew(title: "最后移动")
+        vm.switchFilter(.ungrouped)
+        vm.move(ids: [first.id], toGroup: "工作")
+        clock.advance()
+        #expect(vm.filter == .ungrouped)
+        vm.selectedId = last.id
+        vm.selectionChanged(to: last.id)
+        vm.groupBinding.wrappedValue = "工作"
+        clock.advance()
+        #expect(vm.filter == .all)
+        #expect(vm.visiblePhrases.count == 3)
+        #expect(vm.editing?.id == last.id)
+        #expect(vm.editing?.group == "工作")
+    }
+
     @Test func movingTheLastPhraseOutOfAGroupResetsTheGroupFilter() throws {
         let (viewModel, store) = try makeViewModel()
         let scheduler = DispatchQueue.test

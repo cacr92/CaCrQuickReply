@@ -742,8 +742,14 @@ final class ManagerViewModel: ObservableObject {
     /// A group filter whose group was emptied or renamed away would leave the
     /// sidebar without a selected row; fall back to the full library.
     private func resetFilterIfGroupDisappeared() {
-        guard case .group(let group) = filter, !groups.contains(group) else { return }
-        filter = .all
+        switch filter {
+        case .ungrouped where ungroupedCount == 0:
+            filter = .all
+        case .group(let group) where !groups.contains(group):
+            filter = .all
+        default:
+            break
+        }
     }
 
     /// Favorites and usage counts change from other surfaces (Peek's star,

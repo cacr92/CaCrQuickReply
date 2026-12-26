@@ -184,6 +184,31 @@ struct EndToEndTests {
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
     }
 
+    @Test func supersededReturnNeverSubmitsALaterPhrase() throws {
+        let h = try Harness()
+        h.settings.allowURLFill = true
+        let first = h.store.addNew(content: "第一条", pressEnterAfter: true)
+        let second = h.store.addNew(content: "第二条", pressEnterAfter: false)
+        let urls = try [first, second].map { phrase in
+            try #require(URL(string: "quickreply://fill?id=\(phrase.id.uuidString)"))
+        }
+        h.coordinator.handle(urls: urls)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode, PasteService.commandVKeyCode])
+        #expect(h.pasteboard.string(forType: .string) == "第二条")
+    }
+
+    @Test func supersededReturnStopsWhenNewFillIsRequested() throws {
+        let h = try Harness()
+        let first = h.store.addNew(content: "第一条", pressEnterAfter: true)
+        let second = h.store.addNew(content: "第二条")
+        h.coordinator.statusBar.onQuickFill?(first.id)
+        h.scheduler.advance(by: .milliseconds(120))
+        h.coordinator.statusBar.onQuickFill?(second.id)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode, PasteService.commandVKeyCode])
+    }
+
     @Test func phraseWithAutoReturnPostsReturnKey() throws {
         let harness = try Harness()
         harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)

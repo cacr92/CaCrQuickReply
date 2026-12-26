@@ -135,6 +135,16 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "短语 B")
     }
 
+    @Test func externalCopyCancelsReturn() {
+        let (service, board, spy, scheduler) = makeHarness()
+        #expect(service.fill("正文", pressEnter: true))
+        board.clearContents()
+        board.setString("新的复制", forType: .string)
+        scheduler.advance(by: .milliseconds(60))
+        #expect(spy.keys == [PasteService.commandVKeyCode])
+        #expect(board.string(forType: .string) == "新的复制")
+    }
+
     @Test func fillWithEnterPostsReturnAfterCommandV() {
         let (service, pasteboard, spy, scheduler) = makeHarness()
         pasteboard.clearContents()

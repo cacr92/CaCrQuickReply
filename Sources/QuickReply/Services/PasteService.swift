@@ -63,7 +63,8 @@ final class PasteService {
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
-        targetIsCurrent: @escaping () -> Bool = { true }
+        targetIsCurrent: @escaping () -> Bool = { true },
+        returnIsCurrent: @escaping () -> Bool = { true }
     ) -> Bool {
         // Empty template output must never submit an existing draft.
         guard !text.isEmpty || rtfData?.isEmpty == false || imageData?.isEmpty == false else {
@@ -108,14 +109,17 @@ final class PasteService {
             onPasteFailed?()
             return false
         }
-        onPasteboardWrite?(pasteboard.changeCount)
+        let writtenVersion = pasteboard.changeCount
+        onPasteboardWrite?(writtenVersion)
 
         guard targetIsCurrent() else { return false }
         postKey(Self.commandVKeyCode, .maskCommand)  // ⌘V
         if pressEnter {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
-                guard targetIsCurrent() else { return }
-                self?.postKey(36, [])  // Return
+                guard let self, returnIsCurrent(), targetIsCurrent(),
+                    self.pasteboard.changeCount == writtenVersion
+                else { return }
+                self.postKey(36, [])  // Return
             }
         }
         return true

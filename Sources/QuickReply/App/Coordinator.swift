@@ -14,6 +14,7 @@ final class Coordinator: NSObject {
     let statusBar = StatusBarController()
     private var urlCommands = URLCommandQueue()
     private let paste: PasteService
+    private var latestFillID = UUID()
     private let screenshot: ScreenshotCoordinator
     let peekVM: PeekViewModel
     let managerVM: ManagerViewModel
@@ -367,12 +368,15 @@ final class Coordinator: NSObject {
         case .phrase(let phrase):
             fillPhrase(phrase, pressEnterOverride: pressEnterOverride)
         case .clipboard(let text):
+            latestFillID = UUID()
             guard let target = frontmostPID() else { return }
             performPaste(text: text, target: target, pressEnter: false, touchId: nil)
         }
     }
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
+        let requestID = UUID()
+        latestFillID = requestID
         guard let target = frontmostPID() else { return }
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
         // Formatted/image phrases paste their stored payload as-is; templates
@@ -427,11 +431,12 @@ final class Coordinator: NSObject {
                 else { return }
             }
         }
-        guard let values else { return }
+        guard let values, latestFillID == requestID else { return }
         store.setLastVariables(id: phrase.id, values: values)
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
-            self?.performPaste(
+            guard let self, self.latestFillID == requestID else { return }
+            self.performPaste(
                 text: finalText, target: target, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
         }
     }
@@ -451,6 +456,7 @@ final class Coordinator: NSObject {
         touchId: UUID?
     ) {
         panel.hide()
+        let requestID = latestFillID
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self, self.frontmostPID() == target else { return }
@@ -459,8 +465,9 @@ final class Coordinator: NSObject {
                 rtfData: rtfData,
                 imageData: imageData,
                 markers: markers,
-                pressEnter: pressEnter,
-                targetIsCurrent: { [weak self] in self?.frontmostPID() == target }
+                pressEnter: pressEnter && requestID == self.latestFillID,
+                targetIsCurrent: { [weak self] in self?.frontmostPID() == target },
+                returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
             )
             if didPaste, let touchId {
                 self.store.touch(id: touchId)

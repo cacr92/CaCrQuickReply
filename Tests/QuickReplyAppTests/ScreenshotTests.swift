@@ -956,6 +956,28 @@ struct ScreenshotTests {
         window.contentView = nil
     }
 
+    @Test(arguments: [true, false])
+    func clearingACompletedSelectionRepaintsItsGrips(letterbox: Bool) {
+        let (canvas, window) = makeCanvasWindow()
+        defer { window.contentView = nil }
+        canvas.document.addObject(
+            RectangleObject(
+                rect: CGRect(x: 20, y: 20, width: 40, height: 40), style: StrokeStyle(filled: true)))
+        canvas.document.clearSelection()
+        canvas.tool = .select
+        click(canvas, window, imagePoint: CGPoint(x: 40, y: 40))
+        #expect(canvas.document.selectedObject != nil)
+        let handles = CGRect(origin: viewPoint(CGPoint(x: 20, y: 20)), size: CGSize(width: 40, height: 40))
+            .insetBy(dx: -4, dy: -4)
+        let invalidation = ScreenshotGeometry.repaintRect(
+            previous: canvas.lastPaintedRect, next: .zero, padding: 12, bounds: canvas.bounds)
+        #expect(invalidation.contains(handles))
+        canvas.needsDisplay = false
+        clickViewPoint(canvas, window, letterbox ? CGPoint(x: 50, y: 150) : viewPoint(CGPoint(x: 180, y: 100)))
+        #expect(canvas.document.selectedObject == nil)
+        #expect(canvas.needsDisplay)
+    }
+
     @Test func canvasSelectsAndClearsObjectOnClick() throws {
         let (canvas, window) = makeCanvasWindow()
         let object = RectangleObject(

@@ -63,7 +63,7 @@ final class AnnotationCanvasView: NSView {
     private var resizeStartBounds: CGRect?
     private var resizedObjectID: ObjectID?
     /// View region painted last frame, so the next repaint can clear the old one.
-    private var lastPaintedRect: CGRect = .zero
+    private(set) var lastPaintedRect: CGRect = .zero
     /// A spotlight dims the whole canvas, so entering/leaving that state
     /// cannot be handled by the incremental dirty-rect path.
     private var lastSpotlightDimActive = false
@@ -231,6 +231,12 @@ final class AnnotationCanvasView: NSView {
         window?.makeFirstResponder(self)
         guard !wasEditingText else { return }
         let viewPoint = convert(event.locationInWindow, from: nil)
+        // The last dirty rect may have been reset by a full redraw or a completed drag.
+        if tool == .select, let oldSelection = document.selectedObject {
+            let oldHandles = ScreenshotGeometry.viewRect(
+                fromImage: oldSelection.pathBounds, imageRect: imageRect, imageSize: imageSize)
+            setNeedsDisplay(oldHandles.insetBy(dx: -6, dy: -6))
+        }
         // The letterbox around a scaled image is background, not image edge.
         guard let point = imagePointInBounds(for: event) else {
             if tool == .select {
@@ -341,7 +347,7 @@ final class AnnotationCanvasView: NSView {
             onDocumentChanged?()
             self.draft = nil
             repaint(image: draft.bounds)
-        } else {
+        } else if draft != nil {
             self.draft = nil
             repaint(image: .zero)
         }

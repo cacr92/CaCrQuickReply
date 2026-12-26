@@ -4,6 +4,24 @@ import Testing
 @testable import QuickReply
 
 struct SettingsStoreTests {
+    @Test func styleWritesOnlyChangedKeysAndPreservesExternalUpdates() throws {
+        let suite = "SettingsTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        defaults.set(true, forKey: "clipboardHistoryPaused")
+        settings.updateAnnotationStyle(StrokeStyle(color: .blue))
+        #expect(defaults.bool(forKey: "clipboardHistoryPaused"))
+        #expect(defaults.string(forKey: "annotationColor") == AnnotationColor.blue.rawValue)
+        #expect(defaults.object(forKey: "annotationPattern") == nil)
+        #expect(defaults.object(forKey: "panelPosition") == nil)
+        defaults.removeObject(forKey: "annotationColor")
+        settings.updateAnnotationStyle(settings.annotationStyle)
+        #expect(defaults.object(forKey: "annotationColor") == nil)
+        settings.appTheme = .dark
+        #expect(defaults.bool(forKey: "clipboardHistoryPaused"))
+    }
+
     @Test func readsDefaults() {
         let store = SettingsStore(defaults: TestSupport.makeDefaults())
         #expect(store.pressEnterByDefault == false)

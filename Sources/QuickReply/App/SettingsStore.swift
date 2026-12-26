@@ -17,23 +17,75 @@ enum PanelPosition: String, CaseIterable, Identifiable {
 }
 
 final class SettingsStore: ObservableObject {
-    @Published var pressEnterByDefault: Bool { didSet { persist() } }
-    @Published var hotKeyTrigger: HotKeyTrigger { didSet { persist() } }
-    @Published var doubleTapModifier: DoubleTapDetector.Modifier { didSet { persist() } }
-    @Published var clipboardHistoryPaused: Bool { didSet { persist() } }
-    @Published var panelPosition: PanelPosition { didSet { persist() } }
-    @Published var appTheme: AppTheme { didSet { persist() } }
+    @Published var pressEnterByDefault: Bool {
+        didSet {
+            if oldValue != pressEnterByDefault { defaults.set(pressEnterByDefault, forKey: "pressEnterByDefault") }
+        }
+    }
+    @Published var hotKeyTrigger: HotKeyTrigger {
+        didSet {
+            if oldValue != hotKeyTrigger { defaults.set(hotKeyTrigger.rawValue, forKey: "hotKeyTrigger") }
+        }
+    }
+    @Published var doubleTapModifier: DoubleTapDetector.Modifier {
+        didSet {
+            if oldValue != doubleTapModifier { defaults.set(doubleTapModifier.rawValue, forKey: "doubleTapModifier") }
+        }
+    }
+    @Published var clipboardHistoryPaused: Bool {
+        didSet {
+            if oldValue != clipboardHistoryPaused {
+                defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")
+            }
+        }
+    }
+    @Published var panelPosition: PanelPosition {
+        didSet {
+            if oldValue != panelPosition { defaults.set(panelPosition.rawValue, forKey: "panelPosition") }
+        }
+    }
+    @Published var appTheme: AppTheme {
+        didSet {
+            if oldValue != appTheme { defaults.set(appTheme.rawValue, forKey: "appTheme") }
+        }
+    }
     /// URL scheme fill is off by default: any process that knows a phrase UUID
     /// could otherwise inject text into the frontmost app without consent.
-    @Published var allowURLFill: Bool { didSet { persist() } }
+    @Published var allowURLFill: Bool {
+        didSet {
+            if oldValue != allowURLFill { defaults.set(allowURLFill, forKey: "allowURLFill") }
+        }
+    }
     /// User-defined order of the peek panel's filter chips; empty means the
     /// default order (groups first, then the built-in filters).
-    @Published var peekFilterOrder: [String] { didSet { persist() } }
+    @Published var peekFilterOrder: [String] {
+        didSet {
+            if oldValue != peekFilterOrder { defaults.set(peekFilterOrder, forKey: "peekFilterOrder") }
+        }
+    }
     /// Last annotation color/width; new captures start with the user's choice.
-    @Published var annotationColor: AnnotationColor { didSet { persist() } }
-    @Published var annotationLineWidth: Double { didSet { persist() } }
-    @Published var annotationPattern: StrokePattern { didSet { persist() } }
-    @Published var annotationArrowHead: ArrowHeadStyle { didSet { persist() } }
+    @Published var annotationColor: AnnotationColor {
+        didSet {
+            if oldValue != annotationColor { defaults.set(annotationColor.rawValue, forKey: "annotationColor") }
+        }
+    }
+    @Published var annotationLineWidth: Double {
+        didSet {
+            if oldValue != annotationLineWidth { defaults.set(annotationLineWidth, forKey: "annotationLineWidth") }
+        }
+    }
+    @Published var annotationPattern: StrokePattern {
+        didSet {
+            if oldValue != annotationPattern { defaults.set(annotationPattern.rawValue, forKey: "annotationPattern") }
+        }
+    }
+    @Published var annotationArrowHead: ArrowHeadStyle {
+        didSet {
+            if oldValue != annotationArrowHead {
+                defaults.set(annotationArrowHead.rawValue, forKey: "annotationArrowHead")
+            }
+        }
+    }
 
     private let defaults: UserDefaults
 
@@ -72,24 +124,10 @@ final class SettingsStore: ObservableObject {
     }
 
     func updateAnnotationStyle(_ style: StrokeStyle) {
-        annotationColor = style.color
-        annotationLineWidth = min(max(Double(style.lineWidth), 1), 12)
-        annotationPattern = style.pattern
-        annotationArrowHead = style.arrowHead
-    }
-
-    private func persist() {
-        defaults.set(pressEnterByDefault, forKey: "pressEnterByDefault")
-        defaults.set(hotKeyTrigger.rawValue, forKey: "hotKeyTrigger")
-        defaults.set(doubleTapModifier.rawValue, forKey: "doubleTapModifier")
-        defaults.set(clipboardHistoryPaused, forKey: "clipboardHistoryPaused")
-        defaults.set(panelPosition.rawValue, forKey: "panelPosition")
-        defaults.set(appTheme.rawValue, forKey: "appTheme")
-        defaults.set(allowURLFill, forKey: "allowURLFill")
-        defaults.set(peekFilterOrder, forKey: "peekFilterOrder")
-        defaults.set(annotationColor.rawValue, forKey: "annotationColor")
-        defaults.set(annotationLineWidth, forKey: "annotationLineWidth")
-        defaults.set(annotationPattern.rawValue, forKey: "annotationPattern")
-        defaults.set(annotationArrowHead.rawValue, forKey: "annotationArrowHead")
+        let width = min(max(Double(style.lineWidth), 1), 12)
+        if annotationColor != style.color { annotationColor = style.color }
+        if annotationLineWidth != width { annotationLineWidth = width }
+        if annotationPattern != style.pattern { annotationPattern = style.pattern }
+        if annotationArrowHead != style.arrowHead { annotationArrowHead = style.arrowHead }
     }
 }

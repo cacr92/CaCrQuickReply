@@ -392,6 +392,26 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "您好，请问有什么可以帮您？")
     }
 
+    @Test(arguments: ["D1:XFE1", "D0:F1", "D1:F1048577", "D1::F2", "D1:ß2", "D1:ZZZZZZZZZZZZZZZZ1"])
+    func invalidMergedAddressesAreRejected(_ range: String) throws {
+        let data = try mergedWorkbook(range)
+        #expect(throws: ExcelImportError.unreadable) { try ExcelImporter.parse(data: data) }
+    }
+
+    @Test func maximumLegalMergedAddressIsAccepted() throws {
+        let result = try ExcelImporter.parse(data: mergedWorkbook("C1:XFD1048576"))
+        #expect(result.phrases.map(\.content) == ["正文"])
+    }
+
+    private func mergedWorkbook(_ range: String) throws -> Data {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" t="inlineStr"><is><t>正文</t></is></c></row>
+            </sheetData><mergeCells count="1"><mergeCell ref="\(range)"/></mergeCells></worksheet>
+            """
+        return try workbook(sheetXML: sheet)
+    }
+
     @Test func rejectsNonXLSXData() {
         #expect(throws: ExcelImportError.self) {
             try ExcelImporter.parse(data: Data("not a zip".utf8))

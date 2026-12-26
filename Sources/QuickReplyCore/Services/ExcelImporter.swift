@@ -103,7 +103,7 @@ public enum ExcelImporter {
             }
             let inlineRuns = inlineRichTextRuns(in: worksheet, archive: archive, path: path)
             guard
-                let candidate = parse(
+                let candidate = try parse(
                     worksheet: worksheet,
                     sharedStrings: sharedStrings,
                     styles: styles,
@@ -178,11 +178,11 @@ public enum ExcelImporter {
         styles: Styles?,
         inlineRuns: [String: String],
         date1904: Bool
-    ) -> SheetCandidate? {
+    ) throws -> SheetCandidate? {
         let rows = (worksheet.data?.rows ?? []).sorted { $0.reference < $1.reference }
         guard !rows.isEmpty else { return nil }
 
-        let merges = mergedRanges(in: worksheet)
+        let merges = try mergedRanges(in: worksheet)
         var rowCells: [UInt: [String: String]] = [:]
         for row in rows {
             rowCells[row.reference] = cellsByColumn(
@@ -192,11 +192,12 @@ public enum ExcelImporter {
                 inlineRuns: inlineRuns,
                 date1904: date1904)
         }
-        func cells(for row: Row) -> [String: String] {
+        func cells(for row: Row, columns: [String]? = nil) -> [String: String] {
             applyingMerges(
                 rowCells[row.reference] ?? [:],
                 row: row.reference,
                 merges: merges,
+                columns: columns,
                 rowCells: rowCells
             )
         }
@@ -230,7 +231,7 @@ public enum ExcelImporter {
         var phrases: [Phrase] = []
         var skippedRows = 0
         for (row, header) in dataRows {
-            let cells = cells(for: row)
+            let cells = cells(for: row, columns: header.map { Array($0.values) } ?? ["A", "B", "C"])
             let group: String
             let title: String
             let rawContent: String
@@ -309,74 +310,55 @@ public enum ExcelImporter {
     }
 
     private struct MergedRange {
-        let startColumn: Int
-        let endColumn: Int
-        let startRow: UInt
-        let endRow: UInt
+        let first: String
+        let last: String
+        let rows: ClosedRange<UInt>
     }
 
-    private static func mergedRanges(in worksheet: Worksheet) -> [MergedRange] {
-        (worksheet.mergeCells?.items ?? []).compactMap { cell in
-            let parts = cell.reference.split(separator: ":")
+    private static func mergedRanges(in worksheet: Worksheet) throws -> [MergedRange] {
+        try (worksheet.mergeCells?.items ?? []).map { cell in
+            let parts = cell.reference.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2,
                 let start = cellPosition(parts[0]),
                 let end = cellPosition(parts[1])
-            else { return nil }
+            else { throw ExcelImportError.unreadable }
+            let reversed = columnBefore(end.column, start.column)
             return MergedRange(
-                startColumn: min(start.column, end.column),
-                endColumn: max(start.column, end.column),
-                startRow: min(start.row, end.row),
-                endRow: max(start.row, end.row))
+                first: reversed ? end.column : start.column,
+                last: reversed ? start.column : end.column,
+                rows: min(start.row, end.row)...max(start.row, end.row))
         }
     }
 
-    private static func cellPosition(_ reference: Substring) -> (column: Int, row: UInt)? {
-        let letters = reference.prefix { $0.isLetter }
-        guard let column = columnIndex(letters), let row = UInt(reference.dropFirst(letters.count))
+    private static func cellPosition(_ reference: Substring) -> (column: String, row: UInt)? {
+        guard reference.utf8.count <= 10 else { return nil }
+        let letters = reference.prefix { $0.isASCII && $0.isLetter }
+        let digits = reference.dropFirst(letters.count)
+        guard (1...3).contains(letters.count), digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+            let row = UInt(digits), (1...1_048_576).contains(row)
         else { return nil }
+        let column = letters.uppercased()
+        guard !columnBefore("XFD", column) else { return nil }
         return (column, row)
     }
 
-    private static func columnIndex(_ letters: Substring) -> Int? {
-        guard !letters.isEmpty else { return nil }
-        var index = 0
-        for scalar in letters.uppercased().unicodeScalars {
-            guard (65...90).contains(scalar.value) else { return nil }
-            index = index * 26 + Int(scalar.value - 64)
-        }
-        return index
-    }
-
-    private static func columnLetters(_ index: Int) -> String? {
-        guard index > 0 else { return nil }
-        var number = index
-        var letters = ""
-        while number > 0 {
-            let remainder = (number - 1) % 26
-            guard let scalar = UnicodeScalar(UInt32(65 + remainder)) else { return nil }
-            letters = String(scalar) + letters
-            number = (number - 1) / 26
-        }
-        return letters
-    }
-
-    /// Excel stores a merged region's value only in its top-left cell; the
-    /// covered cells must read as that value rather than empty.
+    // Header detection needs the anchor. Only resolve the requested data
+    // columns even if the merged range spans an entire worksheet.
     private static func applyingMerges(
         _ cells: [String: String],
         row: UInt,
         merges: [MergedRange],
+        columns: [String]?,
         rowCells: [UInt: [String: String]]
     ) -> [String: String] {
         guard !merges.isEmpty else { return cells }
         var result = cells
-        for merge in merges where merge.startRow <= row && row <= merge.endRow {
-            guard let anchorColumn = columnLetters(merge.startColumn),
-                let value = rowCells[merge.startRow]?[anchorColumn],
+        for merge in merges where merge.rows.contains(row) {
+            guard let value = rowCells[merge.rows.lowerBound]?[merge.first],
                 !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { continue }
-            for column in merge.startColumn...merge.endColumn {
-                guard let letters = columnLetters(column) else { continue }
+            for letters in columns ?? [merge.first] {
+                guard !columnBefore(letters, merge.first), !columnBefore(merge.last, letters) else { continue }
                 if (result[letters] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     result[letters] = value
                 }

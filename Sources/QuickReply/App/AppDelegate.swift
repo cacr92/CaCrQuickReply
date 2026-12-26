@@ -42,6 +42,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PhraseStore.defaultFileURL()
             .deletingLastPathComponent()
             .appendingPathComponent(".instance.lock")
+        return acquireInstanceLock(at: lockURL) { code in
+            DispatchQueue.main.async {
+                NSApp.activate()
+                AppAlert.run(
+                    message: "无法锁定短语库",
+                    informative: "为避免其他实例覆盖数据，\(AppInfo.displayName) 将退出。请检查数据目录权限后重试（错误代码 \(code)）。",
+                    buttons: ["退出"])
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    func acquireInstanceLock(at lockURL: URL, onUnavailable: (Int32) -> Void) -> Bool {
         switch SingleInstanceLock.acquire(at: lockURL) {
         case .acquired(let lock):
             instanceLock = lock
@@ -57,10 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return false
         case .unavailable(let code):
-            // Unwritable support dir: the store itself cannot save either, but
-            // refusing to launch would leave the user with no way to diagnose it.
-            NSLog("SingleInstanceLock unavailable: %d", code)
-            return true
+            // The lock file can be inaccessible even when phrases.json is writable.
+            onUnavailable(code)
+            return false
         }
     }
 

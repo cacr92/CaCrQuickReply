@@ -48,6 +48,20 @@ final class QuickReplyUITests: XCTestCase {
         // previous run's support dirs (and defaults suites) on its next launch.
     }
 
+    func testUnavailableLockStopsLaunch() throws {
+        let file = supportDir.appendingPathComponent("phrases.json")
+        app.terminate()
+        let original = try Data(contentsOf: file)
+        // A regular file as the parent makes opening .instance.lock fail deterministically.
+        app.launchEnvironment["QUICKREPLY_SUPPORT_DIR"] = file.path
+        app.launch()
+        XCTAssertTrue(app.staticTexts["无法锁定短语库"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.statusItems.firstMatch.exists)
+        app.buttons["退出"].firstMatch.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 6))
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+
     func testStatusItemTogglesPanelClosed() {
         openPeek()
 

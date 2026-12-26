@@ -4,6 +4,18 @@ import Testing
 @testable import QuickReply
 
 struct SingleInstanceGuardTests {
+    @MainActor @Test func unavailableLockStopsLaunchEvenInAWritableDirectory() throws {
+        let root = try TestSupport.makeTempDirectory()
+        let url = root.appendingPathComponent(".instance.lock")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        let app = AppDelegate()
+        var error: Int32?
+        #expect(!app.acquireInstanceLock(at: url) { error = $0 })
+        #expect(error != nil)
+        try FileManager.default.removeItem(at: url)
+        #expect(app.acquireInstanceLock(at: url) { _ in Issue.record("Unexpected lock error") })
+    }
+
     private func instance(
         _ identifier: String?,
         pid: pid_t,

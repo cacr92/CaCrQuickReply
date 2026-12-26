@@ -149,6 +149,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private let cancellationLock = NSLock()
     private let sessionStore = CaptureSessionStore()
     private var cancelled = false
+    private var finishRequested = false
     private var frameCount = 0
 
     /// A/B frame model. `shotA` is the last frame that was stitched.
@@ -237,6 +238,19 @@ public final class ScrollCaptureController: @unchecked Sendable {
         }
     }
 
+    /// Done keeps one bounded sample after the click. Cancel must not start a new capture.
+    func finish() {
+        cancellationLock.lock()
+        finishRequested = true
+        cancellationLock.unlock()
+    }
+
+    var isFinishing: Bool {
+        cancellationLock.lock()
+        defer { cancellationLock.unlock() }
+        return finishRequested
+    }
+
     public func stop() {
         cancellationLock.lock()
         cancelled = true
@@ -307,20 +321,20 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
         }
 
-        // Main capture loop — runs until user clicks Done (isCancelled)
-        // or max height is reached. No auto-stop on pause/jitter.
-        captureLoop: while !isCancelled {
+        var finalFrame = false
+        captureLoop: while !isCancelled && !finalFrame {
             if stitcher.totalHeight >= heightLimit {
                 reachedLimit = true
                 break
             }
 
-            await sleepBeforeFrame(.milliseconds(150))
+            if !isFinishing { await sleepBeforeFrame(.milliseconds(150)) }
             guard !isCancelled else { break }
+            finalFrame = isFinishing
 
             guard let shotB = await captureFrame() else {
                 // A persistent capture failure would otherwise loop silently.
-                if captureFailures.recordFailure() {
+                if finalFrame || captureFailures.recordFailure() {
                     incompleteFailure = lastFailure ?? .failed("连续截图失败")
                     break captureLoop
                 }

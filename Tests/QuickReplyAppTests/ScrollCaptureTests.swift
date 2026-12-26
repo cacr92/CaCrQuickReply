@@ -18,7 +18,7 @@ private actor ScrollCaptureFrameQueue {
 }
 
 private actor CaptureCallCounter {
-    private var value = 0
+    private(set) var value = 0
 
     func tick() -> Int {
         value += 1
@@ -59,6 +59,46 @@ struct ScrollStitcherTests {
             ))
         #expect(!controller.isCancelled)
         controller.stop()
+        #expect(controller.isCancelled)
+    }
+
+    @Test(arguments: [true, false]) func doneDuringFrameDelayCapturesOneFinalFrame(succeeds: Bool) async {
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        controller.captureFrameOverride = {
+            let call = await calls.tick()
+            if call == 1 { return TestSupport.makeRowIndexedImage(height: 100) }
+            guard succeeds, call == 2 else { return nil }
+            return TestSupport.makeRowIndexedImage(height: 100, firstRow: 20)
+        }
+        controller.sleepBeforeFrame = { [weak controller] _ in
+            controller?.finish()
+            controller?.finish()
+        }
+        controller.verticalOffsetOverride = { _, _, _ in 20 }
+        let result: (Int?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+            controller.start(onProgress: { _ in }) { image, failure, _ in
+                continuation.resume(returning: (image?.height, failure))
+            }
+        }
+        #expect(await calls.value == 2)
+        #expect(result.0 == (succeeds ? 120 : 100))
+        #expect(result.1 == (succeeds ? nil : .timedOut))
+    }
+
+    @Test func cancellingDuringFrameDelaySkipsTheFinalFrame() async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        let calls = CaptureCallCounter()
+        controller.captureFrameOverride = {
+            #expect(await calls.tick() == 1)
+            return TestSupport.makeRowIndexedImage(height: 100)
+        }
+        controller.sleepBeforeFrame = { [weak controller] _ in controller?.stop() }
+        await controller.start(onProgress: { _ in }, onComplete: { _, _, _ in }).value
         #expect(controller.isCancelled)
     }
 

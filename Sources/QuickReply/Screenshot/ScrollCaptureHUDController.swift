@@ -84,6 +84,7 @@ final class ScrollCaptureHUDController {
     }
 
     private func update(_ progress: ScrollCaptureProgress) {
+        guard !finished, scrollController?.isFinishing != true else { return }
         doneButton?.isEnabled = true
         if progress.reachedLimit {
             reachedLimit = true
@@ -173,7 +174,8 @@ final class ScrollCaptureHUDController {
     @objc private func doneTapped() {
         progressLabel?.stringValue =
             reachedLimit ? "已达到高度/像素上限，结果可能不完整" : "正在生成…"
-        scrollController?.stop()
+        doneButton?.isEnabled = false
+        scrollController?.finish()
     }
 
     @objc private func cancelTapped() {

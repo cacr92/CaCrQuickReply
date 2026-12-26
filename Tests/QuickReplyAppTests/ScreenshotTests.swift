@@ -195,6 +195,50 @@ struct ScreenshotTests {
     // MARK: - Flow reentrancy
     // MARK: - Flow reentrancy
 
+    @Test(arguments: [true, false])
+    func immediateConfirmationWaitsForTheOriginalSnapshot(succeeds: Bool) async {
+        let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
+        let view = CaptureOverlayView(screenFrame: screen, scale: 2)
+        let overlay = CaptureOverlayController(snapshotProvider: { _, _ in
+            if !succeeds { throw ScreenshotError.encodingFailed }
+            return TestSupport.makeRowIndexedImage(width: 80, height: 40)
+        })
+        var selection = ScreenshotSelection(
+            rect: screen, displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+        overlay.beginSnapshot(for: view, selection: selection, excluding: [])
+        selection = ScreenshotSelection(
+            rect: CGRect(x: 4, y: 2, width: 10, height: 5),
+            displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+        let region = overlay.takeSnapshot(from: view, rect: selection.rect)
+        overlay.cancel()
+        let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
+        coordinator.captureImage = { _ in
+            if succeeds { Issue.record("The frozen frame should have been cropped") }
+            return TestSupport.makeRowIndexedImage(width: 3, height: 2)
+        }
+        let image: CGImage = await withCheckedContinuation { continuation in
+            coordinator.capture(selection, frozen: region) { continuation.resume(returning: $0) }
+            #expect(coordinator.isCaptureUIActive)
+        }
+        #expect(image.width == (succeeds ? 20 : 3))
+        #expect(image.height == (succeeds ? 10 : 2))
+        #expect(!coordinator.isCaptureUIActive)
+    }
+
+    @Test func dismissingTheOverlayDiscardsOtherDisplaySnapshots() {
+        let screen = CGRect(x: 0, y: 0, width: 20, height: 20)
+        let view = CaptureOverlayView(screenFrame: screen, scale: 1)
+        let overlay = CaptureOverlayController(snapshotProvider: { _, _ in
+            Issue.record("Cancelled before capture started")
+            throw ScreenshotError.encodingFailed
+        })
+        let selection = ScreenshotSelection(
+            rect: screen, displayID: 1, scale: 1, screenFrame: screen, screenVisibleFrame: screen)
+        overlay.beginSnapshot(for: view, selection: selection, excluding: [])
+        overlay.cancel()
+        #expect(overlay.takeSnapshot(from: view, rect: screen) == nil)
+    }
+
     @Test func frozenSelectionSkipsASecondCapture() async {
         let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
         coordinator.captureImage = { _ in
@@ -210,7 +254,7 @@ struct ScreenshotTests {
             screenVisibleFrame: .zero
         )
         var received: CGImage?
-        coordinator.capture(selection, frozen: frozen) { received = $0 }
+        coordinator.capture(selection, frozen: .ready(frozen)) { received = $0 }
 
         #expect(received?.width == 20 && received?.height == 10)
     }

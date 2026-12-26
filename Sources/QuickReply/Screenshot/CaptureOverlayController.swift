@@ -7,14 +7,19 @@ extension NSScreen {
     }
 }
 
+enum FrozenRegion {
+    case ready(CGImage)
+    case pending(Task<CGImage?, Never>, displayWidth: CGFloat)
+}
+
 /// What the overlay hands back to `ScreenshotCoordinator`.
 enum CaptureOverlayResult {
     /// Plain region capture; the editor opens with the image.
-    case selection(ScreenshotSelection, CGImage?)
+    case selection(ScreenshotSelection, FrozenRegion?)
     /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
-    case quickCopy(ScreenshotSelection, [any AnnotationObject], CGImage?)
+    case quickCopy(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
     /// Same as quickCopy, but hands the flattened image to the full editor.
-    case edit(ScreenshotSelection, [any AnnotationObject], CGImage?)
+    case edit(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
     /// The same region goes through manual scroll stitching.
     case scrollCapture(ScreenshotSelection)
 }
@@ -125,19 +130,19 @@ final class CaptureOverlayController {
                 guard let self else { return }
                 self.finish(
                     .selection(
-                        selection(rect), self.croppedSnapshot(from: view, rect: rect)))
+                        selection(rect), self.takeSnapshot(from: view, rect: rect)))
             }
             view.onQuickCopy = { [weak self, weak view] rect, objects in
                 guard let self else { return }
                 self.finish(
                     .quickCopy(
-                        selection(rect), objects, self.croppedSnapshot(from: view, rect: rect)))
+                        selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
             view.onEdit = { [weak self, weak view] rect, objects in
                 guard let self else { return }
                 self.finish(
                     .edit(
-                        selection(rect), objects, self.croppedSnapshot(from: view, rect: rect)))
+                        selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
             view.onScrollCapture = { [weak self] rect in
                 self?.finish(.scrollCapture(selection(rect)))
@@ -177,17 +182,9 @@ final class CaptureOverlayController {
         // mode stubs capture with a flat synthetic frame, which would turn the
         // whole overlay grey if painted over the live desktop.
         if !UITestMode.isActive() {
-            let provider = snapshotProvider
             let overlayWindowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
             for (view, fullSelection) in snapshotSelections {
-                Task { @MainActor [weak self, weak view] in
-                    guard self?.finished == false else { return }
-                    guard let image = try? await provider(fullSelection, overlayWindowIDs) else {
-                        return
-                    }
-                    guard let self, !self.finished else { return }
-                    view?.setFrozenSnapshot(image)
-                }
+                beginSnapshot(for: view, selection: fullSelection, excluding: overlayWindowIDs)
             }
         }
 
@@ -203,12 +200,35 @@ final class CaptureOverlayController {
         }
     }
 
-    private func croppedSnapshot(from view: CaptureOverlayView?, rect: CGRect) -> CGImage? {
-        guard let view, let snapshot = view.frozenSnapshot, view.bounds.width > 0 else {
-            return nil
+    private var snapshots: [ObjectIdentifier: Task<CGImage?, Never>] = [:]
+
+    deinit {
+        for task in snapshots.values { task.cancel() }
+    }
+
+    func beginSnapshot(for view: CaptureOverlayView, selection: ScreenshotSelection, excluding ids: Set<CGWindowID>) {
+        let provider = snapshotProvider
+        snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
+            guard !Task.isCancelled else { return nil }
+            let image = try? await ScreenshotCoordinator.captureWithTimeout(15) {
+                try await provider(selection, ids)
+            }
+            guard let image, !Task.isCancelled else { return nil }
+            view?.setFrozenSnapshot(image)
+            return image
         }
-        let scale = CGFloat(snapshot.width) / view.bounds.width
-        return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: scale)
+    }
+
+    func takeSnapshot(from view: CaptureOverlayView?, rect: CGRect) -> FrozenRegion? {
+        guard let view, view.bounds.width > 0 else { return nil }
+        let width = view.bounds.width
+        // Only the confirmed display's task survives closing the overlay.
+        let task = snapshots.removeValue(forKey: ObjectIdentifier(view))
+        if let snapshot = view.frozenSnapshot {
+            let scale = CGFloat(snapshot.width) / width
+            return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: scale).map(FrozenRegion.ready)
+        }
+        return task.map { .pending($0, displayWidth: width) }
     }
 
     /// Escape path shared with the overlay view; safe to call at any time.
@@ -229,6 +249,8 @@ final class CaptureOverlayController {
     }
 
     private func close() {
+        for task in snapshots.values { task.cancel() }
+        snapshots.removeAll()
         // Restore any window level lowered for inline text editing; the view is
         // discarded next, so leaving it at .statusBar would leak into nothing.
         for view in views {

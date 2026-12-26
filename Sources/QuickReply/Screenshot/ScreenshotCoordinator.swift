@@ -136,13 +136,13 @@ final class ScreenshotCoordinator {
 
     func capture(
         _ selection: ScreenshotSelection,
-        frozen: CGImage?,
+        frozen: FrozenRegion?,
         then handle: @escaping (CGImage) -> Void
     ) {
         // Reuse the overlay's frozen frame so what was selected is exactly what
         // gets copied or edited, even if the underlying window changed since.
-        if let frozen {
-            handle(frozen)
+        if case .ready(let image) = frozen {
+            handle(image)
             return
         }
         isCapturing = true
@@ -150,6 +150,14 @@ final class ScreenshotCoordinator {
         let timeout = captureTimeout
         Task { @MainActor in
             defer { isCapturing = false }
+            if case .pending(let task, let width) = frozen,
+                let snapshot = await task.value,
+                let image = ScreenshotGeometry.cropSnapshot(
+                    snapshot, to: selection.rect, scale: CGFloat(snapshot.width) / width)
+            {
+                handle(image)
+                return
+            }
             do {
                 let image = try await Self.captureWithTimeout(timeout) {
                     try await operation(selection)

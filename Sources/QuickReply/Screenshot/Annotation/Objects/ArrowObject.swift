@@ -33,20 +33,31 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
     }
 
     public var bounds: CGRect {
-        let hl = effectiveHeadLength
-        let minX = min(start.x, end.x) - hl
-        let minY = min(start.y, end.y) - hl
-        let maxX = max(start.x, end.x) + hl
-        let maxY = max(start.y, end.y) + hl
-        if let controlPoint {
-            return CGRect(
-                x: min(minX, controlPoint.x - hl),
-                y: min(minY, controlPoint.y - hl),
-                width: max(maxX, controlPoint.x + hl) - min(minX, controlPoint.x - hl),
-                height: max(maxY, controlPoint.y + hl) - min(minY, controlPoint.y - hl)
-            )
+        let length = effectiveHeadLength
+        let radius = style.lineWidth / 2
+        let padding = max(length, style.arrowHead == .tapered ? style.lineWidth : radius)
+        var result = pathBounds.insetBy(dx: -padding, dy: -padding)
+        func includeHead(tip: CGPoint, tail: CGPoint) {
+            let angle = AnnotationGeometry.curveEndAngle(start: tail, control: controlPoint, end: tip)
+            let (first, second) = headCorners(tip: tip, angle: angle, length: headSize(length), spread: headSpread)
+            let extra = style.arrowHead == .standard ? radius : 0
+            for corner in [first, second] {
+                result = result.union(CGRect(origin: corner, size: .zero).insetBy(dx: -extra, dy: -extra))
+            }
         }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        includeHead(tip: end, tail: start)
+        if style.arrowHead == .double { includeHead(tip: start, tail: end) }
+        return result
+    }
+
+    private var headSpread: CGFloat { style.arrowHead == .standard ? .pi / 6 : .pi / 7 }
+
+    private func headSize(_ length: CGFloat) -> CGFloat {
+        switch style.arrowHead {
+        case .standard: return length
+        case .double, .filled: return length * 1.2
+        case .tapered: return length * 1.3
+        }
     }
 
     public var pathBounds: CGRect {
@@ -78,31 +89,30 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
         ctx.setFillColor(style.color.cgColor)
         ctx.setLineWidth(style.lineWidth)
         ctx.setAlpha(style.opacity)
-        let hl = effectiveHeadLength
+        let hl = headSize(effectiveHeadLength)
         let endAngle = AnnotationGeometry.curveEndAngle(start: start, control: controlPoint, end: end)
 
         switch style.arrowHead {
         case .standard:
             strokeShaft(in: ctx, cap: .round)
             ctx.setLineDash(phase: 0, lengths: [])
-            let (p1, p2) = headCorners(tip: end, angle: endAngle, length: hl, spread: .pi / 6)
+            let (p1, p2) = headCorners(tip: end, angle: endAngle, length: hl, spread: headSpread)
             ctx.move(to: end)
             ctx.addLine(to: p1)
             ctx.move(to: end)
             ctx.addLine(to: p2)
             ctx.strokePath()
         case .filled, .double:
-            let headLength = hl * 1.2
-            let trim = headLength * 0.8
+            let trim = hl * 0.8
             strokeShaft(in: ctx, cap: .butt, trimStart: style.arrowHead == .double ? trim : 0, trimEnd: trim)
-            fillHead(in: ctx, tip: end, angle: endAngle, length: headLength)
+            fillHead(in: ctx, tip: end, angle: endAngle, length: hl)
             if style.arrowHead == .double {
                 let startAngle = AnnotationGeometry.curveEndAngle(start: end, control: controlPoint, end: start)
-                fillHead(in: ctx, tip: start, angle: startAngle, length: headLength)
+                fillHead(in: ctx, tip: start, angle: startAngle, length: hl)
             }
         case .tapered:
-            fillTaperedShaft(in: ctx, headLength: hl * 1.3)
-            fillHead(in: ctx, tip: end, angle: endAngle, length: hl * 1.3)
+            fillTaperedShaft(in: ctx, headLength: hl)
+            fillHead(in: ctx, tip: end, angle: endAngle, length: hl)
         }
         ctx.restoreGState()
     }
@@ -154,7 +164,7 @@ public final class ArrowObject: AnnotationObject, @unchecked Sendable {
     }
 
     private func fillHead(in ctx: CGContext, tip: CGPoint, angle: CGFloat, length: CGFloat) {
-        let (p1, p2) = headCorners(tip: tip, angle: angle, length: length, spread: .pi / 7)
+        let (p1, p2) = headCorners(tip: tip, angle: angle, length: length, spread: headSpread)
         ctx.move(to: tip)
         ctx.addLine(to: p1)
         ctx.addLine(to: p2)

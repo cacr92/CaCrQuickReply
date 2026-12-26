@@ -17,6 +17,22 @@ struct AnnotationRendererTests {
         #expect(ImagePixelBudget.allows(width: 8000, height: 6000, limit: ImagePixelBudget.defaultLimit))
     }
 
+    @Test func expandedCanvasIncludesShortThickArrowCaps() throws {
+        let arrow = ArrowObject(
+            start: CGPoint(x: 4, y: 4), end: CGPoint(x: 8, y: 4),
+            style: StrokeStyle(lineWidth: 12, arrowHead: .standard))
+        #expect(arrow.bounds.minX <= -2)
+        #expect(arrow.bounds.minY <= -3)
+        let expanded = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [arrow], expandsCanvas: true))
+        #expect(expanded.width > source.width)
+        #expect(expanded.height > source.height)
+        arrow.style.arrowHead = .tapered
+        #expect(arrow.bounds.minY <= -8)
+        let normal = try #require(AnnotationRenderer.render(sourceImage: source, objects: [arrow]))
+        #expect(normal.width == source.width)
+    }
+
     @Test func expandedCanvasRespectsPixelBudget() {
         let shape = RectangleObject(rect: CGRect(x: 185, y: 85, width: 30, height: 30))
         #expect(

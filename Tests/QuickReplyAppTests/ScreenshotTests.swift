@@ -30,7 +30,7 @@ struct ScreenshotTests {
         #expect(empty.height == 1)
     }
 
-    @Test func captureWithTimeoutFailsWithoutRealWaiting() async {
+    @Test(arguments: 0..<16) func captureWithTimeoutFailsWithoutRealWaiting(_ iteration: Int) async {
         let timeout = TimeoutActionBox()
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
         let task = Task { () -> Result<CGImage, Error> in
@@ -54,7 +54,7 @@ struct ScreenshotTests {
         let result = await task.value
         continuation.finish()
         switch result {
-        case .failure(let error): #expect(error is ScreenshotError)
+        case .failure(let error): #expect((error as? ScreenshotError) == .timedOut)
         case .success: Issue.record("expected the bounded wait to time out")
         }
     }

@@ -194,8 +194,10 @@ final class ScreenshotCoordinator {
             scheduleTimeout(seconds) {
                 // The system API may ignore cancellation, but propagate it so
                 // cooperative work stops and retries do not stack up.
+                // Cancelling an AsyncStream may immediately return a final frame.
+                guard once.claim() else { return }
                 operationTask.cancel()
-                finish(.failure(ScreenshotError.timedOut))
+                continuation.resume(throwing: ScreenshotError.timedOut)
             }
         }
     }

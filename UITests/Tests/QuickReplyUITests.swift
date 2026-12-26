@@ -885,24 +885,56 @@ final class QuickReplyUITests: XCTestCase {
             overlay.waitForNonExistence(timeout: 3), "right click should cancel the capture overlay")
     }
 
+    private func hasNewPNG(since version: Int) -> Bool {
+        testPasteboard.changeCount != version && testPasteboard.data(forType: .png) != nil
+    }
+
+    private func primeScreenshotPasteboard() throws -> Int {
+        let board = try XCTUnwrap(testPasteboard)
+        board.clearContents()
+        XCTAssertTrue(board.setData(Data("previous-png".utf8), forType: .png))
+        let version = board.changeCount
+        XCTAssertFalse(hasNewPNG(since: version), "a prior pasteboard item must not count as this copy")
+        return version
+    }
+
+    private func assertScreenshotCopy(since version: Int, screenSize: CGSize, hasBlueRectangle: Bool = false) throws {
+        let updated = XCTNSPredicateExpectation(
+            predicate: NSPredicate { [weak self] _, _ in self?.hasNewPNG(since: version) == true }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
+        let data = try XCTUnwrap(testPasteboard.data(forType: .png))
+        XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
+        // dragSelection spans 20% of each axis. Endpoint rounding can move either edge by a point.
+        XCTAssertEqual(rep.size.width, screenSize.width * 0.2, accuracy: 2)
+        XCTAssertEqual(rep.size.height, screenSize.height * 0.2, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(rep.pixelsWide, Int(screenSize.width * 0.2) - 2)
+        XCTAssertGreaterThanOrEqual(rep.pixelsHigh, Int(screenSize.height * 0.2) - 2)
+        if hasBlueRectangle {
+            // The synthetic background is gray. A horizontal scan crosses both blue vertical edges.
+            let blue = (0..<rep.pixelsWide).contains { x in
+                guard let color = rep.colorAt(x: x, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB) else { return false }
+                return color.blueComponent - color.redComponent > 0.4
+            }
+            XCTAssertTrue(blue, "copied pixels must contain the chosen blue stroke")
+        }
+    }
+
     /// Dragging out a region must reveal the quick bar, and its copy button
     /// must put the PNG on the clipboard without a key press.
     func testScreenshotSelectionShowsQuickBarAndCopies() throws {
 
         let overlay = openCaptureOverlay()
+        let screenSize = overlay.frame.size
         dragSelection(in: overlay)
 
         let copy = app.buttons["copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "quick bar should appear under the selection")
         XCTAssertTrue(app.buttons["text"].exists, "quick bar should offer a text tool")
+        let version = try primeScreenshotPasteboard()
         copy.click()
 
-        let pngType = NSPasteboard.PasteboardType.png
-        let pasteboardDeadline = Date().addingTimeInterval(10)
-        while Date() < pasteboardDeadline, testPasteboard.data(forType: pngType) == nil {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        XCTAssertNotNil(testPasteboard.data(forType: pngType), "copy button should put a PNG on the pasteboard")
+        try assertScreenshotCopy(since: version, screenSize: screenSize)
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
@@ -1006,6 +1038,7 @@ final class QuickReplyUITests: XCTestCase {
     func testScreenshotQuickBarExercisesEveryToolAndColor() throws {
 
         let overlay = openCaptureOverlay()
+        let screenSize = overlay.frame.size
         dragSelection(in: overlay)
 
         let undo = app.buttons["undo"]
@@ -1049,15 +1082,9 @@ final class QuickReplyUITests: XCTestCase {
             thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
         XCTAssertTrue(app.buttons["undo"].isEnabled, "a drawing should be undoable")
 
+        let version = try primeScreenshotPasteboard()
         app.buttons["copy"].click()
-        let pngType = NSPasteboard.PasteboardType.png
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline, testPasteboard.data(forType: pngType) == nil {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        XCTAssertNotNil(
-            testPasteboard.data(forType: pngType),
-            "copying after choosing a colour should put a PNG on the pasteboard")
+        try assertScreenshotCopy(since: version, screenSize: screenSize, hasBlueRectangle: true)
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
@@ -1155,6 +1182,7 @@ final class QuickReplyUITests: XCTestCase {
     func testScreenshotEditorCopiesPNGToPasteboard() throws {
 
         let overlay = openCaptureOverlay()
+        let screenSize = overlay.frame.size
         dragSelection(in: overlay)
         let edit = app.buttons["edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -1164,16 +1192,11 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
         let copy = window.buttons["复制"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "editor toolbar should offer copy")
+        let version = try primeScreenshotPasteboard()
         copy.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 5), "copy should close the editor")
 
-        var png = testPasteboard.data(forType: .png)
-        let deadline = Date().addingTimeInterval(5)
-        while png == nil && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-            png = testPasteboard.data(forType: .png)
-        }
-        XCTAssertNotNil(png, "copy must leave PNG data on the pasteboard")
+        try assertScreenshotCopy(since: version, screenSize: screenSize)
     }
 
     /// Saving must accept the default file name and write a real PNG; the panel

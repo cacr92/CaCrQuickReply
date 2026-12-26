@@ -509,6 +509,24 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(try storedPhrases().count, 3)
     }
 
+    func testManagerStatusRemainsVisibleInEmptyEditor() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        let favorites = app.descendants(matching: .any)["sidebarFilter_favorites"]
+        XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+        favorites.click()
+        app.buttons["batchModeButton"].click()
+        window.buttons["selectPhraseCheckbox"].click()
+        XCTAssertTrue(window.staticTexts["已选 1 条"].waitForExistence(timeout: 3))
+        app.buttons["删除所选"].click()
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["删除"].click()
+        XCTAssertTrue(window.staticTexts["未选择短语"].waitForExistence(timeout: 5))
+        XCTAssertTrue(window.staticTexts["已删除 1 条短语"].waitForExistence(timeout: 3))
+        XCTAssertFalse(window.buttons["保存"].exists)
+    }
+
     func testManagerBatchFavoriteAndDelete() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]

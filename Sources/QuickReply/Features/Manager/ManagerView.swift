@@ -785,6 +785,14 @@ struct ManagerView: View {
             Text("从中间选择一条，或按 ⌘N 新建")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            if !viewModel.statusMessage.isEmpty {
+                Text(viewModel.statusMessage)
+                    .font(.callout)
+                    .foregroundStyle(statusColor)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("emptyEditorStatus")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -65,6 +65,18 @@ struct ViewRenderingTests {
         renderOffscreen(ManagerView(viewModel: viewModel), size: NSSize(width: 920, height: 600))
     }
 
+    @Test func emptyManagerRendersFailureWithoutSelectingAPhrase() throws {
+        let vm = ManagerViewModel(store: try TestSupport.makeStore(), settings: TestSupport.makeSettings())
+        let size = NSSize(width: 920, height: 600)
+        let empty = try #require(renderOffscreen(ManagerView(viewModel: vm), size: size))
+        vm.showStatus("导入失败，请检查文件", isError: true)
+        let failed = try #require(renderOffscreen(ManagerView(viewModel: vm), size: size))
+        #expect(vm.editing == nil)
+        let before = try #require(empty.representation(using: .png, properties: [:]))
+        let after = try #require(failed.representation(using: .png, properties: [:]))
+        #expect(before != after)
+    }
+
     @Test func managerViewRendersEmptyAndSearchStates() throws {
         let viewModel = ManagerViewModel(store: try TestSupport.makeStore(), settings: TestSupport.makeSettings())
         let size = NSSize(width: 920, height: 600)

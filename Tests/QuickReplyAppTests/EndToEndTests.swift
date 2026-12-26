@@ -102,6 +102,23 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "URL 填入")
     }
 
+    @Test(arguments: [true, false])
+    func coldURLFillRequiresOriginalTarget(hadTarget: Bool) throws {
+        let harness = try Harness(wire: false)
+        harness.settings.allowURLFill = true
+        harness.coordinator.frontmostPID = { hadTarget ? 101 : nil }
+        let phrase = harness.store.addNew(content: "排队内容", pressEnterAfter: true)
+        let url = try #require(URL(string: "quickreply://fill?id=\(phrase.id.uuidString)"))
+        harness.setClipboard("保留")
+        harness.coordinator.handle(url: url)
+        harness.coordinator.frontmostPID = { 202 }
+        harness.coordinator.wireFlows()
+        harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.pasteboard.string(forType: .string) == "保留")
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
     @Test func blockedPasteDoesNotCountUsage() throws {
         let harness = try Harness(access: false)
         let phrase = harness.store.addNew(title: "A", content: "内容")

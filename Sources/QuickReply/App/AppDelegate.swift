@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
     private var instanceLock: SingleInstanceLock?
     /// URLs delivered before the coordinator exists (cold launch via scheme).
-    private var pendingURLs: [URL] = []
+    private var pendingURLs: [(url: URL, target: pid_t?)] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy with the same bundle id would overwrite this one's
@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.store.savesInBackground = !UITestMode.isActive()
         self.coordinator = coordinator
         if !pendingURLs.isEmpty {
-            coordinator.handle(urls: pendingURLs)
+            for entry in pendingURLs { coordinator.handle(url: entry.url, target: entry.target) }
             pendingURLs.removeAll()
         }
         // No writable UI may exist before the snapshot lands, or an edit made
@@ -107,10 +107,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        let target = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let coordinator else {
-            pendingURLs.append(contentsOf: urls)
+            pendingURLs.append(contentsOf: urls.map { ($0, target) })
             return
         }
-        coordinator.handle(urls: urls)
+        for url in urls { coordinator.handle(url: url, target: target) }
     }
 }

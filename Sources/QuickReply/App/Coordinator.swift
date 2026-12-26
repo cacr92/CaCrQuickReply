@@ -382,10 +382,10 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
+    private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?, expectedTarget: pid_t? = nil) {
         let requestID = UUID()
         latestFillID = requestID
-        guard let target = frontmostPID() else { return }
+        guard let target = frontmostPID(), expectedTarget == nil || expectedTarget == target else { return }
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
         // Formatted/image phrases paste their stored payload as-is; templates
         // only apply to plain text.
@@ -639,25 +639,30 @@ final class Coordinator: NSObject {
 
     /// `quickreply://fill?id=<uuid>` and `quickreply://search?q=...`
     func handle(urls: [URL]) {
-        for url in urls { handle(url: url) }
+        let target = frontmostPID()
+        for url in urls { handle(url: url, target: target) }
     }
 
     func handle(url: URL) {
+        handle(url: url, target: frontmostPID())
+    }
+
+    func handle(url: URL, target: pid_t?) {
         guard let command = QuickReplyURL.parse(url) else { return }
         // A URL can launch the app cold; the store snapshot and the status bar
         // wiring land later, so hold the command instead of dropping it.
-        if let ready = urlCommands.receive(command) {
+        if let ready = urlCommands.receive(.init(command: command, target: target)) {
             perform(ready)
         }
     }
 
-    private func perform(_ command: QuickReplyURL) {
-        switch command {
+    private func perform(_ entry: URLCommandQueue.Entry) {
+        switch entry.command {
         case .fill(let id):
             // The URL scheme is reachable from any app or web page; only fill
             // when the user explicitly opted into URL automation.
-            guard settings.allowURLFill, let phrase = store.phrase(id: id) else { return }
-            fillPhrase(phrase, pressEnterOverride: nil)
+            guard settings.allowURLFill, let target = entry.target, let phrase = store.phrase(id: id) else { return }
+            fillPhrase(phrase, pressEnterOverride: nil, expectedTarget: target)
         case .search(let query):
             if panel.isVisible { panel.hide() }
             showPeek(searchText: query)
@@ -832,11 +837,16 @@ enum QuickReplyURL: Equatable {
 /// Holds URL commands until the launch wiring is ready; a command received
 /// cold must not be dropped while the store loads and the status bar installs.
 struct URLCommandQueue {
-    private var pending: [QuickReplyURL] = []
+    struct Entry: Equatable {
+        let command: QuickReplyURL
+        let target: pid_t?
+    }
+
+    private var pending: [Entry] = []
     private var isReady = false
 
     /// Returns the command when startup already finished, otherwise queues it.
-    mutating func receive(_ command: QuickReplyURL) -> QuickReplyURL? {
+    mutating func receive(_ command: Entry) -> Entry? {
         guard isReady else {
             pending.append(command)
             return nil
@@ -845,7 +855,7 @@ struct URLCommandQueue {
     }
 
     /// Marks startup complete and returns everything queued, in arrival order.
-    mutating func markReady() -> [QuickReplyURL] {
+    mutating func markReady() -> [Entry] {
         isReady = true
         defer { pending.removeAll() }
         return pending

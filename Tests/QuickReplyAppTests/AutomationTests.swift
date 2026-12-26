@@ -149,11 +149,14 @@ struct AutomationTests {
         let id = UUID()
         // Cold start: these arrive before the store has loaded and the status
         // bar exists, so they must be held, not dropped.
-        #expect(queue.receive(.fill(id)) == nil)
-        #expect(queue.receive(.search("nihao")) == nil)
-        #expect(queue.markReady() == [.fill(id), .search("nihao")])
+        let fill = URLCommandQueue.Entry(command: .fill(id), target: 101)
+        let search = URLCommandQueue.Entry(command: .search("nihao"), target: nil)
+        #expect(queue.receive(fill) == nil)
+        #expect(queue.receive(search) == nil)
+        #expect(queue.markReady() == [fill, search])
         // Once ready, commands run immediately and are never replayed.
-        #expect(queue.receive(.search("now")) == .search("now"))
+        let ready = URLCommandQueue.Entry(command: .search("now"), target: 202)
+        #expect(queue.receive(ready) == ready)
         #expect(queue.markReady().isEmpty)
     }
 

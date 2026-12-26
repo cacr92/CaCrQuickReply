@@ -318,10 +318,9 @@ final class ManagerViewModel: ObservableObject {
         store.flushPendingSave(waitForCompletion: false)
     }
 
-    /// Explicit save for the toolbar button; edits already persist on change,
-    /// so this only rewrites the file and confirms.
+    /// An immediate store save cancels the debounced draft write and includes its changes.
     func save() {
-        commitDraft()
+        persistDraftIfNeeded()
         guard store.save() else {
             showStatus(store.saveError ?? "保存失败", isError: true)
             return
@@ -352,7 +351,7 @@ final class ManagerViewModel: ObservableObject {
 
     func newPhrase() {
         guard canWriteLibrary() else { return }
-        commitDraft()
+        persistDraftIfNeeded()
         let phrase = store.addNew(
             group: currentGroupName,
             pressEnterAfter: settings.pressEnterByDefault
@@ -367,7 +366,7 @@ final class ManagerViewModel: ObservableObject {
     @discardableResult
     func createPhrase(content: String, title: String = "") -> UUID? {
         guard canWriteLibrary() else { return nil }
-        commitDraft()
+        persistDraftIfNeeded()
         let phrase = store.addNew(
             title: title,
             content: content,
@@ -444,7 +443,7 @@ final class ManagerViewModel: ObservableObject {
         guard !isCreatingFromClipboard, canWriteLibrary() else { return nil }
         isCreatingFromClipboard = true
         defer { isCreatingFromClipboard = false }
-        commitDraft()
+        persistDraftIfNeeded()
         // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
         showStatus("")
         let group = currentGroupName
@@ -523,7 +522,7 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func delete(id: UUID) {
-        commitDraft()
+        persistDraftIfNeeded()
         guard let phrase = store.phrase(id: id),
             let index = store.phrases.firstIndex(where: { $0.id == id })
         else { return }
@@ -570,7 +569,7 @@ final class ManagerViewModel: ObservableObject {
 
     func delete(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
-        commitDraft()
+        persistDraftIfNeeded()
         // Batch delete discards undo, so none of these shortcuts can come back.
         for id in ids {
             setShortcut(nil, .phrase(id))
@@ -653,7 +652,7 @@ final class ManagerViewModel: ObservableObject {
     @discardableResult
     func duplicate(id: UUID) -> UUID? {
         guard canWriteLibrary() else { return nil }
-        commitDraft()
+        persistDraftIfNeeded()
         guard var copy = store.phrase(id: id) else { return nil }
         let baseTitle = copy.displayTitle
         copy.id = UUID()

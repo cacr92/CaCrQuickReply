@@ -3,10 +3,10 @@ import Combine
 import CombineSchedulers
 import Foundation
 import KeyboardShortcuts
-import QuickReplyCore
 import Testing
 
 @testable import QuickReply
+@testable import QuickReplyCore
 
 @MainActor
 struct ManagerViewModelTests {
@@ -447,6 +447,35 @@ struct ManagerViewModelTests {
         // it here to observe the persisted result.
         await store.waitForPendingWrites()
         #expect(PhraseStore(fileURL: store.fileURL).phrases.first?.content == "new")
+    }
+
+    @Test(arguments: ["save", "new", "create", "duplicate", "delete", "batchDelete", "clipboard"])
+    func pendingEditsAreIncludedInOneImmediateWrite(action: String) async throws {
+        let (model, store) = try makeViewModel()
+        let other = store.addNew(title: "另一条")
+        let draft = store.addNew(title: "待修改")
+        model.select(id: draft.id)
+        model.contentBinding.wrappedValue = "保留草稿"
+        let generation = store.writeGeneration
+        switch action {
+        case "save": model.save()
+        case "new": model.newPhrase()
+        case "create": model.createPhrase(content: "来自搜索")
+        case "duplicate": model.duplicate(id: draft.id)
+        case "delete": model.delete(id: other.id)
+        case "batchDelete": model.delete(ids: [other.id])
+        case "clipboard":
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.setString("粘贴内容", forType: .string)
+            _ = await model.createPhraseFromPasteboard(board)
+        default: Issue.record("Unexpected action")
+        }
+        store.flushPendingSave()
+        #expect(store.writeGeneration == generation + 1)
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.phrase(id: draft.id)?.content == "保留草稿")
+        #expect(reloaded.phrases.count == store.phrases.count)
     }
 
     @Test func saveWritesTheDraftToDisk() throws {

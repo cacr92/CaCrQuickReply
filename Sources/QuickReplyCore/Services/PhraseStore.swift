@@ -40,7 +40,7 @@ public final class PhraseStore: ObservableObject {
     private let writeQueue = DispatchQueue(
         label: "com.cacr92.quickreply.phrase-store-writes", qos: .utility)
     /// Invalidates completions from older scheduled snapshots.
-    private var writeGeneration = 0
+    private(set) var writeGeneration = 0
     public static let draftSaveDelay: TimeInterval = 0.3
 
     /// True once the initial snapshot has been applied (immediately for the

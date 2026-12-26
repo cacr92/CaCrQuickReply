@@ -247,6 +247,30 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].content == "nan")
     }
 
+    @Test(arguments: [
+        ("[h]", "36"), ("[m]", "2160"), ("[s]", "129630"), ("[m]:ss", "2160:30"),
+        ("[h]:mm:ss", "36:00:30"), ("&quot;[h]&quot;0", "1.50034722222222"), ("builtin46", "36:00:30"),
+    ])
+    func elapsedUnitsAndMinuteSeconds(code: String, expected: String) throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" s="1"><v>1.50034722222222</v></c></row>
+            <row r="2"><c r="C2" s="1"><v>1e99</v></c></row>
+            </sheetData></worksheet>
+            """
+        let id = code == "builtin46" ? 46 : 164
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="\(code)"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="\(id)" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs></styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.phrases.map(\.content) == [expected, "1e99"])
+    }
+
     /// `[h]:mm` and month-only codes used to format to an empty string, which
     /// made the import drop the row as if the content cell were blank.
     @Test func elapsedAndMonthOnlyFormatsDoNotDropRows() throws {

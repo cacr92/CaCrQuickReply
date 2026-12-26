@@ -296,6 +296,16 @@ struct ManagerViewModelTests {
         #expect(secondStore.phrases.count == 4)
     }
 
+    @Test func textFileImportCombinesRepeatedAndExistingLineCounts() async throws {
+        let (model, store) = try makeViewModel()
+        store.addNew(content: "已存")
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("lines.txt")
+        try " 已存 \r\n新行\n新行\n已存".write(to: file, atomically: true, encoding: .utf8)
+        #expect(await model.importFile(at: file))
+        #expect(store.phrases.map(\.content) == ["已存", "新行"])
+        #expect(model.statusMessage == "已导入 1 条短语，跳过 3 条重复")
+    }
+
     @Test func importsJSONBackupLargerThanTheExcelLimit() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "带图", content: "备份")

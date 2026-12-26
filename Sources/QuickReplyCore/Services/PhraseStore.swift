@@ -520,11 +520,39 @@ public final class PhraseStore: ObservableObject {
     @discardableResult
     public func importLines(_ text: String) -> ImportSummary {
         guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }
-        let newPhrases = text.components(separatedBy: .newlines).compactMap { line -> Phrase? in
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : Phrase(content: trimmed)
+        return importLines(PreparedLines(text))
+    }
+
+    public struct PreparedLines: Sendable {
+        let phrases: [Phrase]
+        let repetitions: Int
+
+        public init(_ text: String) {
+            // Avoid a second full array of lines and allocate only one UUID per distinct phrase.
+            let scanner = Scanner(string: text)
+            scanner.charactersToBeSkipped = .newlines
+            var seen = Set<String>()
+            var rows: [Phrase] = []
+            var duplicates = 0
+            while let line = scanner.scanUpToCharacters(from: .newlines) {
+                let content = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !content.isEmpty else { continue }
+                if seen.insert(content).inserted {
+                    rows.append(Phrase(content: content))
+                } else {
+                    duplicates += 1
+                }
+            }
+            phrases = rows
+            repetitions = duplicates
         }
-        return importUnique(newPhrases)
+    }
+
+    @discardableResult
+    public func importLines(_ lines: PreparedLines) -> ImportSummary {
+        guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }
+        let result = importUnique(lines.phrases)
+        return ImportSummary(added: result.added, skipped: result.skipped + lines.repetitions)
     }
 
     /// Appends phrases that are not already present (title + content + group),

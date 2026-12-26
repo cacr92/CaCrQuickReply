@@ -837,7 +837,7 @@ final class ManagerViewModel: ObservableObject {
         case json([Phrase])
         case excel(ExcelImportResult)
         /// nil means the encoding was not recognised.
-        case text(String?)
+        case text(PhraseStore.PreparedLines?)
     }
 
     @MainActor
@@ -868,7 +868,7 @@ final class ManagerViewModel: ObservableObject {
                 case "xlsx":
                     return .excel(try ExcelImporter.parse(data: data))
                 default:
-                    return .text(ManagerViewModel.decodeText(data))
+                    return .text(ManagerViewModel.decodeText(data).map(PhraseStore.PreparedLines.init))
                 }
             }.value
             switch parsed {
@@ -899,8 +899,8 @@ final class ManagerViewModel: ObservableObject {
             case .text(nil):
                 showStatus("无法识别文本编码，请将文件另存为 UTF-8 后重试", isError: true)
                 return false
-            case .text(let text?):
-                let summary = store.importLines(text)
+            case .text(let lines?):
+                let summary = store.importLines(lines)
                 showStatus(importStatus(added: summary.added, skipped: summary.skipped))
             }
             return true

@@ -203,6 +203,18 @@ struct PhraseStoreTests {
         #expect(Set(store.phrases.map(\.sortOrder)).count == 3)
     }
 
+    @Test func linePreparationDeduplicatesBeforeApplyingToTheCurrentStore() throws {
+        let store = try TestSupport.makeStore()
+        let lines = PhraseStore.PreparedLines(
+            String(repeating: " 重复 \r\n", count: 2000) + "\n第二行\u{0B}第三行\u{2028}  \r重复")
+        #expect(lines.phrases.map(\.content) == ["重复", "第二行", "第三行"])
+        #expect(lines.repetitions == 2000)
+        store.addNew(content: "第二行")
+        let summary = store.importLines(lines)
+        #expect(summary == ImportSummary(added: 2, skipped: 2001))
+        #expect(store.phrases.map(\.content) == ["第二行", "重复", "第三行"])
+    }
+
     @Test func importLinesSkipsExistingAndRepeatedRows() throws {
         let store = try TestSupport.makeStore()
 

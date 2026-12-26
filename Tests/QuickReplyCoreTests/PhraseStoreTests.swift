@@ -767,7 +767,7 @@ struct PhraseStoreTests {
 
         #expect(PhraseStore.createDailyBackup(at: file, now: day, keep: 7))
         let files = try FileManager.default.contentsOfDirectory(atPath: backups.path)
-        #expect(files.count == 1)
+        try #require(files.count == 1)
         #expect(files[0].hasSuffix(".json"))
         #expect(!files[0].hasSuffix(".tmp"))
         #expect(try Data(contentsOf: backups.appendingPathComponent(files[0])) == Data("[]".utf8))

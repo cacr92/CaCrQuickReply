@@ -286,7 +286,7 @@ struct PeekViewModelTests {
         let viewModel = PeekViewModel(
             store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
         viewModel.selectionIndex = 0
-        guard case .phrase(let selected) = viewModel.entries[0] else {
+        guard case .phrase(let selected)? = viewModel.entries.first else {
             Issue.record("first entry should be a phrase")
             return
         }
@@ -578,10 +578,11 @@ struct PeekViewModelTests {
         let viewModel = PeekViewModel(
             store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
 
-        #expect(
-            viewModel.filterChips.map(\.title)
+        let chips = viewModel.filterChips
+        try #require(
+            chips.map(\.title)
                 == ["全部", "工作", "问候", "未分组", "收藏", "最近", "剪贴板"])
-        #expect(viewModel.filterChips[1].filter == .group("工作"))
+        #expect(chips[1].filter == .group("工作"))
     }
 
     @Test func filterChipsFollowSavedOrderAndAppendNewGroups() throws {

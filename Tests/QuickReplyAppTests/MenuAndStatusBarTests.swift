@@ -329,7 +329,7 @@ struct MenuAndStatusBarTests {
 
         let groups = Coordinator.quickGroups(for: [c, ungrouped, a, b])
 
-        #expect(groups.map(\.title) == ["工作", "常用", "未分组"])
+        try #require(groups.map(\.title) == ["工作", "常用", "未分组"])
         #expect(groups[1].phrases.map(\.title) == ["A", "C"])
         #expect(groups[2].phrases.map(\.title) == ["D"])
     }

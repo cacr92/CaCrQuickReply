@@ -247,10 +247,10 @@ struct AnnotationDocumentTests {
 
         document.beginDrag()
         document.moveObject(id: object.id, by: CGSize(width: 30, height: 30))
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 38.5, y: 38.5))
+        #expect(document.objects.first?.bounds.origin == CGPoint(x: 38.5, y: 38.5))
 
         document.undo()
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 8.5, y: 8.5))
+        #expect(document.objects.first?.bounds.origin == CGPoint(x: 8.5, y: 8.5))
     }
 
     @Test func updateImageSizePreservingObjectsShiftsObjects() {
@@ -264,7 +264,7 @@ struct AnnotationDocumentTests {
         )
 
         #expect(document.imageSize == CGSize(width: 300, height: 200))
-        #expect(document.objects[0].bounds.origin == CGPoint(x: 13.5, y: 13.5))
+        #expect(document.objects.first?.bounds.origin == CGPoint(x: 13.5, y: 13.5))
     }
 
 }

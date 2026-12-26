@@ -32,7 +32,7 @@ struct ExcelImporterTests {
 
     @Test func readsHeaderlessIPhraseLayout() throws {
         let result = try ExcelImporter.parse(data: try fixture("phrases-positional"))
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.skippedRows == 0)
         #expect(result.phrases[0].group == "常用")
         #expect(result.phrases[0].title == "欢迎")
@@ -45,7 +45,7 @@ struct ExcelImporterTests {
             ["常用", "问候", "第二条内容"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.skippedRows == 0)
         #expect(result.phrases[0].title == "Content")
         #expect(result.phrases[0].content == "第一条内容")
@@ -59,7 +59,7 @@ struct ExcelImporterTests {
             ["常用", "左侧标题", "右侧标题", "左侧内容", "右侧内容"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 1)
+        try #require(result.phrases.count == 1)
         #expect(result.phrases[0].title == "左侧标题")
         #expect(result.phrases[0].content == "左侧内容")
     }
@@ -72,7 +72,7 @@ struct ExcelImporterTests {
             ["常用", "问候", "您好"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.skippedRows == 1)
         #expect(result.phrases[0].title == "前置短语")
         #expect(result.phrases[0].content == "表头之前的内容")
@@ -116,7 +116,7 @@ struct ExcelImporterTests {
             ["常用", "问候", "您好"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 1)
+        try #require(result.phrases.count == 1)
         #expect(result.skippedRows == 1)
         #expect(result.phrases[0].title == "问候")
     }
@@ -128,7 +128,7 @@ struct ExcelImporterTests {
             ["第二条"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.phrases[0].content == "第一条")
         #expect(result.phrases[1].content == "第二条")
     }
@@ -139,7 +139,7 @@ struct ExcelImporterTests {
             ["常用", "问候", "您好", "忽略我"],
         ])
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 1)
+        try #require(result.phrases.count == 1)
         #expect(result.phrases[0].group == "常用")
         #expect(result.phrases[0].content == "您好")
     }
@@ -175,7 +175,7 @@ struct ExcelImporterTests {
             </styleSheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
-        #expect(result.phrases.count == 6)
+        try #require(result.phrases.count == 6)
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -234,7 +234,7 @@ struct ExcelImporterTests {
             </styleSheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
-        #expect(result.phrases.count == 1)
+        try #require(result.phrases.count == 1)
         #expect(result.phrases[0].content == "1234.5")
     }
 
@@ -256,7 +256,7 @@ struct ExcelImporterTests {
             </styleSheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.phrases[0].content == "1e309")
         #expect(result.phrases[1].content == "nan")
     }
@@ -335,7 +335,7 @@ struct ExcelImporterTests {
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
         #expect(result.skippedRows == 0)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.phrases[0].content == "36:00")
         #expect(result.phrases[1].content == "45292")
     }
@@ -364,7 +364,7 @@ struct ExcelImporterTests {
             </worksheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet))
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.phrases[0].group == "常用")
         #expect(result.phrases[1].group == "常用")
     }
@@ -401,7 +401,7 @@ struct ExcelImporterTests {
         let both = try replacingEntry("xl/worksheets/sheet1.xml", in: withData, with: cover)
 
         let result = try ExcelImporter.parse(data: both)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
         #expect(result.phrases[0].content == "您好")
         #expect(result.phrases[0].group == "常用")
     }
@@ -416,7 +416,7 @@ struct ExcelImporterTests {
             </sheetData></worksheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet))
-        #expect(result.phrases.count == 1)
+        try #require(result.phrases.count == 1)
         #expect(result.phrases[0].content == "加粗普通")
     }
 
@@ -446,7 +446,7 @@ struct ExcelImporterTests {
         let data = try replacingEntry("xl/workbook.xml", in: withSheet, with: workbookXML)
 
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 2)
+        try #require(result.phrases.count == 2)
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -466,7 +466,7 @@ struct ExcelImporterTests {
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)
-        #expect(result.phrases.count == 5)
+        try #require(result.phrases.count == 5)
         #expect(result.phrases[0].content == "您好，请问有什么可以帮您？")
     }
 

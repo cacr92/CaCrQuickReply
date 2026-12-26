@@ -62,7 +62,8 @@ final class PasteService {
         rtfData: Data? = nil,
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
-        pressEnter: Bool
+        pressEnter: Bool,
+        targetIsCurrent: @escaping () -> Bool = { true }
     ) -> Bool {
         // Empty template output must never submit an existing draft.
         guard !text.isEmpty || rtfData?.isEmpty == false || imageData?.isEmpty == false else {
@@ -101,6 +102,7 @@ final class PasteService {
         // Discard the old clipboard outright instead of snapshotting it: a
         // snapshot over 256 MB used to refuse every fill until the user
         // manually cleared the clipboard.
+        guard targetIsCurrent() else { return false }
         pasteboard.clearContents()
         guard write(pasteboard, [item]) else {
             onPasteFailed?()
@@ -108,9 +110,11 @@ final class PasteService {
         }
         onPasteboardWrite?(pasteboard.changeCount)
 
+        guard targetIsCurrent() else { return false }
         postKey(Self.commandVKeyCode, .maskCommand)  // ⌘V
         if pressEnter {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
+                guard targetIsCurrent() else { return }
                 self?.postKey(36, [])  // Return
             }
         }

@@ -43,6 +43,7 @@ struct EndToEndTests {
             )
             coordinator = Coordinator(store: store, settings: settings, history: history, paste: paste)
             coordinator.scheduler = scheduler.eraseToAnyScheduler()
+            coordinator.frontmostPID = { 101 }
             if wire { coordinator.wireFlows() }
         }
 
@@ -157,6 +158,30 @@ struct EndToEndTests {
         #expect(harness.spy.keys.isEmpty)
         #expect(harness.pasteboard.changeCount == version)
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
+    @Test(arguments: ["文本", "{name}"])
+    func changedTargetCancelsPaste(template: String) throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(content: template, pressEnterAfter: true)
+        harness.coordinator.variablePrompt = { _ in ["name": "示例"] }
+        harness.setClipboard("保留原文")
+        harness.coordinator.peekVM.confirmSelection()
+        harness.coordinator.frontmostPID = { 202 }
+        harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.pasteboard.string(forType: .string) == "保留原文")
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
+    @Test func changedTargetCancelsReturnAfterPaste() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "正文", pressEnterAfter: true)
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        harness.coordinator.frontmostPID = { nil }
+        harness.scheduler.advance(by: .milliseconds(60))
+        #expect(harness.spy.keys == [PasteService.commandVKeyCode])
     }
 
     @Test func phraseWithAutoReturnPostsReturnKey() throws {

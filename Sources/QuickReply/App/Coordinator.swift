@@ -35,6 +35,7 @@ final class Coordinator: NSObject {
 
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
+    var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
     /// Test seam; production checks the real screenshot coordinator.
@@ -366,17 +367,20 @@ final class Coordinator: NSObject {
         case .phrase(let phrase):
             fillPhrase(phrase, pressEnterOverride: pressEnterOverride)
         case .clipboard(let text):
-            performPaste(text: text, pressEnter: false, touchId: nil)
+            guard let target = frontmostPID() else { return }
+            performPaste(text: text, target: target, pressEnter: false, touchId: nil)
         }
     }
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?) {
+        guard let target = frontmostPID() else { return }
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
         // Formatted/image phrases paste their stored payload as-is; templates
         // only apply to plain text.
         if phrase.hasAttachments {
             performPaste(
                 text: phrase.content,
+                target: target,
                 rtfData: phrase.rtfData,
                 imageData: phrase.imageData,
                 pressEnter: pressEnter,
@@ -395,33 +399,40 @@ final class Coordinator: NSObject {
         let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
 
         guard !result.customVariables.isEmpty else {
-            performPaste(text: result.text, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
+            performPaste(
+                text: result.text, target: target, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
             return
         }
 
         // A custom-variable form needs a real focused dialog, which activates
         // the app; remember the target app so we can hand focus back before pasting.
-        let previousApp = NSWorkspace.shared.frontmostApplication
-        activateApp()
         let values: [String: String]?
         if let variablePrompt {
             values = variablePrompt(result.customVariables)
         } else {
+            guard let previousApp = NSWorkspace.shared.frontmostApplication,
+                previousApp.processIdentifier == target
+            else { return }
+            activateApp()
             values = promptForVariables(
                 result.customVariables,
                 defaults: result.defaults,
                 previous: phrase.lastVariables ?? [:]
             )
+            // Don't take focus back from an app the user switched to during the dialog.
+            guard !previousApp.isTerminated else { return }
+            if frontmostPID() != target {
+                guard frontmostPID() == NSRunningApplication.current.processIdentifier,
+                    previousApp.activate()
+                else { return }
+            }
         }
-        guard let values else {
-            previousApp?.activate()
-            return
-        }
+        guard let values else { return }
         store.setLastVariables(id: phrase.id, values: values)
         let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
-        previousApp?.activate()
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
-            self?.performPaste(text: finalText, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
+            self?.performPaste(
+                text: finalText, target: target, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
         }
     }
 
@@ -432,6 +443,7 @@ final class Coordinator: NSObject {
 
     private func performPaste(
         text: String,
+        target: pid_t,
         rtfData: Data? = nil,
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
@@ -441,13 +453,14 @@ final class Coordinator: NSObject {
         panel.hide()
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
-            guard let self else { return }
+            guard let self, self.frontmostPID() == target else { return }
             let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
                 markers: markers,
-                pressEnter: pressEnter
+                pressEnter: pressEnter,
+                targetIsCurrent: { [weak self] in self?.frontmostPID() == target }
             )
             if didPaste, let touchId {
                 self.store.touch(id: touchId)

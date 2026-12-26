@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import Foundation
 import QuickReplyCore
 import Testing
@@ -218,6 +219,64 @@ struct PeekViewModelTests {
         viewModel.toggleFavorite(.phrase(entry))
 
         #expect(store.phrase(id: phrase.id)?.isFavorite == true)
+    }
+
+    @Test func deferredReorderKeepsANewerSelectionAndFilter() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A", content: "aaa")
+        let b = store.addNew(title: "B", content: "bbb")
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        #expect(vm.entries.first?.phraseValue?.id == a.id)
+        vm.toggleFavorite(.phrase(b))
+        vm.moveSelection(-1)
+        scheduler.advance()
+        var filled: UUID?
+        vm.onFill = { entry, _ in filled = entry.phraseValue?.id }
+        vm.confirmSelection()
+        #expect(filled == b.id)
+        vm.toggleFavorite(.phrase(b))
+        vm.filter = .all
+        scheduler.advance()
+        vm.confirmSelection()
+        #expect(filled == a.id)
+    }
+
+    @Test func staleRowClickFollowsTheRenderedEntryOrDoesNothing() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A", content: "aaa")
+        let b = store.addNew(title: "B", content: "bbb")
+        let vm = PeekViewModel(store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        let row = try #require(vm.entries.first)
+        var filled: [UUID] = []
+        vm.onFill = { entry, _ in
+            if let id = entry.phraseValue?.id { filled.append(id) }
+        }
+        store.toggleFavorite(id: b.id)
+        vm.activate(row)
+        vm.filter = .favorites
+        vm.activate(row)
+        #expect(filled == [a.id])
+    }
+
+    @Test func immediateReturnTracksEntryAcrossExternalReorder() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A", content: "aaa")
+        let b = store.addNew(title: "B", content: "bbb")
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        #expect(vm.entries.first?.phraseValue?.id == a.id)
+        var filled: UUID?
+        vm.onFill = { entry, _ in filled = entry.phraseValue?.id }
+        store.toggleFavorite(id: b.id)
+        vm.confirmSelection()
+        #expect(filled == a.id)
+        scheduler.advance()
+        #expect(vm.selectionIndex == 1)
     }
 
     @Test func favoritingAnotherEntryKeepsTheSelectedPhrase() throws {

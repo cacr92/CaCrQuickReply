@@ -176,7 +176,7 @@ struct PeekView: View {
                         ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                             row(entry, selected: index == viewModel.selectionIndex, index: index)
                                 .id(index)
-                                .onTapGesture { viewModel.activate(index) }
+                                .onTapGesture { viewModel.activate(entry) }
                                 .onHover { hovering in
                                     if hovering {
                                         viewModel.hoveredIndex = index
@@ -326,7 +326,7 @@ struct PeekView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { viewModel.activate(index) }
+        .accessibilityAction { viewModel.activate(entry) }
         .help(helpText(for: entry))
     }
 

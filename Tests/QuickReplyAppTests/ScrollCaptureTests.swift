@@ -40,6 +40,17 @@ struct ScrollStitcherTests {
         #expect(config.maxPixelCount == 48_000_000)
     }
 
+    @Test func scrollingExcludesOnlyTheHUDFromOurOwnWindows() {
+        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: 10)
+        let appID = Bundle.main.bundleIdentifier ?? ""
+        #expect(config.excludes(windowID: 10, bundleID: appID))
+        #expect(config.excludes(windowID: 10, bundleID: nil))
+        #expect(!config.excludes(windowID: 11, bundleID: appID))
+        #expect(!config.excludes(windowID: 11, bundleID: nil))
+        #expect(config.excludes(windowID: 12, bundleID: "com.apple.dock"))
+        #expect(!config.excludes(windowID: 13, bundleID: "other.app"))
+    }
+
     @Test func stopFlipsTheCancellationFlag() {
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(

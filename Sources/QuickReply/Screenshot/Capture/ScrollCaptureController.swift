@@ -11,17 +11,30 @@ public struct ScrollCaptureConfig: Sendable {
     /// Upper bound on merged RGBA pixels. A 6K-wide capture at 30k rows would
     /// otherwise need >700 MB for the body and as much again to composite it.
     public let maxPixelCount: Int
+    public let hudWindowID: CGWindowID?
 
     public init(
         captureRect: CGRect,
         displayID: CGDirectDisplayID,
         maxHeight: Int = 30_000,
-        maxPixelCount: Int = ImagePixelBudget.defaultLimit
+        maxPixelCount: Int = ImagePixelBudget.defaultLimit,
+        hudWindowID: CGWindowID? = nil
     ) {
         self.captureRect = captureRect
         self.displayID = displayID
         self.maxHeight = maxHeight
         self.maxPixelCount = maxPixelCount
+        self.hudWindowID = hudWindowID
+    }
+
+    private static let excludedBundleIDs: Set<String> = [
+        "com.apple.dock", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.Spotlight",
+    ]
+
+    func excludes(windowID: CGWindowID, bundleID: String?) -> Bool {
+        if windowID == hudWindowID { return true }
+        guard let bundleID else { return false }
+        return Self.excludedBundleIDs.contains(bundleID)
     }
 }
 
@@ -594,18 +607,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 let display = content.displays.first(where: { $0.displayID == selectedID })
             else { throw ScrollCaptureFailure.noDisplay }
 
-            let excludedBundleIDs: Set<String> = [
-                Bundle.main.bundleIdentifier ?? "",
-                "com.apple.dock",
-                "com.apple.controlcenter",
-                "com.apple.notificationcenterui",
-                "com.apple.Spotlight",
-            ]
-            let excludedWindows = content.windows.filter { window in
-                guard let bundleID = window.owningApplication?.bundleIdentifier else {
-                    return false
-                }
-                return excludedBundleIDs.contains(bundleID)
+            let excludedWindows = content.windows.filter {
+                config.excludes(windowID: $0.windowID, bundleID: $0.owningApplication?.bundleIdentifier)
             }
 
             let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)

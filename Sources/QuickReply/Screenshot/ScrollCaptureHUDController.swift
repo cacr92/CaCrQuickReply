@@ -23,10 +23,15 @@ final class ScrollCaptureHUDController {
         finished = false
         reachedLimit = false
 
+        buildPanel(selection: selection)
+        // Never makeKey: the target window must keep receiving scroll events.
+        panel?.orderFrontRegardless()
+        guard let panel, let hudID = CGWindowID(exactly: panel.windowNumber), hudID != 0 else {
+            finish(nil, .failed("未能识别长截图控制窗，请重试。"), reachedLimit: false)
+            return
+        }
         let config = ScrollCaptureConfig(
-            captureRect: selection.rect,
-            displayID: selection.displayID,
-            maxHeight: 30_000
+            captureRect: selection.rect, displayID: selection.displayID, hudWindowID: hudID
         )
         let controller = ScrollCaptureController(config: config)
         // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).
@@ -34,9 +39,6 @@ final class ScrollCaptureHUDController {
             controller.captureFrameOverride = provider
         }
         scrollController = controller
-        buildPanel(selection: selection)
-        // Never makeKey: the target window must keep receiving scroll events.
-        panel?.orderFrontRegardless()
 
         controller.start(
             onProgress: { [weak self] progress in

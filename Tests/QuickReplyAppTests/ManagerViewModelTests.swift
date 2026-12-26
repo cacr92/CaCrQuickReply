@@ -1178,6 +1178,25 @@ struct ManagerViewModelTests {
         #expect(store.phrases.isEmpty)
     }
 
+    @Test func exportSizeLimitProtectsExistingFileAndAllowsExactBoundary() async throws {
+        let (vm, store) = try makeViewModel()
+        let url = store.fileURL.deletingLastPathComponent().appendingPathComponent("export.json")
+        let original = Data("已有的备份".utf8)
+        try original.write(to: url)
+        let item = Phrase(content: "中文", rtfData: Data(count: 39), imageData: Data(count: 60))
+        let size = try PhraseStore.encodeJSON([item], preservingArrayOrder: true).count
+        for limit in [110, size - 1] {
+            #expect(await vm.exportFile(to: url, phrases: [item], maxBytes: limit) == false)
+            #expect(vm.statusMessage.contains("拆分"))
+            #expect(try Data(contentsOf: url) == original)
+            #expect(!vm.isExporting)
+        }
+        #expect(await vm.exportFile(to: url, phrases: [item], maxBytes: size))
+        #expect(try Data(contentsOf: url).count == size)
+        #expect(await vm.importFile(at: url))
+        #expect(store.phrases.first?.imageData == item.imageData)
+    }
+
     @Test func exportCannotOverwriteLibraryThroughAliasesOrDirectly() async throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "一")

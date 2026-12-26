@@ -878,32 +878,47 @@ final class ManagerViewModel: ObservableObject {
     /// Exports all phrases by default, or an explicit subset (current filter).
     @MainActor
     @discardableResult
-    func exportFile(to url: URL, phrases: [Phrase]? = nil) async -> Bool {
+    func exportFile(to url: URL, phrases: [Phrase]? = nil, maxBytes: Int = ManagerViewModel.maxJSONImportBytes) async
+        -> Bool
+    {
         guard beginExport() else { return false }
         defer { endExport() }
         let subset = phrases ?? store.sortedPhrases()
         let isSubset = phrases != nil
         let library = store.fileURL
         do {
-            let written = try await Task.detached(priority: .userInitiated) {
-                let data = try PhraseStore.encodeJSON(subset, preservingArrayOrder: isSubset)
+            let limit = min(maxBytes, Self.maxJSONImportBytes)
+            let failure = try await Task.detached(priority: .userInitiated) { () throws -> String? in
+                let unsafeTarget = "不能覆盖当前短语库，请选择其他文件。"
                 // The save panel also allows aliases and different spellings of the live file.
                 guard
                     url.standardizedFileURL.resolvingSymlinksInPath().path
                         != library.standardizedFileURL.resolvingSymlinksInPath().path
-                else { return false }
+                else { return unsafeTarget }
                 if let target = try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier,
                     let source = try? library.resourceValues(forKeys: [.fileResourceIdentifierKey])
                         .fileResourceIdentifier,
                     target.isEqual(source)
                 {
-                    return false
+                    return unsafeTarget
                 }
+                let tooLarge = "文件将超过 JSON 导入上限，请按分组或筛选结果拆分导出。"
+                // Base64 needs at least four bytes per three bytes of attachments.
+                var remaining = limit / 4 * 3
+                for phrase in subset {
+                    for payload in [phrase.rtfData, phrase.imageData] {
+                        guard let payload else { continue }
+                        guard payload.count <= remaining else { return tooLarge }
+                        remaining -= payload.count
+                    }
+                }
+                let data = try PhraseStore.encodeJSON(subset, preservingArrayOrder: isSubset)
+                guard data.count <= limit else { return tooLarge }
                 try data.write(to: url, options: .atomic)
-                return true
+                return nil
             }.value
-            guard written else {
-                showStatus("导出失败：不能覆盖当前短语库，请选择其他文件。", isError: true)
+            if let failure {
+                showStatus("导出失败：" + failure, isError: true)
                 return false
             }
             showStatus("已导出 \(subset.count) 条到 \(url.lastPathComponent)")

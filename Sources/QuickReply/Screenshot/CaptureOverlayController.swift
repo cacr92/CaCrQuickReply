@@ -326,6 +326,10 @@ final class CaptureOverlayView: NSView {
     /// the exported image stay on the same moment even if windows change.
     private(set) var frozenSnapshot: CGImage?
     private var frozenSnapshotImage: NSImage?
+    /// Selection-sized crop of `frozenSnapshot` for live pixelation previews.
+    /// Reusing one CGImage keeps `PixelateObject`'s redaction cache warm across
+    /// redraws; a fresh crop each frame would rebuild every mosaic.
+    private var selectionSnapshotCache: (selection: CGRect, snapshot: CGImage, image: CGImage)?
     private var draft: (any AnnotationObject)?
     private(set) var annotations: [any AnnotationObject] = []
     /// Cleared whenever the user creates or changes something new, matching the
@@ -366,6 +370,7 @@ final class CaptureOverlayView: NSView {
     func setFrozenSnapshot(_ image: CGImage) {
         frozenSnapshot = image
         frozenSnapshotImage = NSImage(cgImage: image, size: bounds.size)
+        selectionSnapshotCache = nil
         needsDisplay = true
     }
 
@@ -508,11 +513,35 @@ final class CaptureOverlayView: NSView {
         )
         // Match the exported image: annotations never paint outside the capture.
         ctx.clip(to: canvas)
-        // Pixelation needs the source pixels, which only exist after capture;
-        // the preview shows the placeholder grid instead.
+        // Pixelation previews need the frozen pixels, cropped exactly like the
+        // exported image; without a snapshot the placeholder grid stays.
+        let hasPixelation =
+            draft is PixelateObject || annotations.contains { $0 is PixelateObject }
         _ = AnnotationRenderer.compose(
-            annotations, draft: draft, sourceImage: nil, canvas: canvas, in: ctx)
+            annotations,
+            draft: draft,
+            sourceImage: hasPixelation ? selectionSourceImage() : nil,
+            canvas: canvas,
+            in: ctx
+        )
         ctx.restoreGState()
+    }
+
+    /// The selection's pixels in the same crop the exporter uses, cached until
+    /// the selection or snapshot changes.
+    private func selectionSourceImage() -> CGImage? {
+        guard let frozenSnapshot else { return nil }
+        if let cached = selectionSnapshotCache, cached.selection == selection,
+            cached.snapshot === frozenSnapshot
+        {
+            return cached.image
+        }
+        guard
+            let cropped = ScreenshotGeometry.cropSnapshot(
+                frozenSnapshot, to: selection, scale: scale)
+        else { return nil }
+        selectionSnapshotCache = (selection, frozenSnapshot, cropped)
+        return cropped
     }
 
     private func drawHandles(in ctx: CGContext) {

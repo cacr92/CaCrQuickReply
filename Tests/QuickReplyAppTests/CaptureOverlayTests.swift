@@ -848,6 +848,63 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    /// The overlay preview must pixelate the frozen snapshot itself, matching
+    /// the exported crop, instead of drawing the placeholder grid.
+    @Test func pixelatePreviewRedactsFrozenSnapshotAndCachesTheCrop() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 900, height: 300)
+        let overlay = CaptureOverlayView(screenFrame: frame, scale: 1)
+        let window = KeyRecordingWindow(
+            contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = overlay
+        overlay.layoutSubtreeIfNeeded()
+        overlay.setFrozenSnapshot(makeVerticalStripedImage(width: 900, height: 300, stripe: 4))
+
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 50, y: 40), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 350, y: 190), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 350, y: 190), in: overlay))
+
+        let bar = try #require(
+            overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let tool = try #require(findButton("pixelate", in: bar))
+        TestSupport.click(tool)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 80), in: overlay))
+        overlay.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 160), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 160), in: overlay))
+        let pixelate = try #require(overlay.annotations.first as? PixelateObject)
+
+        func render() throws -> NSBitmapImageRep {
+            let rep = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
+            overlay.cacheDisplay(in: overlay.bounds, to: rep)
+            return rep
+        }
+        func color(_ rep: NSBitmapImageRep, atX x: Int, y: Int) throws -> NSColor {
+            let scale = CGFloat(rep.pixelsWide) / overlay.bounds.width
+            return try #require(
+                rep.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))?
+                    .usingColorSpace(.deviceRGB))
+        }
+
+        let rep = try render()
+        let buildsAfterFirstRender = pixelate.redactionBuildCount
+        #expect(buildsAfterFirstRender > 0)
+        // Both points sit in one 12 px mosaic block but in different 4 px
+        // source stripes: real pixelation makes them equal, the grid does not.
+        let first = try color(rep, atX: 163, y: 125)
+        let second = try color(rep, atX: 167, y: 125)
+        #expect(abs(first.redComponent - second.redComponent) < 0.03)
+        #expect(abs(first.greenComponent - second.greenComponent) < 0.03)
+        #expect(abs(first.blueComponent - second.blueComponent) < 0.03)
+
+        _ = try render()
+        #expect(
+            pixelate.redactionBuildCount == buildsAfterFirstRender,
+            "a redraw should reuse the cached selection crop")
+        window.contentView = nil
+    }
+
     @Test func doubleClickKeepsQuickBarAnnotations() throws {
         let (window, overlay) = makeOverlay()
         var confirmed: CGRect?
@@ -1498,6 +1555,41 @@ struct CaptureOverlayTests {
                 intent: .defaultIntent
             )
         else { fatalError("Unable to create snapshot test image") }
+        return image
+    }
+
+    /// Alternating red/blue columns, so pixelation is distinguishable from the
+    /// placeholder grid at a glance.
+    private func makeVerticalStripedImage(width: Int, height: Int, stripe: Int) -> CGImage {
+        let bytesPerRow = width * 4
+        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = y * bytesPerRow + x * 4
+                if (x / stripe) % 2 == 0 {
+                    bytes[offset] = 255
+                } else {
+                    bytes[offset + 2] = 255
+                }
+                bytes[offset + 3] = 255
+            }
+        }
+        guard
+            let provider = CGDataProvider(data: Data(bytes) as CFData),
+            let image = CGImage(
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+            )
+        else { fatalError("Unable to create striped test image") }
         return image
     }
 

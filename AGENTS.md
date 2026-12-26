@@ -236,6 +236,12 @@ swift format --in-place --recursive Sources Tests UITests
 ## 提交与协作规则
 
 - 分支 `main`，远端 `origin` = https://github.com/cacr92/CaCrQuickReply，保持本地与远端一致。
+- **每次提交前必须先同步本地和远端 `main`，严格按以下顺序执行。** 此要求同样适用于隔离工作树、临时分支以及同一任务中的每次独立提交。
+    1. 执行 `git fetch origin main`，核对本地 `main`、`origin/main` 和实际远端 `main` 的提交。若本地落后，在确认本地 `main` 工作树干净后，进入该工作树执行 `git merge --ff-only origin/main`。确认本地与远端 `main` 指向同一提交后再继续。
+    2. 将最新 `main` 同步到当前任务工作树，确认包含最新主线并完成所需验证。提交前再次核对远端，若主线有更新，从第 1 步重新执行并复测受影响部分。
+    3. 仅暂存本次任务涉及的文件，再提交。按用户授权合入并推送 `main`，推送后再次核对本地与远端 `main` 一致。
+
+    如遇本地超前、分叉、冲突或其他任务的改动阻碍同步，先保留现场并处理同步问题。禁止跳过同步直接提交、强制推送、重置或覆盖他人改动。
 - 提交信息用中文、Conventional Commits 前缀：`feat:` `fix:` `refactor:` `test:` `docs:` `chore:`。
 - 不提交 `.build/`、`build/`、`dist/`、`.DS_Store`、任何密钥或本地配置。
 - 不要在未运行测试的情况下声称改动完成；涉及权限、热键、焦点行为的改动需在回复中注明「需人工验证」的部分。

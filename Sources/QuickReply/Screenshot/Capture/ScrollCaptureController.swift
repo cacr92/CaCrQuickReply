@@ -84,38 +84,20 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
     }
 }
 
-/// Counts consecutive capture errors so a broken ScreenCaptureKit stream
-/// stops the loop instead of spinning forever with no user feedback.
-struct CaptureFailureCounter {
-    static let limit = 10
+struct ConsecutiveFailures {
+    static let capture = ConsecutiveFailures(limit: 10)
+    static let alignment = ConsecutiveFailures(limit: 3)
+
+    let limit: Int
     private(set) var count = 0
 
     mutating func recordSuccess() {
         count = 0
     }
 
-    /// Returns true once the caller should abort the scrolling capture.
     mutating func recordFailure() -> Bool {
         count += 1
-        guard count >= Self.limit else { return false }
-        count = 0
-        return true
-    }
-}
-
-/// Counts consecutive frames that could not be aligned.
-struct AlignmentFailureCounter {
-    static let limit = 3
-    private(set) var count = 0
-
-    mutating func recordSuccess() {
-        count = 0
-    }
-
-    /// Returns true once the caller should rebase onto the newest frame.
-    mutating func recordFailure() -> Bool {
-        count += 1
-        guard count >= Self.limit else { return false }
+        guard count >= limit else { return false }
         count = 0
         return true
     }
@@ -153,17 +135,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private let sessionStore = CaptureSessionStore()
     private var cancelled = false
     private var finishRequested = false
-    private var frameCount = 0
-
-    /// A/B frame model. `shotA` is the last frame that was stitched.
-    private var shotA: CGImage?
     private var fixedRegions: FixedRegions?
     /// One-shot detection can mistake static content for a sticky band; check
     /// the next few frame pairs before trusting the accepted regions.
     private var fixedRegionChecksRemaining = 0
 
-    private var alignmentFailures = AlignmentFailureCounter()
-    private var captureFailures = CaptureFailureCounter()
+    private var alignmentFailures = ConsecutiveFailures.alignment
+    private var captureFailures = ConsecutiveFailures.capture
     /// One blind append per stalled episode; repeating it every three frames
     /// would duplicate a whole screen each time alignment keeps failing.
     private var rebaseSuppressed = false
@@ -282,21 +260,23 @@ public final class ScrollCaptureController: @unchecked Sendable {
             ImagePixelBudget.allows(width: firstFrame.width, height: firstFrame.height, limit: config.maxPixelCount)
         else { return (nil, .failed("首帧超过高度或像素上限，请缩小截图区域。"), false) }
         stitcher.setInitialFrame(firstFrame)
-        shotA = firstFrame
-        frameCount = 1
+        var shotA = firstFrame
+        var frameCount = 1
         let heightLimit = Self.heightLimit(
             width: firstFrame.width,
             maxHeight: config.maxHeight,
             maxPixels: config.maxPixelCount
         )
 
-        onProgress(
-            ScrollCaptureProgress(
-                currentHeight: stitcher.totalHeight,
-                maxHeight: heightLimit,
-                frameCount: frameCount,
-                reachedLimit: false
-            ))
+        func reportProgress(reachedLimit: Bool = false) {
+            onProgress(
+                ScrollCaptureProgress(
+                    currentHeight: stitcher.totalHeight,
+                    maxHeight: heightLimit,
+                    frameCount: frameCount,
+                    reachedLimit: reachedLimit))
+        }
+        reportProgress()
 
         var reachedLimit = false
         /// Set when the capture stops with a merged image that cannot be
@@ -305,30 +285,20 @@ public final class ScrollCaptureController: @unchecked Sendable {
         var incompleteFailure: ScrollCaptureFailure?
         var unresolvedTail = false
 
-        /// Returns false when appending the rebased frame would exceed the
-        /// pixel budget, so the loop must stop instead of silently dropping it.
-        func handleStall(_ frame: CGImage, regions: FixedRegions) -> Bool {
-            switch rebaseIfStalled(to: frame, regions: regions, heightLimit: heightLimit) {
+        func handleStall(_ frame: CGImage, regions: FixedRegions) {
+            switch rebaseIfStalled(to: frame, baseline: &shotA, regions: regions, heightLimit: heightLimit) {
             case .waiting:
                 unresolvedTail = true
-                return true
             case .appended:
                 frameCount += 1
-                onProgress(
-                    ScrollCaptureProgress(
-                        currentHeight: stitcher.totalHeight,
-                        maxHeight: heightLimit,
-                        frameCount: frameCount,
-                        reachedLimit: false
-                    ))
-                return true
+                reportProgress()
             case .limitReached:
-                return false
+                reachedLimit = true
             }
         }
 
         var finalFrame = false
-        captureLoop: while !isCancelled && !finalFrame {
+        captureLoop: while !isCancelled && !finalFrame && !reachedLimit {
             if stitcher.totalHeight >= heightLimit {
                 reachedLimit = true
                 break
@@ -354,17 +324,17 @@ public final class ScrollCaptureController: @unchecked Sendable {
             // Skip if identical (user not scrolling). A deliberate pause is
             // not an alignment failure, so it must not push the next stray
             // frame into a blind rebase.
-            if let shotA, Self.framesLookIdentical(shotA, shotB) {
+            if Self.framesLookIdentical(shotA, shotB) {
                 alignmentFailures.recordSuccess()
                 continue
             }
 
-            let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
+            let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA, frame2: shotB)
             let detectedOffset: Int?
             if let verticalOffsetOverride {
-                detectedOffset = verticalOffsetOverride(shotA!, shotB, regions)
+                detectedOffset = verticalOffsetOverride(shotA, shotB, regions)
             } else {
-                detectedOffset = Self.verticalOffset(from: shotA!, to: shotB, ignoring: regions)
+                detectedOffset = Self.verticalOffset(from: shotA, to: shotB, ignoring: regions)
             }
             let offset: Int
             switch Self.alignmentDecision(
@@ -386,10 +356,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 incompleteFailure = .scrolledTooFast
                 break captureLoop
             case .stalled:
-                guard handleStall(shotB, regions: regions) else {
-                    reachedLimit = true
-                    break captureLoop
-                }
+                handleStall(shotB, regions: regions)
                 continue
             case .reversedScroll:
                 // Keep the last stitched frame as the baseline. Adopting the
@@ -400,7 +367,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             // Only forward motion distinguishes sticky bands from stationary content.
-            if fixedRegions != nil, fixedRegionChecksRemaining > 0, let shotA {
+            if fixedRegions != nil, fixedRegionChecksRemaining > 0 {
                 let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
                 fixedRegionChecksRemaining -= 1
                 guard rechecked == fixedRegions else {
@@ -411,11 +378,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 }
             }
 
-            if fixedRegions == nil {
-                fixedRegions = regions
-                fixedRegionChecksRemaining = 2
-                stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
-            }
+            setInitialFixedRegions(regions)
 
             // Stop before a full frame would push the merged image past the
             // pixel budget; a partial crop would silently drop content.
@@ -432,31 +395,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 rebaseSuppressed = false
                 shotA = shotB
                 frameCount += 1
-                onProgress(
-                    ScrollCaptureProgress(
-                        currentHeight: stitcher.totalHeight,
-                        maxHeight: heightLimit,
-                        frameCount: frameCount,
-                        reachedLimit: false
-                    ))
+                reportProgress()
             } else {
-                guard handleStall(shotB, regions: regions) else {
-                    reachedLimit = true
-                    break captureLoop
-                }
+                handleStall(shotB, regions: regions)
             }
         }
 
-        if reachedLimit {
-            // The final progress tells the HUD why the image may be cut off.
-            onProgress(
-                ScrollCaptureProgress(
-                    currentHeight: stitcher.totalHeight,
-                    maxHeight: heightLimit,
-                    frameCount: frameCount,
-                    reachedLimit: true
-                ))
-        }
+        if reachedLimit { reportProgress(reachedLimit: true) }
 
         // Cancellation drops all strips instead of allocating a full-size output bitmap.
         guard !isCancelled else { return (nil, nil, false) }
@@ -466,6 +411,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
             ?? (merged == nil ? (lastFailure ?? .noContent) : nil)
             ?? (unresolvedTail && !reachedLimit ? .alignmentLost : nil)
         return (merged, failure, reachedLimit)
+    }
+
+    private func setInitialFixedRegions(_ regions: FixedRegions) {
+        guard fixedRegions == nil else { return }
+        fixedRegions = regions
+        fixedRegionChecksRemaining = 2
+        stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
     }
 
     /// Fast scrolling can leave `shotA` hundreds of rows behind, so Vision
@@ -478,6 +430,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// (and duplicates) a whole screen every few frames.
     private func rebaseIfStalled(
         to frame: CGImage,
+        baseline: inout CGImage,
         regions: FixedRegions,
         heightLimit: Int
     ) -> RebaseOutcome {
@@ -486,13 +439,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
         // Keep the detected header/footer: the stitcher accepted its footer once
         // and detection must ignore the same rows, or stitched offsets drift.
-        if fixedRegions == nil {
-            fixedRegions = regions
-            fixedRegionChecksRemaining = 2
-            stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
-        }
+        setInitialFixedRegions(regions)
         guard let area = regions.scrollingArea(in: frame) else {
-            shotA = frame
+            baseline = frame
             return .waiting
         }
         guard
@@ -501,10 +450,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
         else { return .limitReached }
 
         guard case .stitched = stitcher.appendFrame(frame, scrollingArea: area) else {
-            shotA = frame
+            baseline = frame
             return .waiting
         }
-        shotA = frame
+        baseline = frame
         rebaseSuppressed = true
         return .appended
     }

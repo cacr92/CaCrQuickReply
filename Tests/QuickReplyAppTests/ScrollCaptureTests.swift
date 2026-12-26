@@ -285,16 +285,26 @@ struct ScrollStitcherTests {
             TestSupport.makeRowIndexedImage(height: 100, firstRow: 0)
         }
 
+        let (progress, updates) = AsyncStream<ScrollCaptureProgress>.makeStream()
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
             continuation in
             controller.start(
-                onProgress: { _ in },
+                onProgress: { updates.yield($0) },
                 onComplete: { image, failure, reachedLimit in
                     continuation.resume(returning: (image, failure, reachedLimit))
                 }
             )
         }
 
+        updates.finish()
+        var flags: [Bool] = []
+        for await sample in progress {
+            #expect(sample.currentHeight == 100)
+            #expect(sample.maxHeight == 100)
+            #expect(sample.frameCount == 1)
+            flags.append(sample.reachedLimit)
+        }
+        #expect(flags == [false, true])
         #expect(result.0 != nil)
         #expect(result.1 == nil)
         #expect(result.2)
@@ -338,8 +348,9 @@ struct ScrollStitcherTests {
     }
 
     @Test func repeatedCaptureFailuresStopTheLoop() {
-        var counter = CaptureFailureCounter()
-        for _ in 1..<CaptureFailureCounter.limit {
+        var counter = ConsecutiveFailures.capture
+        #expect(counter.limit == 10)
+        for _ in 1..<counter.limit {
             #expect(counter.recordFailure() == false)
         }
         #expect(counter.recordFailure() == true)
@@ -350,7 +361,8 @@ struct ScrollStitcherTests {
     }
 
     @Test func repeatedAlignmentFailuresAskForRebase() {
-        var counter = AlignmentFailureCounter()
+        var counter = ConsecutiveFailures.alignment
+        #expect(counter.limit == 3)
         #expect(counter.recordFailure() == false)
         #expect(counter.recordFailure() == false)
         #expect(counter.recordFailure() == true)

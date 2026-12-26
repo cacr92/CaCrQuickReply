@@ -161,7 +161,19 @@ jobs:
 
       - name: Publish release
         run: |
-          gh release create "$TAG" \
+          # --target alone cannot protect against an existing tag on a different commit.
+          ref="refs/tags/$TAG"
+          remote=$(git ls-remote --refs origin "$ref")
+          if [ -z "$remote" ]; then
+            git push origin "$GITHUB_SHA:$ref"
+          else
+            git fetch --no-tags origin "$ref"
+            if [ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]; then
+              echo "::error::标签 ${TAG} 指向其他提交，拒绝发布。"
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --verify-tag \
             "dist/CaCrQuickReply-$VERSION.dmg" \
             "dist/CaCrQuickReply-$VERSION.zip" \
             dist/appcast.xml \

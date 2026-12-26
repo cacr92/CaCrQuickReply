@@ -46,6 +46,59 @@ struct ReleaseWorkflowTests {
         #expect(jobs["release"]?["if"] as? String == "needs.check.outputs.version != ''")
     }
 
+    @Test(arguments: ["absent", "matching", "annotated", "different", "lookup-failed", "push-conflict"])
+    func releaseOnlyUsesTheBuiltCommit(_ scenario: String) throws {
+        let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
+        let steps = try #require(jobs["release"]?["steps"] as? [[String: Any]])
+        let script = try #require(steps.first { $0["name"] as? String == "Publish release" }?["run"] as? String)
+        let dir = try TestSupport.makeTempDirectory()
+        let process = Process()
+        process.currentDirectoryURL = dir
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.environment = [
+            "PATH": dir.path, "TAG": "v1.2.3", "GITHUB_SHA": "built", "VERSION": "1.2.3", "CASE": scenario,
+        ]
+        process.arguments = [
+            "-ec",
+            """
+            git() {
+                case "$*" in
+                    'ls-remote --refs origin refs/tags/v1.2.3')
+                        case "$CASE" in
+                            lookup-failed) return 1 ;;
+                            absent|push-conflict) return 0 ;;
+                            *) echo "$CASE refs/tags/v1.2.3" ;;
+                        esac ;;
+                    'push origin built:refs/tags/v1.2.3') [ "$CASE" = absent ] && echo created > created ;;
+                    'fetch --no-tags origin refs/tags/v1.2.3') echo fetched > fetched ;;
+                    'rev-parse FETCH_HEAD^{commit}')
+                        [ -f fetched ] || return 1
+                        if [ "$CASE" = different ]; then echo other; else echo built; fi ;;
+                    *) return 1 ;;
+                esac
+            }
+            gh() { echo "$*" > published; }
+            \(script)
+            """,
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        let publish = ["absent", "matching", "annotated"].contains(scenario)
+        let published = dir.appendingPathComponent("published")
+        #expect((process.terminationStatus == 0) == publish)
+        #expect(FileManager.default.fileExists(atPath: published.path) == publish)
+        #expect(
+            FileManager.default.fileExists(atPath: dir.appendingPathComponent("created").path) == (scenario == "absent")
+        )
+        if publish {
+            let arguments = try String(contentsOf: published, encoding: .utf8)
+            #expect(arguments.hasPrefix("release create v1.2.3 "))
+            #expect(arguments.contains("--verify-tag"))
+            #expect(arguments.contains("--target built"))
+        }
+    }
+
     enum Outcome {
         case skip, publish, error
     }

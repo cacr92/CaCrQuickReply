@@ -577,6 +577,27 @@ struct AnnotationEditorTests {
         editor.close()
     }
 
+    @Test(arguments: [true, false])
+    func arrowChangeImmediatelyUpdatesPattern(selection: Bool) throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        if selection {
+            editor.canvas.document.addObject(ArrowObject(start: .zero, end: CGPoint(x: 40, y: 10)))
+        } else {
+            editor.canvas.tool = .arrow
+        }
+        editor.refreshStyleControls()
+        let pattern = try #require(editor.patternPopUp)
+        let head = try #require(editor.arrowHeadPopUp)
+        #expect(pattern.isEnabled)
+        for style in [ArrowHeadStyle.tapered, .standard] {
+            head.selectItem(at: try #require(ArrowHeadStyle.allCases.firstIndex(of: style)))
+            #expect(NSApp.sendAction(try #require(head.action), to: head.target, from: head))
+            #expect(pattern.isEnabled == (style != .tapered))
+        }
+    }
+
     @Test func taperedArrowDisablesTheLinePatternControl() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

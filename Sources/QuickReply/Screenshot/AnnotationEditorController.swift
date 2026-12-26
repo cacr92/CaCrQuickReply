@@ -726,7 +726,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func applyArrowHead(_ style: ArrowHeadStyle) {
+        guard !canvas.isLocked else { return }
         applyStrokeStyle { $0.arrowHead = style }
+        patternPopUp?.isEnabled = patternIsApplicable
     }
 
     /// `size` is in screen points; new text and the selected label both use it.

@@ -1107,8 +1107,20 @@ final class QuickReplyUITests: XCTestCase {
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
         XCTAssertEqual(String(describing: try XCTUnwrap(width.value)), originalWidth)
 
-        // Click the arrow segment; the editor must stay open and responsive.
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click()
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).click()
+        properties.click()
+        let arrow = app.descendants(matching: .any)["annotationArrowHead"]
+        XCTAssertTrue(arrow.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrow.isEnabled)
+        XCTAssertTrue(pattern.isEnabled)
+        arrow.click()
+        app.menuItems["锥形"].firstMatch.click()
+        XCTAssertTrue(pattern.wait(for: \.isEnabled, toEqual: false, timeout: 3))
+        arrow.click()
+        app.menuItems["标准"].firstMatch.click()
+        XCTAssertTrue(pattern.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+        XCTAssertTrue(pattern.waitForNonExistence(timeout: 3))
         XCTAssertTrue(window.exists)
 
         window.buttons["关闭"].click()

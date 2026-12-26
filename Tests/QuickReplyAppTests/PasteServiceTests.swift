@@ -139,6 +139,42 @@ struct PasteServiceTests {
         #expect(pasteboard.string(forType: .string) == "短语 B")
     }
 
+    @Test func ownershipVersionSurvivesNormalWrite() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = NSPasteboardItem()
+        item.setString("短语", forType: .string)
+        let claimed = board.clearContents()
+        #expect(board.writeObjects([item]))
+        #expect(board.changeCount == claimed)
+    }
+
+    @Test(arguments: [true, false])
+    func copyDuringPasteWritePreventsPasteAndReturn(duringWrite: Bool) {
+        let (service, board, spy, scheduler) = makeHarness(write: { board, items in
+            let success = board.writeObjects(items)
+            if duringWrite {
+                board.clearContents()
+                board.setString("外部复制", forType: .string)
+            }
+            return success
+        })
+        defer { board.releaseGlobally() }
+        var ignored: Int?
+        service.onPasteboardWrite = { version in
+            ignored = version
+            if !duringWrite {
+                board.clearContents()
+                board.setString("外部复制", forType: .string)
+            }
+        }
+        #expect(!service.fill("内容", pressEnter: true))
+        scheduler.advance(by: .seconds(1))
+        #expect(spy.keys.isEmpty)
+        #expect(ignored != board.changeCount)
+        #expect(board.string(forType: .string) == "外部复制")
+    }
+
     @Test func externalCopyCancelsReturn() {
         let (service, board, spy, scheduler) = makeHarness()
         #expect(service.fill("正文", pressEnter: true))

@@ -110,16 +110,18 @@ final class PasteService {
         // snapshot over 256 MB used to refuse every fill until the user
         // manually cleared the clipboard.
         guard targetIsCurrent() else { return false }
-        pasteboard.clearContents()
+        let writtenVersion = pasteboard.clearContents()
+        guard pasteboard.changeCount == writtenVersion else { return false }
         guard write(pasteboard, [item]) else {
             onPasteFailed?(.clipboard)
             return false
         }
-        let writtenVersion = pasteboard.changeCount
+        guard pasteboard.changeCount == writtenVersion else { return false }
         onPasteboardWrite?(writtenVersion)
 
-        guard targetIsCurrent() else { return false }
-        guard postKey(Self.commandVKeyCode, .maskCommand) else {
+        let key = Self.commandVKeyCode
+        guard targetIsCurrent(), pasteboard.changeCount == writtenVersion else { return false }
+        guard postKey(key, .maskCommand) else {
             onPasteFailed?(.pasteKey)
             return false
         }

@@ -77,10 +77,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitests
-        # The runner is sandboxed either way (Xcode injects the sandbox
-        # entitlement), so ad-hoc buys nothing — and its cdhash changes every
-        # build, which voids the Accessibility/IME grants each run. The stable
-        # self-signed identity keeps those one-time grants valid across rebuilds.
+        # Keep the runner identity stable. Tests must never request system grants.
         CODE_SIGN_IDENTITY: QuickReply Self-Signed
         TEST_TARGET_NAME: QuickReplyUITestApp
         GENERATE_INFOPLIST_FILE: YES

@@ -1224,7 +1224,7 @@ struct CaptureOverlayTests {
         let overlay = CaptureOverlayController()
         var completed = false
         var clearedBeforeCallback = false
-        overlay.start { result in
+        overlay.start(presentOnScreen: false) { result in
             completed = true
             #expect(result == nil)
             clearedBeforeCallback = !overlay.hasPendingCompletion

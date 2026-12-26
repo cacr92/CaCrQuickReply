@@ -4,6 +4,36 @@ import Testing
 @testable import QuickReply
 
 struct AutomationTests {
+    // The test manager can ask to enable an input method before the app sees a key.
+    // Check the runner source without exercising that system prompt.
+    @Test func uiAutomationNeverRequestsConsentOrTypesThroughTestmanagerd() throws {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("UITests/Tests")
+        let enumerator = try #require(
+            FileManager.default.enumerator(
+                at: folder, includingPropertiesForKeys: nil))
+        let files = enumerator.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        try #require(!files.isEmpty)
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            for forbidden in [
+                #"\.\s*type(Key|Text)\s*\("#,
+                #"\b(CGRequestPostEventAccess|CGRequestScreenCaptureAccess|AXIsProcessTrustedWithOptions)\s*\("#,
+                #"\bNSPasteboard\s*\.\s*general\b"#,
+            ] {
+                #expect(
+                    source.range(of: forbidden, options: .regularExpression) == nil,
+                    "\(file.lastPathComponent) uses \(forbidden)")
+            }
+        }
+    }
+
+    @Test func unknownTestAccessFailsClosed() {
+        let environment = ["QUICKREPLY_SUPPORT_DIR": "/tmp/private-test", "QUICKREPLY_UITEST_ACCESSIBILITY": "invalid"]
+        #expect(UITestMode.postEventAccessOverride(environment: environment) == false)
+    }
+
     @Test func uiTestModeKeysOffTheIsolatedSupportDir() {
         #expect(UITestMode.isActive(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]))
         #expect(!UITestMode.isActive(environment: [:]))
@@ -94,7 +124,7 @@ struct AutomationTests {
                 environment: [
                     "QUICKREPLY_SUPPORT_DIR": "/tmp/x", "QUICKREPLY_UITEST_ACCESSIBILITY": "denied",
                 ]) == false)
-        #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]) == nil)
+        #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]) == false)
         // Production never pins the grant, even if the variable leaks in.
         #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_UITEST_ACCESSIBILITY": "granted"]) == nil)
     }

@@ -36,7 +36,7 @@ final class PasteService {
     }
 
     init(
-        pasteboard: NSPasteboard = .general,
+        pasteboard: NSPasteboard = UITestMode.pasteboard,
         checkAccess: @escaping () -> Bool = { AccessibilityPermission.hasAccess() },
         requestAccess: @escaping () -> Bool = { AccessibilityPermission.requestIfNeeded() },
         postKey: @escaping (CGKeyCode, CGEventFlags) -> Void = { keyCode, flags in
@@ -207,7 +207,7 @@ enum AccessibilityPermission {
     }
 
     static func openSettings() {
-        guard let settingsURL else { return }
+        guard !UITestMode.isActive(), let settingsURL else { return }
         NSWorkspace.shared.open(settingsURL)
     }
 

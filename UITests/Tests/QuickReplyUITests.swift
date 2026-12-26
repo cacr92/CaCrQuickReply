@@ -7,6 +7,7 @@ import XCTest
 final class QuickReplyUITests: XCTestCase {
     private var app: XCUIApplication!
     private var supportDir: URL!
+    private var testPasteboard: NSPasteboard!
     /// CFBundleDisplayName of the UI-test build (see UITests/UITestApp-Info.plist).
     private let appDisplayName = "CaCrQuickReply UITest"
 
@@ -19,6 +20,8 @@ final class QuickReplyUITests: XCTestCase {
         supportDir = URL(fileURLWithPath: "/tmp/CaCrQuickReply-UITests-\(getuid())", isDirectory: true)
             .appendingPathComponent("QuickReplyUITest-\(UUID().uuidString)", isDirectory: true)
 
+        testPasteboard = NSPasteboard(name: .init(supportDir.lastPathComponent))
+        testPasteboard.clearContents()
         app = XCUIApplication()
         app.launchEnvironment["QUICKREPLY_SUPPORT_DIR"] = supportDir.path
         // Pin the Accessibility grant negative so the guide path never depends
@@ -43,6 +46,7 @@ final class QuickReplyUITests: XCTestCase {
 
     override func tearDownWithError() throws {
         app.terminate()
+        testPasteboard.releaseGlobally()
         // The sandboxed runner cannot delete /tmp; the test app removes the
         // previous run's support dirs (and defaults suites) on its next launch.
     }
@@ -558,11 +562,9 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testClipboardEntrySavesAsPhrase() throws {
-        let pasteboard = NSPasteboard.general
-        let saved = snapshotPasteboard()
+        let pasteboard = try XCTUnwrap(testPasteboard)
         pasteboard.clearContents()
         pasteboard.setString("剪贴板转短语测试", forType: .string)
-        defer { restorePasteboard(saved) }
 
         openPeek()
         let search = app.textFields["搜索短语"]
@@ -596,9 +598,7 @@ final class QuickReplyUITests: XCTestCase {
         // Click a row to fill; no keystrokes, so no IME consent dialog.
         peekEntry("问候开场").click()
 
-        // Without the one-time Accessibility grant the app must guide the user,
-        // never fail silently. (After granting, this branch becomes the real
-        // paste path and needs a paste-target app.)
+        // The test application simulates denial without invoking the system permission API.
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "permission guide should appear")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
@@ -610,8 +610,6 @@ final class QuickReplyUITests: XCTestCase {
     /// the fill pipeline completes and no guide appears.
     func testFillWithGrantedAccessibilitySkipsPermissionGuide() throws {
         relaunch(accessibility: "granted")
-        let saved = snapshotPasteboard()
-        defer { restorePasteboard(saved) }
         let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
 
         openPeek()
@@ -633,14 +631,9 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {
-        // XCUITest's typeKey never reaches system-wide hotkeys, so this posts a
-        // real HID keystroke; it needs a one-time Accessibility grant for the
-        // runner. Not a silent skip: the grant is documented in AGENTS.md.
-        try XCTSkipUnless(
-            CGPreflightPostEventAccess(),
-            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        try requireExistingHIDAccess()
         // Seeded through launch arguments, so it cannot clash with production.
-        postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
 
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), "global hotkey should open the peek panel")
@@ -673,19 +666,24 @@ final class QuickReplyUITests: XCTestCase {
         ).firstMatch
     }
 
-    /// XCUITest's typeKey injects into the target app's queue and never reaches
-    /// system-wide Carbon hotkeys; only a HID-level event does. Never skips.
-    private func postGlobalKeystroke(keyCode: CGKeyCode, flags: CGEventFlags) {
-        XCTAssertTrue(
+    // Never request consent or fall back to typing through testmanagerd.
+    private func requireExistingHIDAccess() throws {
+        try XCTSkipUnless(
             CGPreflightPostEventAccess(),
-            "UI-test runner needs Accessibility permission to post a global hotkey")
+            "当前无全局按键投递权限，跳过真实热键验证，不申请授权")
+    }
+
+    private func postGlobalKeystroke(keyCode: CGKeyCode, flags: CGEventFlags) throws {
+        try requireExistingHIDAccess()
         let source = CGEventSource(stateID: .hidSystemState)
         let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
         let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        down?.flags = flags
-        up?.flags = flags
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        let press = try XCTUnwrap(down)
+        let release = try XCTUnwrap(up)
+        press.flags = flags
+        release.flags = flags
+        press.post(tap: .cghidEventTap)
+        release.post(tap: .cghidEventTap)
     }
 
     /// Closes an open status menu by clicking the status item, avoiding the
@@ -700,29 +698,6 @@ final class QuickReplyUITests: XCTestCase {
         return (toggle.value as? String) == "1"
     }
 
-    /// Snapshot every pasteboard type so the test never destroys the user's clipboard.
-    private func snapshotPasteboard() -> [[NSPasteboard.PasteboardType: Data]] {
-        (NSPasteboard.general.pasteboardItems ?? []).map { item in
-            Dictionary(
-                uniqueKeysWithValues: item.types.compactMap { type in
-                    item.data(forType: type).map { (type, $0) }
-                })
-        }
-    }
-
-    private func restorePasteboard(_ snapshot: [[NSPasteboard.PasteboardType: Data]]) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let items = snapshot.map { entry in
-            let item = NSPasteboardItem()
-            for (type, data) in entry { item.setData(data, forType: type) }
-            return item
-        }
-        if !items.isEmpty { pasteboard.writeObjects(items) }
-    }
-
-    /// XCUITest occasionally delivers the click twice (open then close) or the
-    /// inactive agent loses key right after opening; retry before failing.
     /// Relaunches the app with pinned test-mode behavior, so both permission
     /// branches and the scrolling HUD run deterministically on every machine.
     private func relaunch(
@@ -856,8 +831,6 @@ final class QuickReplyUITests: XCTestCase {
     /// Dragging out a region must reveal the quick bar, and its copy button
     /// must put the PNG on the clipboard without a key press.
     func testScreenshotSelectionShowsQuickBarAndCopies() throws {
-        let saved = snapshotPasteboard()
-        defer { restorePasteboard(saved) }
 
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
@@ -869,10 +842,10 @@ final class QuickReplyUITests: XCTestCase {
 
         let pngType = NSPasteboard.PasteboardType.png
         let pasteboardDeadline = Date().addingTimeInterval(10)
-        while Date() < pasteboardDeadline, NSPasteboard.general.data(forType: pngType) == nil {
+        while Date() < pasteboardDeadline, testPasteboard.data(forType: pngType) == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertNotNil(NSPasteboard.general.data(forType: pngType), "copy button should put a PNG on the pasteboard")
+        XCTAssertNotNil(testPasteboard.data(forType: pngType), "copy button should put a PNG on the pasteboard")
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
@@ -969,8 +942,6 @@ final class QuickReplyUITests: XCTestCase {
     /// selects it (checked through its accessibility value) and each tool can
     /// draw an undoable annotation; only rectangle/text were covered before.
     func testScreenshotQuickBarExercisesEveryToolAndColor() throws {
-        let saved = snapshotPasteboard()
-        defer { restorePasteboard(saved) }
 
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
@@ -1019,11 +990,11 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["copy"].click()
         let pngType = NSPasteboard.PasteboardType.png
         let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline, NSPasteboard.general.data(forType: pngType) == nil {
+        while Date() < deadline, testPasteboard.data(forType: pngType) == nil {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
         XCTAssertNotNil(
-            NSPasteboard.general.data(forType: pngType),
+            testPasteboard.data(forType: pngType),
             "copying after choosing a colour should put a PNG on the pasteboard")
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
@@ -1091,8 +1062,6 @@ final class QuickReplyUITests: XCTestCase {
     /// Copying from the editor must render the annotated capture and leave PNG
     /// data on the pasteboard, then close the editor.
     func testScreenshotEditorCopiesPNGToPasteboard() throws {
-        let snapshot = snapshotPasteboard()
-        defer { restorePasteboard(snapshot) }
 
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
@@ -1107,11 +1076,11 @@ final class QuickReplyUITests: XCTestCase {
         copy.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 5), "copy should close the editor")
 
-        var png = NSPasteboard.general.data(forType: .png)
+        var png = testPasteboard.data(forType: .png)
         let deadline = Date().addingTimeInterval(5)
         while png == nil && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-            png = NSPasteboard.general.data(forType: .png)
+            png = testPasteboard.data(forType: .png)
         }
         XCTAssertNotNil(png, "copy must leave PNG data on the pasteboard")
     }
@@ -1215,12 +1184,10 @@ final class QuickReplyUITests: XCTestCase {
 
     /// A capture started by the global hotkey runs while the app is in the
     /// background; its quick bar must still take clicks, and its close button
-    /// and Escape must dismiss the overlay.
-    func testScreenshotHotkeyOverlayCancelsFromQuickBarAndEscape() throws {
-        try XCTSkipUnless(
-            CGPreflightPostEventAccess(),
-            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
-        postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+    /// and right click must dismiss the overlay.
+    func testScreenshotHotkeyOverlayCancelsFromQuickBarAndRightClick() throws {
+        try requireExistingHIDAccess()
+        try postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
 
         let overlay = app.descendants(matching: .any)["captureOverlay"]
         XCTAssertTrue(overlay.waitForExistence(timeout: 10), "the screenshot hotkey should open the overlay")
@@ -1232,14 +1199,13 @@ final class QuickReplyUITests: XCTestCase {
             overlay.waitForNonExistence(timeout: 3),
             "the quick bar's close button must dismiss a hotkey-started capture")
 
-        // Second round: Escape alone must cancel.
-        postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+        // Escape is covered by the overlay key handler tests without sending a system key.
+        try postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
         XCTAssertTrue(overlay.waitForExistence(timeout: 10))
-        // HID-level Escape avoids typeKey's input-method consent dialog.
-        postGlobalKeystroke(keyCode: 53, flags: [])
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
         XCTAssertTrue(
             overlay.waitForNonExistence(timeout: 3),
-            "Escape must dismiss a hotkey-started capture")
+            "Right click must dismiss a hotkey-started capture")
     }
 
     /// The UI-test build declares no feed URL, so Sparkle never starts and the
@@ -1282,12 +1248,9 @@ final class QuickReplyUITests: XCTestCase {
     /// A shortcut that is currently registered as a global hotkey must still
     /// reach a focused recorder. Before KeyboardShortcuts 3.1 the Carbon hotkey
     /// stayed registered while recording and swallowed the keystroke, so it
-    /// could never be re-recorded. Needs the runner's one-time Accessibility
-    /// grant to post the HID event.
+    /// could never be re-recorded. Only exercise this with existing HID access.
     func testShortcutRecorderCapturesACurrentlyRegisteredShortcut() throws {
-        try XCTSkipUnless(
-            CGPreflightPostEventAccess(),
-            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        try requireExistingHIDAccess()
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -1303,7 +1266,7 @@ final class QuickReplyUITests: XCTestCase {
         // Recording it as the screenshot shortcut must trigger the conflict
         // warning — proof the recorder received an event the hotkey would have
         // consumed before 3.1.
-        postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
 
         let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(
@@ -1429,9 +1392,7 @@ final class QuickReplyUITests: XCTestCase {
 
     /// The manager's "new phrase from clipboard" entry must keep the RTF payload.
     func testManagerClipboardRichTextCreatesPhrase() throws {
-        let snapshot = snapshotPasteboard()
-        defer { restorePasteboard(snapshot) }
-        let pasteboard = NSPasteboard.general
+        let pasteboard = try XCTUnwrap(testPasteboard)
         let pasteboardItem = NSPasteboardItem()
         pasteboardItem.setString("格式文本片段", forType: .string)
         pasteboardItem.setData(
@@ -1477,22 +1438,21 @@ final class QuickReplyUITests: XCTestCase {
 
     /// Recording a live global hotkey on a phrase must report the conflict.
     func testManagerPhraseShortcutRecorderReportsConflict() throws {
-        try XCTSkipUnless(
-            CGPreflightPostEventAccess(),
-            "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
-        assertPhraseRecorderConflict {
-            postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
-        }
+        try requireExistingHIDAccess()
+        focusPhraseRecorder()
+        // The test build registers ⌃⌥⌘K for the peek hotkey.
+        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        let conflictSheet = app.sheets.firstMatch
+        XCTAssertTrue(conflictSheet.waitForExistence(timeout: 3))
+        XCTAssertTrue(
+            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3))
     }
 
-    // Exercise validation in the focused recorder independently of system-wide HID delivery.
-    func testFocusedPhraseRecorderRejectsPeekShortcut() {
-        assertPhraseRecorderConflict {
-            app.typeKey("k", modifierFlags: [.control, .option, .command])
-        }
+    func testManagerPhraseRecorderTakesFocusWithoutTyping() {
+        focusPhraseRecorder()
     }
 
-    private func assertPhraseRecorderConflict(sendShortcut: () -> Void) {
+    private func focusPhraseRecorder() {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -1505,22 +1465,10 @@ final class QuickReplyUITests: XCTestCase {
 
         let recorder = window.searchFields["phraseShortcutRecorder"]
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
+        let idle = recorder.placeholderValue
         recorder.click()
-        // Let becomeFirstResponder pause the hotkeys before posting. macOS
-        // exposes no focus attribute on XCUIElement, so this stays a short
-        // fixed settle rather than a condition wait.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-
-        // The test build registers ⌃⌥⌘K for the peek hotkey.
-        sendShortcut()
-
-        let conflictSheet = app.sheets.firstMatch
-        XCTAssertTrue(
-            conflictSheet.waitForExistence(timeout: 3),
-            "recording a registered hotkey should present the conflict sheet")
-        XCTAssertTrue(
-            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(
-                timeout: 3),
-            "recording a registered hotkey should report the conflict")
+        let recording = NSPredicate { _, _ in recorder.placeholderValue != idle }
+        let active = expectation(for: recording, evaluatedWith: recorder)
+        wait(for: [active], timeout: 4)
     }
 }

@@ -153,7 +153,7 @@ swift format --in-place --recursive Sources Tests UITests
 - 延迟/时序用 **CombineSchedulers** 的 `DispatchQueue.test` 推进虚拟时间，禁止 `sleep`、真实等待或手写调度记录器。
 - Swift Testing 层的 UI 验证用系统 **`NSHostingView`** 离屏构建、布局并绘制（与生产隔离）；XCUITest 层负责驱动真实窗口与系统交互。
 - 测试替身用语言级闭包/轻量 spy，或注入的临时实现；禁止引入代码生成类 mock 框架，禁止自研测试框架、断言库、时钟。
-- 禁止手写 CGEvent/AXUIElement/AppleScript 脚本来替代 XCUITest 驱动 UI；系统交互一律交给 XCUITest。**唯一例外**：全局热键的真实按键必须在 HID 层投递（`CGEvent.post(tap: .cghidEventTap)`），因为 XCUITest 的 `typeKey` 只进入目标 App 的事件队列，永远不会触发系统级 Carbon 热键，Apple 也没有提供对应 API。该事件只用于跨越这一个系统边界，结果断言仍由 XCUITest 完成。
+- 禁止手写 CGEvent、AXUIElement 或 AppleScript 脚本替代 XCUITest。只有真实全局热键用例可以在 Runner 已有事件投递权限时发送指定的 HID 组合键。投递前只允许静默预检，未获权限用 `XCTSkip` 说明未覆盖的系统边界。禁止通过 HID 发送普通按键、输入文字或控制授权弹窗。
 
 ### 测试分层（任何功能或修复都必须补齐对应层）
 
@@ -168,16 +168,17 @@ swift format --in-place --recursive Sources Tests UITests
 
 ### 强制规则
 
-- **全功能自动化（最高优先级）**：所有用户可见功能都必须有自动化测试，不允许以“系统胶水”“需要权限”“界面难测”为由只留人工验证。每个功能按分层补齐：单元（分支/边界/错误路径）、集成（组件真实接线）、端到端（用户入口到最终效果）、XCUITest（真实窗口/菜单/快捷键/弹窗/拖拽/权限引导）。权限与系统弹窗属于自动化范围：未授权时断言引导路径或入口存在，授权后同一套用例必须全自动跑通。
-- **XCUITest 必须真实运行**：新增或修改任何 UI、菜单、快捷键、窗口行为后，必须运行覆盖该改动的 XCUITest 用例并全绿（`./Scripts/ui-test.sh <用例名…>`，如 `./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly`）；只写用例不运行视为未完成。开发迭代只跑本次改动相关的用例，不要每次跑全量；改动共享 UI 基础设施时再跑全量。工具或权限缺失时先安装/授权，不得跳过。
-- **XCUITest 会真实占用屏幕与鼠标**：macOS 没有本地 headless 模式，它必须在已登录的图形会话里合成事件。日常迭代只按需跑相关用例；无人值守的批量运行放 CI Mac 或虚拟机（Tart / Anka / GitHub Actions）。键盘输入类交互（搜索、编辑文本）优先由 ViewModel 测试覆盖——本机合成按键会触发系统输入法授权框，抢焦点并关掉非激活浮层；XCUITest 只保留系统边界与点击类交互（状态栏、菜单、热键、权限引导）。测试模式（`UITestMode`，由 `QUICKREPLY_SUPPORT_DIR` 判定）下禁止发起真实 TCC 请求、跳过首次引导，并使用按运行目录派生的独立 `UserDefaults` suite，避免上一轮的设置泄漏到下一轮。
+- **全功能自动化**。所有用户可见功能都必须覆盖单元、集成与用户操作路径。对系统权限分支注入已授权和拒绝两种结果，验证应用自己的引导及后续行为。权限相关业务逻辑不得因缺少真实系统授权而跳过。
+- **XCUITest 必须真实运行**。新增或修改 UI、菜单、快捷键、窗口行为后，运行相关 XCUITest（如 `./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly`）。改动共享 UI 基础设施时运行全量。工具缺失先安装，权限不足遵守下方零权限规则。逐项报告失败和跳过，禁止将跳过的用例算作通过。
+- **禁止测试申请任何权限（最高优先级）**。所有 Swift Testing、XCUITest、测试版 App、Runner、脚本和 CI 均不得请求、诱导用户授予、重置或代为批准任何系统权限，包括输入法、输入监控、辅助功能、屏幕录制、自动化及剪贴板访问。遇到系统授权提示立即停止触发该提示的操作并修复测试路径，不操作弹窗，不要求用户授权。正式版由用户主动触发的权限流程保持不变。
+- **禁止触发输入法授权**。XCUITest 会占用真实屏幕与鼠标，只使用点击、拖拽和系统控件完成常规操作。禁止使用 `typeKey`、`typeText` 等合成键盘输入，不切换或启用输入法，不允许让 `testmanagerd` 触发系统授权框。文本、按键路由和快捷键冲突规则用 Swift Testing 配合注入数据或离屏事件验证，界面层验证控件、焦点与反馈。缺少 HID 权限时也不得改用合成输入。
 - **缺陷修复**：先写能复现缺陷的失败测试，再修复到通过；测试必须留在仓库中防回归。界面缺陷必须用 XCUITest 复现真实操作路径。
 - **新增功能**：每个分支至少一个单元测试，外加一条集成或端到端用户路径；新增窗口视图必须补离屏渲染测试；每个用户可见交互入口（按钮、菜单、快捷键、拖拽、开关）必须补 XCUITest 路径。
 - **禁止零测试入库**：新增公开类型/方法必须有测试引用。系统/框架胶水（`NSAlert`、`NSOpenPanel`、`SMAppService`、`KeyboardShortcuts` 全局注册等）可例外，但必须先把可测逻辑下沉到 ViewModel/Service 再测，并由 XCUITest 覆盖真实弹窗/快捷键路径。
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
 - **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/CaCrQuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
-- **XCUITest 层隔离规则**：只启动由 `UITests/project.yml` 构建的测试版 App（独立 bundle id `com.cacr92.quickreply.uitest`），`QUICKREPLY_SUPPORT_DIR` 必须指向一次性临时目录；不得启动/终止/替换正在运行的正式实例（bundle id 不同，LaunchServices 不会互相影响）；测试前快照真实剪贴板并在测试结束恢复；不得读写真实数据目录。
-- **TCC 权限（人工步骤）**：模拟按键与截屏都是系统安全边界。① 给测试版 App 授予辅助功能权限（启用真实填入路径）；未授权时，XCUITest 必须断言「权限引导」路径而不是静默跳过。该 App 用 `QuickReply Self-Signed` 签名（`Scripts/setup-signing.sh` 创建），授权一次后重建仍有效。② 给 `QuickReplyUITests-Runner` 授予辅助功能权限（允许 HID 层投递真实全局热键）；Runner 与测试版 App 一样使用 `QuickReply Self-Signed` 证书签名，授权锚定证书根而非 cdhash，**授权一次后重建仍有效**。（Runner 由 Xcode 注入 `com.apple.security.app-sandbox`，签名方式并不改变这一点：沙箱化的 Runner 只读取共享临时目录，写入由未沙箱化的测试版 App 完成，因此无需 ad-hoc。）未授权时热键用例以 `XCTSkip` 明确提示而不是悄悄通过，需要真机验证全局热键时请在当次构建后授权再跑。③ 截图在 `UITestMode` 下完全不触碰 TCC：`ensurePermission` 直接放行、`WindowDetector` 跳过 `SCShareableContent`、`ScreenshotService.capture` 返回合成图，所以截图浮层/快捷栏/编辑器/标注复制的 XCUITest 无需**屏幕录制**权限即可全自动跑通，也不会弹出系统授权框（真实截图/长截图走单元测试与人工验证）。**授权是一次性人工步骤，不是跳过测试的理由**。
+- **XCUITest 层隔离规则**。只运行 `UITests/project.yml` 生成的测试版（`com.cacr92.quickreply.uitest`）。`QUICKREPLY_SUPPORT_DIR` 指向专用目录下每次运行独立的临时目录。禁止操作正式实例和真实数据。测试 App 和 Runner 共用按运行目录命名的私有 `NSPasteboard`，测试结束后释放，不读取、清空、备份或还原系统剪贴板。使用独立 UserDefaults suite，跳过首次引导。
+- **系统边界隔离**。测试模式不得调用真实 TCC 请求、打开隐私设置、启动全局输入监听或触发登录项注册。使用模拟权限结果，未配置时默认拒绝。填入只写私有剪贴板，测试版不向其他应用发按键。截图和长截图使用合成帧，不枚举真实窗口或查询外部辅助功能树。Swift Testing 的资源释放测试使用离屏窗口和本地监听替身。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
 - 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。普通推送和 PR 不触发 CI 或 Release。自动发版和手动检查共用 `./Scripts/check.sh --coverage`。
@@ -200,7 +201,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 设置持久化（含浮层位置、剪贴板暂停） | `SettingsStoreTests` |
 | 系统集成（Services / URL Scheme） | `AutomationTests` |
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
-| 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/QuickReplyUITests.swift`（XCUITest） |
+| 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/Tests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
 | CI 与发布触发条件、版本比较和异常处理 | `ReleaseWorkflowTests` |
 | 截图（选区几何/窗口推荐/窗口子区域/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |

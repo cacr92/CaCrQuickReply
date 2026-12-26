@@ -291,6 +291,7 @@ final class Coordinator: NSObject {
     private func applyHotKeyTrigger(_ trigger: HotKeyTrigger) {
         if trigger == .doubleTapModifier {
             KeyboardShortcuts.disable(.togglePeek)
+            guard !UITestMode.isActive() else { return }
             if Self.shouldStartDoubleTap() {
                 doubleTapMonitor.start()
             } else {
@@ -308,7 +309,7 @@ final class Coordinator: NSObject {
         hasAccess: () -> Bool = { AccessibilityPermission.hasAccess() },
         requestAccess: () -> Bool = { AccessibilityPermission.requestIfNeeded() }
     ) -> Bool {
-        uiTestMode || AccessibilityPermission.ensure(hasAccess: hasAccess, requestAccess: requestAccess)
+        !uiTestMode && AccessibilityPermission.ensure(hasAccess: hasAccess, requestAccess: requestAccess)
     }
 
     /// Retrying is only useful in double-tap mode while the monitor is stopped;
@@ -320,7 +321,7 @@ final class Coordinator: NSObject {
         ensureAccess: () -> Bool
     ) -> Bool {
         guard trigger == .doubleTapModifier, !isRunning else { return false }
-        return uiTestMode || ensureAccess()
+        return !uiTestMode && ensureAccess()
     }
 
     func resumeDoubleTapMonitorIfNeeded() {
@@ -748,7 +749,7 @@ final class Coordinator: NSObject {
                 response = alert.runModal()
                 return response
             })
-        if response == .alertFirstButtonReturn, let settingsURL {
+        if !UITestMode.isActive(), response == .alertFirstButtonReturn, let settingsURL {
             NSWorkspace.shared.open(settingsURL)
         }
     }

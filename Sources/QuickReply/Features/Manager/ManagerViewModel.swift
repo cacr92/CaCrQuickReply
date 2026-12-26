@@ -445,7 +445,7 @@ final class ManagerViewModel: ObservableObject {
     @MainActor
     @discardableResult
     func createPhraseFromPasteboard(
-        _ pasteboard: NSPasteboard = .general,
+        _ pasteboard: NSPasteboard = UITestMode.pasteboard,
         readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }
     ) async -> UUID? {
         guard canWriteLibrary() else { return nil }

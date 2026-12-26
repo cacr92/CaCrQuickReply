@@ -58,6 +58,9 @@ final class DoubleTapModifierMonitor {
     var onDoubleTap: ((DoubleTapDetector.Modifier) -> Void)?
 
     private var detector = DoubleTapDetector()
+    var installGlobal: (@escaping (NSEvent) -> Void) -> Any? = { handler in
+        NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: handler)
+    }
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var capsLock = false
@@ -86,7 +89,7 @@ final class DoubleTapModifierMonitor {
             self.localMonitor = nil
         }
         // Global covers other apps; local covers our own nonactivating panel.
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+        globalMonitor = installGlobal { [weak self] event in
             self?.handle(event)
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in

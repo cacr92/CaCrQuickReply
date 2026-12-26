@@ -46,6 +46,11 @@ private func cleanUpTestRunResources() {
 
 /// Shared fixtures for the app-target test suites.
 enum TestSupport {
+    // Use a removable AppKit token without observing keys from any other process.
+    static func installLocalKeyMonitor(_ handler: @escaping (NSEvent) -> Void) -> Any? {
+        NSEvent.addLocalMonitorForEvents(matching: .appKitDefined) { event in event }
+    }
+
     static func makeTempDirectory() throws -> URL {
         let dir = testRunResources.directory
             .appendingPathComponent("QuickReplyTests-\(UUID().uuidString)", isDirectory: true)

@@ -214,6 +214,7 @@ struct HotKeysTests {
     @Test func startingTwiceKeepsOneMonitorPair() {
         _ = NSApplication.shared
         let monitor = DoubleTapModifierMonitor()
+        monitor.installGlobal = TestSupport.installLocalKeyMonitor
         monitor.start()
         #expect(monitor.installedEventMonitorCount == 2)
         monitor.start()
@@ -227,7 +228,7 @@ struct HotKeysTests {
         #expect(monitor.installedEventMonitorCount == 0)
     }
 
-    @Test func doubleTapStartsOnlyWithAccessibilityOrUITestMode() {
+    @Test func doubleTapNeverInstallsGlobalListenersDuringUITests() {
         var requested = false
         #expect(
             !Coordinator.shouldStartDoubleTap(
@@ -246,10 +247,16 @@ struct HotKeysTests {
                 requestAccess: { false }
             ))
         #expect(
-            Coordinator.shouldStartDoubleTap(
+            !Coordinator.shouldStartDoubleTap(
                 uiTestMode: true,
-                hasAccess: { false },
-                requestAccess: { false }
+                hasAccess: {
+                    Issue.record("Unexpected preflight")
+                    return true
+                },
+                requestAccess: {
+                    Issue.record("Unexpected request")
+                    return true
+                }
             ))
     }
 
@@ -262,9 +269,12 @@ struct HotKeysTests {
                 trigger: .doubleTapModifier, isRunning: true, uiTestMode: true,
                 ensureAccess: { false }))
         #expect(
-            Coordinator.shouldResumeDoubleTap(
+            !Coordinator.shouldResumeDoubleTap(
                 trigger: .doubleTapModifier, isRunning: false, uiTestMode: true,
-                ensureAccess: { false }))
+                ensureAccess: {
+                    Issue.record("Unexpected access check")
+                    return true
+                }))
 
         var checked = false
         #expect(
@@ -291,6 +301,7 @@ struct HotKeysTests {
             history: TestSupport.makeHistory(),
             paste: PasteService()
         )
+        coordinator.doubleTapMonitor.installGlobal = TestSupport.installLocalKeyMonitor
         defer { coordinator.doubleTapMonitor.stop() }
         coordinator.settings.hotKeyTrigger = .doubleTapModifier
         coordinator.ensureDoubleTapAccess = { false }

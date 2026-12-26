@@ -153,7 +153,7 @@ enum ScreenshotService {
 
     static func copyToPasteboard(
         _ image: CGImage,
-        pasteboard: NSPasteboard = .general,
+        pasteboard: NSPasteboard = UITestMode.pasteboard,
         limit: Int = PasteboardBackup.maxBytes,
         restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
@@ -167,7 +167,7 @@ enum ScreenshotService {
     /// main thread and only touch the pasteboard here.
     static func copyPNGDataToPasteboard(
         _ data: Data,
-        pasteboard: NSPasteboard = .general,
+        pasteboard: NSPasteboard = UITestMode.pasteboard,
         limit: Int = PasteboardBackup.maxBytes,
         capture: (NSPasteboard, Int) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0, limit: $1)

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -14,6 +15,12 @@ enum UITestMode {
         // treated as active while they write production data.
         environment["QUICKREPLY_SUPPORT_DIR"]?.isEmpty == false
     }
+
+    // The runner opens the same uniquely named board and releases it after app termination.
+    static let pasteboard: NSPasteboard = {
+        guard let directory = savePanelDirectory() else { return .general }
+        return NSPasteboard(name: .init(directory.lastPathComponent))
+    }()
 
     /// The test app keeps one fixed bundle-id defaults domain across runs, so a
     /// toggle left on by one run leaks into the next. Deriving the suite from the
@@ -62,11 +69,7 @@ enum UITestMode {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool? {
         guard isActive(environment: environment) else { return nil }
-        switch environment["QUICKREPLY_UITEST_ACCESSIBILITY"] {
-        case "granted": return true
-        case "denied": return false
-        default: return nil
-        }
+        return environment["QUICKREPLY_UITEST_ACCESSIBILITY"] == "granted"
     }
 
     /// Saving an annotated screenshot must not leave files in the real user's

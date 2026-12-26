@@ -32,7 +32,7 @@ final class ClipboardHistory: ObservableObject {
     /// One huge log/export must not occupy the history for the rest of the session.
     static let maxItemBytes = 1_000_000
 
-    init(pasteboard: NSPasteboard = .general) {
+    init(pasteboard: NSPasteboard = UITestMode.pasteboard) {
         self.pasteboard = pasteboard
         lastChangeCount = pasteboard.changeCount
     }

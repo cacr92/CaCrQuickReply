@@ -89,6 +89,7 @@ final class CaptureOverlayController {
 
     func start(
         purpose: CaptureOverlayPurpose = .screenshot,
+        presentOnScreen: Bool = true,
         completion: @escaping (CaptureOverlayResult?) -> Void
     ) {
         guard windows.isEmpty else { return }
@@ -154,6 +155,9 @@ final class CaptureOverlayController {
             return
         }
 
+        // Lifecycle tests only need the offscreen windows, never display or window discovery.
+        guard presentOnScreen else { return }
+
         // The overlay panels become key by themselves, so Esc/Return work even
         // when a global hotkey starts the capture while the app is inactive.
         for window in windows {
@@ -190,6 +194,7 @@ final class CaptureOverlayController {
         // Window suggestions arrive asynchronously; the overlay stays usable
         // with plain drag selection until then.
         Task { [weak self] in
+            guard self?.finished == false else { return }
             let detected = await WindowDetector.windows()
             guard let self, !self.finished, !detected.isEmpty else { return }
             for view in self.views {

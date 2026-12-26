@@ -104,6 +104,7 @@ struct MemoryTests {
         weak var weakMonitor: DoubleTapModifierMonitor?
         do {
             let monitor = DoubleTapModifierMonitor()
+            monitor.installGlobal = TestSupport.installLocalKeyMonitor
             monitor.onDoubleTap = { _ in }
             monitor.start()
             weakMonitor = monitor
@@ -158,7 +159,7 @@ struct MemoryTests {
         do {
             let overlay = CaptureOverlayController()
             weakOverlay = overlay
-            overlay.start { _ in }
+            overlay.start(presentOnScreen: false) { _ in }
             overlay.cancel()
         }
         #expect(weakOverlay == nil)

@@ -577,7 +577,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         let imageOverride = captureImageOverride
         let frameOverride = captureFrameOverride
         do {
-            return try await ScreenshotCoordinator.captureWithTimeout(
+            let frame = try await ScreenshotCoordinator.captureWithTimeout(
                 frameCaptureTimeout, scheduleTimeout: frameCaptureScheduleTimeout
             ) {
                 if let frameOverride {
@@ -587,11 +587,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 if let imageOverride { return try await imageOverride() }
                 return try await Self.captureImage(config: config, store: store)
             }
+            lastFailure = nil
+            return frame
         } catch let failure as ScrollCaptureFailure {
             lastFailure = failure
             return nil
         } catch {
-            // A specific system error may already be recorded by an earlier frame.
+            // Keep a specific system cause only within the same run of failed frames.
             if lastFailure == nil { lastFailure = .timedOut }
             return nil
         }

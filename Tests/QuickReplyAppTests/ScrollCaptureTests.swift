@@ -202,6 +202,29 @@ struct ScrollStitcherTests {
         #expect(result.2 == false)
     }
 
+    @Test(arguments: [true, false])
+    func recoveredFramesResetPriorCaptureErrors(recovers: Bool) async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        let calls = CaptureCallCounter()
+        let frame = TestSupport.makeImage(width: 32, height: 100)
+        controller.sleepBeforeFrame = { _ in }
+        controller.captureImageOverride = {
+            let n = await calls.tick()
+            if n == 1 || (recovers && n == 3) { return frame }
+            if n == 2 { throw ScrollCaptureFailure.noDisplay }
+            throw ScreenshotError.timedOut
+        }
+        let failure: ScrollCaptureFailure? = await withCheckedContinuation { continuation in
+            controller.start(
+                onProgress: { _ in },
+                onComplete: { _, failure, _ in
+                    continuation.resume(returning: failure)
+                })
+        }
+        #expect(failure == (recovers ? .timedOut : .noDisplay))
+    }
+
     @Test func captureFailuresKeepTheirCauseForTheUser() {
         #expect(ScrollCaptureFailure(ScreenCaptureError.noDisplay) == .noDisplay)
         #expect(ScrollCaptureFailure(ScreenCaptureError.permissionDenied) == .permissionDenied)

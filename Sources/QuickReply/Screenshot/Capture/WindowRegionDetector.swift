@@ -45,7 +45,7 @@ struct WindowRegionLookup {
     /// Returns nil when the caller must query the provider.
     func cachedRegion(at point: CGPoint, in window: DetectedWindow, forceWindow: Bool) -> CGRect? {
         guard !forceWindow else { return window.frame }
-        if let last = lastQuery, last.windowID == window.id,
+        if let last = lastQuery, last.windowID == window.id, last.rect.contains(point),
             hypot(point.x - last.point.x, point.y - last.point.y) < Self.minimumQueryDistance
         {
             return last.rect

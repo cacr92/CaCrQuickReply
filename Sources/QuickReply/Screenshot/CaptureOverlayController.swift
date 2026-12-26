@@ -348,7 +348,8 @@ final class CaptureOverlayView: NSView {
     private var lastPointerPoint: CGPoint?
     private var selectionAtDragStart: CGRect = .zero
     private var selection: CGRect = .zero
-    private var hoverRect: CGRect?
+    private(set) var hoverRect: CGRect?
+    private var hoverWindowID: CGWindowID?
     /// Full-display frame captured when the overlay opens, so the preview and
     /// the exported image stay on the same moment even if windows change.
     private(set) var frozenSnapshot: CGImage?
@@ -691,6 +692,16 @@ final class CaptureOverlayView: NSView {
             return
         }
 
+        // Even a synchronous cache hit supersedes any older AX work.
+        hoverGeneration += 1
+        pendingHoverQuery = nil
+        if hoverWindowID != window.id || hoverRect?.contains(point) == false {
+            hoverWindowID = window.id
+            if hoverRect != nil {
+                hoverRect = nil
+                repaintHover()
+            }
+        }
         // Hold Option to keep the whole window, e.g. when the accessibility
         // tree only exposes tiny pieces of the content being captured.
         if let cgRect = regionLookup.cachedRegion(
@@ -705,7 +716,6 @@ final class CaptureOverlayView: NSView {
         // Cancellation cannot interrupt the blocking call, so only one lookup
         // runs at a time and positions arriving meanwhile collapse into the
         // latest one instead of spawning a task per mouse move.
-        hoverGeneration += 1
         let generation = hoverGeneration
         if hoverLookupInFlight {
             pendingHoverQuery = (point: point, forceWindow: forceWindow)
@@ -757,7 +767,7 @@ final class CaptureOverlayView: NSView {
     private func clearHover() {
         hoverGeneration += 1
         hoverLookupTask?.cancel()
-        hoverLookupTask = nil
+        hoverWindowID = nil
         pendingHoverQuery = nil
         guard hoverRect != nil else { return }
         hoverRect = nil
@@ -886,7 +896,13 @@ final class CaptureOverlayView: NSView {
 
         // A window suggested under the pointer becomes the selection; the quick
         // bar then decides whether to copy, annotate or open the editor.
-        if let hoverRect, selection.isEmpty {
+        if selection.isEmpty, event.modifierFlags.contains(.option) {
+            updateHover(at: point, forceWindow: true)
+        }
+        if let hoverRect, selection.isEmpty, hoverRect.contains(point),
+            WindowDetector.hitTest(detectedWindows, at: WindowDetector.appKitToCG(globalPoint(for: point)))?.id
+                == hoverWindowID
+        {
             selection = hoverRect
             quickBar.resetPositioning()
             dragMode = .pendingWindow

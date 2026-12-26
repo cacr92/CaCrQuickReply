@@ -1132,7 +1132,7 @@ struct CaptureOverlayTests {
     /// twice to get it back.
     @Test func tinyDragKeepsTheWindowSuggestion() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
-        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 220)
         let provider = RegionProviderStub(result: .region(subregion))
         let (window, overlay) = makeOverlay(regionProvider: provider)
         var copied: (CGRect, [any AnnotationObject])?
@@ -1164,9 +1164,54 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func nearbyPointerCannotReuseAnAdjacentRegion() {
+        let window = DetectedWindow(
+            id: 7, frame: CGRect(x: 0, y: 0, width: 500, height: 400), title: nil, appName: nil, ownerPID: 42)
+        var lookup = WindowRegionLookup()
+        let rect = CGRect(x: 100, y: 100, width: 100, height: 80)
+        _ = lookup.record(.region(rect), at: CGPoint(x: 199, y: 120), in: window)
+        #expect(lookup.cachedRegion(at: CGPoint(x: 201, y: 120), in: window, forceWindow: false) == nil)
+    }
+
+    @Test func optionSupersedesInFlightAndQueuedHover() async throws {
+        let rect = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let (window, overlay) = makeOverlay(regionProvider: RegionProviderStub(result: .region(rect)))
+        defer { window.contentView = nil }
+        overlay.detectedWindows = [DetectedWindow(id: 3, frame: overlay.bounds, title: nil, appName: nil, ownerPID: 4)]
+        let point = CGPoint(x: 150, y: 150)
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: overlay))
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: CGPoint(x: 180, y: 150), in: overlay))
+        overlay.flagsChanged(with: flagsEvent(modifierFlags: [.option], in: overlay))
+        await overlay.waitForHoverLookup()
+        #expect(overlay.hoverRect == overlay.bounds)
+        var copied: CGRect?
+        overlay.onQuickCopy = { rect, _ in copied = rect }
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay, modifierFlags: [.option]))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay, modifierFlags: [.option]))
+        let copy = try #require(findButton("copy", in: overlay))
+        TestSupport.click(copy)
+        #expect(copied == overlay.bounds)
+    }
+
+    @Test(arguments: [true, false]) func pointerOutsideOldSuggestionCannotSelectIt(moved: Bool) async {
+        let region = CGRect(x: 100, y: 100, width: 100, height: 100)
+        let (window, overlay) = makeOverlay(regionProvider: RegionProviderStub(result: .region(region)))
+        defer { window.contentView = nil }
+        overlay.detectedWindows = [DetectedWindow(id: 3, frame: overlay.bounds, title: nil, appName: nil, ownerPID: 4)]
+        overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: CGPoint(x: 199, y: 150), in: overlay))
+        await overlay.waitForHoverLookup()
+        let outside = CGPoint(x: 201, y: 150)
+        if moved { overlay.mouseMoved(with: mouseEvent(.mouseMoved, at: outside, in: overlay)) }
+        if moved { #expect(overlay.hoverRect == nil) }
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: outside, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: outside, in: overlay))
+        #expect(!overlay.isQuickBarVisible)
+        await overlay.waitForHoverLookup()
+    }
+
     @Test func hoveringSuggestsTheSubregionUnderThePointer() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
-        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 220)
         let provider = RegionProviderStub(result: .region(subregion))
         let (window, overlay) = makeOverlay(regionProvider: provider)
         var copied: (CGRect, [any AnnotationObject])?
@@ -1298,7 +1343,7 @@ struct CaptureOverlayTests {
 
     @Test func releasingOptionReturnsToTheSubregion() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
-        let subregion = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let subregion = CGRect(x: 100, y: 100, width: 300, height: 220)
         let provider = RegionProviderStub(result: .region(subregion))
         let (window, overlay) = makeOverlay(regionProvider: provider)
         var copied: (CGRect, [any AnnotationObject])?

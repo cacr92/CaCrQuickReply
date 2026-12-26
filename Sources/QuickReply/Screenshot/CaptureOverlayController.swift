@@ -14,8 +14,6 @@ enum FrozenRegion {
 
 /// What the overlay hands back to `ScreenshotCoordinator`.
 enum CaptureOverlayResult {
-    /// Plain region capture; the editor opens with the image.
-    case selection(ScreenshotSelection, FrozenRegion?)
     /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
     case quickCopy(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
     /// Same as quickCopy, but hands the flattened image to the full editor.
@@ -129,12 +127,6 @@ final class CaptureOverlayController {
                 )
             }
 
-            view.onConfirm = { [weak self, weak view] rect in
-                guard let self else { return }
-                self.finish(
-                    .selection(
-                        selection(rect), self.takeSnapshot(from: view, rect: rect)))
-            }
             view.onQuickCopy = { [weak self, weak view] rect, objects in
                 guard let self else { return }
                 self.finish(
@@ -300,7 +292,6 @@ final class CaptureOverlayWindow: NSPanel {
 
 @MainActor
 final class CaptureOverlayView: NSView {
-    var onConfirm: ((CGRect) -> Void)?
     var onQuickCopy: ((CGRect, [any AnnotationObject]) -> Void)?
     var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
     var onScrollCapture: ((CGRect) -> Void)?
@@ -870,13 +861,7 @@ final class CaptureOverlayView: NSView {
                 onScrollCapture?(selection)
                 return
             }
-            // Quick-bar drawings must reach the editor with the selection;
-            // the plain confirm path would capture the untouched pixels.
-            if annotations.isEmpty {
-                onConfirm?(selection)
-            } else {
-                openEditor()
-            }
+            openEditor()
             return
         }
 

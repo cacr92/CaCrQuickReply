@@ -439,11 +439,9 @@ struct CaptureOverlayTests {
         overlay.purpose = .scrollCapture
         var scrolls = 0
         var copies = 0
-        var confirms = 0
         var edits = 0
         overlay.onScrollCapture = { _ in scrolls += 1 }
         overlay.onQuickCopy = { _, _ in copies += 1 }
-        overlay.onConfirm = { _ in confirms += 1 }
         overlay.onEdit = { _, _ in edits += 1 }
 
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
@@ -462,7 +460,6 @@ struct CaptureOverlayTests {
         #expect(scrolls == 2)
 
         #expect(copies == 0)
-        #expect(confirms == 0)
         #expect(edits == 0)
         window.contentView = nil
     }
@@ -796,7 +793,7 @@ struct CaptureOverlayTests {
         var copied: (CGRect, [any AnnotationObject])?
         var confirmed: CGRect?
         overlay.onQuickCopy = { copied = ($0, $1) }
-        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { rect, _ in confirmed = rect }
 
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
         overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
@@ -905,11 +902,24 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func doubleClickWithoutAnnotationsUsesTheSameEditorRequest() throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        var edited: (CGRect, [any AnnotationObject])?
+        overlay.onEdit = { edited = ($0, $1) }
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        overlay.mouseDown(
+            with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
+        let request = try #require(edited)
+        #expect(request.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(request.1.isEmpty)
+    }
+
     @Test func doubleClickKeepsQuickBarAnnotations() throws {
         let (window, overlay) = makeOverlay()
-        var confirmed: CGRect?
         var edited: (CGRect, [any AnnotationObject])?
-        overlay.onConfirm = { confirmed = $0 }
         overlay.onEdit = { edited = ($0, $1) }
 
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
@@ -926,7 +936,6 @@ struct CaptureOverlayTests {
         overlay.mouseDown(
             with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
 
-        #expect(confirmed == nil, "double-click must not drop the drawn annotations")
         #expect(edited?.0 == CGRect(x: 100, y: 100, width: 300, height: 200))
         #expect(edited?.1.count == 1)
         window.contentView = nil
@@ -1091,7 +1100,7 @@ struct CaptureOverlayTests {
         let (window, overlay) = makeOverlay()
         var confirmed: CGRect?
         var copied: (CGRect, [any AnnotationObject])?
-        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { rect, _ in confirmed = rect }
         overlay.onQuickCopy = { copied = ($0, $1) }
 
         let primaryMaxY = WindowDetector.primaryMaxY
@@ -1488,7 +1497,7 @@ struct CaptureOverlayTests {
         var copied: (CGRect, [any AnnotationObject])?
         var confirmed: CGRect?
         overlay.onQuickCopy = { copied = ($0, $1) }
-        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { rect, _ in confirmed = rect }
 
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
         overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
@@ -1510,7 +1519,7 @@ struct CaptureOverlayTests {
         var cancelled = false
         var scrolled: CGRect?
         overlay.onQuickCopy = { copied = ($0, $1) }
-        overlay.onConfirm = { confirmed = $0 }
+        overlay.onEdit = { rect, _ in confirmed = rect }
         overlay.onCancel = { cancelled = true }
         overlay.onScrollCapture = { scrolled = $0 }
 

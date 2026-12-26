@@ -55,50 +55,25 @@ final class ScreenshotCoordinator {
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
-            case .selection(let selection, let frozen):
-                self.capture(selection, frozen: frozen) { image in
-                    self.showEditor(image: image, selection: selection)
-                }
             case .quickCopy(let selection, let objects, let frozen):
                 let copy = ScreenshotService.preparePNGCopy()
                 self.capture(selection, frozen: frozen) { [weak self] image in
-                    guard let self else { return }
-                    self.pendingPostProcessing += 1
-                    // Encode off the main thread: a 5K pixelated selection
-                    // stalled the overlay while PNG encoding ran on main.
-                    Task.detached(priority: .userInitiated) { [weak self] in
-                        guard let self else { return }
-                        let data = Self.quickCopyPNGData(image, objects: objects, scale: selection.scale)
-                        if let data {
-                            do {
-                                try await MainActor.run {
-                                    try copy(data).get()
-                                }
-                            } catch {
-                                await MainActor.run { self.presentCaptureError(error) }
-                            }
-                        } else {
-                            await MainActor.run {
-                                self.presentCaptureError(ScreenshotError.encodingFailed)
-                            }
-                        }
-                        await MainActor.run { self.pendingPostProcessing -= 1 }
+                    self?.renderOffMain(
+                        image, objects,
+                        transform: { Self.quickCopyPNGData($0, objects: $1, scale: selection.scale) }
+                    ) { data in
+                        try copy(data).get()
                     }
                 }
             case .edit(let selection, let objects, let frozen):
                 self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
-                    self.pendingPostProcessing += 1
-                    self.renderOffMain(
-                        image, objects, transform: { Self.flatten($0, $1) }
-                    ) { [weak self] flattened in
-                        guard let self else { return }
-                        self.pendingPostProcessing -= 1
-                        guard let flattened else {
-                            self.presentCaptureError(ScreenshotError.encodingFailed)
-                            return
-                        }
-                        self.showEditor(image: flattened, selection: selection)
+                    guard !objects.isEmpty else {
+                        self.showEditor(image: image, selection: selection)
+                        return
+                    }
+                    self.renderOffMain(image, objects, transform: { Self.flatten($0, $1) }) { [weak self] flattened in
+                        self?.showEditor(image: flattened, selection: selection)
                     }
                 }
             case .scrollCapture(let selection):
@@ -113,7 +88,7 @@ final class ScreenshotCoordinator {
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
-            case .selection(let selection, _), .scrollCapture(let selection),
+            case .scrollCapture(let selection),
                 .quickCopy(let selection, _, _), .edit(let selection, _, _):
                 self.startScrolling(selection: selection)
             }
@@ -207,13 +182,23 @@ final class ScreenshotCoordinator {
     private func renderOffMain<T: Sendable>(
         _ image: CGImage,
         _ objects: [any AnnotationObject],
-        transform: @escaping @Sendable (CGImage, [any AnnotationObject]) -> T,
-        then handle: @escaping @MainActor (T) -> Void
+        transform: @escaping @Sendable (CGImage, [any AnnotationObject]) -> T?,
+        then handle: @escaping @MainActor (T) throws -> Void
     ) {
         let snapshot = objects.map { $0.copy() }
-        Task.detached(priority: .userInitiated) {
-            let result = transform(image, snapshot)
-            await MainActor.run { handle(result) }
+        pendingPostProcessing += 1
+        Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                transform(image, snapshot)
+            }.value
+            guard let self else { return }
+            defer { self.pendingPostProcessing -= 1 }
+            do {
+                guard let result else { throw ScreenshotError.encodingFailed }
+                try handle(result)
+            } catch {
+                self.presentCaptureError(error)
+            }
         }
     }
 

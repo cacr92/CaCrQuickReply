@@ -106,7 +106,16 @@ jobs:
           fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           # Remember the runner's original search list for the cleanup step.
-          security list-keychains -d user | tr -d '"' > "$RUNNER_TEMP/original-keychains.txt"
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/identity.p12"' EXIT
+          security list-keychains -d user > "$RUNNER_TEMP/keychains.raw"
+          sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//' "$RUNNER_TEMP/keychains.raw" > "$RUNNER_TEMP/original-keychains.txt"
+          rm -f "$RUNNER_TEMP/keychains.raw"
+          ORIGINAL=()
+          while IFS= read -r path; do
+            [ -z "$path" ] || ORIGINAL+=("$path")
+          done < "$RUNNER_TEMP/original-keychains.txt"
+          [ "${#ORIGINAL[@]}" -gt 0 ] || exit 1
           security create-keychain -p actions "$KEYCHAIN"
           security set-keychain-settings -lut 3600 "$KEYCHAIN"
           security unlock-keychain -p actions "$KEYCHAIN"
@@ -114,8 +123,7 @@ jobs:
           security import "$RUNNER_TEMP/identity.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
             -T /usr/bin/codesign -T /usr/bin/security
           security set-key-partition-list -S apple-tool:,apple: -s -k actions "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/identity.p12"
+          security list-keychains -d user -s "$KEYCHAIN" "${ORIGINAL[@]}"
 
       - name: Package
         run: ./Scripts/package.sh
@@ -184,11 +192,15 @@ jobs:
       - name: Clean up signing keychain
         if: always()
         run: |
+          rm -f "$RUNNER_TEMP/identity.p12" "$RUNNER_TEMP/keychains.raw"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           if [ -f "$RUNNER_TEMP/original-keychains.txt" ]; then
-            ORIGINAL=$(cat "$RUNNER_TEMP/original-keychains.txt")
-            if [ -n "$ORIGINAL" ]; then
-              security list-keychains -d user -s $ORIGINAL
+            ORIGINAL=()
+            while IFS= read -r path; do
+              [ -z "$path" ] || ORIGINAL+=("$path")
+            done < "$RUNNER_TEMP/original-keychains.txt"
+            if [ "${#ORIGINAL[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${ORIGINAL[@]}"
             fi
             rm -f "$RUNNER_TEMP/original-keychains.txt"
           fi

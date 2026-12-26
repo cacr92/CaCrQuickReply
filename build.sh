@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+SIGN="$(Scripts/setup-signing.sh --check-only)"
 CONFIG="${1:-release}"
 swift build -c "$CONFIG"
 
@@ -49,19 +50,6 @@ find -H ".build/$CONFIG" -maxdepth 1 -name "*.bundle" ! -name "*Tests*" \
 # Sparkle is a binaryTarget; the executable finds it via @loader_path/../Frameworks.
 mkdir -p "$APP/Contents/Frameworks"
 ditto ".build/$CONFIG/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
-
-# Sign with the fixed self-signed identity so TCC (accessibility) grants survive
-# rebuilds; an ad-hoc signature changes cdhash every build and invalidates them.
-# Setup: Scripts/setup-signing.sh
-SIGN_IDENTITY="QuickReply Self-Signed"
-if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
-    SIGN="$SIGN_IDENTITY"
-else
-    # Ad-hoc changes the cdhash on every build and silently invalidates the
-    # accessibility grant, so a missing identity is a hard error.
-    echo "错误: 未找到签名证书 $SIGN_IDENTITY。请先运行 Scripts/setup-signing.sh 创建，再重新构建。" >&2
-    exit 1
-fi
 
 # Sparkle ships pre-signed with its own identity; re-sign nested code innermost
 # first so the bundle seals validate (--deep is unreliable for this layout).

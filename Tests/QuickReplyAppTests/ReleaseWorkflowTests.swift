@@ -111,6 +111,105 @@ struct ReleaseWorkflowTests {
         #expect(process.terminationStatus == 0)
     }
 
+    // Only fixture tools are on PATH, including for scripts run in a child shell.
+    private func signingFixture() throws -> URL {
+        let dir = try TestSupport.makeTempDirectory()
+        let tools = dir.appendingPathComponent("tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: false)
+        for path in [
+            "/bin/cat", "/bin/mkdir", "/bin/chmod", "/bin/rm", "/bin/rmdir", "/usr/bin/mktemp", "/usr/bin/tr",
+            "/usr/bin/sed", "/usr/bin/base64", "/usr/bin/grep",
+        ] {
+            try FileManager.default.createSymbolicLink(
+                atPath: tools.appendingPathComponent((path as NSString).lastPathComponent).path,
+                withDestinationPath: path)
+        }
+        let security = #"""
+            #!/bin/bash
+            case "$1" in
+                find-identity) echo '1) dummy "QuickReply Self-Signed Backup"' ;;
+                find-certificate) exit 0 ;;
+                import) echo attempted > "$HOME/imported"; [ -f "$HOME/allow" ] || exit 31 ;;
+                list-keychains)
+                    if [ "$#" = 3 ]; then
+                        echo '    "/Users/Example User/login.keychain-db"'
+                        echo '    "/tmp/other.keychain-db"'
+                    else
+                        shift 4
+                        printf '%s\n' "$@" >> "$HOME/search-list"
+                    fi ;;
+            esac
+            """#
+        let openssl = #"""
+            #!/bin/bash
+            while [ "$#" -gt 0 ]; do
+                case "$1" in
+                    -keyout|-out) shift; echo fixture > "$1" ;;
+                esac
+                shift
+            done
+            """#
+        for (name, script) in ["security": security, "openssl": openssl] {
+            let executable = tools.appendingPathComponent(name)
+            try script.write(to: executable, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        }
+        return dir
+    }
+
+    private func runSigning(_ script: String, in dir: URL) throws -> Int32 {
+        let process = Process()
+        process.currentDirectoryURL = dir
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-eo", "pipefail", "-c", script]
+        process.environment = [
+            "PATH": dir.appendingPathComponent("tools").path, "HOME": dir.path, "TMPDIR": dir.path,
+            "RUNNER_TEMP": dir.path, "CERT_P12": "ZHVtbXk=", "CERT_PASSWORD": "fixture",
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    @Test func localSigningRejectsLookalikesAndCleansUpAfterFailedImport() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let setup = try String(contentsOf: root.appendingPathComponent("Scripts/setup-signing.sh"), encoding: .utf8)
+        let dir = try signingFixture()
+        #expect(try runSigning("set -- --check-only\n" + setup, in: dir) == 1)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("imported").path))
+        #expect(try runSigning(setup, in: dir) == 31)
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("imported").path))
+        let files = try FileManager.default.subpathsOfDirectory(atPath: dir.path)
+        #expect(!files.contains { $0.hasSuffix(".p12") || $0.hasSuffix(".key") || $0.hasSuffix(".crt") })
+    }
+
+    @Test func releaseCleansImportFailureAndRestoresKeychainPaths() throws {
+        let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
+        let steps = try #require(jobs["release"]?["steps"] as? [[String: Any]])
+        let setup = try #require(
+            steps.first { $0["name"] as? String == "Import self-signed identity" }?["run"] as? String)
+        let cleanup = try #require(
+            steps.first { $0["name"] as? String == "Clean up signing keychain" }?["run"] as? String)
+        let dir = try signingFixture()
+        #expect(try runSigning(setup, in: dir) == 31)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("identity.p12").path))
+        #expect(try runSigning(cleanup, in: dir) == 0)
+        let paths = try String(contentsOf: dir.appendingPathComponent("search-list"), encoding: .utf8)
+        let original = "/Users/Example User/login.keychain-db\n/tmp/other.keychain-db\n"
+        #expect(paths == original)
+
+        let success = try signingFixture()
+        try Data().write(to: success.appendingPathComponent("allow"))
+        #expect(try runSigning(setup, in: success) == 0)
+        #expect(!FileManager.default.fileExists(atPath: success.appendingPathComponent("identity.p12").path))
+        let updated = try String(contentsOf: success.appendingPathComponent("search-list"), encoding: .utf8)
+        #expect(updated == "\(success.path)/signing.keychain-db\n" + original)
+        #expect(try runSigning(cleanup, in: success) == 0)
+    }
+
     enum Outcome {
         case skip, publish, error
     }

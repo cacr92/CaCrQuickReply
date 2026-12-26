@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             Phrase(title: "导入样例\(index)", content: "内容\(index)", group: name)
                         })
                 }
+                if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+                    let template = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_TEMPLATE"]
+                {
+                    store.addNew(title: "多变量模板", content: template, group: "模板验证")
+                }
                 coordinator.start()
                 NSApp.servicesProvider = coordinator
                 NSUpdateDynamicServices()

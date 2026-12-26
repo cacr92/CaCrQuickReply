@@ -112,6 +112,27 @@ final class QuickReplyUITests: XCTestCase {
         // accessory app cannot do here; MenuAndStatusBarTests covers them.
     }
 
+    func testLongVariableDialogKeepsActionsReachable() throws {
+        let template = (1...30).map { "{field\($0)}" }.joined(separator: " ")
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": template])
+        statusItem().rightClick()
+        let quick = app.menuItems["常用短语"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        quick.click()
+        app.menuItems["模板验证"].click()
+        app.menuItems["多变量模板"].click()
+        let dialog = app.dialogs.firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertTrue(dialog.staticTexts["填写短语变量"].exists)
+        XCTAssertTrue(dialog.scrollViews.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(dialog.buttons["填入"].isHittable)
+        let cancel = dialog.buttons["取消"]
+        XCTAssertTrue(cancel.isHittable)
+        cancel.click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
+    }
+
     func testStatusMenuQuickPhrasesMirrorGroups() {
         statusItem().rightClick()
         let quick = app.menuItems["常用短语"]

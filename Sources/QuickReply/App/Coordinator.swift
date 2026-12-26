@@ -505,16 +505,9 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func promptForVariables(
-        _ names: [String],
-        defaults: [String: String] = [:],
-        previous: [String: String] = [:]
-    ) -> [String: String]? {
-        let alert = AppAlert.make(
-            message: "填写短语变量",
-            informative: "这条短语包含自定义变量，填写后将填入当前输入框。",
-            buttons: ["填入", "取消"])
-
+    static func variableAccessory(
+        _ names: [String], defaults: [String: String], previous: [String: String], maxHeight: CGFloat
+    ) -> (view: NSView, fields: [(String, NSTextField)]) {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -525,6 +518,9 @@ final class Coordinator: NSObject {
             let label = NSTextField(labelWithString: name)
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingTail
+            label.toolTip = name
+            label.widthAnchor.constraint(equalToConstant: 240).isActive = true
             let field = NSTextField()
             field.placeholderString = defaults[name] ?? name
             field.stringValue = previous[name] ?? defaults[name] ?? ""
@@ -534,8 +530,35 @@ final class Coordinator: NSObject {
             stack.addArrangedSubview(field)
             fields.append((name, field))
         }
-        stack.frame = NSRect(x: 0, y: 0, width: 260, height: CGFloat(names.count) * 52)
-        alert.accessoryView = stack
+        let height = max(ceil(stack.fittingSize.height), CGFloat(names.count) * 52)
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: height)
+        guard height > maxHeight else { return (stack, fields) }
+
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 260, height: maxHeight))
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = stack
+        stack.layoutSubtreeIfNeeded()
+        // NSStackView may have its origin at the bottom of the document.
+        if let first = fields.first?.1 { first.scrollToVisible(first.bounds) }
+        return (scroll, fields)
+    }
+
+    private func promptForVariables(
+        _ names: [String],
+        defaults: [String: String] = [:],
+        previous: [String: String] = [:]
+    ) -> [String: String]? {
+        let alert = AppAlert.make(
+            message: "填写短语变量",
+            informative: "这条短语包含自定义变量，填写后将填入当前输入框。",
+            buttons: ["填入", "取消"])
+
+        let (accessory, fields) = Self.variableAccessory(
+            names, defaults: defaults, previous: previous,
+            maxHeight: min(312, (NSScreen.main?.visibleFrame.height ?? 780) * 0.4)
+        )
+        alert.accessoryView = accessory
         alert.window.initialFirstResponder = fields.first?.1
 
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }

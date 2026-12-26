@@ -8,6 +8,26 @@ import Testing
 
 @MainActor
 struct MenuAndStatusBarTests {
+    @Test func variableAccessoryScrollsOnlyWhenNeededAndRetainsValues() throws {
+        _ = NSApplication.shared
+        let short = Coordinator.variableAccessory(["a"], defaults: ["a": "默认值"], previous: [:], maxHeight: 260)
+        #expect(short.view is NSStackView)
+        #expect(short.fields.first?.1.stringValue == "默认值")
+        let names = (1...30).map { "field\($0)" }
+        let long = Coordinator.variableAccessory(
+            names, defaults: ["field1": "默认值"], previous: ["field1": "上次"], maxHeight: 260)
+        let scroll = try #require(long.view as? NSScrollView)
+        #expect(scroll.frame.height == 260)
+        #expect(scroll.hasVerticalScroller)
+        #expect(long.fields.count == names.count)
+        let first = try #require(long.fields.first?.1)
+        let last = try #require(long.fields.last?.1)
+        #expect(first.stringValue == "上次")
+        #expect(first.visibleRect.height > 0)
+        last.scrollToVisible(last.bounds)
+        #expect(last.visibleRect.height > 0)
+    }
+
     @Test func appInfoVersionIsNeverEmpty() {
         #expect(!AppInfo.version.isEmpty)
         #expect(!AppInfo.displayName.isEmpty)

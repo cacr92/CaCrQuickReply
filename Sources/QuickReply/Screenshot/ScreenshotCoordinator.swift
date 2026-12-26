@@ -60,6 +60,7 @@ final class ScreenshotCoordinator {
                     self.showEditor(image: image, selection: selection)
                 }
             case .quickCopy(let selection, let objects, let frozen):
+                let copy = ScreenshotService.preparePNGCopy()
                 self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
                     self.pendingPostProcessing += 1
@@ -71,7 +72,7 @@ final class ScreenshotCoordinator {
                         if let data {
                             do {
                                 try await MainActor.run {
-                                    try ScreenshotService.copyPNGDataToPasteboard(data)
+                                    try copy(data).get()
                                 }
                             } catch {
                                 await MainActor.run { self.presentCaptureError(error) }

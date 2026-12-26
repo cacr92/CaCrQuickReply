@@ -87,9 +87,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     var onStyleChange: ((StrokeStyle) -> Void)?
     /// Seams for the clipboard failure path; tests replace them to avoid a
     /// modal alert while still asserting the editor stays open.
-    var copyAction: (Data) -> Result<Void, Error> = { data in
-        Result { try ScreenshotService.copyPNGDataToPasteboard(data) }
-    }
+    var copyAction: ((Data) -> Result<Void, Error>)?
     /// Renders and PNG-encodes a snapshot; runs off the main thread so a large
     /// image (pixelate, 5K canvas) cannot freeze the editor.
     var exportAction: @Sendable (CGImage, [any AnnotationObject]) async -> Data? = { image, objects in
@@ -298,6 +296,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func copyToPasteboard() {
+        let copy = copyAction ?? ScreenshotService.preparePNGCopy()
         guard
             startExport({ [weak self] data in
                 guard let self else { return }
@@ -305,7 +304,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                     self.presentRenderError()
                     return
                 }
-                switch self.copyAction(data) {
+                switch copy(data) {
                 case .success:
                     self.close()
                 case .failure(let error):

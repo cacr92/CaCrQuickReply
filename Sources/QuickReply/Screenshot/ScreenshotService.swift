@@ -158,9 +158,18 @@ enum ScreenshotService {
         restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
+        let version = pasteboard.changeCount
         guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
         try copyPNGDataToPasteboard(
-            data, pasteboard: pasteboard, limit: limit, restore: restore, write: write)
+            data, pasteboard: pasteboard, expectedChangeCount: version, limit: limit, restore: restore, write: write)
+    }
+
+    // Pin the version at the user's click, before capture and encoding can suspend.
+    static func preparePNGCopy(to pasteboard: NSPasteboard = UITestMode.pasteboard) -> (Data) -> Result<Void, Error> {
+        let version = pasteboard.changeCount
+        return { data in
+            Result { try copyPNGDataToPasteboard(data, pasteboard: pasteboard, expectedChangeCount: version) }
+        }
     }
 
     /// Pasteboard half of `copyToPasteboard`, so callers can encode PNG off the
@@ -168,6 +177,7 @@ enum ScreenshotService {
     static func copyPNGDataToPasteboard(
         _ data: Data,
         pasteboard: NSPasteboard = UITestMode.pasteboard,
+        expectedChangeCount: Int? = nil,
         limit: Int = PasteboardBackup.maxBytes,
         capture: (NSPasteboard, Int) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0, limit: $1)
@@ -175,6 +185,9 @@ enum ScreenshotService {
         restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
+        if let expectedChangeCount, pasteboard.changeCount != expectedChangeCount {
+            throw ScreenshotError.clipboardChanged
+        }
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
         // Without a complete snapshot, clearing first could lose the original
@@ -183,7 +196,8 @@ enum ScreenshotService {
             throw ScreenshotError.clipboardUnavailable
         }
         switch PasteboardTransaction.replace(
-            pasteboard, with: [item], backup: backup, write: write, restore: restore)
+            pasteboard, with: [item], backup: backup, expectedChangeCount: expectedChangeCount, write: write,
+            restore: restore)
         {
         case .written:
             return

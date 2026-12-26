@@ -331,6 +331,20 @@ struct ScreenshotTests {
         #expect(pasteboard.data(forType: .png) == payload)
     }
 
+    @Test func screenshotCopyPreservesChangesDuringEncoding() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("开始复制", forType: .string)
+        let copy = ScreenshotService.preparePNGCopy(to: board)
+        board.clearContents()
+        board.setString("编码期间的新内容", forType: .string)
+        let data = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        #expect(throws: ScreenshotError.clipboardChanged) { try copy(data).get() }
+        #expect(board.string(forType: .string) == "编码期间的新内容")
+        try ScreenshotService.preparePNGCopy(to: board)(data).get()
+        #expect(board.data(forType: .png) == data)
+    }
+
     /// A clipboard that changed after the snapshot belongs to the user (or
     /// another app); the screenshot copy must not clobber it.
     @Test func copyAbortsWhenTheClipboardChangedAfterTheSnapshot() {

@@ -827,6 +827,32 @@ struct ManagerViewModelTests {
         #expect(viewModel.batchSelection.isEmpty)
     }
 
+    @Test func batchActionsNeverReachHiddenFavorites() throws {
+        let (model, store) = try makeViewModel()
+        let hidden = store.addNew(title: "A")
+        let visible = store.addNew(title: "B")
+        store.setFavorite(ids: [hidden.id, visible.id], isFavorite: true)
+        model.switchFilter(.favorites)
+        model.isBatchMode = true
+        model.selectAllVisible()
+        model.toggleFavorite(hidden.id)
+        model.batchDelete()
+        #expect(store.phrases.map(\.id) == [hidden.id])
+    }
+
+    @Test func batchConfirmationRejectsChangedSelection() throws {
+        let (model, store) = try makeViewModel()
+        let a = store.addNew(title: "A")
+        let b = store.addNew(title: "B")
+        model.isBatchMode = true
+        model.toggleBatchSelection(a.id)
+        let confirmed = model.visibleBatchSelection
+        model.selectAllVisible()
+        model.batchDelete(confirmedIDs: confirmed)
+        #expect(store.phrases.map(\.id) == [a.id, b.id])
+        #expect(model.statusIsError)
+    }
+
     @Test func batchDeleteRemovesSelectionAndExitsMode() throws {
         let (viewModel, store) = try makeViewModel()
         let a = store.addNew(title: "a")

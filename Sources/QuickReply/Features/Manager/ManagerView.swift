@@ -180,8 +180,9 @@ struct ManagerView: View {
     }
 
     private var batchBar: some View {
-        HStack(spacing: 8) {
-            Text("已选 \(viewModel.batchSelection.count) 条")
+        let selected = viewModel.visibleBatchSelection
+        return HStack(spacing: 8) {
+            Text("已选 \(selected.count) 条")
                 .font(.caption)
                 .monospacedDigit()
             Button("全选") { viewModel.selectAllVisible() }
@@ -195,7 +196,7 @@ struct ManagerView: View {
             .controlSize(.small)
             .help("收藏所选")
             .accessibilityLabel("收藏所选")
-            .disabled(viewModel.batchSelection.isEmpty)
+            .disabled(selected.isEmpty)
 
             Menu {
                 Button("未分组") { viewModel.batchMove(toGroup: nil) }
@@ -209,7 +210,7 @@ struct ManagerView: View {
             .fixedSize()
             .help("移动到分组")
             .accessibilityLabel("移动到分组")
-            .disabled(viewModel.batchSelection.isEmpty)
+            .disabled(selected.isEmpty)
 
             Button(role: .destructive) {
                 confirmBatchDelete()
@@ -219,7 +220,7 @@ struct ManagerView: View {
             .controlSize(.small)
             .help("删除所选")
             .accessibilityLabel("删除所选")
-            .disabled(viewModel.batchSelection.isEmpty)
+            .disabled(selected.isEmpty)
 
             Button("完成") { viewModel.isBatchMode = false }
                 .controlSize(.small)
@@ -849,14 +850,15 @@ struct ManagerView: View {
     }
 
     private func confirmBatchDelete() {
-        let count = viewModel.batchSelection.count
+        let ids = viewModel.visibleBatchSelection
+        let count = ids.count
         guard count > 0 else { return }
         guard
             AppAlert.run(
                 message: "删除所选的 \(count) 条短语？", informative: "批量删除无法撤销。",
                 buttons: ["删除", "取消"]) == .alertFirstButtonReturn
         else { return }
-        viewModel.batchDelete()
+        viewModel.batchDelete(confirmedIDs: ids)
     }
 
     private func chooseImportFile() {

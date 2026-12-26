@@ -108,6 +108,10 @@ final class ManagerViewModel: ObservableObject {
                     guard let self else { return }
                     self.resetFilterIfGroupDisappeared()
                     self.refreshEditingFromStore()
+                    if !self.batchSelection.isEmpty {
+                        let visible = self.visibleBatchSelection
+                        if visible != self.batchSelection { self.batchSelection = visible }
+                    }
                     self.objectWillChange.send()
                 }
             }
@@ -580,17 +584,30 @@ final class ManagerViewModel: ObservableObject {
         batchSelection.removeAll()
     }
 
+    // A store edit can hide a row before the scheduled list refresh runs.
+    var visibleBatchSelection: Set<UUID> {
+        guard !batchSelection.isEmpty else { return [] }
+        return batchSelection.intersection(visiblePhrases.lazy.map(\.id))
+    }
+
     func batchSetFavorite(_ isFavorite: Bool) {
-        setFavorite(ids: batchSelection, isFavorite: isFavorite)
+        setFavorite(ids: visibleBatchSelection, isFavorite: isFavorite)
     }
 
     func batchMove(toGroup group: String?) {
-        move(ids: batchSelection, toGroup: group)
+        move(ids: visibleBatchSelection, toGroup: group)
         clearBatchSelection()
     }
 
-    func batchDelete() {
-        delete(ids: batchSelection)
+    func batchDelete(confirmedIDs: Set<UUID>? = nil) {
+        let ids = visibleBatchSelection
+        guard !ids.isEmpty else { return }
+        // The modal alert can pump events that change the selection.
+        if let confirmedIDs, confirmedIDs != ids {
+            showStatus("所选短语已变化，请重新确认删除", isError: true)
+            return
+        }
+        delete(ids: ids)
         clearBatchSelection()
         isBatchMode = false
     }

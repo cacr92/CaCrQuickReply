@@ -470,6 +470,21 @@ final class QuickReplyUITests: XCTestCase {
         return false
     }
 
+    func testManagerUnfavoritingClearsHiddenBatchSelection() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        let favorites = app.descendants(matching: .any)["sidebarFilter_favorites"]
+        XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+        favorites.click()
+        app.buttons["batchModeButton"].click()
+        window.buttons["selectPhraseCheckbox"].click()
+        XCTAssertTrue(window.staticTexts["已选 1 条"].waitForExistence(timeout: 3))
+        app.buttons["取消收藏"].click()
+        XCTAssertTrue(window.staticTexts["已选 0 条"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["删除所选"].isEnabled)
+        XCTAssertEqual(try storedPhrases().count, 3)
+    }
+
     func testManagerBatchFavoriteAndDelete() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]

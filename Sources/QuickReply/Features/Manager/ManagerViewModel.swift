@@ -835,7 +835,7 @@ final class ManagerViewModel: ObservableObject {
 
     private enum ParsedImport: Sendable {
         case json([Phrase])
-        case unique([Phrase])
+        case excel(ExcelImportResult)
         /// nil means the encoding was not recognised.
         case text(String?)
     }
@@ -866,7 +866,7 @@ final class ManagerViewModel: ObservableObject {
                 case "json":
                     return .json(try PhraseStore.decodeJSON(data))
                 case "xlsx":
-                    return .unique(try ExcelImporter.parse(data: data).phrases)
+                    return .excel(try ExcelImporter.parse(data: data))
                 default:
                     return .text(ManagerViewModel.decodeText(data))
                 }
@@ -892,9 +892,10 @@ final class ManagerViewModel: ObservableObject {
                 }
                 let note = conflicts == 0 ? "" : "，已清除 \(conflicts) 个冲突快捷键"
                 showStatus("已导入 \(added) 条短语" + note)
-            case .unique(let phrases):
-                let summary = store.importUnique(phrases)
-                showStatus(importStatus(added: summary.added, skipped: summary.skipped))
+            case .excel(let result):
+                let summary = store.importUnique(result.phrases)
+                let note = result.skippedRows > 0 ? "，另跳过 \(result.skippedRows) 行非短语数据" : ""
+                showStatus(importStatus(added: summary.added, skipped: summary.skipped) + note)
             case .text(nil):
                 showStatus("无法识别文本编码，请将文件另存为 UTF-8 后重试", isError: true)
                 return false

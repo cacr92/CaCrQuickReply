@@ -1555,11 +1555,11 @@ struct ManagerViewModelTests {
 
         #expect(await viewModel.importFile(at: fixture))
         #expect(store.phrases.count == 4)
-        #expect(viewModel.statusMessage == "已导入 4 条短语，跳过 1 条重复")
+        #expect(viewModel.statusMessage == "已导入 4 条短语，跳过 1 条重复，另跳过 1 行非短语数据")
 
         #expect(await viewModel.importFile(at: fixture))
         #expect(store.phrases.count == 4)
-        #expect(viewModel.statusMessage == "没有新增短语（5 条已存在）")
+        #expect(viewModel.statusMessage == "没有新增短语（5 条已存在），另跳过 1 行非短语数据")
     }
 
     @Test func importRejectsOversizedFileBeforeReading() async throws {

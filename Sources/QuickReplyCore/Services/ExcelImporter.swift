@@ -3,7 +3,7 @@ import Foundation
 import XMLCoder
 import ZIPFoundation
 
-public struct ExcelImportResult: Equatable {
+public struct ExcelImportResult: Equatable, Sendable {
     public let phrases: [Phrase]
     public let skippedRows: Int
 
@@ -185,7 +185,7 @@ public enum ExcelImporter {
         let merges = try mergedRanges(in: worksheet)
         var rowCells: [UInt: [String: String]] = [:]
         for row in rows {
-            rowCells[row.reference] = cellsByColumn(
+            rowCells[row.reference] = try cellsByColumn(
                 row,
                 sharedStrings: sharedStrings,
                 styles: styles,
@@ -387,10 +387,10 @@ public enum ExcelImporter {
         styles: Styles?,
         inlineRuns: [String: String],
         date1904: Bool
-    ) -> [String: String] {
+    ) throws -> [String: String] {
         var result: [String: String] = [:]
         for cell in row.cells {
-            var text = text(
+            var text = try text(
                 of: cell,
                 sharedStrings: sharedStrings,
                 styles: styles,
@@ -521,13 +521,14 @@ public enum ExcelImporter {
         sharedStrings: SharedStrings?,
         styles: Styles?,
         date1904: Bool
-    ) -> String {
+    ) throws -> String {
         if cell.type == .sharedString {
-            guard let rawIndex = cell.value,
-                let index = Int(rawIndex),
-                let sharedStrings,
-                sharedStrings.items.indices.contains(index)
+            guard let rawIndex = cell.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !rawIndex.isEmpty
             else { return "" }
+            guard let index = Int(rawIndex), let sharedStrings,
+                sharedStrings.items.indices.contains(index)
+            else { throw ExcelImportError.unreadable }
             let item = sharedStrings.items[index]
             if let text = item.text { return text }
             return item.richText.compactMap(\.text).joined()

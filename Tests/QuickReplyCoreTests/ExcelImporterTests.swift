@@ -651,6 +651,30 @@ struct ExcelImporterTests {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
+    @Test(arguments: ["-1", "abc", "999999999999999999999", "888888"])
+    func invalidSharedStringFailsTheWholeImport(_ index: String) throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" t="inlineStr"><is><t>有效正文</t></is></c></row>
+            <row r="2"><c r="C2" t="s"><v>\(index)</v></c></row>
+            </sheetData></worksheet>
+            """
+        let data = try workbook(sheetXML: sheet)
+        #expect(throws: ExcelImportError.unreadable) { try ExcelImporter.parse(data: data) }
+    }
+
+    @Test func blankSharedCellHasNoIndexToResolve() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" t="inlineStr"><is><t>有效正文</t></is></c></row>
+            <row r="2"><c r="C2" t="s"/></row>
+            </sheetData></worksheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet))
+        #expect(result.phrases.map(\.content) == ["有效正文"])
+        #expect(result.skippedRows == 1)
+    }
+
     @Test func rejectsCorruptSharedStringsInsteadOfImportingEmptyRows() throws {
         let data = try replacingEntry(
             "xl/sharedStrings.xml", in: try fixture("phrases"), with: "this is not xml")

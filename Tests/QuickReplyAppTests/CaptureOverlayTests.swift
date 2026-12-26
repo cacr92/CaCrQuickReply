@@ -667,6 +667,8 @@ struct CaptureOverlayTests {
         #expect(rectangle.accessibilityValue() as? String == "已选择")
 
         let blue = try button("color:blue")
+        #expect(blue.toolTip == "蓝色")
+        #expect(blue.accessibilityLabel() == "蓝色")
         #expect(blue.accessibilityValue() as? String == nil)
         model.style.color = .blue
         bar.refresh()

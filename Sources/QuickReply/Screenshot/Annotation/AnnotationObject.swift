@@ -142,13 +142,13 @@ public struct AnnotationColor: RawRepresentable, Codable, CaseIterable, Hashable
     ]
 
     public var cgColor: CGColor {
-        if let preset = Self.presetColors[rawValue] {
+        if let preset = Self.presetColors[rawValue]?.color {
             return preset
         }
 
         let hex = rawValue.dropFirst()
         guard let value = UInt32(hex, radix: 16) else {
-            return Self.presetColors[Self.black.rawValue]!
+            return Self.presetColors[Self.black.rawValue]!.color
         }
 
         return CGColor(
@@ -176,18 +176,18 @@ public struct AnnotationColor: RawRepresentable, Codable, CaseIterable, Hashable
     public var nsColor: NSColor { NSColor(cgColor: cgColor)! }
 
     public var displayName: String {
-        rawValue.hasPrefix("#") ? rawValue : rawValue.capitalized
+        Self.presetColors[rawValue]?.name ?? rawValue
     }
 
-    private static let presetColors: [String: CGColor] = [
-        "red": CGColor(red: 1, green: 0.23, blue: 0.19, alpha: 1),
-        "orange": CGColor(red: 1, green: 0.58, blue: 0, alpha: 1),
-        "yellow": CGColor(red: 1, green: 0.8, blue: 0, alpha: 1),
-        "green": CGColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1),
-        "blue": CGColor(red: 0, green: 0.48, blue: 1, alpha: 1),
-        "purple": CGColor(red: 0.69, green: 0.32, blue: 0.87, alpha: 1),
-        "white": CGColor(red: 1, green: 1, blue: 1, alpha: 1),
-        "black": CGColor(red: 0, green: 0, blue: 0, alpha: 1),
+    private static let presetColors: [String: (name: String, color: CGColor)] = [
+        "red": ("红色", CGColor(red: 1, green: 0.23, blue: 0.19, alpha: 1)),
+        "orange": ("橙色", CGColor(red: 1, green: 0.58, blue: 0, alpha: 1)),
+        "yellow": ("黄色", CGColor(red: 1, green: 0.8, blue: 0, alpha: 1)),
+        "green": ("绿色", CGColor(red: 0.2, green: 0.78, blue: 0.35, alpha: 1)),
+        "blue": ("蓝色", CGColor(red: 0, green: 0.48, blue: 1, alpha: 1)),
+        "purple": ("紫色", CGColor(red: 0.69, green: 0.32, blue: 0.87, alpha: 1)),
+        "white": ("白色", CGColor(red: 1, green: 1, blue: 1, alpha: 1)),
+        "black": ("黑色", CGColor(red: 0, green: 0, blue: 0, alpha: 1)),
     ]
 }
 

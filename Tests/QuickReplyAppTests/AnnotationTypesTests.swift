@@ -34,7 +34,7 @@ struct AnnotationTypesTests {
     }
 
     @Test func colorDisplayNameAndHex() {
-        #expect(AnnotationColor.red.displayName == "Red")
+        #expect(AnnotationColor.allCases.map(\.displayName) == ["红色", "橙色", "黄色", "绿色", "蓝色", "紫色", "白色", "黑色"])
         #expect(AnnotationColor(rawValue: "#00FF00")?.displayName == "#00FF00")
         #expect(AnnotationColor.red.hexRGB.hasPrefix("#"))
         #expect(AnnotationColor.red.hexRGB.count == 7)

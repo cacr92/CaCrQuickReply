@@ -1099,11 +1099,15 @@ final class QuickReplyUITests: XCTestCase {
             undo.click()
             XCTAssertFalse(undo.isEnabled, "undo should clear the \(tool) annotation")
         }
-        for color in ["red", "orange", "yellow", "green", "blue", "purple", "white", "black"] {
+        for (color, label) in [
+            ("red", "红色"), ("orange", "橙色"), ("yellow", "黄色"), ("green", "绿色"),
+            ("blue", "蓝色"), ("purple", "紫色"), ("white", "白色"), ("black", "黑色"),
+        ] {
             let swatch = app.buttons["color:\(color)"]
             XCTAssertTrue(
                 swatch.waitForExistence(timeout: 3),
                 "quick bar should offer the \(color) swatch")
+            XCTAssertEqual(swatch.label, label)
             swatch.click()
             XCTAssertEqual(
                 swatch.value as? String, "已选择", "the \(color) swatch should become selected")

@@ -426,6 +426,7 @@ final class ManagerViewModel: ObservableObject {
     }
 
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
+    @MainActor
     @discardableResult
     func createPhraseFromPasteboard(
         _ pasteboard: NSPasteboard = .general,
@@ -434,6 +435,8 @@ final class ManagerViewModel: ObservableObject {
         commitDraft()
         // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
         showStatus("")
+        let group = currentGroupName
+        let pressEnter = settings.pressEnterByDefault
         let version = pasteboard.changeCount
         let text = readString(pasteboard) ?? ""
         let rawRTF = pasteboard.data(forType: .rtf)
@@ -478,8 +481,8 @@ final class ManagerViewModel: ObservableObject {
         let phrase = Phrase(
             title: "",
             content: plainText,
-            group: currentGroupName,
-            pressEnterAfter: settings.pressEnterByDefault,
+            group: group.flatMap { store.groups.contains($0) ? $0 : nil },
+            pressEnterAfter: pressEnter,
             rtfData: rtf,
             imageData: image
         )

@@ -989,6 +989,26 @@ struct ManagerViewModelTests {
         #expect(board.string(forType: .string) == "新正文")
     }
 
+    @Test func clipboardCreationPublishesOnMainAndKeepsInitialGroup() async throws {
+        let (vm, store) = try makeViewModel()
+        store.addNew(content: "A", group: "原组")
+        store.addNew(content: "B", group: "其他组")
+        vm.switchFilter(.group("原组"))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("新内容", forType: .string)
+        let subscription = vm.$statusMessage.dropFirst().sink { _ in
+            #expect(Thread.isMainThread)
+        }
+        defer { subscription.cancel() }
+        let id = await vm.createPhraseFromPasteboard(board) { board in
+            if Thread.isMainThread { vm.switchFilter(.group("其他组")) }
+            return board.string(forType: .string)
+        }
+        let created = try #require(id)
+        #expect(store.phrase(id: created)?.group == "原组")
+    }
+
     @Test func createPhraseFromPasteboardKeepsRichText() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

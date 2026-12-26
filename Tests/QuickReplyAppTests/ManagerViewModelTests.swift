@@ -1232,6 +1232,25 @@ struct ManagerViewModelTests {
         #expect(store.phrase(id: id)?.rtfData == rtf)
     }
 
+    @Test func oversizedRTFWithPNGFallbackReportsSavedImage() async throws {
+        let (vm, store) = try makeViewModel()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = NSPasteboardItem()
+        item.setData(Data([0, 1, 2]), forType: .tiff)
+        item.setData(try #require(ScreenshotService.pngData(from: TestSupport.makeImage())), forType: .png)
+        item.setData(Data(count: ManagerViewModel.maxRTFAttachmentBytes + 1), forType: .rtf)
+        #expect(board.writeObjects([item]))
+        let id = try #require(await vm.createPhraseFromPasteboard(board))
+        let phrase = try #require(store.phrase(id: id))
+        #expect(phrase.content.isEmpty)
+        #expect(phrase.rtfData == nil)
+        #expect(phrase.imageData != nil)
+        #expect(vm.statusMessage.contains("富文本超过"))
+        #expect(vm.statusMessage.contains("已保留图片"))
+        #expect(!vm.statusMessage.contains("纯文本"))
+    }
+
     @Test func oversizedRTFIsDroppedButPlainTextSurvives() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

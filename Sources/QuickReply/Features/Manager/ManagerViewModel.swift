@@ -519,8 +519,8 @@ final class ManagerViewModel: ObservableObject {
         if let imageFailure {
             showStatus(imageFailure + "，已保留文字内容")
         } else if rtfRejected {
-            showStatus(
-                "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，已仅保留纯文本内容")
+            let kept = image == nil ? "已保留纯文本" : (plainText.isEmpty ? "已保留图片" : "已保留图片和文字")
+            showStatus("剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，\(kept)")
         } else if image != nil {
             showStatus("已从剪贴板新建图片短语")
         } else if rtf != nil {

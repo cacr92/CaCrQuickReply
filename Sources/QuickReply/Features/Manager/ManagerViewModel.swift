@@ -79,11 +79,19 @@ final class ManagerViewModel: ObservableObject {
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?
     private var countsCache: [ManagerFilter: Int]?
-    private var deleted: (phrase: Phrase, index: Int)?
+    private var deleted: (phrase: Phrase, index: Int, shortcut: KeyboardShortcuts.Shortcut?)?
 
-    /// The one phrase undo can restore; its stored shortcut must also block
-    /// reassignment or a restart would register two phrases on one combo.
     var deletedPhraseID: UUID? { deleted?.phrase.id }
+
+    func shortcutConflict(
+        for shortcut: KeyboardShortcuts.Shortcut, excluding name: KeyboardShortcuts.Name
+    ) -> String? {
+        if let deleted, deleted.shortcut == shortcut, name != .phrase(deleted.phrase.id) {
+            return "另一条短语"
+        }
+        return HotKeys.shortcutConflict(
+            for: shortcut, excluding: name, phraseIDs: store.phrases.map(\.id), getShortcut: getShortcut)
+    }
 
     var getShortcut: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut? = { name in
         MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: name) }
@@ -524,12 +532,10 @@ final class ManagerViewModel: ObservableObject {
         guard let phrase = store.phrase(id: id),
             let index = store.phrases.firstIndex(where: { $0.id == id })
         else { return }
-        // The previous undo target can no longer be restored, so its stored
-        // shortcut is now an orphan and should not linger in the defaults.
-        if let previous = deleted, previous.phrase.id != id, store.phrase(id: previous.phrase.id) == nil {
-            setShortcut(nil, .phrase(previous.phrase.id))
-        }
-        deleted = (phrase, index)
+        // Only this in-memory undo record owns the binding while the row is absent.
+        let name = KeyboardShortcuts.Name.phrase(id)
+        deleted = (phrase, index, getShortcut(name))
+        setShortcut(nil, name)
         store.delete(id: id)
         // A stale id would keep counting toward batch actions after the row is gone.
         batchSelection.remove(id)
@@ -540,14 +546,15 @@ final class ManagerViewModel: ObservableObject {
         showStatus("已删除「\(phrase.displayTitle)」")
     }
 
-    private func clearConflictingShortcut(_ id: UUID, among ids: [UUID]) -> Bool {
+    private func restoreShortcut(_ saved: KeyboardShortcuts.Shortcut?, for id: UUID) -> Bool {
         let name = KeyboardShortcuts.Name.phrase(id)
-        guard let shortcut = getShortcut(name),
-            HotKeys.shortcutConflict(
-                for: shortcut, excluding: name, phraseIDs: ids, getShortcut: getShortcut) != nil
-        else { return false }
-        setShortcut(nil, name)
-        return true
+        guard let shortcut = saved ?? getShortcut(name) else { return false }
+        if shortcutConflict(for: shortcut, excluding: name) != nil {
+            setShortcut(nil, name)
+            return true
+        }
+        if saved != nil { setShortcut(shortcut, name) }
+        return false
     }
 
     func undoDelete() {
@@ -557,7 +564,7 @@ final class ManagerViewModel: ObservableObject {
             self.deleted = nil
             return
         }
-        let taken = clearConflictingShortcut(id, among: store.phrases.map(\.id))
+        let taken = restoreShortcut(deleted.shortcut, for: id)
         store.restore(deleted.phrase, at: deleted.index)
         self.deleted = nil
         // A favorite/group/search filter may hide the restored row; `select`
@@ -572,11 +579,6 @@ final class ManagerViewModel: ObservableObject {
         // Batch delete discards undo, so none of these shortcuts can come back.
         for id in ids {
             setShortcut(nil, .phrase(id))
-        }
-        // The previous single-delete undo target is discarded too; clear its
-        // shortcut or it lingers in the defaults forever.
-        if let previous = deleted, store.phrase(id: previous.phrase.id) == nil {
-            setShortcut(nil, .phrase(previous.phrase.id))
         }
         deleted = nil
         store.delete(ids: ids)
@@ -863,12 +865,20 @@ final class ManagerViewModel: ObservableObject {
             case .json(let phrases):
                 let oldIDs = Set(store.phrases.map(\.id))
                 let added = store.importParsed(phrases)
-                if let id = deletedPhraseID, store.phrase(id: id) != nil { deleted = nil }
-                let ids = store.phrases.map(\.id)
-                let reserved = ids + [deletedPhraseID].compactMap { $0 }
                 var conflicts = 0
-                for id in ids where !oldIDs.contains(id) {
-                    if clearConflictingShortcut(id, among: reserved) { conflicts += 1 }
+                for phrase in store.phrases where !oldIDs.contains(phrase.id) {
+                    var saved: KeyboardShortcuts.Shortcut?
+                    if let deleted, deleted.phrase.id == phrase.id {
+                        let previous = deleted.phrase
+                        if previous.content == phrase.content && previous.rtfData == phrase.rtfData
+                            && previous.imageData == phrase.imageData
+                            && previous.pressEnterAfter == phrase.pressEnterAfter
+                        {
+                            saved = deleted.shortcut
+                        }
+                        self.deleted = nil
+                    }
+                    if restoreShortcut(saved, for: phrase.id) { conflicts += 1 }
                 }
                 let note = conflicts == 0 ? "" : "，已清除 \(conflicts) 个冲突快捷键"
                 showStatus("已导入 \(added) 条短语" + note)

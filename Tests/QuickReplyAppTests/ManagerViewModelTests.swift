@@ -697,6 +697,33 @@ struct ManagerViewModelTests {
         #expect(vm.getShortcut(.phrase(b.id)) == key)
     }
 
+    @Test func deletedShortcutIsOnlyHeldByUndoAndNotPersisted() throws {
+        let (vm, store) = try makeViewModel()
+        let phrase = store.addNew(content: "一")
+        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        vm.setShortcut(combo, .phrase(phrase.id))
+        vm.delete(id: phrase.id)
+        #expect(vm.getShortcut(.phrase(phrase.id)) == nil)
+        #expect(vm.shortcutConflict(for: combo, excluding: .screenshot) != nil)
+        vm.undoDelete()
+        #expect(vm.getShortcut(.phrase(phrase.id)) == combo)
+    }
+
+    @Test func sameIDWithChangedContentCannotInheritDeletedShortcut() async throws {
+        let (vm, store) = try makeViewModel()
+        let phrase = store.addNew(content: "一")
+        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        vm.setShortcut(combo, .phrase(phrase.id))
+        vm.delete(id: phrase.id)
+        var changed = phrase
+        changed.content = "二"
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("changed.json")
+        try PhraseStore.encodeJSON([changed]).write(to: file)
+        #expect(await vm.importFile(at: file))
+        #expect(!vm.canUndoDelete)
+        #expect(vm.getShortcut(.phrase(phrase.id)) == nil)
+    }
+
     @Test func deletedPhraseShortcutSurvivesForUndoAndClearsWhenSuperseded() throws {
         let (viewModel, store) = try makeViewModel()
         let first = store.addNew(title: "一", content: "a")
@@ -708,13 +735,11 @@ struct ManagerViewModelTests {
 
         viewModel.delete(id: first.id)
         #expect(viewModel.deletedPhraseID == first.id)
-        #expect(cleared.isEmpty)
+        #expect(cleared == [.phrase(first.id)])
 
-        // A second delete replaces the undo target; the first shortcut is
-        // now permanently orphaned and must be cleared.
         viewModel.delete(id: second.id)
         #expect(viewModel.deletedPhraseID == second.id)
-        #expect(cleared == [.phrase(first.id)])
+        #expect(cleared == [.phrase(first.id), .phrase(second.id)])
     }
 
     @Test func batchDeleteClearsAllStoredShortcuts() throws {

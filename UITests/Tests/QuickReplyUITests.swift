@@ -29,12 +29,11 @@ final class QuickReplyUITests: XCTestCase {
         // production app's global hotkey while both are running.
         app.launchArguments += [
             "-KeyboardShortcuts_togglePeek",
-            // The argument domain parses values as old-style plists; the outer
-            // quotes keep the JSON a string instead of being dropped.
-            #""{"carbonKeyCode":40,"carbonModifiers":6400}""#,
+            // The argument domain parses a plist string. Its inner JSON quotes must be escaped.
+            #""{\"carbonKeyCode\":40,\"carbonModifiers\":6400}""#,
             // Keep the test build off the production screenshot shortcut too.
             "-KeyboardShortcuts_screenshot",
-            #""{"carbonKeyCode":7,"carbonModifiers":6400}""#,
+            #""{\"carbonKeyCode\":7,\"carbonModifiers\":6400}""#,
         ]
         app.launch()
         // Wait until the status item is hittable; clicking a not-yet-settled
@@ -1463,6 +1462,19 @@ final class QuickReplyUITests: XCTestCase {
         try XCTSkipUnless(
             CGPreflightPostEventAccess(),
             "授予 QuickReplyUITests-Runner 辅助功能权限后可全自动运行此用例")
+        assertPhraseRecorderConflict {
+            postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        }
+    }
+
+    // Exercise validation in the focused recorder independently of system-wide HID delivery.
+    func testFocusedPhraseRecorderRejectsPeekShortcut() {
+        assertPhraseRecorderConflict {
+            app.typeKey("k", modifierFlags: [.control, .option, .command])
+        }
+    }
+
+    private func assertPhraseRecorderConflict(sendShortcut: () -> Void) {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
@@ -1482,7 +1494,7 @@ final class QuickReplyUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
 
         // The test build registers ⌃⌥⌘K for the peek hotkey.
-        postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        sendShortcut()
 
         let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(

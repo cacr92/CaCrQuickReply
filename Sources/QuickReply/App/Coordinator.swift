@@ -106,8 +106,12 @@ final class Coordinator: NSObject {
             captureArea: #selector(captureAreaFromMenu),
             captureScrolling: #selector(captureScrollingFromMenu)
         )
-        HotKeys.installDefaultIfNeeded(defaults: Self.defaults)
-        HotKeys.installScreenshotDefaultIfNeeded(defaults: Self.defaults)
+        if !store.isReadOnly {
+            HotKeys.prepareForLaunch(
+                defaults: Self.defaults, phraseIDs: store.phrases.map(\.id),
+                storedNames: KeyboardShortcuts.storedNames,
+                get: managerVM.getShortcut, set: managerVM.setShortcut)
+        }
         screenshot.onPermissionDenied = { [weak self] in self?.showScreenRecordingGuide() }
         settings.$appTheme
             .removeDuplicates()
@@ -574,14 +578,7 @@ final class Coordinator: NSObject {
                 },
                 shortcutConflict: { [weak self] shortcut, name in
                     guard let self else { return nil }
-                    return HotKeys.shortcutConflict(
-                        for: shortcut,
-                        excluding: name,
-                        // A deleted phrase can still be restored; its combo is
-                        // taken even though it is not in `store.phrases`.
-                        phraseIDs: self.store.phrases.map(\.id)
-                            + [self.managerVM.deletedPhraseID].compactMap { $0 }
-                    )
+                    return self.managerVM.shortcutConflict(for: shortcut, excluding: name)
                 }
             )
             let window = NSWindow(

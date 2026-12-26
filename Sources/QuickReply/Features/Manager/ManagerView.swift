@@ -654,20 +654,7 @@ struct ManagerView: View {
         _ shortcut: KeyboardShortcuts.Shortcut,
         for id: UUID
     ) -> KeyboardShortcuts.ValidationResult {
-        let conflict = HotKeys.shortcutConflict(
-            for: shortcut,
-            excluding: .phrase(id),
-            phraseIDs: viewModel.store.phrases.map(\.id)
-                + [viewModel.deletedPhraseID].compactMap { $0 }
-        )
-        return Self.phraseShortcutValidation(conflict: conflict)
-    }
-
-    static func phraseShortcutValidation(
-        conflict owner: String?
-    ) -> KeyboardShortcuts.ValidationResult {
-        guard let owner else { return .allow }
-        return .disallow(reason: "该组合键已被\(owner)使用，请换一个。")
+        HotKeys.validationResult(conflict: viewModel.shortcutConflict(for: shortcut, excluding: .phrase(id)))
     }
 
     private func editorHeader(_ phrase: Phrase) -> some View {

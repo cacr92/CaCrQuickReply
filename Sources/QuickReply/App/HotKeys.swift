@@ -12,7 +12,7 @@ extension KeyboardShortcuts.Name {
 
     /// Per-phrase shortcut, stored by KeyboardShortcuts under a stable name.
     static func phrase(_ id: UUID) -> Self {
-        Self("phrase.\(id.uuidString)")
+        Self("phrase_\(id.uuidString)")
     }
 }
 
@@ -200,6 +200,51 @@ enum HotKeys {
         if getShortcut() == legacyDefaultShortcut {
             setShortcut(defaultShortcut)
         }
+    }
+
+    // Migrate via the library's stored names: constructing the dotted legacy
+    // name would itself trigger an observation warning in KeyboardShortcuts.
+    static func prepareForLaunch(
+        defaults: UserDefaults,
+        phraseIDs: [UUID],
+        storedNames: Set<KeyboardShortcuts.Name>,
+        get: (KeyboardShortcuts.Name) -> KeyboardShortcuts.Shortcut?,
+        set: (KeyboardShortcuts.Shortcut?, KeyboardShortcuts.Name) -> Void
+    ) {
+        let active = Set(phraseIDs)
+        for name in storedNames where name.rawValue.hasPrefix("phrase.") {
+            guard let id = UUID(uuidString: String(name.rawValue.dropFirst("phrase.".count))) else { continue }
+            if active.contains(id), get(.phrase(id)) == nil, let saved = get(name) {
+                set(saved, .phrase(id))
+            }
+            set(nil, name)
+        }
+
+        // Never replace a user's binding to make room for a new default.
+        func assignIfFree(_ key: KeyboardShortcuts.Shortcut?, to name: KeyboardShortcuts.Name) {
+            guard let key, shortcutConflict(for: key, excluding: name, phraseIDs: phraseIDs, getShortcut: get) == nil
+            else { return }
+            set(key, name)
+        }
+        installDefaultIfNeeded(
+            defaults: defaults, getShortcut: { get(.togglePeek) },
+            setShortcut: { assignIfFree($0, to: .togglePeek) })
+        installScreenshotDefaultIfNeeded(
+            defaults: defaults, getShortcut: { get(.screenshot) },
+            setShortcut: { assignIfFree($0, to: .screenshot) })
+
+        // Older releases could register the same combo for several actions.
+        var taken = Set<KeyboardShortcuts.Shortcut>()
+        for name in [KeyboardShortcuts.Name.togglePeek, .screenshot] + phraseIDs.map(KeyboardShortcuts.Name.phrase) {
+            if let key = get(name), !taken.insert(key).inserted { set(nil, name) }
+        }
+    }
+
+    static func validationResult(
+        conflict owner: String?
+    ) -> KeyboardShortcuts.ValidationResult {
+        guard let owner else { return .allow }
+        return .disallow(reason: "该组合键已被\(owner)使用，请换一个。")
     }
 
     /// Names the other action already using `shortcut`, or nil when it is free.

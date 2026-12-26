@@ -195,14 +195,7 @@ struct SettingsView: View {
         for shortcut: KeyboardShortcuts.Shortcut,
         name: KeyboardShortcuts.Name
     ) -> KeyboardShortcuts.ValidationResult {
-        Self.validationResult(conflict: shortcutConflict(shortcut, name))
-    }
-
-    static func validationResult(
-        conflict owner: String?
-    ) -> KeyboardShortcuts.ValidationResult {
-        guard let owner else { return .allow }
-        return .disallow(reason: "该组合键已被\(owner)使用，请换一个。")
+        HotKeys.validationResult(conflict: shortcutConflict(shortcut, name))
     }
 
     /// A negative preflight may be stale; the user-triggered buttons ask the

@@ -8,6 +8,33 @@ import Testing
 
 @MainActor
 struct HotKeysTests {
+    @Test func phraseShortcutNamesAreSafeForObservation() {
+        #expect(!KeyboardShortcuts.Name.phrase(UUID()).rawValue.contains("."))
+    }
+
+    @Test func migrationPreservesUserBindingsBeforeInstallingDefaults() {
+        let defaults = TestSupport.makeDefaults()
+        defaults.set(true, forKey: "didInstallDefaultHotKey")
+        let a = UUID()
+        let b = UUID()
+        let c = UUID()
+        let legacy = KeyboardShortcuts.Name("phrase.\(a.uuidString)")
+        let finder = KeyboardShortcuts.Shortcut(.space, modifiers: [.option, .command])
+        var keys: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [
+            .togglePeek: finder, legacy: HotKeys.defaultShortcut,
+            .phrase(b): HotKeys.defaultScreenshotShortcut, .phrase(c): HotKeys.defaultScreenshotShortcut,
+        ]
+        HotKeys.prepareForLaunch(
+            defaults: defaults, phraseIDs: [a, b, c], storedNames: Set(keys.keys),
+            get: { keys[$0] }, set: { keys[$1] = $0 })
+        #expect(keys[.togglePeek] == finder)
+        #expect(keys[.screenshot] == nil)
+        #expect(keys[legacy] == nil)
+        #expect(keys[.phrase(a)] == HotKeys.defaultShortcut)
+        #expect(keys[.phrase(b)] == HotKeys.defaultScreenshotShortcut)
+        #expect(keys[.phrase(c)] == nil)
+    }
+
     @Test func installsDefaultOnFirstLaunch() {
         let defaults = TestSupport.makeDefaults()
         var shortcut: KeyboardShortcuts.Shortcut?
@@ -129,13 +156,12 @@ struct HotKeysTests {
     /// Validation must reject before the recorder stores the new value; a
     /// post-save "fix" would already have overwritten the previous shortcut.
     @Test func conflictValidationDisallowsBeforeStoring() {
-        #expect(SettingsView.validationResult(conflict: nil) == .allow)
+        #expect(HotKeys.validationResult(conflict: nil) == .allow)
         #expect(
-            SettingsView.validationResult(conflict: "唤起搜索浮层")
+            HotKeys.validationResult(conflict: "唤起搜索浮层")
                 == .disallow(reason: "该组合键已被唤起搜索浮层使用，请换一个。"))
-        #expect(ManagerView.phraseShortcutValidation(conflict: nil) == .allow)
         #expect(
-            ManagerView.phraseShortcutValidation(conflict: "另一条短语")
+            HotKeys.validationResult(conflict: "另一条短语")
                 == .disallow(reason: "该组合键已被另一条短语使用，请换一个。"))
     }
 

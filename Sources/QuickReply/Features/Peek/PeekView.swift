@@ -106,9 +106,18 @@ struct PeekView: View {
         .padding(.vertical, 12)
     }
 
-    private var filterBar: some View {
-        // Groups come before the built-in filters, and the flow layout wraps
-        // instead of scrolling so no group hides past the panel edge.
+    var filterBar: some View {
+        ViewThatFits(in: .vertical) {
+            filterChips
+            ScrollView(.vertical) {
+                filterChips
+            }
+            .accessibilityIdentifier("peekFilterScroll")
+        }
+        .frame(maxHeight: 112)
+    }
+
+    private var filterChips: some View {
         ChipFlowLayout(spacing: 6) {
             ForEach(viewModel.filterChips) { item in
                 chip(item)

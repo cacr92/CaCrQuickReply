@@ -192,6 +192,18 @@ struct ViewRenderingTests {
         #expect(ChipFlowLayout.fittedSizes(sizes, maxWidth: .infinity) == sizes)
     }
 
+    @Test func peekGroupsHaveBoundedHeight() throws {
+        let store = try TestSupport.makeStore()
+        let vm = PeekViewModel(store: store, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        let normal = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: 400))
+        #expect(normal.fittingSize.height < 100)
+        store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
+        let many = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: 400))
+        #expect(many.fittingSize.height <= 120)
+        #expect(vm.filterChips.count == 49)
+        renderOffscreen(PeekView(viewModel: vm), size: NSSize(width: 400, height: 440))
+    }
+
     @Test func peekFilterBarTruncatesAnOverlongGroupName() throws {
         let store = try TestSupport.makeStore()
         store.addNew(

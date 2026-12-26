@@ -136,7 +136,12 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
         XCTAssertFalse(
             app.textFields["搜索短语"].exists, "quick fill must not open the peek panel")
-        alert.buttons["稍后"].click()
+        // Reacquire the test app after menu dismissal before resolving the dialog button.
+        app.activate()
+        let later = app.dialogs.firstMatch.buttons["稍后"]
+        XCTAssertTrue(later.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        later.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }
 
     /// Typing into fields is covered by ManagerViewModelTests: synthesized
@@ -466,6 +471,24 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
         XCTAssertEqual(
             isOn(reopenedToggle), !before, "URL fill toggle should persist across relaunch")
+    }
+
+    func testManyGroupsLeavePeekResultsReachable() throws {
+        let names = (0..<45).map { String(format: "测试分组%02d", $0) }
+        let groups = String(decoding: try JSONEncoder().encode(names), as: UTF8.self)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": groups])
+        openPeek()
+        let first = peekEntry("问候开场")
+        XCTAssertTrue(first.waitForExistence(timeout: 4))
+        XCTAssertTrue(first.isHittable)
+        let filters = app.scrollViews["peekFilterScroll"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 3))
+        XCTAssertLessThanOrEqual(filters.frame.height, 120)
+        let group = app.buttons["测试分组00"]
+        XCTAssertTrue(group.waitForExistence(timeout: 3))
+        group.click()
+        XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
+        XCTAssertFalse(first.exists)
     }
 
     /// Search/pinyin filtering is covered by PeekViewModelTests; synthesizing

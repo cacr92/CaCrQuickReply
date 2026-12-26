@@ -285,6 +285,20 @@ struct MenuAndStatusBarTests {
         #expect(first.phrases.map(\.title) == ["0", "100"])
     }
 
+    @Test func quickGroupsKeepLargeLibrariesInManualOrder() {
+        var phrases: [Phrase] = []
+        for index in 0..<200 {
+            phrases.append(Phrase(title: "后", group: " 分组\(index) ", sortOrder: 3))
+            phrases.append(Phrase(title: "先", group: "分组\(index)", sortOrder: 1))
+        }
+        phrases.append(Phrase(title: "无分组", group: "  "))
+        let result = Coordinator.quickGroups(for: phrases)
+        #expect(result.count == 201)
+        #expect(result.dropLast().map(\.title) == (0..<200).map { "分组\($0)" }.sorted())
+        #expect(result.dropLast().allSatisfy { $0.phrases.map(\.title) == ["先", "后"] })
+        #expect(result.last?.phrases.first?.title == "无分组")
+    }
+
     @Test func quickGroupsMirrorSidebarGroupsInManualOrder() throws {
         let a = Phrase(title: "A", content: "a", group: "常用", sortOrder: 2)
         let b = Phrase(title: "B", content: "b", group: "工作", sortOrder: 1)

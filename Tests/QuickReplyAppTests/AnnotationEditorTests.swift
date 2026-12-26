@@ -146,6 +146,32 @@ struct AnnotationEditorTests {
 
     /// The save panel already returned a URL, so closing now would abandon the
     /// file write that is still running in the background.
+    @Test func backgroundWriteFreezesToolbarAndPendingActions() async throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        let rectangle = RectangleObject(rect: CGRect(x: 1, y: 1, width: 10, height: 10))
+        editor.canvas.document.addObject(rectangle)
+        let original = rectangle.style
+        let size = editor.canvas.textPointSize
+        let toolbar = try #require(editor.window.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
+        let controls = toolbar.arrangedSubviews.compactMap { $0 as? NSControl }
+        try #require(!controls.isEmpty)
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("shot.png")
+        let task = editor.writePNG(Data([1]), to: url)
+        #expect(controls.allSatisfy { !$0.isEnabled })
+        editor.applyColor(.blue)
+        editor.applyLineWidth(11)
+        editor.applyCornerRadius(9)
+        editor.applyTextSize(size + 7)
+        #expect(rectangle.style == original)
+        #expect(rectangle.cornerRadius == 0)
+        #expect(editor.canvas.textPointSize == size)
+        #expect(editor.canvas.document.objects.count == 1)
+        await task.value
+        #expect(!editor.canvas.isLocked)
+        #expect(try Data(contentsOf: url) == Data([1]))
+    }
+
     @Test func closingWhileThePNGIsBeingWrittenIsRefused() async throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

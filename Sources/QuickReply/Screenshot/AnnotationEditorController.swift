@@ -117,6 +117,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private var restoredActivationPolicy: NSApplication.ActivationPolicy?
     /// The app that was frontmost before the editor activated; restored on close.
     var previousApplication: NSRunningApplication?
+    private weak var editingToolbar: NSStackView?
     private var undoButton: NSButton?
     private var redoButton: NSButton?
     private(set) var colorWell: NSColorWell?
@@ -340,13 +341,26 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         else { return }
     }
 
+    private func setEditingLocked(_ locked: Bool) {
+        canvas.isLocked = locked
+        for case let control as NSControl in editingToolbar?.arrangedSubviews ?? [] {
+            control.isEnabled = !locked
+        }
+        if locked {
+            colorWell?.deactivate()
+            if propertiesPopover.isShown { propertiesPopover.performClose(nil) }
+        } else {
+            refreshUndoButtons()
+        }
+    }
+
     /// Writes the encoded PNG off the main thread; the editor refuses to close
     /// until the write finishes so the result cannot be lost with the window.
     @discardableResult
     func writePNG(_ data: Data, to url: URL) -> Task<Void, Never> {
         // A 6K PNG write can take long enough to hitch the editor; keep the
         // canvas frozen until it finishes.
-        canvas.isLocked = true
+        setEditingLocked(true)
         isWriting = true
         let task = Task { @MainActor [weak self] in
             do {
@@ -354,11 +368,11 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
                     try data.write(to: url, options: .atomic)
                 }.value
                 self?.isWriting = false
-                self?.canvas.isLocked = false
+                self?.setEditingLocked(false)
                 self?.close()
             } catch {
                 self?.isWriting = false
-                self?.canvas.isLocked = false
+                self?.setEditingLocked(false)
                 self?.presentSaveError(error)
             }
         }
@@ -374,7 +388,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         isExporting = true
         // The snapshot is frozen now; block edits (and toolbar clicks) so the
         // user cannot change the document while it is being encoded.
-        canvas.isLocked = true
+        setEditingLocked(true)
         window.ignoresMouseEvents = true
         let source = canvas.sourceImage
         let objects = canvas.document.objects.map { $0.copy() }
@@ -383,7 +397,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             let data = await action(source, objects)
             await MainActor.run { [weak self] in
                 self?.isExporting = false
-                self?.canvas.isLocked = false
+                self?.setEditingLocked(false)
                 self?.window.ignoresMouseEvents = false
                 completion(data)
             }
@@ -416,6 +430,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     private func makeToolbar() -> NSView {
         let toolbar = NSStackView()
+        editingToolbar = toolbar
         toolbar.orientation = .horizontal
         toolbar.alignment = .centerY
         toolbar.spacing = 8
@@ -620,6 +635,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func toolChanged(_ sender: NSSegmentedControl) {
+        guard !canvas.isLocked else { return }
         let index = sender.selectedSegment
         guard Self.tools.indices.contains(index) else { return }
         canvas.tool = Self.tools[index].tool
@@ -635,6 +651,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func propertiesTapped(_ sender: NSButton) {
+        guard !canvas.isLocked else { return }
         refreshStyleControls()
         propertiesPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
     }
@@ -672,6 +689,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// Shared tail of the stroke style edits: update the defaults for new
     /// objects, the selected annotation, and the toolbar observers at once.
     private func applyStrokeStyle(_ mutate: (inout StrokeStyle) -> Void) {
+        guard !canvas.isLocked else { return }
         mutate(&canvas.currentStyle)
         canvas.document.updateSelectedStyle(mutate)
         onStyleChange?(canvas.currentStyle)
@@ -685,6 +703,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         _ type: T.Type, _ keyPath: ReferenceWritableKeyPath<T, CGFloat>, to value: CGFloat
     ) {
         guard
+            !canvas.isLocked,
             let object = canvas.document.selectedObject as? T,
             object[keyPath: keyPath] != value
         else { return }
@@ -712,6 +731,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     /// `size` is in screen points; new text and the selected label both use it.
     func applyTextSize(_ size: CGFloat) {
+        guard !canvas.isLocked else { return }
         canvas.textPointSize = size
         canvas.document.updateSelectedTextSize(size / canvasPointScale)
         canvas.needsDisplay = true
@@ -793,7 +813,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func undoTapped() {
-        guard !canvas.isInteractionInProgress else { return }
+        guard !canvas.isLocked, !canvas.isInteractionInProgress else { return }
         canvas.document.undo()
         canvas.needsDisplay = true
         refreshUndoButtons()
@@ -801,7 +821,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func redoTapped() {
-        guard !canvas.isInteractionInProgress else { return }
+        guard !canvas.isLocked, !canvas.isInteractionInProgress else { return }
         canvas.document.redo()
         canvas.needsDisplay = true
         refreshUndoButtons()

@@ -162,6 +162,38 @@ struct AnnotationEditorTests {
         #expect(editor.window.contentView == nil, "the editor closes once the PNG is written")
     }
 
+    @Test func pendingPixelationBlocksExportAndUndoUntilMouseUp() async throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 640, height: 480))
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        let canvas = editor.canvas
+        let start = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)
+        let end = CGPoint(x: start.x + 30, y: start.y + 20)
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 1, y: 1, width: 5, height: 5)))
+        editor.copyAction = { _ in .success(()) }
+        editor.exportAction = { _, objects in
+            #expect(objects.last is PixelateObject)
+            return Data([1])
+        }
+        canvas.tool = .pixelate
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: canvas))
+        #expect(canvas.performKeyEquivalent(with: keyEvent(6, characters: "z", modifiers: [.command])))
+        #expect(canvas.document.objects.count == 1)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(8, characters: "c", modifiers: [.command])))
+        editor.copyToPasteboard()
+        #expect(editor.exportTask == nil)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(1, characters: "s", modifiers: [.command])))
+        editor.save()
+        #expect(editor.exportTask == nil)
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: canvas))
+        #expect(canvas.document.objects.last is PixelateObject)
+        editor.copyToPasteboard()
+        let task = try #require(editor.exportTask)
+        await task.value
+    }
+
     /// The export snapshot is already taken; undo/export shortcuts must not
     /// change the document or start a second export while the canvas is locked.
     @Test func lockedCanvasIgnoresEditAndExportShortcuts() {

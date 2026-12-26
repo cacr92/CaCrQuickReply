@@ -210,6 +210,11 @@ final class AnnotationCanvasView: NSView {
     /// exported image; ignore input until it finishes.
     var isLocked = false
 
+    // The document only represents the complete gesture after mouse-up.
+    var isInteractionInProgress: Bool {
+        dragStart != nil || draggedObjectID != nil || resizeHandle != nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard !isLocked else { return }
         // The click that finishes an inline label is consumed: reusing it would
@@ -422,7 +427,7 @@ final class AnnotationCanvasView: NSView {
         }
         // The export snapshot froze the document; swallow the shortcuts this
         // canvas owns so it cannot mutate or start a second export while locked.
-        if isLocked {
+        if isLocked || isInteractionInProgress {
             return ["z", "c", "s", "]", "}", "[", "{"].contains(key)
         }
         switch key {
@@ -465,7 +470,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard !isLocked else { return }
+        guard !isLocked, !isInteractionInProgress else { return }
         // Arrow keys nudge the selection by pixels (Shift = 10 px).
         if let selected = document.selectedObject,
             event.modifierFlags.intersection([.command, .option, .control]).isEmpty

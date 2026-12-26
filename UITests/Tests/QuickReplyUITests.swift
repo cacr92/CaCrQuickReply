@@ -1085,6 +1085,13 @@ final class QuickReplyUITests: XCTestCase {
 
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
+        // Commit a real pixelation drag before exporting through the toolbar.
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).click()
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
         let save = window.buttons["保存"]
         XCTAssertTrue(save.waitForExistence(timeout: 5), "editor toolbar should offer save")
         save.click()

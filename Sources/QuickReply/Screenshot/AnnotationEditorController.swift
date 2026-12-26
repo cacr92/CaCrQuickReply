@@ -370,7 +370,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// calls back on the main thread. Returns false when an export is in flight.
     @discardableResult
     private func startExport(_ completion: @escaping (Data?) -> Void) -> Bool {
-        guard !isExporting, !isWriting else { return false }
+        guard !isExporting, !isWriting, !canvas.isInteractionInProgress else { return false }
         canvas.commitTextEditing()
         isExporting = true
         // The snapshot is frozen now; block edits (and toolbar clicks) so the
@@ -794,6 +794,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func undoTapped() {
+        guard !canvas.isInteractionInProgress else { return }
         canvas.document.undo()
         canvas.needsDisplay = true
         refreshUndoButtons()
@@ -801,6 +802,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func redoTapped() {
+        guard !canvas.isInteractionInProgress else { return }
         canvas.document.redo()
         canvas.needsDisplay = true
         refreshUndoButtons()

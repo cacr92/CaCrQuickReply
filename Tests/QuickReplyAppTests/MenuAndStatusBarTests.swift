@@ -40,7 +40,9 @@ struct MenuAndStatusBarTests {
         #expect(Set(AppMenuCommand.allCases.map(\.title)).count == AppMenuCommand.allCases.count)
     }
 
-    @Test func mainMenuContainsStandardCommands() throws {
+    private func withMainMenu(
+        captures: Bool = false, updates: Bool = false, _ check: () throws -> Void
+    ) rethrows {
         _ = NSApplication.shared
         let previousMainMenu = NSApp.mainMenu
         let previousWindowsMenu = NSApp.windowsMenu
@@ -51,149 +53,76 @@ struct MenuAndStatusBarTests {
             NSApp.servicesMenu = previousServicesMenu
         }
 
+        let command = #selector(NSApplication.terminate(_:))
         MainMenu.install(
             target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:))
-        )
+            openManager: command, openSettings: command, showAbout: command,
+            checkForUpdates: updates ? command : nil,
+            captureArea: captures ? command : nil, captureScrolling: captures ? command : nil)
+        try check()
+    }
 
-        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
-        #expect(titles.contains("关于 \(AppInfo.displayName)"))
-        #expect(titles.contains("管理短语…"))
-        #expect(titles.contains("设置…"))
-        #expect(titles.contains("退出 \(AppInfo.displayName)"))
-        #expect(titles.contains("撤销"))
-        #expect(titles.contains("剪切"))
-        #expect(titles.contains("拷贝"))
-        #expect(titles.contains("粘贴"))
-        #expect(titles.contains("全选"))
-        #expect(titles.contains("最小化"))
-        #expect(titles.contains("关闭"))
-        // Require the expected depth first so a menu-layout change fails the
-        // test instead of trapping on an out-of-range index.
-        let items = try #require(NSApp.mainMenu?.items)
-        try #require(items.count > 2)
-        #expect(NSApp.windowsMenu === items[2].submenu)
+    @Test func mainMenuContainsStandardCommands() throws {
+        try withMainMenu {
+            let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+            #expect(titles.contains("关于 \(AppInfo.displayName)"))
+            #expect(titles.contains("管理短语…"))
+            #expect(titles.contains("设置…"))
+            #expect(titles.contains("退出 \(AppInfo.displayName)"))
+            #expect(titles.contains("撤销"))
+            #expect(titles.contains("剪切"))
+            #expect(titles.contains("拷贝"))
+            #expect(titles.contains("粘贴"))
+            #expect(titles.contains("全选"))
+            #expect(titles.contains("最小化"))
+            #expect(titles.contains("关闭"))
+            // Require the expected depth first so a menu-layout change fails the
+            // test instead of trapping on an out-of-range index.
+            let items = try #require(NSApp.mainMenu?.items)
+            try #require(items.count > 2)
+            #expect(NSApp.windowsMenu === items[2].submenu)
+        }
     }
 
     @Test func mainMenuEditActionsUseResponderSelectors() throws {
-        _ = NSApplication.shared
-        let previousMainMenu = NSApp.mainMenu
-        let previousWindowsMenu = NSApp.windowsMenu
-        let previousServicesMenu = NSApp.servicesMenu
-        defer {
-            NSApp.mainMenu = previousMainMenu
-            NSApp.windowsMenu = previousWindowsMenu
-            NSApp.servicesMenu = previousServicesMenu
+        try withMainMenu {
+            let items = try #require(NSApp.mainMenu?.items)
+            try #require(items.count > 1)
+            let editMenu = try #require(items[1].submenu)
+            let undo = editMenu.items.first { $0.title == "撤销" }
+            let redo = editMenu.items.first { $0.title == "重做" }
+            #expect(undo?.action == NSSelectorFromString("undo:"))
+            #expect(redo?.action == NSSelectorFromString("redo:"))
         }
-
-        MainMenu.install(
-            target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:))
-        )
-
-        let items = try #require(NSApp.mainMenu?.items)
-        try #require(items.count > 1)
-        let editMenu = try #require(items[1].submenu)
-        let undo = editMenu.items.first { $0.title == "撤销" }
-        let redo = editMenu.items.first { $0.title == "重做" }
-        #expect(undo?.action == NSSelectorFromString("undo:"))
-        #expect(redo?.action == NSSelectorFromString("redo:"))
     }
 
     @Test func mainMenuRootTitlesMatchVisibleMenus() {
-        _ = NSApplication.shared
-        let previousMainMenu = NSApp.mainMenu
-        let previousWindowsMenu = NSApp.windowsMenu
-        let previousServicesMenu = NSApp.servicesMenu
-        defer {
-            NSApp.mainMenu = previousMainMenu
-            NSApp.windowsMenu = previousWindowsMenu
-            NSApp.servicesMenu = previousServicesMenu
+        withMainMenu {
+            let titles = (NSApp.mainMenu?.items ?? []).map(\.title)
+            #expect(titles == [AppInfo.displayName, "编辑", "窗口"])
         }
-
-        MainMenu.install(
-            target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:))
-        )
-
-        let titles = (NSApp.mainMenu?.items ?? []).map(\.title)
-        #expect(titles == [AppInfo.displayName, "编辑", "窗口"])
     }
 
     @Test func mainMenuIncludesScreenshotCommandsWhenProvided() {
-        _ = NSApplication.shared
-        let previousMainMenu = NSApp.mainMenu
-        let previousWindowsMenu = NSApp.windowsMenu
-        let previousServicesMenu = NSApp.servicesMenu
-        defer {
-            NSApp.mainMenu = previousMainMenu
-            NSApp.windowsMenu = previousWindowsMenu
-            NSApp.servicesMenu = previousServicesMenu
+        withMainMenu(captures: true) {
+            let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+            #expect(titles.contains("截图…"))
+            #expect(titles.contains("长截图…"))
         }
-
-        MainMenu.install(
-            target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:)),
-            captureArea: #selector(NSApplication.terminate(_:)),
-            captureScrolling: #selector(NSApplication.terminate(_:))
-        )
-
-        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
-        #expect(titles.contains("截图…"))
-        #expect(titles.contains("长截图…"))
     }
 
     @Test func mainMenuIncludesCheckForUpdatesWhenProvided() {
-        _ = NSApplication.shared
-        let previousMainMenu = NSApp.mainMenu
-        let previousWindowsMenu = NSApp.windowsMenu
-        let previousServicesMenu = NSApp.servicesMenu
-        defer {
-            NSApp.mainMenu = previousMainMenu
-            NSApp.windowsMenu = previousWindowsMenu
-            NSApp.servicesMenu = previousServicesMenu
+        withMainMenu(updates: true) {
+            let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+            #expect(titles.contains("检查更新…"))
         }
-
-        MainMenu.install(
-            target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:)),
-            checkForUpdates: #selector(NSApplication.terminate(_:))
-        )
-
-        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
-        #expect(titles.contains("检查更新…"))
     }
 
     @Test func mainMenuOmitsCheckForUpdatesWithoutAFeed() {
-        _ = NSApplication.shared
-        let previousMainMenu = NSApp.mainMenu
-        let previousWindowsMenu = NSApp.windowsMenu
-        let previousServicesMenu = NSApp.servicesMenu
-        defer {
-            NSApp.mainMenu = previousMainMenu
-            NSApp.windowsMenu = previousWindowsMenu
-            NSApp.servicesMenu = previousServicesMenu
+        withMainMenu {
+            let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
+            #expect(!titles.contains("检查更新…"))
         }
-
-        MainMenu.install(
-            target: NSApplication.shared,
-            openManager: #selector(NSApplication.terminate(_:)),
-            openSettings: #selector(NSApplication.terminate(_:)),
-            showAbout: #selector(NSApplication.terminate(_:))
-        )
-
-        let titles = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu).flatMap { $0.items.map(\.title) }
-        #expect(!titles.contains("检查更新…"))
     }
 
     @Test func phraseChangesAreDebouncedIntoOneBatch() throws {

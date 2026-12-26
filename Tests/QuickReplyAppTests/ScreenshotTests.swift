@@ -1291,17 +1291,7 @@ struct ScreenshotTests {
         _ location: CGPoint,
         modifiers: NSEvent.ModifierFlags = []
     ) -> NSEvent {
-        NSEvent.mouseEvent(
-            with: type,
-            location: location,
-            modifierFlags: modifiers,
-            timestamp: 0,
-            windowNumber: window.windowNumber,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        )!
+        TestSupport.mouseEvent(type, location: location, window: window, modifiers: modifiers, timestamp: 0)
     }
 
     private func keyEvent(
@@ -1311,18 +1301,9 @@ struct ScreenshotTests {
         modifiers: NSEvent.ModifierFlags = [],
         isARepeat: Bool = false
     ) -> NSEvent {
-        NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: modifiers,
-            timestamp: 0,
-            windowNumber: window?.windowNumber ?? 0,
-            context: nil,
-            characters: characters,
-            charactersIgnoringModifiers: characters,
-            isARepeat: isARepeat,
-            keyCode: keyCode
-        )!
+        TestSupport.keyEvent(
+            keyCode, characters: characters, modifiers: modifiers,
+            window: window, isARepeat: isARepeat, timestamp: 0)
     }
 }
 

@@ -38,6 +38,26 @@ private actor CaptureCallCounter {
 /// Pixel compositing for scrolling capture: only new rows are appended, the
 /// sticky footer is excluded from the body and added once at the bottom.
 struct ScrollStitcherTests {
+    private func captureResult(
+        _ controller: ScrollCaptureController,
+        onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void = { _ in }
+    ) async -> (CGImage?, ScrollCaptureFailure?, Bool) {
+        await withCheckedContinuation { continuation in
+            controller.start(onProgress: onProgress) { image, failure, limit in
+                continuation.resume(returning: (image, failure, limit))
+            }
+        }
+    }
+
+    private func setOffsets(on controller: ScrollCaptureController, frames: [CGImage], positions: [Int]) {
+        let positionsByFrame = Dictionary(
+            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
+        controller.verticalOffsetOverride = { earlier, later, _ in
+            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
+                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
+        }
+    }
+
     /// Scrolling is always user-driven (no simulated scrolling, no
     /// Accessibility permission), so only the height cap is configurable.
     @Test func defaultConfigUsesHeightCap() {
@@ -87,13 +107,9 @@ struct ScrollStitcherTests {
             controller?.finish()
         }
         controller.verticalOffsetOverride = { _, _, _ in 20 }
-        let result: (Int?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
-            controller.start(onProgress: { _ in }) { image, failure, _ in
-                continuation.resume(returning: (image?.height, failure))
-            }
-        }
+        let result = await captureResult(controller)
         #expect(await calls.value == 2)
-        #expect(result.0 == (succeeds ? 120 : 100))
+        #expect(result.0?.height == (succeeds ? 120 : 100))
         #expect(result.1 == (succeeds ? nil : .timedOut))
     }
 
@@ -202,15 +218,7 @@ struct ScrollStitcherTests {
         controller.sleepBeforeFrame = { _ in }
         controller.captureImageOverride = { throw ScrollCaptureFailure.noDisplay }
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.0 == nil)
         #expect(result.1 == .noDisplay)
@@ -230,13 +238,7 @@ struct ScrollStitcherTests {
             if n == 2 { throw ScrollCaptureFailure.noDisplay }
             throw ScreenshotError.timedOut
         }
-        let failure: ScrollCaptureFailure? = await withCheckedContinuation { continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { _, failure, _ in
-                    continuation.resume(returning: failure)
-                })
-        }
+        let failure = await captureResult(controller).1
         #expect(failure == (recovers ? .timedOut : .noDisplay))
     }
 
@@ -264,10 +266,7 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1,
                 maxHeight: maxHeight, maxPixelCount: pixels))
         controller.captureFrameOverride = { TestSupport.makeImage(width: 32, height: 100) }
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation { continuation in
-            controller.start(
-                onProgress: { _ in Issue.record("An oversized frame is not captured progress") },
-                onComplete: { continuation.resume(returning: ($0, $1, $2)) })
+        let result = await captureResult(controller) { _ in Issue.record("An oversized frame is not captured progress")
         }
         #expect(result.0 == nil)
         #expect(result.1?.message.contains("上限") == true)
@@ -286,15 +285,7 @@ struct ScrollStitcherTests {
         }
 
         let (progress, updates) = AsyncStream<ScrollCaptureProgress>.makeStream()
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { updates.yield($0) },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller) { updates.yield($0) }
 
         updates.finish()
         var flags: [Bool] = []
@@ -324,15 +315,7 @@ struct ScrollStitcherTests {
         controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await calls.tick() == 1 ? frame : nil }
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == .timedOut)
         #expect(result.2 == false)
@@ -415,15 +398,7 @@ struct ScrollStitcherTests {
         frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, _, _ in 0 }
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == nil)
         #expect(result.2 == false)
@@ -444,22 +419,9 @@ struct ScrollStitcherTests {
                 displayID: 1
             ))
         frameQueue.replayUntilDone(on: controller)
-        let positionsByFrame = Dictionary(
-            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
-        controller.verticalOffsetOverride = { earlier, later, _ in
-            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
-                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
-        }
+        setOffsets(on: controller, frames: frames, positions: positions)
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == nil)
         #expect(result.2 == false)
@@ -487,22 +449,9 @@ struct ScrollStitcherTests {
             ))
         controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await frameQueue.next() }
-        let positionsByFrame = Dictionary(
-            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
-        controller.verticalOffsetOverride = { earlier, later, _ in
-            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
-                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
-        }
+        setOffsets(on: controller, frames: frames, positions: positions)
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == .scrolledTooFast)
         #expect(result.2 == false)
@@ -535,15 +484,7 @@ struct ScrollStitcherTests {
         frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, later, _ in recovers && later === frames.last ? 20 : nil }
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == (recovers ? nil : .alignmentLost))
         #expect(result.2 == false)
@@ -566,22 +507,9 @@ struct ScrollStitcherTests {
             ))
         controller.sleepBeforeFrame = { _ in }
         controller.captureFrameOverride = { await frameQueue.next() }
-        let positionsByFrame = Dictionary(
-            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
-        controller.verticalOffsetOverride = { earlier, later, _ in
-            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
-                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
-        }
+        setOffsets(on: controller, frames: frames, positions: positions)
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == .fixedRegionsChanged)
         #expect(result.2 == false)
@@ -604,13 +532,9 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
         frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, next, _ in next === frames[2] ? 0 : 20 }
-        let result: (Int?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
-            controller.start(onProgress: { _ in }) { image, failure, _ in
-                continuation.resume(returning: (image?.height, failure))
-            }
-        }
+        let result = await captureResult(controller)
         #expect(result.1 == nil)
-        #expect(result.0 == 140)
+        #expect(result.0?.height == 140)
     }
 
     @Test func stableFixedRegionKeepsCapturing() async throws {
@@ -622,22 +546,9 @@ struct ScrollStitcherTests {
                 displayID: 1
             ))
         frameQueue.replayUntilDone(on: controller)
-        let positionsByFrame = Dictionary(
-            uniqueKeysWithValues: zip(frames.map(ObjectIdentifier.init), positions))
-        controller.verticalOffsetOverride = { earlier, later, _ in
-            (positionsByFrame[ObjectIdentifier(later)] ?? 0)
-                - (positionsByFrame[ObjectIdentifier(earlier)] ?? 0)
-        }
+        setOffsets(on: controller, frames: frames, positions: positions)
 
-        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
-            continuation in
-            controller.start(
-                onProgress: { _ in },
-                onComplete: { image, failure, reachedLimit in
-                    continuation.resume(returning: (image, failure, reachedLimit))
-                }
-            )
-        }
+        let result = await captureResult(controller)
 
         #expect(result.1 == nil)
         #expect(result.2 == false)

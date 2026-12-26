@@ -421,22 +421,7 @@ final class QuickReplyUITests: XCTestCase {
     /// Persistence must survive a cold start, not just a window reopen: the
     /// in-memory store would hide a missed UserDefaults write.
     func testSettingsToggleSurvivesRelaunch() throws {
-        openSettings()
-        let window = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(window.waitForExistence(timeout: 5))
-
-        let enterToggle = window.switches["pressEnterDefaultToggle"]
-        XCTAssertTrue(enterToggle.waitForExistence(timeout: 3))
-        let before = isOn(enterToggle)
-        enterToggle.click()
-
-        relaunch()
-        openSettings()
-        let reopened = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
-        let reopenedToggle = reopened.switches["pressEnterDefaultToggle"]
-        XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
-        XCTAssertEqual(isOn(reopenedToggle), !before, "toggle should persist across relaunch")
+        assertToggleSurvivesRelaunch("pressEnterDefaultToggle")
     }
 
     /// UITestMode keeps the toggle local: SettingsView returns before touching
@@ -456,42 +441,11 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testSettingsClipboardPauseToggleSurvivesRelaunch() {
-        openSettings()
-        let window = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(window.waitForExistence(timeout: 5))
-
-        let pauseToggle = window.switches["clipboardHistoryPausedToggle"]
-        XCTAssertTrue(pauseToggle.waitForExistence(timeout: 3))
-        let before = isOn(pauseToggle)
-        pauseToggle.click()
-
-        relaunch()
-        openSettings()
-        let reopened = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
-        let reopenedToggle = reopened.switches["clipboardHistoryPausedToggle"]
-        XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
-        XCTAssertEqual(isOn(reopenedToggle), !before, "pause toggle should persist across relaunch")
+        assertToggleSurvivesRelaunch("clipboardHistoryPausedToggle")
     }
 
     func testAllowURLFillToggleSurvivesRelaunch() {
-        openSettings()
-        let window = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(window.waitForExistence(timeout: 5))
-
-        let toggle = window.switches["allowURLFillToggle"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
-        let before = isOn(toggle)
-        toggle.click()
-
-        relaunch()
-        openSettings()
-        let reopened = app.windows["\(appDisplayName) 设置"]
-        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
-        let reopenedToggle = reopened.switches["allowURLFillToggle"]
-        XCTAssertTrue(reopenedToggle.waitForExistence(timeout: 3))
-        XCTAssertEqual(
-            isOn(reopenedToggle), !before, "URL fill toggle should persist across relaunch")
+        assertToggleSurvivesRelaunch("allowURLFillToggle")
     }
 
     func testManyGroupsLeavePeekResultsReachable() throws {
@@ -819,6 +773,23 @@ final class QuickReplyUITests: XCTestCase {
     private func dismissStatusMenu() {
         statusItem().click()
         if app.textFields["搜索短语"].waitForExistence(timeout: 1) { statusItem().click() }
+    }
+
+    private func assertToggleSurvivesRelaunch(_ identifier: String) {
+        func settingsToggle() -> XCUIElement {
+            openSettings()
+            let window = app.windows["\(appDisplayName) 设置"]
+            XCTAssertTrue(window.waitForExistence(timeout: 5))
+            let toggle = window.switches[identifier]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 3), identifier)
+            return toggle
+        }
+
+        let toggle = settingsToggle()
+        let before = isOn(toggle)
+        toggle.click()
+        relaunch()
+        XCTAssertEqual(isOn(settingsToggle()), !before, "\(identifier) should persist across relaunch")
     }
 
     private func isOn(_ toggle: XCUIElement) -> Bool {

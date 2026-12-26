@@ -757,17 +757,7 @@ struct AnnotationEditorTests {
     private func mouseEvent(
         _ type: NSEvent.EventType, at point: CGPoint, in view: NSView
     ) -> NSEvent {
-        NSEvent.mouseEvent(
-            with: type,
-            location: view.convert(point, to: nil),
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: view.window?.windowNumber ?? 0,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        )!
+        TestSupport.mouseEvent(type, location: view.convert(point, to: nil), window: view.window)
     }
 
     private func keyEvent(
@@ -775,17 +765,6 @@ struct AnnotationEditorTests {
         characters: String = "",
         modifiers: NSEvent.ModifierFlags = []
     ) -> NSEvent {
-        NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: modifiers,
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: 0,
-            context: nil,
-            characters: characters,
-            charactersIgnoringModifiers: characters,
-            isARepeat: false,
-            keyCode: keyCode
-        )!
+        TestSupport.keyEvent(keyCode, characters: characters, modifiers: modifiers)
     }
 }

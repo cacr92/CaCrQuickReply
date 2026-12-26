@@ -47,6 +47,30 @@ private func cleanUpTestRunResources() {
 
 /// Shared fixtures for the app-target test suites.
 enum TestSupport {
+    // These events are passed directly to offscreen views, never to the system event queue.
+    @MainActor static func mouseEvent(
+        _ type: NSEvent.EventType, location: CGPoint, window: NSWindow?,
+        modifiers: NSEvent.ModifierFlags = [], clickCount: Int = 1,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: location, modifierFlags: modifiers, timestamp: timestamp,
+            windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+            clickCount: clickCount, pressure: 1)!
+    }
+
+    @MainActor static func keyEvent(
+        _ keyCode: UInt16, characters: String? = nil, modifiers: NSEvent.ModifierFlags = [],
+        window: NSWindow? = nil, isARepeat: Bool = false,
+        type: NSEvent.EventType = .keyDown, timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> NSEvent {
+        let text = characters ?? [36: "\r", 37: "l", 53: "\u{1b}"][keyCode] ?? ""
+        return NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: modifiers, timestamp: timestamp,
+            windowNumber: window?.windowNumber ?? 0, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: isARepeat, keyCode: keyCode)!
+    }
+
     // Use a removable AppKit token without observing keys from any other process.
     static func installLocalKeyMonitor(_ handler: @escaping (NSEvent) -> Void) -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .appKitDefined) { event in event }

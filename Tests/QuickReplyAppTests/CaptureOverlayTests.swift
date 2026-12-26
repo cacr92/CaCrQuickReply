@@ -444,10 +444,7 @@ struct CaptureOverlayTests {
         overlay.onQuickCopy = { _, _ in copies += 1 }
         overlay.onEdit = { _, _ in edits += 1 }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         #expect(!overlay.isQuickBarVisible, "a scrolling capture has no quick-annotation bar")
 
@@ -468,10 +465,7 @@ struct CaptureOverlayTests {
 
     @Test func textToolEditsInlineAndCommitsAtTheClickPoint() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.text)
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
@@ -496,10 +490,7 @@ struct CaptureOverlayTests {
 
     @Test func inlineTextFieldIsClampedToTheSelection() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.text)
         overlay.beginTextEditing(at: CGPoint(x: 396, y: 296))
@@ -521,10 +512,7 @@ struct CaptureOverlayTests {
     /// annotations with the same click.
     @Test func clickOutsideWhileEditingTextKeepsTheCommittedAnnotation() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.text)
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
@@ -545,10 +533,7 @@ struct CaptureOverlayTests {
     /// empty inline editor on the same click.
     @Test func clickInsideWhileEditingTextDoesNotOpenAnotherEditor() {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.text)
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
@@ -564,10 +549,7 @@ struct CaptureOverlayTests {
 
     @Test func escapeCancelsInlineTextWithoutAddingAnAnnotation() {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
         overlay.setTextEditingValue("discard")
@@ -580,10 +562,7 @@ struct CaptureOverlayTests {
 
     @Test func emptyInlineTextIsDiscarded() {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
         overlay.setTextEditingValue("   ")
@@ -598,10 +577,7 @@ struct CaptureOverlayTests {
     @Test func inlineTextEditingTemporarilyLowersTheOverlayLevel() {
         let (window, overlay) = makeOverlay()
         window.level = .screenSaver
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
         #expect(window.level == .statusBar)
@@ -737,9 +713,7 @@ struct CaptureOverlayTests {
         let (window, overlay) = makeOverlay()
         var saved: StrokeStyle?
         overlay.onStyleChanged = { saved = $0 }
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let thick = try #require(findButton("lineWidth:6", in: bar))
@@ -749,9 +723,7 @@ struct CaptureOverlayTests {
         #expect(thick.accessibilityValue() as? String == "已选择")
 
         TestSupport.click(try #require(findButton("rectangle", in: bar)))
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
 
         let rectangle = try #require(overlay.annotations.first as? RectangleObject)
         #expect(rectangle.style.lineWidth == 6)
@@ -795,9 +767,7 @@ struct CaptureOverlayTests {
         overlay.onQuickCopy = { copied = ($0, $1) }
         overlay.onEdit = { rect, _ in confirmed = rect }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         #expect(!bar.isHidden, "the quick bar should appear once a region is dragged")
@@ -828,10 +798,7 @@ struct CaptureOverlayTests {
         #expect(overlay.frozenSnapshot?.width == 100)
         overlay.purpose = .scrollCapture
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 10, y: 30), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 90, y: 90), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 90, y: 90), in: overlay))
+        drag(overlay, from: CGPoint(x: 10, y: 30), to: CGPoint(x: 90, y: 90))
 
         let rep = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
         overlay.cacheDisplay(in: overlay.bounds, to: rep)
@@ -857,19 +824,13 @@ struct CaptureOverlayTests {
         overlay.layoutSubtreeIfNeeded()
         overlay.setFrozenSnapshot(makeVerticalStripedImage(width: 900, height: 300, stripe: 4))
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 50, y: 40), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 350, y: 190), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 350, y: 190), in: overlay))
+        drag(overlay, from: CGPoint(x: 50, y: 40), to: CGPoint(x: 350, y: 190))
 
         let bar = try #require(
             overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let tool = try #require(findButton("pixelate", in: bar))
         TestSupport.click(tool)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 80), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 160), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 160), in: overlay))
+        drag(overlay, from: CGPoint(x: 150, y: 80), to: CGPoint(x: 250, y: 160))
         let pixelate = try #require(overlay.annotations.first as? PixelateObject)
 
         func render() throws -> NSBitmapImageRep {
@@ -907,9 +868,7 @@ struct CaptureOverlayTests {
         defer { window.contentView = nil }
         var edited: (CGRect, [any AnnotationObject])?
         overlay.onEdit = { edited = ($0, $1) }
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
         overlay.mouseDown(
             with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
         let request = try #require(edited)
@@ -922,16 +881,12 @@ struct CaptureOverlayTests {
         var edited: (CGRect, [any AnnotationObject])?
         overlay.onEdit = { edited = ($0, $1) }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let rectangle = try #require(findButton("rectangle", in: bar))
         TestSupport.click(rectangle)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
 
         overlay.mouseDown(
             with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay, clickCount: 2))
@@ -973,9 +928,7 @@ struct CaptureOverlayTests {
     /// stroke after an undo must discard the redo history.
     @Test func quickBarUndoesAndRedoesAnnotations() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
         let undo = try #require(findButton("undo", in: bar))
@@ -988,9 +941,7 @@ struct CaptureOverlayTests {
             (CGPoint(x: 150, y: 150), CGPoint(x: 250, y: 250)),
             (CGPoint(x: 260, y: 200), CGPoint(x: 320, y: 280)),
         ] {
-            overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
-            overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay))
-            overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay))
+            drag(overlay, from: start, to: end)
         }
         #expect(overlay.annotations.count == 2)
         #expect(undo.isEnabled)
@@ -1012,9 +963,7 @@ struct CaptureOverlayTests {
         // A fresh stroke invalidates the redo stack.
         #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
         #expect(redo.isEnabled)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 280, y: 150), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 330, y: 200), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 330, y: 200), in: overlay))
+        drag(overlay, from: CGPoint(x: 280, y: 150), to: CGPoint(x: 330, y: 200))
         #expect(overlay.annotations.count == 2)
         #expect(!redo.isEnabled)
         window.contentView = nil
@@ -1028,22 +977,16 @@ struct CaptureOverlayTests {
         var copied: (CGRect, [any AnnotationObject])?
         overlay.onQuickCopy = { copied = ($0, $1) }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.rectangle)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
         overlay.quickBarModel.select(.rectangle)  // Toggle the drawing tool off.
         let rectangle = try #require(overlay.annotations.first as? RectangleObject)
         // 2x scale: (150,150) view point is (100,100) pixels into the capture.
         #expect(rectangle.rect == CGRect(x: 100, y: 100, width: 200, height: 200))
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 250, y: 200), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 300, y: 250), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 300, y: 250), in: overlay))
+        drag(overlay, from: CGPoint(x: 250, y: 200), to: CGPoint(x: 300, y: 250))
 
         // The selection moved 50 points (100 pixels) right and down; the
         // annotation moved the opposite way to stay on the same screen content.
@@ -1060,21 +1003,15 @@ struct CaptureOverlayTests {
         var copied: (CGRect, [any AnnotationObject])?
         overlay.onQuickCopy = { copied = ($0, $1) }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.rectangle)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 150, y: 150), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 250, y: 250), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 250, y: 250), in: overlay))
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
         overlay.quickBarModel.select(.rectangle)  // Toggle the drawing tool off.
         let rectangle = try #require(overlay.annotations.first as? RectangleObject)
 
         // Drag the visual top-left corner outward by 10 points.
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 90, y: 90), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 90, y: 90), in: overlay))
+        drag(overlay, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 90, y: 90))
 
         // The origin moved 10 points (20 pixels) up-left, so the annotation
         // moved 20 pixels down-right to keep its screen position.
@@ -1177,11 +1114,7 @@ struct CaptureOverlayTests {
 
         // No windows known yet, so this press starts a free selection.
         let point = CGPoint(x: 300, y: 300)
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 302, y: 301), in: overlay))
-        overlay.mouseUp(
-            with: mouseEvent(.leftMouseUp, at: CGPoint(x: 302, y: 301), in: overlay))
+        drag(overlay, from: point, to: CGPoint(x: 302, y: 301))
 
         overlay.detectedWindows = [
             DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
@@ -1431,9 +1364,7 @@ struct CaptureOverlayTests {
 
     @Test func draggingTheQuickBarMovesItAndPinsIt() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 500, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 500, y: 300), in: overlay))
+        drag(overlay, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 500, y: 300))
 
         let bar = try #require(
             overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" }
@@ -1452,19 +1383,14 @@ struct CaptureOverlayTests {
 
         // Adjusting the selection afterwards must leave the moved bar alone so
         // it cannot cover the handle under the pointer.
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 500, y: 300), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 560, y: 360), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 560, y: 360), in: overlay))
+        drag(overlay, from: CGPoint(x: 500, y: 300), to: CGPoint(x: 560, y: 360))
         #expect(bar.frame.origin == CGPoint(x: before.origin.x + 80, y: before.origin.y + 40))
         window.contentView = nil
     }
 
     @Test func draggingTheQuickBarTracksMultipleDragEvents() throws {
         let (window, overlay) = makeOverlay()
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 500, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 500, y: 300), in: overlay))
+        drag(overlay, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 500, y: 300))
 
         let bar = try #require(
             overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" }
@@ -1492,6 +1418,14 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test(arguments: [(UInt16(36), "\r"), (37, "l"), (53, "\u{1b}")])
+    func overlayKeyCharactersMatchThePhysicalKey(code: UInt16, characters: String) {
+        let event = keyEvent(code)
+        #expect(event.keyCode == code)
+        #expect(event.characters == characters)
+        #expect(event.charactersIgnoringModifiers == characters)
+    }
+
     @Test func returnKeyCopiesTheSelectionWithoutOpeningTheEditor() {
         let (window, overlay) = makeOverlay()
         var copied: (CGRect, [any AnnotationObject])?
@@ -1499,9 +1433,7 @@ struct CaptureOverlayTests {
         overlay.onQuickCopy = { copied = ($0, $1) }
         overlay.onEdit = { rect, _ in confirmed = rect }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.keyDown(with: keyEvent(36))
 
@@ -1523,19 +1455,14 @@ struct CaptureOverlayTests {
         overlay.onCancel = { cancelled = true }
         overlay.onScrollCapture = { scrolled = $0 }
 
-        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: overlay))
-        overlay.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 400, y: 300), in: overlay))
-        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: overlay))
+        drag(overlay)
 
         overlay.quickBarModel.select(.rectangle)
         for (start, end) in [
             (CGPoint(x: 150, y: 150), CGPoint(x: 250, y: 250)),
             (CGPoint(x: 260, y: 200), CGPoint(x: 320, y: 280)),
         ] {
-            overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
-            overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay))
-            overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay))
+            drag(overlay, from: start, to: end)
         }
         #expect(overlay.annotations.count == 2)
 
@@ -1611,6 +1538,16 @@ struct CaptureOverlayTests {
     }
 
     // MARK: - Interaction helpers
+
+    private func drag(
+        _ overlay: CaptureOverlayView,
+        from start: CGPoint = CGPoint(x: 100, y: 100),
+        to end: CGPoint = CGPoint(x: 400, y: 300)
+    ) {
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: overlay))
+        overlay.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: overlay))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: overlay))
+    }
 
     private func makeOverlay(
         regionProvider: any WindowRegionProviding = RegionProviderStub(result: .noElement)
@@ -1706,35 +1643,16 @@ struct CaptureOverlayTests {
         clickCount: Int = 1,
         modifierFlags: NSEvent.ModifierFlags = []
     ) -> NSEvent {
-        NSEvent.mouseEvent(
-            with: type,
-            location: view.convert(point, to: nil),
-            modifierFlags: modifierFlags,
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: view.window?.windowNumber ?? 0,
-            context: nil,
-            eventNumber: 0,
-            clickCount: clickCount,
-            pressure: 1
-        )!
+        TestSupport.mouseEvent(
+            type, location: view.convert(point, to: nil), window: view.window,
+            modifiers: modifierFlags, clickCount: clickCount)
     }
 
     /// Synthesises a modifier-flag change, which carries no pointer location.
     private func flagsEvent(
         modifierFlags: NSEvent.ModifierFlags, in view: NSView
     ) -> NSEvent {
-        NSEvent.keyEvent(
-            with: .flagsChanged,
-            location: .zero,
-            modifierFlags: modifierFlags,
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: view.window?.windowNumber ?? 0,
-            context: nil,
-            characters: "",
-            charactersIgnoringModifiers: "",
-            isARepeat: false,
-            keyCode: 58
-        )!
+        TestSupport.keyEvent(58, modifiers: modifierFlags, window: view.window, type: .flagsChanged)
     }
 
     private func findButton(_ identifier: String, in view: NSView) -> NSButton? {
@@ -1757,33 +1675,11 @@ struct CaptureOverlayTests {
 
     /// ⌘Z / ⇧⌘Z as AppKit delivers them to `performKeyEquivalent`.
     private func commandZ(shift: Bool) -> NSEvent {
-        NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: shift ? [.command, .shift] : [.command],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: 0,
-            context: nil,
-            characters: "z",
-            charactersIgnoringModifiers: "z",
-            isARepeat: false,
-            keyCode: 6
-        )!
+        TestSupport.keyEvent(6, characters: "z", modifiers: shift ? [.command, .shift] : [.command])
     }
 
     private func keyEvent(_ keyCode: UInt16) -> NSEvent {
-        NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: 0,
-            context: nil,
-            characters: "\r",
-            charactersIgnoringModifiers: "\r",
-            isARepeat: false,
-            keyCode: keyCode
-        )!
+        TestSupport.keyEvent(keyCode)
     }
 
     private func contrastRatio(_ foreground: NSColor, _ background: NSColor) -> Double {

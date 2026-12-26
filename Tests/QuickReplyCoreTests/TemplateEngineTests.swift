@@ -154,6 +154,25 @@ struct TemplateEngineTests {
         #expect(multilineResult.customVariables.isEmpty)
     }
 
+    @Test(arguments: [
+        #"{"a":{"b":{"c":1}}}"#,
+        #"{"配置":{"子项":{"空":{}}}}"#,
+        "if (a) { if (b) { if (c) { work(); }}}",
+    ])
+    func nestedLiteralClosuresSurviveExpansion(_ source: String) {
+        let result = TemplateEngine.expand(source)
+        #expect(result.text == source)
+        #expect(result.customVariables.isEmpty)
+    }
+
+    @Test func escapedAndActiveVariablesInsideNestedText() {
+        let source = #"{"a":{"b":"{姓名}","c":"{{clipboard}}"}} {{date}} }} "#
+        let result = TemplateEngine.expand(source, clipboard: "不应读取", values: ["姓名": "小李"])
+        #expect(result.text == #"{"a":{"b":"小李","c":"{clipboard}"}} {date} } "#)
+        #expect(!TemplateEngine.usesClipboard(source))
+        #expect(TemplateEngine.expand("{{{clipboard}}}", clipboard: "值").text == "{值}")
+    }
+
     @Test func doubledBracesEscapeLiteralBraces() {
         let result = TemplateEngine.expand("字面量 {{date}}，变量 {date}", date: fixedDate)
         #expect(result.customVariables.isEmpty)

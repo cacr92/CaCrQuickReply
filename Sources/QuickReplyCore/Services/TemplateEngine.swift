@@ -14,7 +14,7 @@ public struct TemplateResult: Equatable {
 }
 
 public enum TemplateEngine {
-    private static let tokenPattern = try? NSRegularExpression(pattern: "\\{\\{|\\}\\}|\\{([^{}]+)\\}")
+    private static let tokenPattern = try? NSRegularExpression(pattern: #"\{\{|\{([^{}]+)\}|[{}]"#)
     public static let builtins: Set<String> = ["date", "time", "datetime", "clipboard"]
 
     /// Expands `{date}`, `{date:yyyy年M月d日}`, `{time}`, `{datetime}`,
@@ -37,18 +37,29 @@ public enum TemplateEngine {
         let matches = regex.matches(in: template, range: NSRange(location: 0, length: nsTemplate.length))
 
         var text = ""
+        enum Brace { case literal, escaped }
+        var openings: [Brace] = []
         var cursor = 0
         var custom: [String] = []
         var defaults: [String: String] = [:]
         for match in matches {
+            guard match.range.location >= cursor else { continue }
             text += nsTemplate.substring(
                 with: NSRange(location: cursor, length: match.range.location - cursor))
             cursor = match.range.location + match.range.length
             let token = nsTemplate.substring(with: match.range)
             switch token {
             case "{{":
+                openings.append(.escaped)
                 text += "{"
-            case "}}":
+            case "{":
+                openings.append(.literal)
+                text += "{"
+            case "}":
+                // Adjacent closers can belong to distinct nested objects, even around a placeholder.
+                if openings.popLast() != .literal, cursor < nsTemplate.length, nsTemplate.character(at: cursor) == 125 {
+                    cursor += 1
+                }
                 text += "}"
             default:
                 let rawName = nsTemplate.substring(with: match.range(at: 1))

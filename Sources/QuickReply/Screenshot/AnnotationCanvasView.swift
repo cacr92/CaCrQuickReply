@@ -377,10 +377,17 @@ final class AnnotationCanvasView: NSView {
         guard let selected = document.selectedObject else { return nil }
         let rect = ScreenshotGeometry.viewRect(
             fromImage: selected.pathBounds, imageRect: imageRect, imageSize: imageSize)
-        return AnnotationResizeHandle.allCases.first { handle in
-            let center = handle.point(in: rect)
-            return abs(point.x - center.x) <= 6 && abs(point.y - center.y) <= 6
+        // Keep a movable interior even when opposite hit areas would overlap.
+        let interior = rect.insetBy(dx: min(6, rect.width / 4), dy: min(6, rect.height / 4))
+        guard !interior.contains(point) else { return nil }
+        let nearest = AnnotationResizeHandle.allCases.min {
+            let a = $0.point(in: rect)
+            let b = $1.point(in: rect)
+            return hypot(point.x - a.x, point.y - a.y) < hypot(point.x - b.x, point.y - b.y)
         }
+        guard let nearest else { return nil }
+        let center = nearest.point(in: rect)
+        return abs(point.x - center.x) <= 6 && abs(point.y - center.y) <= 6 ? nearest : nil
     }
 
     /// Applies one grip drag to the starting rect, clamped to the image.

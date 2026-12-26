@@ -693,6 +693,19 @@ struct AnnotationEditorTests {
         #expect(document.undoDepth == afterSpotlight)
     }
 
+    @Test func smallAnnotationsKeepDistinctGripsAndAMovableCenter() {
+        _ = NSApplication.shared
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
+        canvas.frame = NSRect(x: 0, y: 0, width: 64, height: 48)
+        let object = RectangleObject(rect: CGRect(x: 10, y: 10, width: 6, height: 6))
+        canvas.document.addObject(object)
+        for grip in AnnotationResizeHandle.allCases {
+            #expect(canvas.resizeHandle(atViewPoint: grip.point(in: object.rect)) == grip)
+        }
+        #expect(canvas.resizeHandle(atViewPoint: CGPoint(x: 13, y: 13)) == nil)
+        #expect(canvas.resizeHandle(atViewPoint: CGPoint(x: 18, y: 18)) == .bottomRight)
+    }
+
     @Test func canvasResizeGripDragsTheSelectedObject() {
         _ = NSApplication.shared
         let window = NSWindow(

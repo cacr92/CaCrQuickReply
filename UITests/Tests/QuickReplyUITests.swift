@@ -1111,6 +1111,41 @@ final class QuickReplyUITests: XCTestCase {
 
     /// The editor toolbar exposes the tool picker plus the colour/line-width
     /// controls; the previous test only opened and closed the window.
+    func testSmallAnnotationMovesWhenDraggedFromCenter() throws {
+        let overlay = openCaptureOverlay()
+        let screenSize = overlay.frame.size
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let corner = center.withOffset(CGVector(dx: -5, dy: -5))
+        corner.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 5, dy: 5)))
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: -40, dy: 0)))
+        let version = try primeScreenshotPasteboard()
+        window.buttons["复制"].click()
+        try assertScreenshotCopy(since: version, screenSize: screenSize)
+        let data = try XCTUnwrap(testPasteboard.data(forType: .png))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+        // The gray test image contains no red. Resizing leaves the right edge at the center.
+        var rightmost: Int?
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                    color.redComponent - color.blueComponent > 0.3
+                {
+                    rightmost = max(rightmost ?? 0, x)
+                }
+            }
+        }
+        XCTAssertLessThan(try XCTUnwrap(rightmost), image.pixelsWide / 2 - 8)
+    }
+
     func testScreenshotEditorExposesToolStyleControls() throws {
         let overlay = openCaptureOverlay()
         let displayLeft = overlay.frame.minX

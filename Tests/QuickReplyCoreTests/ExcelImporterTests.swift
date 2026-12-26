@@ -285,6 +285,31 @@ struct ExcelImporterTests {
         #expect(result.phrases.map(\.content) == [expected, "1e99"])
     }
 
+    @Test func elapsedFormatSectionsDoNotLeakAcrossSigns() throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" s="1"><v>0.5</v></c></row>
+            <row r="2"><c r="C2" s="2"><v>0.5</v></c></row>
+            <row r="3"><c r="C3" s="2"><v>0</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="2">
+            <numFmt numFmtId="164" formatCode="0%;[h]"/>
+            <numFmt numFmtId="165" formatCode="&quot;;&quot;[h];[m]:ss;[m]:ss"/>
+            </numFmts>
+            <cellXfs count="3">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="165" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs></styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: styles))
+        let percentage = NumberFormatter.localizedString(from: 0.5, number: .percent)
+        #expect(result.phrases.map(\.content) == [percentage, "12", "0:00"])
+    }
+
     /// `[h]:mm` and month-only codes used to format to an empty string, which
     /// made the import drop the row as if the content cell were blank.
     @Test func elapsedAndMonthOnlyFormatsDoNotDropRows() throws {

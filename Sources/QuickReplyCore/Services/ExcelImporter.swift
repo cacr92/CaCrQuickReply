@@ -570,7 +570,8 @@ public enum ExcelImporter {
         styles: Styles,
         date1904: Bool
     ) -> String? {
-        let code = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
+        let rawCode = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
+        let code = rawCode.map { numericSection($0, for: raw) }
         // Recognize durations before date detection strips bracketed units.
         if let duration = code ?? (format.numberFormatId == 46 ? "[h]:mm:ss" : nil),
             duration.contains("["), let serial = Double(raw),
@@ -606,6 +607,24 @@ public enum ExcelImporter {
             return formatCurrency(value, code: code, formatId: format.numberFormatId)
         }
         return nil
+    }
+
+    /// Excel separates positive, negative and zero formats with unquoted semicolons.
+    private static func numericSection(_ code: String, for raw: String) -> String {
+        guard code.contains("["), code.contains(";"), let value = Double(raw),
+            let tokens = try? NSRegularExpression(pattern: #""[^"]*"|\\.|;"#)
+        else { return code }
+        let separators = tokens.matches(in: code, range: NSRange(code.startIndex..., in: code))
+            .compactMap { Range($0.range, in: code) }
+            .filter { code[$0] == ";" }
+        guard let first = separators.first else { return code }
+        if value < 0 {
+            return String(code[first.upperBound..<(separators.dropFirst().first?.lowerBound ?? code.endIndex)])
+        }
+        if value == 0, separators.count >= 2 {
+            return String(code[separators[1].upperBound..<(separators.dropFirst(2).first?.lowerBound ?? code.endIndex)])
+        }
+        return String(code[..<first.lowerBound])
     }
 
     /// Drops quoted literals and bracket sections such as `[Red]` or `[$-409]`

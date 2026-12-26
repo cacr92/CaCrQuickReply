@@ -31,16 +31,18 @@ public enum AnnotationRenderer {
         in ctx: CGContext
     ) -> Bool {
         SpotlightObject.renderDim(for: objects, extra: extraSpotlight, canvas: canvas, in: ctx)
+        // Every subsequent redaction still needs its preview cover, even when export must fail.
+        var complete = true
         for object in objects + (draft.map { [$0] } ?? []) {
             if let pixelate = object as? PixelateObject, let sourceImage {
-                guard pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) else {
-                    return false
+                if !pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) {
+                    complete = false
                 }
             } else {
                 object.render(in: ctx)
             }
         }
-        return true
+        return complete
     }
 
     /// Renders the source image with annotations drawn on top, optionally cropped.

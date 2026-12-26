@@ -345,11 +345,26 @@ struct AnnotationRendererTests {
         context.translateBy(x: 0, y: 100)
         context.scaleBy(x: 1, y: -1)
 
-        #expect(!pixelate.renderWithSource(in: context, sourceImage: source))
+        let second = PixelateObject(
+            rect: CGRect(x: 40, y: 10, width: 20, height: 20),
+            blockSize: 10,
+            pixelationBuilder: { _, _ in nil })
+        let draft = RectangleObject(
+            rect: CGRect(x: 70, y: 10, width: 20, height: 20),
+            style: StrokeStyle(color: .red, filled: true))
+        let complete = AnnotationRenderer.compose(
+            [pixelate, second], draft: draft, sourceImage: source,
+            canvas: CGRect(x: 0, y: 0, width: 200, height: 100), in: context)
+        #expect(!complete)
 
         let preview = try #require(context.makeImage())
         let covered = try #require(TestSupport.color(of: preview, x: 15, y: 15))
         let outside = try #require(TestSupport.color(of: preview, x: 80, y: 80))
+        let secondCover = try #require(TestSupport.color(of: preview, x: 45, y: 15))
+        let laterDraft = try #require(TestSupport.color(of: preview, x: 75, y: 15))
+        #expect(secondCover.blueComponent < 0.05)
+        #expect(secondCover.alphaComponent > 0.99)
+        #expect(laterDraft.redComponent > 0.8)
         #expect(covered.redComponent < 0.05)
         #expect(covered.greenComponent < 0.05)
         #expect(covered.blueComponent < 0.05)

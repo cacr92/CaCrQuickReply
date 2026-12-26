@@ -26,6 +26,9 @@ packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation.git
     exactVersion: 0.9.21
+  XMLCoder:
+    url: https://github.com/maxdesiatov/XMLCoder.git
+    exactVersion: 0.14.0
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.1
@@ -40,6 +43,8 @@ targets:
         product: CoreXLSX
       - package: ZIPFoundation
         product: ZIPFoundation
+      - package: XMLCoder
+        product: XMLCoder
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.core

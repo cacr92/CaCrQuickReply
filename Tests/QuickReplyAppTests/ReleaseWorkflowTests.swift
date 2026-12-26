@@ -99,6 +99,18 @@ struct ReleaseWorkflowTests {
         }
     }
 
+    @Test func uiTestProjectMatchesSwiftPackageAndLockfile() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let process = Process()
+        process.currentDirectoryURL = root
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ruby")
+        process.arguments = ["Scripts/check-ui-dependencies.rb"]
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+
     enum Outcome {
         case skip, publish, error
     }

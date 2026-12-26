@@ -155,7 +155,7 @@ enum ScreenshotService {
         _ image: CGImage,
         pasteboard: NSPasteboard = .general,
         limit: Int = PasteboardBackup.maxBytes,
-        restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
+        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
         guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
@@ -172,7 +172,7 @@ enum ScreenshotService {
         capture: (NSPasteboard, Int) -> PasteboardBackup? = {
             PasteboardBackup.capture(from: $0, limit: $1)
         },
-        restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) },
+        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
         let item = NSPasteboardItem()

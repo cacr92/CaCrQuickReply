@@ -1,13 +1,13 @@
 import AppKit
 
 /// Replaces the clipboard contents while keeping a snapshot, so a failed write
-/// can put the user's clipboard back. Shared by phrase fill and screenshot copy.
+/// can put the user's clipboard back. Used for screenshot copy.
 public enum PasteboardTransaction {
     public enum Outcome: Equatable {
         /// The new items were written; `changeCount` identifies our write.
         case written(changeCount: Int)
         /// Another app wrote the clipboard after the snapshot was taken; the
-        /// newer content is kept and nothing was cleared.
+        /// newer content is kept even during rollback.
         case clipboardChanged
         /// The write failed and the original clipboard was restored.
         case writeFailedRolledBack
@@ -25,7 +25,7 @@ public enum PasteboardTransaction {
         backup: PasteboardBackup,
         expectedChangeCount: Int? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
-        restore: (PasteboardBackup, NSPasteboard) -> Bool = { $0.restore(to: $1) }
+        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil
     ) -> Outcome {
         // Clearing with a stale snapshot would destroy whatever the user or
         // another app copied in the meantime, so leave the board untouched.
@@ -34,9 +34,17 @@ public enum PasteboardTransaction {
         {
             return .clipboardChanged
         }
-        pasteboard.clearContents()
+        let ownedVersion = pasteboard.clearContents()
         guard write(pasteboard, items) else {
-            return restore(backup, pasteboard) ? .writeFailedRolledBack : .writeFailedAndLostBackup
+            guard pasteboard.changeCount == ownedVersion else { return .clipboardChanged }
+            if let restore {
+                return restore(backup, pasteboard) ? .writeFailedRolledBack : .writeFailedAndLostBackup
+            }
+            switch backup.restore(to: pasteboard, expected: ownedVersion) {
+            case .restored: return .writeFailedRolledBack
+            case .changed: return .clipboardChanged
+            case .failed: return .writeFailedAndLostBackup
+            }
         }
         return .written(changeCount: pasteboard.changeCount)
     }

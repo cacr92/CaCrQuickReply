@@ -75,6 +75,35 @@ struct PasteboardBackupTests {
         #expect(imageOnly.string == nil)
     }
 
+    @Test func failedWritePreservesANewerCopy() throws {
+        let board = makePasteboard()
+        board.clearContents()
+        board.setString("原始内容", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: board))
+        let result = PasteboardTransaction.replace(board, with: [], backup: backup) { board, _ in
+            board.clearContents()
+            board.setString("其他应用", forType: .string)
+            return false
+        }
+        #expect(result == .clipboardChanged)
+        #expect(board.string(forType: .string) == "其他应用")
+    }
+
+    @Test func retryStopsWhenAnotherAppCopiesDuringRestore() {
+        let board = makePasteboard()
+        let backup = PasteboardBackup(items: [.init(values: [.string: Data("A".utf8)])])
+        var attempts = 0
+        let success = backup.restore(to: board) { board, _ in
+            attempts += 1
+            board.clearContents()
+            board.setString("B", forType: .string)
+            return false
+        }
+        #expect(!success)
+        #expect(attempts == 1)
+        #expect(board.string(forType: .string) == "B")
+    }
+
     @Test func restoreRetriesOnceAfterAWriteFailure() throws {
         let pasteboard = makePasteboard()
         pasteboard.clearContents()

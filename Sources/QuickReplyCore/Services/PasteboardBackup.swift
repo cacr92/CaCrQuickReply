@@ -92,19 +92,26 @@ public struct PasteboardBackup {
         to pasteboard: NSPasteboard,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) -> Bool {
-        guard !items.isEmpty else {
-            pasteboard.clearContents()
-            return true
-        }
-        // A failed write leaves the clipboard cleared. Rebuild and try once
-        // more; a second failure is reported so the caller can tell the user.
+        restore(to: pasteboard, expected: pasteboard.changeCount, write: write) == .restored
+    }
+
+    enum RestoreResult { case restored, changed, failed }
+
+    func restore(
+        to pasteboard: NSPasteboard,
+        expected: Int,
+        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
+    ) -> RestoreResult {
+        var ownedVersion = expected
         for _ in 0..<2 {
-            // Build first: a failed rebuild must not destroy the current clipboard.
-            guard let restored = Self.rebuild(items) else { return false }
-            pasteboard.clearContents()
-            if write(pasteboard, restored) { return true }
+            guard let restored = Self.rebuild(items) else { return .failed }
+            // Rebuilding may take long enough for the user to copy again.
+            guard pasteboard.changeCount == ownedVersion else { return .changed }
+            ownedVersion = pasteboard.clearContents()
+            if restored.isEmpty || write(pasteboard, restored) { return .restored }
+            guard pasteboard.changeCount == ownedVersion else { return .changed }
         }
-        return false
+        return .failed
     }
 
     private static func rebuild(_ items: [Item]) -> [NSPasteboardItem]? {

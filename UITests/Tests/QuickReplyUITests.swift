@@ -1235,7 +1235,13 @@ final class QuickReplyUITests: XCTestCase {
         // by its message so a different popup cannot satisfy the wait.
         let alert = app.dialogs.containing(.staticText, identifier: "长截图失败").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "a failed scrolling capture should explain itself")
-        alert.buttons["好"].click()
+        app.activate()
+        let confirm = alert.buttons["好"]
+        guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            XCTFail("the scrolling failure dialog must be accessible")
+            return
+        }
+        confirm.click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }
 

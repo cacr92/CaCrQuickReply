@@ -313,8 +313,18 @@ final class ScreenshotCoordinator {
     }
 
     private func presentAlert(title: String, message: String) {
-        ModalAlertPresenter.present(
-            AppAlert.make(message: title, informative: message, buttons: ["好"]))
+        let alert = AppAlert.make(message: title, informative: message, buttons: ["好"])
+        if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "fail" {
+            // Keep the synthetic failure dialog clear of centered system notifications.
+            RunLoop.main.perform(inModes: [.modalPanel]) { [weak window = alert.window] in
+                MainActor.assumeIsolated {
+                    guard let window, let screen = window.screen else { return }
+                    window.setFrameTopLeftPoint(
+                        CGPoint(x: screen.visibleFrame.minX + 24, y: screen.visibleFrame.maxY - 24))
+                }
+            }
+        }
+        ModalAlertPresenter.present(alert)
     }
 }
 

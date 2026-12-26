@@ -477,7 +477,9 @@ struct ScrollStitcherTests {
     /// A rebase is a last-resort recovery for offsets Vision cannot measure.
     /// If failures continue after it, appending another whole screen every
     /// three frames would duplicate content.
-    @Test func repeatedUnmeasurableOffsetsDoNotAppendWholeScreensAgain() async throws {
+    @Test(arguments: [false, true]) func repeatedUnmeasurableOffsetsDoNotAppendWholeScreensAgain(recovers: Bool)
+        async throws
+    {
         let values: [UInt8] = [10, 20, 30, 40, 50, 60, 70, 80]
         let frames = values.map {
             TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: $0, count: 100))
@@ -494,7 +496,7 @@ struct ScrollStitcherTests {
             if await calls.tick() == frames.count { controller?.stop() }
             return await frameQueue.next()
         }
-        controller.verticalOffsetOverride = { _, _, _ in nil }
+        controller.verticalOffsetOverride = { _, later, _ in recovers && later === frames.last ? 20 : nil }
 
         let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation {
             continuation in
@@ -506,12 +508,11 @@ struct ScrollStitcherTests {
             )
         }
 
-        #expect(result.1 == nil)
+        #expect(result.1 == (recovers ? nil : .alignmentLost))
         #expect(result.2 == false)
         let merged = try #require(result.0)
-        // Initial 100 rows plus one rebased 100-row screen; the later stalled
-        // frames must not append more screens.
-        #expect(merged.height == 200)
+        // Only the first rebase and a later, measurable offset may append rows.
+        #expect(merged.height == (recovers ? 220 : 200))
     }
 
     /// Fixed-region detection runs once before the first stitch. If the band

@@ -56,6 +56,7 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
     case noContent
     case scrolledTooFast
     case fixedRegionsChanged
+    case alignmentLost
 
     public init(_ error: Error) {
         switch error {
@@ -75,6 +76,8 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
         case .noContent: return "未能拼接出有效长图，请确认截取区域内的页面可以滚动后重试。"
         case .scrolledTooFast:
             return "检测到页面滚动过快，部分屏幕未被捕获；已保留此前内容，请放慢滚动速度重试。"
+        case .alignmentLost:
+            return "最后的滚动内容未能对齐，已保留成功拼接的部分。请放慢滚动速度重试。"
         case .fixedRegionsChanged:
             return "页面固定区域在截取过程中发生变化，结果可能不完整，请重试。"
         }
@@ -299,12 +302,14 @@ public final class ScrollCaptureController: @unchecked Sendable {
         /// trusted as complete; the UI warns the user instead of saving a
         /// silently missing part.
         var incompleteFailure: ScrollCaptureFailure?
+        var unresolvedTail = false
 
         /// Returns false when appending the rebased frame would exceed the
         /// pixel budget, so the loop must stop instead of silently dropping it.
         func handleStall(_ frame: CGImage, regions: FixedRegions) -> Bool {
             switch rebaseIfStalled(to: frame, regions: regions, heightLimit: heightLimit) {
             case .waiting:
+                unresolvedTail = true
                 return true
             case .appended:
                 frameCount += 1
@@ -341,6 +346,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
             captureFailures.recordSuccess()
+            // A fresh frame can prove that alignment recovered or the page returned to the baseline.
+            unresolvedTail = false
 
             // Skip if identical (user not scrolling). A deliberate pause is
             // not an alignment failure, so it must not push the next stray
@@ -453,6 +460,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         let failure =
             incompleteFailure
             ?? (merged == nil ? (lastFailure ?? .noContent) : nil)
+            ?? (unresolvedTail && !reachedLimit ? .alignmentLost : nil)
         return (merged, failure, reachedLimit)
     }
 

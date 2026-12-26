@@ -9,6 +9,23 @@ struct ClipboardHistoryTests {
         NSPasteboard(name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
     }
 
+    @Test func readRejectsChangedClipboard() {
+        let board = makePasteboard()
+        let history = ClipboardHistory(pasteboard: board)
+        board.clearContents()
+        board.setString("普通", forType: .string)
+        history.refresh { board in
+            let secret = NSPasteboardItem()
+            secret.setString("隐藏", forType: .string)
+            secret.setData(Data(), forType: ClipboardHistory.concealedType)
+            board.clearContents()
+            board.writeObjects([secret])
+            return board.string(forType: .string)
+        }
+        history.refresh()
+        #expect(history.items.isEmpty)
+    }
+
     @Test func recordsNewStringsNewestFirst() {
         let pasteboard = makePasteboard()
         let history = ClipboardHistory(pasteboard: pasteboard)

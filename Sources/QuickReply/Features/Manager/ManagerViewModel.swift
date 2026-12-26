@@ -427,17 +427,25 @@ final class ManagerViewModel: ObservableObject {
 
     /// Creates a phrase that keeps the clipboard's rich-text or image payload.
     @discardableResult
-    func createPhraseFromPasteboard(_ pasteboard: NSPasteboard = .general) async -> UUID? {
+    func createPhraseFromPasteboard(
+        _ pasteboard: NSPasteboard = .general,
+        readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }
+    ) async -> UUID? {
         commitDraft()
         // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
         showStatus("")
-        let text = pasteboard.string(forType: .string) ?? ""
+        let version = pasteboard.changeCount
+        let text = readString(pasteboard) ?? ""
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
         let rtfRejected = rawRTF != nil && rtf == nil
         // Decoding allocates the uncompressed bitmap, so skip pathological
         // blobs; the stored PNG gets the real 32 MB cap after encoding.
         let rawImage = pasteboard.data(forType: .tiff) ?? pasteboard.data(forType: .png)
+        guard pasteboard.changeCount == version else {
+            showStatus("读取期间剪贴板已变化，请重试", isError: true)
+            return nil
+        }
         let imageTooLargeToDecode =
             rawImage.map { $0.count > Self.maxClipboardImageBytes } ?? false
         let encoded: Data?

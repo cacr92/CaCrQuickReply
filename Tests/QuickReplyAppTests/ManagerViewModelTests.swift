@@ -941,6 +941,23 @@ struct ManagerViewModelTests {
         #expect(viewModel.editing?.id == id)
     }
 
+    @Test func readRejectsChangedClipboard() async throws {
+        let (model, store) = try makeViewModel()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("旧正文", forType: .string)
+        let result = await model.createPhraseFromPasteboard(board) { board in
+            let original = board.string(forType: .string)
+            board.clearContents()
+            board.setString("新正文", forType: .string)
+            return original
+        }
+        #expect(result == nil)
+        #expect(model.statusIsError)
+        #expect(store.phrases.isEmpty)
+        #expect(board.string(forType: .string) == "新正文")
+    }
+
     @Test func createPhraseFromPasteboardKeepsRichText() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

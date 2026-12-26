@@ -210,6 +210,66 @@ struct ReleaseWorkflowTests {
         #expect(try runSigning(cleanup, in: success) == 0)
     }
 
+    @Test(arguments: ["passed", "empty", "missing", "skipped", "failed", "timeout", "launch", "assertion"])
+    func uiRunnerChecksRequestedCasesAndOnlyRetriesLaunchFailures(_ scenario: String) throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(contentsOf: root.appendingPathComponent("Scripts/ui-test.sh"), encoding: .utf8)
+        let start = try #require(script.range(of: "run_ui_tests() {")?.lowerBound)
+        let dir = try TestSupport.makeTempDirectory()
+        let process = Process()
+        process.currentDirectoryURL = dir
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.environment = ["PATH": "/usr/bin:/bin", "CASE": scenario]
+        process.arguments = [
+            "-euo", "pipefail", "-c",
+            #"""
+            UI_WORK_DIR="$PWD"
+            LOG="$PWD/run.log"
+            LSREGISTER=true
+            APP=fake DERIVED=fake
+            ONLY_TESTING=("-only-testing:QuickReplyUITests/QuickReplyUITests/testWanted")
+            xcodebuild() {
+                if [ ! -e ran ]; then
+                    echo first > ran
+                    case "$CASE" in
+                        launch) echo 'test runner failed to launch'; return 65 ;;
+                        assertion) echo 'XCTAssert failed: Failed to launch'; return 65 ;;
+                        timeout) echo 'timed out while waiting for toolbar'; return 65 ;;
+                    esac
+                else
+                    echo second >> ran
+                fi
+                echo 'test executed'
+            }
+            xcrun() {
+                local result=Passed name=testWanted
+                case "$CASE" in
+                    empty) echo '{"testNodes":[]}'; return ;;
+                    failed) result=Failed ;;
+                    skipped) result=Skipped ;;
+                    missing) name=testOther ;;
+                esac
+                echo '{"testNodes":[{"children":[{"nodeType":"Test Case","nodeIdentifier":"QuickReplyUITests/'"$name"'()","result":"'"$result"'"}]}]}'
+            }
+            \#(script[start...])
+            """#,
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
+        try process.run()
+        let diagnostics = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        let attempts = try String(contentsOf: dir.appendingPathComponent("ran"), encoding: .utf8)
+        #expect((process.terminationStatus == 0) == ["passed", "launch"].contains(scenario), "\(diagnostics)")
+        #expect(attempts == (scenario == "launch" ? "first\nsecond\n" : "first\n"))
+        if scenario == "launch" {
+            let first = try String(contentsOf: dir.appendingPathComponent("run-1.log"), encoding: .utf8)
+            #expect(first.contains("test runner failed to launch"))
+        }
+    }
+
     enum Outcome {
         case skip, publish, error
     }

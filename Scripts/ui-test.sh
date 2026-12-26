@@ -40,7 +40,6 @@ ruby Scripts/check-ui-dependencies.rb
 # A fresh directory per run keeps parallel worktrees from sharing build state;
 # it is removed on success and kept (with its log) on failure for diagnosis.
 UI_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/quickreply-uitest.XXXXXX")"
-LOG="$UI_WORK_DIR/run.log"
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
@@ -77,17 +76,44 @@ run_ui_tests() {
         -test-timeouts-enabled YES \
         -default-test-execution-time-allowance 120 \
         ${ONLY_TESTING[@]+"${ONLY_TESTING[@]}"} \
-        -quiet 2>&1 | tee "$LOG"
-    return "${PIPESTATUS[0]}"
+        -resultBundlePath "$BUNDLE" 2>&1 | tee "$LOG"
 }
 
-LAUNCH_WEDGE='Failed to launch|does not have a process ID|test runner failed to launch|Failed to start test runner|timed out while waiting for'
+# A successful xcodebuild can still mean an empty or partly unmatched filter.
+verify_ui_results() {
+    xcrun xcresulttool get test-results tests --path "$BUNDLE" | ruby -rjson -e '# encoding: utf-8
+        def cases(node)
+          return [node] if node["nodeType"] == "Test Case"
+          node.fetch("children", []).flat_map { |child| cases(child) }
+        end
+        tests = JSON.parse(STDIN.read).fetch("testNodes").flat_map { |node| cases(node) }
+        abort "未执行任何 UI 用例" if tests.empty?
+        requested = ARGV.map { |arg| arg.delete_prefix("-only-testing:").delete_suffix("()") }
+        passed = []
+        tests.each do |test|
+          id = "QuickReplyUITests/" + test.fetch("nodeIdentifier").delete_suffix("()")
+          result = test.fetch("result")
+          puts "#{result}  #{id}"
+          passed << id if result == "Passed"
+        end
+        missing = requested - passed
+        abort "指定用例未通过或未执行：#{missing.join(", ")}" unless missing.empty?
+        abort "UI 测试包含失败、跳过或未完成的用例" unless tests.size == passed.size
+    ' -- ${ONLY_TESTING[@]+"${ONLY_TESTING[@]}"}
+}
+
+LAUNCH_WEDGE='does not have a process ID|test runner failed to launch|failed to (start|launch) (the )?(test runner|application)|timed out while waiting for .*([Ll]aunch|[Rr]unner)'
+TEST_FAILURE='XCTAssert|XCTFail|recorded an issue|Test Case .* failed|not authorized|accessibility permission'
 
 for attempt in 1 2; do
+    LOG="$UI_WORK_DIR/run-$attempt.log"
+    BUNDLE="$UI_WORK_DIR/tests-$attempt.xcresult"
     if run_ui_tests; then
+        verify_ui_results
         exit 0
     fi
-    if [ "$attempt" -eq 1 ] && grep -Eqi "$LAUNCH_WEDGE" "$LOG"; then
+    if [ "$attempt" -eq 1 ] && grep -Eqi "$LAUNCH_WEDGE" "$LOG" &&
+        ! grep -Eqi "$TEST_FAILURE" "$LOG"; then
         echo "检测到 XCUITest 启动卡死，自动重试一次…" >&2
         "$LSREGISTER" -u "$APP" 2>/dev/null || true
         "$LSREGISTER" -f "$APP"

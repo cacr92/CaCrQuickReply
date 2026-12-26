@@ -1,7 +1,6 @@
 import AppKit
 
-/// A full snapshot of a pasteboard, used to temporarily replace its contents
-/// (e.g. to paste a phrase) and restore the user's clipboard afterwards.
+/// A bounded snapshot for rollback if copying a screenshot fails.
 public struct PasteboardBackup {
     public struct Item {
         public var values: [NSPasteboard.PasteboardType: Data]

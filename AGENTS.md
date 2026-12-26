@@ -28,8 +28,8 @@ CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标�
 | UI 离屏渲染 | 系统 `NSHostingView` + `cacheDisplay` | 启动生产实例做 UI 验证 |
 | 格式 / 静态检查 | Apple 官方 `swift format`（配置见 `.swift-format`） | 未格式化的提交、自写 lint 脚本 |
 | 持久化 | Codable + JSON 原子写入 | 手写解析器 |
-| Excel 导入 | CoreXLSX | 手写 zip 解压 / XML 解析 |
-| 填入 | NSPasteboard + PasteboardBackup + CGEvent 模拟 ⌘V | 轮询焦点控件等不可靠方案 |
+| Excel 导入 | CoreXLSX + ZIPFoundation + XMLCoder | 手写 zip 解压 / XML 解析 |
+| 填入 | NSPasteboard 直接写入 + CGEvent 模拟 ⌘V | 轮询焦点控件等不可靠方案 |
 | 拼音 | `CFStringTransform` | 自带拼音表 |
 | 登录启动 | SMAppService | 手写 LaunchAgent plist |
 | 截图捕获 | ScreenCaptureKit（项目内 `ScreenCaptureService`） | 手写 CGWindowListCreateImage / 轮询截屏 |
@@ -64,7 +64,7 @@ open build/CaCrQuickReply.app                      # 启动（菜单栏图标，
 swift format --in-place --recursive Sources Tests UITests
 ```
 
-依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积，CoreXLSX 已传递依赖）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只是生成本地 XCUITest 工程的开发生成器（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
+依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只是生成本地 XCUITest 工程的开发生成器（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
 
 `Scripts/ui-test.sh` 的三个环境约束（不要删）：UI 测试构建产物放内置磁盘（外置卷上 dyld 偶发停顿会卡死启动）；测试前用 `lsregister -f` 把 App 固定到最新构建（同一 bundle id 的旧注册会让 testmanagerd 启动失败）；macOS 27 / Xcode 27 存在已知的 XCUITest 启动卡死，脚本做一次有界重试。
 
@@ -116,7 +116,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 ## 工程结构
 
-- `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、剪贴板备份（PasteboardBackup）。
+- `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、截图复制失败时的剪贴板恢复（PasteboardBackup、PasteboardTransaction）。
 - `Sources/QuickReply/` — 可执行目标，AppKit/SwiftUI 组装层：App（Coordinator/AppDelegate/SettingsStore/HotKeys）、MenuBar（StatusBar/FloatingPanel/PanelController）、Features（Peek/Manager/Settings 的 View + ViewModel）、Services（PasteService/ClipboardHistory）、Screenshot（选区浮层、标注编辑器、长截图 HUD 与流程编排）。
 - `Sources/QuickReply/Screenshot/Capture/` — 项目内截图引擎：区域捕获（ScreenCaptureKit）、选区几何、窗口子区域命中（Accessibility）、长截图拼接（Vision 偏移检测）；`Annotation/` — 标注对象模型与渲染器。改编自 Capso（MIT），文件头保留来源注释，可直接修改。
 - `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）、内存测试与共享 fixture（`TestSupport`）。
@@ -129,7 +129,7 @@ swift format --in-place --recursive Sources Tests UITests
 1. **填入时序不可调换**：隐藏浮层 → 等待约 120ms（让焦点回到原 App）→ 直接清除剪贴板并写入短语（不备份/不还原旧剪贴板，避免超大剪贴板阻塞填入）→ 投递 ⌘V →（按设置）投递回车。
 2. 浮层是 `.nonactivatingPanel`，**不得激活本 App**，否则原输入框丢失焦点。
 3. 模拟按键受 TCC 管控：入口用 `CGPreflightPostEventAccess()` 检查，未授权时调用 `CGRequestPostEventAccess()` 并**以它的返回值为准**（preflight 可能滞后），仍拒绝再引导去系统设置，不要静默失败。
-4. Bundle ID `com.cacr92.quickreply`，`LSUIElement=true`；数据位于 `~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入，损坏时备份 `.corrupt` 并重建示例数据）。
+4. Bundle ID `com.cacr92.quickreply`，`LSUIElement=true`；数据位于 `~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入，解码失败先将原文件移至带时间戳的 `.corrupt-*` 备份，成功后重建示例数据，读取或备份失败则只读保护）。
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，失败时调用 `CGRequestScreenCaptureAccess()` 并**以它的返回值为准**（已授权时直接返回 true、不弹框；preflight 可能滞后），仍拒绝再引导去系统设置（授权后需重启应用），不得静默失败。
 7. 长截图固定为手动模式：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
@@ -161,7 +161,7 @@ swift format --in-place --recursive Sources Tests UITests
 | --- | --- | --- |
 | 单元测试 | 每个公开类型/方法至少一个用例，覆盖分支、边界、错误路径与默认值 | `QuickReplyCoreTests/`、`QuickReplyAppTests/` |
 | 集成测试 | 两个以上组件真实接线（Store↔ViewModel、History↔ViewModel、Coordinator↔PasteService 等），外部依赖注入为临时对象 | `QuickReplyAppTests/` |
-| 端到端测试（逻辑层） | 从用户操作入口到最终效果（如 选择短语→模板展开→写剪贴板→⌘V→回车→还原→使用次数+1；新建→编辑→保存→排序→收藏→复制→删除→重载校验落盘） | `EndToEndTests.swift` |
+| 端到端测试（逻辑层） | 从用户操作入口到最终效果（如 选择短语→模板展开→写私有剪贴板→模拟 ⌘V 成功→使用次数+1→按设置复核目标和剪贴板后模拟回车。另测新建→编辑→保存→排序→收藏→复制→删除→重载校验落盘） | `EndToEndTests.swift` |
 | UI 离屏渲染 | 每个窗口根视图（Peek / Manager / Settings）用临时数据构建、布局、绘制；新增窗口或大改视图必须补 | `ViewRenderingTests.swift` |
 | 真机 UI 端到端 | 驱动隔离的测试版 App 完成真实用户操作：状态栏/快捷键唤起浮层、搜索选择、填入目标 App；管理页新建/编辑/保存/收藏/删除/真实拖拽排序；设置持久化与权限引导；每个用户可见交互入口至少一条路径 | `UITests/`（XCUITest） |
 | 内存释放 | 持有 Timer / 监听 / observer / 状态栏项 / 窗口 / 跨对象闭包的对象，释放后 weak 引用必须为 `nil` | `MemoryTests.swift` |
@@ -194,7 +194,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 剪贴板备份、历史与隐私过滤 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
 | 管理界面（搜索/筛选/排序/收藏/复制/删除/保存/批量/富文本） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
 | 搜索浮层（筛选/筛选顺序拖拽与持久化/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`SettingsStoreTests`、`EndToEndTests`、`UITests` |
-| 填入管线（模板/剪贴板/⌘V/回车/还原/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
+| 填入管线（模板/剪贴板版本/目标校验/⌘V/回车/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
 | 面板按键、窗口行为与浮层定位 | `PanelControllerTests` |
 | 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |
 | 菜单、状态栏与常用短语子菜单 | `MenuAndStatusBarTests` |

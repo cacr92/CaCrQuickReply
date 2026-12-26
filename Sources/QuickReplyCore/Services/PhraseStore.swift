@@ -495,8 +495,7 @@ public final class PhraseStore: ObservableObject {
         save()
     }
 
-    /// One phrase per non-empty line, deduplicated by the same identity rules
-    /// as every other import so importing the same text twice adds nothing.
+    /// Plain text shares Excel's content-based identity because neither format supplies stable IDs.
     @discardableResult
     public func importLines(_ text: String) -> ImportSummary {
         guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }

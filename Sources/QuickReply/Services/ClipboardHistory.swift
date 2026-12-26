@@ -54,8 +54,7 @@ final class ClipboardHistory: ObservableObject {
         self.timer = timer
     }
 
-    /// Skips exactly the given change count (used for our own paste and
-    /// restore writes); a user copy right after them is still recorded.
+    /// Ignore only the version written by a fill so the user's next copy is still recorded.
     func ignore(changeCount: Int) {
         ignoredChangeCounts.insert(changeCount)
     }

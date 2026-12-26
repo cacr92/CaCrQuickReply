@@ -71,7 +71,7 @@ public enum FuzzySearch {
                     group.prefix(Self.maximumSearchLength), query.text, anchored: 40, substring: 40))
         }
 
-        // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 您好).
+        // Pinyin and initials matching for latin queries ("nihao"/"nh" -> 你好).
         // Skip when a substring match already outranks anything pinyin can add.
         if query.isLatin && !query.compact.isEmpty && best < 30 {
             let index = pinyinIndex(for: pinyinSource(for: phrase))
@@ -88,8 +88,7 @@ public enum FuzzySearch {
         return range.lowerBound == text.startIndex ? anchored : substring
     }
 
-    /// Pinyin only needs a bounded prefix; transforming an entire pasted
-    /// document would dominate every search. Substring search still sees all.
+    /// Transliteration costs more than direct matching, so it uses a shorter prefix.
     private static func pinyinSource(for phrase: Phrase) -> String {
         String(phrase.title.prefix(200)) + " " + String(phrase.content.prefix(200))
     }

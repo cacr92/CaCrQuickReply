@@ -278,6 +278,19 @@ struct EndToEndTests {
         #expect(harness.pasteboard.types?.contains(marker) == true)
     }
 
+    @Test func literalClipboardTemplateDoesNotInheritUnrelatedPrivacyMarkers() throws {
+        let harness = try Harness()
+        harness.store.addNew(content: "{{clipboard}}")
+        let item = NSPasteboardItem()
+        item.setString("无关内容", forType: .string)
+        item.setData(Data(), forType: PasteboardBackup.concealedType)
+        #expect(harness.pasteboard.writeObjects([item]))
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .milliseconds(120))
+        #expect(harness.pasteboard.string(forType: .string) == "{clipboard}")
+        #expect(harness.pasteboard.types?.contains(PasteboardBackup.concealedType) == false)
+    }
+
     @Test func clipboardVariableExpandsAndPasteStaysOutOfHistory() throws {
         let harness = try Harness()
         harness.store.addNew(content: "前缀 {clipboard} 后缀")

@@ -14,6 +14,7 @@ public struct TemplateResult: Equatable {
 }
 
 public enum TemplateEngine {
+    private static let tokenPattern = try? NSRegularExpression(pattern: "\\{\\{|\\}\\}|\\{([^{}]+)\\}")
     public static let builtins: Set<String> = ["date", "time", "datetime", "clipboard"]
 
     /// Expands `{date}`, `{date:yyyy年M月d日}`, `{time}`, `{datetime}`,
@@ -29,7 +30,7 @@ public enum TemplateEngine {
         values: [String: String] = [:],
         locale: Locale = Locale(identifier: "zh_CN")
     ) -> TemplateResult {
-        guard let regex = try? NSRegularExpression(pattern: "\\{\\{|\\}\\}|\\{([^{}]+)\\}") else {
+        guard let regex = tokenPattern else {
             return TemplateResult(text: template, customVariables: [])
         }
         let nsTemplate = template as NSString
@@ -88,7 +89,12 @@ public enum TemplateEngine {
     /// that never use `{clipboard}`. `{clipboard:…}` is accepted by `expand`,
     /// so it must count too or the placeholder silently expands to nothing.
     public static func usesClipboard(_ template: String) -> Bool {
-        template.contains("{clipboard}") || template.contains("{clipboard:")
+        guard template.contains("{clipboard"), let regex = tokenPattern else { return false }
+        let source = template as NSString
+        return regex.matches(in: template, range: NSRange(location: 0, length: source.length)).contains { match in
+            let name = match.range(at: 1)
+            return name.location != NSNotFound && parseBuiltin(source.substring(with: name))?.name == "clipboard"
+        }
     }
 
     private static func parseBuiltin(_ raw: String) -> (name: String, format: String?)? {

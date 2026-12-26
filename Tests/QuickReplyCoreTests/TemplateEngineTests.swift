@@ -43,6 +43,15 @@ struct TemplateEngineTests {
         #expect(!TemplateEngine.usesClipboard("clipboard"))
     }
 
+    @Test(arguments: [
+        "{{clipboard}}", "{clipboard:", "{{clipboard:plain}}", "{{{clipboard}}}",
+        "{{clipboard}}和{clipboard:plain}", "😀 {clipboard:}", "前{clipboard}{clipboard}",
+    ])
+    func clipboardTokenDetectionMatchesExpansion(template: String) {
+        let result = TemplateEngine.expand(template, clipboard: "被读取")
+        #expect(TemplateEngine.usesClipboard(template) == result.text.contains("被读取"))
+    }
+
     @Test func clipboardVariable() {
         let result = TemplateEngine.expand("内容：{clipboard}", clipboard: "剪贴板文字")
         #expect(result.text == "内容：剪贴板文字")

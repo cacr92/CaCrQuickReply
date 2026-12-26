@@ -231,7 +231,9 @@ public enum ExcelImporter {
         var phrases: [Phrase] = []
         var skippedRows = 0
         for (row, header) in dataRows {
-            let cells = cells(for: row, columns: header.map { Array($0.values) } ?? ["A", "B", "C"])
+            // Above a recognized header, keep vertical merges but do not spread a banner into column C.
+            let columns = header.map { Array($0.values) } ?? (headerIndex == nil ? ["A", "B", "C"] : nil)
+            let cells = cells(for: row, columns: columns)
             let group: String
             let title: String
             let rawContent: String

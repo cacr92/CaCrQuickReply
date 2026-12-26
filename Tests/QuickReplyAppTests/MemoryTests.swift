@@ -230,10 +230,11 @@ struct MemoryTests {
 
     /// A capture task that outlives the timeout (ScreenCaptureKit cannot be
     /// cancelled) must not keep the controller alive through the operation.
-    @Test func hungFrameCaptureDoesNotKeepTheControllerAlive() async {
+    @Test(arguments: 0..<16)
+    func hungFrameCaptureDoesNotKeepTheControllerAlive(_ iteration: Int) async throws {
         let image = TestSupport.makeImage()
-        let (started, startedContinuation) = AsyncStream<Void>.makeStream()
-        let hang = HangingTask(started: startedContinuation)
+        let (started, startedContinuation) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        let (completed, didComplete) = AsyncStream<Bool>.makeStream()
         let timeout = TestSupport.captureTimeout(after: 3)
         weak var weakController: ScrollCaptureController?
         var task: Task<Void, Never>?
@@ -244,7 +245,12 @@ struct MemoryTests {
             controller.frameCaptureScheduleTimeout = timeout.schedule
             controller.captureImageOverride = {
                 // Ignores cancellation, like a hung ScreenCaptureKit call.
-                await hang.suspend()
+                await withCheckedContinuation { pending in
+                    startedContinuation.yield(pending)
+                    startedContinuation.finish()
+                }
+                didComplete.yield(Task.isCancelled)
+                didComplete.finish()
                 return image
             }
             weakController = controller
@@ -252,13 +258,15 @@ struct MemoryTests {
         }
 
         var startedIterator = started.makeAsyncIterator()
-        _ = await startedIterator.next()
+        let pending = try #require(await startedIterator.next())
         await timeout.advance()
         await task?.value
         #expect(
             weakController == nil,
             "the timed-out capture task must not retain the controller")
-        hang.resume()
+        pending.resume()
+        var completion = completed.makeAsyncIterator()
+        #expect(await completion.next() == true)
         #expect(weakController == nil)
     }
 
@@ -273,34 +281,5 @@ struct MemoryTests {
             weakView = view
         }
         #expect(weakView == nil)
-    }
-}
-
-/// Suspends like a hung system call and ignores cancellation, so a test can
-/// observe what a timed-out operation still retains.
-private final class HangingTask: @unchecked Sendable {
-    private let lock = NSLock()
-    private let started: AsyncStream<Void>.Continuation
-    private var continuation: CheckedContinuation<Void, Never>?
-
-    init(started: AsyncStream<Void>.Continuation) {
-        self.started = started
-    }
-
-    func suspend() async {
-        started.yield()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            lock.lock()
-            self.continuation = continuation
-            lock.unlock()
-        }
-    }
-
-    func resume() {
-        lock.lock()
-        let continuation = continuation
-        self.continuation = nil
-        lock.unlock()
-        continuation?.resume()
     }
 }

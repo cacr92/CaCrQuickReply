@@ -322,16 +322,42 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "保留在剪贴板")
     }
 
-    @Test func quittingAfterFillLeavesPhraseOnClipboard() throws {
+    @Test func terminationWaitsForFinalWriteFailureAndPermitsRetry() async throws {
+        let harness = try Harness()
+        let store = harness.store
+        var draft = store.addNew(content: "旧")
+        await store.waitForPendingWrites()
+        let url = store.fileURL
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        store.savesInBackground = true
+        var alerts: [String] = []
+        harness.coordinator.showSaveError = { alerts.append($0) }
+        draft.content = "新"
+        store.update(draft, persist: false)
+        let failedAttempt = await harness.coordinator.flushPendingWrites()
+        #expect(!failedAttempt)
+        #expect(store.saveError != nil)
+        #expect(alerts.count == 1)
+        await store.waitForPendingWrites()
+        try FileManager.default.removeItem(at: url)
+        let saved = await harness.coordinator.flushPendingWrites()
+        #expect(saved)
+        #expect(store.saveError == nil)
+        #expect(try PhraseStore.decodeJSON(Data(contentsOf: url)).first?.content == "新")
+    }
+
+    @Test func quittingAfterFillLeavesPhraseOnClipboard() async throws {
         let harness = try Harness()
         harness.store.addNew(content: "短语内容")
         harness.setClipboard("用户复制的内容")
 
         harness.coordinator.peekVM.confirmSelection()
-        harness.scheduler.advance(by: .milliseconds(120))
+        await harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
 
-        harness.coordinator.flushPendingWrites()
+        let saved = await harness.coordinator.flushPendingWrites()
+        #expect(saved)
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
     }
 

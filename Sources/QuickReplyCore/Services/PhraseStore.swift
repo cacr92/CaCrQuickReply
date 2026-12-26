@@ -724,6 +724,21 @@ public final class PhraseStore: ObservableObject {
         }
     }
 
+    /// A write posts its result to main, which can enqueue a backup. Drain
+    /// both phases, including edits made while the first snapshot was writing.
+    @MainActor public func saveBeforeTermination() async -> Bool {
+        await waitForLoad()
+        guard !isReadOnly else { return true }
+        if saveError != nil && pendingSave == nil { writeScheduledSnapshot() }
+        while true {
+            flushPendingSave(waitForCompletion: false)
+            let generation = writeGeneration
+            await waitForPendingWrites()
+            if backupInFlight { await waitForPendingWrites() }
+            if generation == writeGeneration && pendingSave == nil { return saveError == nil }
+        }
+    }
+
     private func createDailyBackupIfNeeded() {
         let day = Calendar.current.startOfDay(for: Date())
         guard !isReadOnly, lastBackupDay != day, !backupInFlight else { return }

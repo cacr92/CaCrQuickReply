@@ -48,6 +48,17 @@ final class QuickReplyUITests: XCTestCase {
         // previous run's support dirs (and defaults suites) on its next launch.
     }
 
+    func testQuittingFromMenuFinishesSavingBeforeExit() throws {
+        let count = try storedPhrases().count
+        openManager()
+        let add = app.buttons["新增短语"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        statusMenuItem("quitClicked", name: "quit").click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        XCTAssertEqual(try storedPhrases().count, count + 1)
+    }
+
     func testUnavailableLockStopsLaunch() throws {
         let file = supportDir.appendingPathComponent("phrases.json")
         app.terminate()

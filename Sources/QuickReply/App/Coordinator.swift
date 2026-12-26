@@ -22,6 +22,7 @@ final class Coordinator: NSObject {
     let doubleTapMonitor = DoubleTapModifierMonitor()
     private var updater: AppUpdater?
     private var cancellables = Set<AnyCancellable>()
+    private var isFinishingWrites = false
     private(set) var managerWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -82,7 +83,10 @@ final class Coordinator: NSObject {
         store.$saveError
             .removeDuplicates()
             .compactMap { $0 }
-            .sink { [weak self] message in self?.showSaveError(message) }
+            .sink { [weak self] message in
+                guard let self, !self.isFinishingWrites else { return }
+                self.showSaveError(message)
+            }
             .store(in: &cancellables)
         store.$recoveryNotice
             .removeDuplicates()
@@ -442,8 +446,13 @@ final class Coordinator: NSObject {
     }
 
     /// Flushes a debounced draft write before the process exits.
-    func flushPendingWrites() {
-        store.flushPendingSave()
+    func flushPendingWrites() async -> Bool {
+        guard !isFinishingWrites else { return false }
+        isFinishingWrites = true
+        defer { isFinishingWrites = false }
+        let saved = await store.saveBeforeTermination()
+        if !saved, let message = store.saveError { showSaveError(message) }
+        return saved
     }
 
     private func performPaste(

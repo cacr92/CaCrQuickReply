@@ -499,6 +499,36 @@ struct ScrollStitcherTests {
         #expect(result.0 != nil)
     }
 
+    @Test func stationaryAnimationDoesNotChangeFixedRegions() async {
+        var paused = (20..<120).map { UInt8($0) }
+        paused[46] = 222
+        let frames = [
+            TestSupport.makeRowIndexedImage(height: 100),
+            TestSupport.makeRowIndexedImage(height: 100, firstRow: 20),
+            TestSupport.makeRowImage(rowValues: paused),
+            TestSupport.makeRowIndexedImage(height: 100, firstRow: 40),
+        ]
+        #expect(!ScrollCaptureController.framesLookIdentical(frames[1], frames[2]))
+        let queue = ScrollCaptureFrameQueue(frames)
+        let calls = CaptureCallCounter()
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        controller.sleepBeforeFrame = { _ in }
+        controller.captureFrameOverride = { [weak controller] in
+            if await calls.tick() == frames.count { controller?.stop() }
+            return await queue.next()
+        }
+        controller.verticalOffsetOverride = { _, next, _ in next === frames[2] ? 0 : 20 }
+        let result: (Int?, ScrollCaptureFailure?) = await withCheckedContinuation { continuation in
+            controller.start(onProgress: { _ in }) { image, failure, _ in
+                continuation.resume(returning: (image?.height, failure))
+            }
+        }
+        #expect(result.1 == nil)
+        #expect(result.0 == 140)
+    }
+
     @Test func stableFixedRegionKeepsCapturing() async throws {
         let (frames, positions) = fixedRegionFrames(footerChanges: false)
         let frameQueue = ScrollCaptureFrameQueue(frames)

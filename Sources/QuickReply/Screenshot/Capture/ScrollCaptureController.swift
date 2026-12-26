@@ -323,17 +323,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
-            if fixedRegions != nil, fixedRegionChecksRemaining > 0, let shotA {
-                let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
-                fixedRegionChecksRemaining -= 1
-                guard rechecked == fixedRegions else {
-                    // Once the stitcher trims a band, a changed band cannot be
-                    // repaired; stop rather than deliver a silently broken image.
-                    incompleteFailure = .fixedRegionsChanged
-                    break captureLoop
-                }
-            }
-
             let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA!, frame2: shotB)
             let detectedOffset: Int?
             if let verticalOffsetOverride {
@@ -372,6 +361,18 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 // rows already present in the merged image.
                 alignmentFailures.recordSuccess()
                 continue
+            }
+
+            // Only forward motion distinguishes sticky bands from stationary content.
+            if fixedRegions != nil, fixedRegionChecksRemaining > 0, let shotA {
+                let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
+                fixedRegionChecksRemaining -= 1
+                guard rechecked == fixedRegions else {
+                    // Once the stitcher trims a band, a changed band cannot be
+                    // repaired; stop rather than deliver a silently broken image.
+                    incompleteFailure = .fixedRegionsChanged
+                    break captureLoop
+                }
             }
 
             if fixedRegions == nil {

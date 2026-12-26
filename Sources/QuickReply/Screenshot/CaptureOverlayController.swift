@@ -76,15 +76,18 @@ final class CaptureOverlayController {
     var hasPendingCompletion: Bool { completion != nil }
     private let style: StrokeStyle
     private let onStyleChanged: ((StrokeStyle) -> Void)?
-    private let snapshotProvider: @MainActor (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
+    private let snapshotProvider: @Sendable (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
 
     init(
         style: StrokeStyle = StrokeStyle(),
         onStyleChanged: ((StrokeStyle) -> Void)? = nil,
         snapshotProvider:
-            @escaping @MainActor (ScreenshotSelection, Set<CGWindowID>)
-            async throws -> CGImage = {
-                try await ScreenshotService.capture($0, excludingWindowIDs: $1)
+            @escaping @Sendable (ScreenshotSelection, Set<CGWindowID>)
+            async throws -> CGImage = { selection, ids in
+                // Bound the system request, not the time spent waiting for the UI to display its result.
+                try await ScreenshotCoordinator.captureWithTimeout(15) {
+                    try await ScreenshotService.capture(selection, excludingWindowIDs: ids)
+                }
             }
     ) {
         self.style = style
@@ -210,9 +213,7 @@ final class CaptureOverlayController {
         let provider = snapshotProvider
         snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
             guard !Task.isCancelled else { return nil }
-            let image = try? await ScreenshotCoordinator.captureWithTimeout(15) {
-                try await provider(selection, ids)
-            }
+            let image = try? await provider(selection, ids)
             guard let image, !Task.isCancelled else { return nil }
             view?.setFrozenSnapshot(image)
             return image

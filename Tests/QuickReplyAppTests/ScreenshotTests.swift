@@ -195,12 +195,13 @@ struct ScreenshotTests {
     // MARK: - Flow reentrancy
     // MARK: - Flow reentrancy
 
-    @Test(arguments: [true, false])
-    func immediateConfirmationWaitsForTheOriginalSnapshot(succeeds: Bool) async {
+    @Test(arguments: [nil, ScreenshotError.encodingFailed, .timedOut])
+    func immediateConfirmationWaitsForTheOriginalSnapshot(failure: ScreenshotError?) async {
+        let succeeds = failure == nil
         let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
         let view = CaptureOverlayView(screenFrame: screen, scale: 2)
         let overlay = CaptureOverlayController(snapshotProvider: { _, _ in
-            if !succeeds { throw ScreenshotError.encodingFailed }
+            if let failure { throw failure }
             return TestSupport.makeRowIndexedImage(width: 80, height: 40)
         })
         var selection = ScreenshotSelection(

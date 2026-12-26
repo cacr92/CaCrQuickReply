@@ -176,6 +176,8 @@ struct HotKeysTests {
         )
         var enabled: [String] = []
         coordinator.enablePhraseShortcut = { enabled.append($0.rawValue) }
+        var installed: [Bool] = []
+        coordinator.setPhraseHandler = { _, handler in installed.append(handler != nil) }
 
         let phrase = Phrase(title: "撤销", content: "a")
         coordinator.reconcilePhraseShortcuts([phrase])
@@ -184,6 +186,7 @@ struct HotKeysTests {
 
         let name = KeyboardShortcuts.Name.phrase(phrase.id).rawValue
         #expect(enabled == [name, name])
+        #expect(installed == [true, false, true])
     }
 
     @Test func reconcilesDeletedPhraseShortcuts() {

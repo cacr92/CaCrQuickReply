@@ -38,6 +38,15 @@ final class Coordinator: NSObject {
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    var presentManager: (() -> Void)?
+    var setPhraseHandler: (KeyboardShortcuts.Name, (() -> Void)?) -> Void = { name, handler in
+        if let handler {
+            KeyboardShortcuts.onKeyUp(for: name, action: handler)
+        } else {
+            KeyboardShortcuts.removeHandler(for: name)
+            KeyboardShortcuts.disable(name)
+        }
+    }
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
     /// Test seam; production checks the real screenshot coordinator.
@@ -143,7 +152,8 @@ final class Coordinator: NSObject {
             .store(in: &cancellables)
 
         history.start()
-        wireFlows()
+        wireFlows(registerShortcuts: true)
+        statusBar.install()
         showOnboardingIfNeeded()
     }
 
@@ -181,7 +191,7 @@ final class Coordinator: NSObject {
 
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
-    func wireFlows() {
+    func wireFlows(registerShortcuts: Bool = false) {
         settings.$clipboardHistoryPaused
             .removeDuplicates()
             .sink { [weak history] paused in history?.isPaused = paused }
@@ -245,7 +255,7 @@ final class Coordinator: NSObject {
             .sink { [weak self] phrases in
                 // Use the emitted value: @Published fires in willSet, before
                 // `store.phrases` reflects the change.
-                self?.reconcilePhraseShortcuts(phrases)
+                if registerShortcuts { self?.reconcilePhraseShortcuts(phrases) }
                 self?.updateQuickGroups(phrases)
             }
             .store(in: &cancellables)
@@ -257,8 +267,7 @@ final class Coordinator: NSObject {
         for id in Self.removedShortcutIDs(
             registered: registeredPhraseShortcuts, phrases: phrases)
         {
-            KeyboardShortcuts.removeHandler(for: .phrase(id))
-            KeyboardShortcuts.disable(.phrase(id))
+            setPhraseHandler(.phrase(id), nil)
             registeredPhraseShortcuts.remove(id)
         }
         registerPhraseShortcuts(phrases)
@@ -278,7 +287,7 @@ final class Coordinator: NSObject {
             // A name disabled by an earlier delete stays disabled in memory,
             // which would leave the undone phrase's shortcut dead until relaunch.
             enablePhraseShortcut(.phrase(id))
-            KeyboardShortcuts.onKeyUp(for: .phrase(id)) { [weak self] in
+            setPhraseHandler(.phrase(id)) { [weak self] in
                 guard let self, let phrase = self.store.phrase(id: id) else { return }
                 self.fillPhrase(phrase, pressEnterOverride: nil)
             }
@@ -546,6 +555,7 @@ final class Coordinator: NSObject {
 
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }
+        if let presentManager { return presentManager() }
         if managerWindow == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),

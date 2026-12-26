@@ -44,6 +44,8 @@ final class PanelController {
     var onQuickFill: ((Int) -> Void)?
     var onEscape: (() -> Void)?
 
+    var onVisibilityRequest: ((Bool) -> Void)?
+
     private var lastHiddenAt = Date.distantPast
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
@@ -143,6 +145,7 @@ final class PanelController {
     var canReopenNow: Bool { Date().timeIntervalSince(lastHiddenAt) > 0.25 }
 
     func show(relativeTo button: NSStatusBarButton?, at pointer: NSPoint? = nil) {
+        if let onVisibilityRequest { return onVisibilityRequest(true) }
         let buttonWindow = button?.window
         let buttonRect = button.flatMap { button in
             buttonWindow.map { window in
@@ -203,6 +206,7 @@ final class PanelController {
     }
 
     func hide() {
+        if let onVisibilityRequest { return onVisibilityRequest(false) }
         guard panel.isVisible else { return }
         lastHiddenAt = Date()
         panel.orderOut(nil)

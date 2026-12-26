@@ -9,7 +9,7 @@ struct QuickPhraseGroup {
 }
 
 final class StatusBarController: NSObject {
-    let statusItem: NSStatusItem
+    private var statusItem: NSStatusItem?
 
     var onToggle: (() -> Void)?
     var onManage: (() -> Void)?
@@ -25,25 +25,27 @@ final class StatusBarController: NSObject {
     /// Menu title hint for the current trigger; the menu is rebuilt on each right click.
     var triggerDescription: () -> String = { "搜索浮层" }
 
-    var button: NSStatusBarButton? { statusItem.button }
+    var button: NSStatusBarButton? { statusItem?.button }
 
-    override init() {
+    func install() {
+        guard statusItem == nil else { return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        super.init()
-        if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: AppInfo.displayName)
-            image?.isTemplate = true
-            button.image = image
-            button.target = self
-            button.action = #selector(buttonClicked)
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "\(AppInfo.displayName)：左键搜索短语，右键更多"
-        }
+        if let button { configureButton(button) }
+    }
+
+    func configureButton(_ button: NSButton) {
+        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: AppInfo.displayName)
+        image?.isTemplate = true
+        button.image = image
+        button.target = self
+        button.action = #selector(buttonClicked)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.toolTip = "\(AppInfo.displayName)：左键搜索短语，右键更多"
     }
 
     deinit {
         // NSStatusBar keeps the item forever unless removed explicitly.
-        NSStatusBar.system.removeStatusItem(statusItem)
+        if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
 
     private func menuItem(_ title: String, _ action: Selector, symbol: String) -> NSMenuItem {

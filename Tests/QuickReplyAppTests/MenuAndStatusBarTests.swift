@@ -247,7 +247,9 @@ struct MenuAndStatusBarTests {
         var toggled = false
         controller.onToggle = { toggled = true }
 
-        TestSupport.click(try #require(controller.button))
+        let button = NSButton()
+        controller.configureButton(button)
+        TestSupport.click(button)
 
         #expect(toggled)
     }

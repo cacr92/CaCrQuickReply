@@ -88,7 +88,7 @@ struct MemoryTests {
         #expect(weakController == nil)
     }
 
-    @Test func statusBarControllerDeallocatesAndRemovesStatusItem() {
+    @Test func statusBarControllerDeallocatesWithoutInstallingAnItem() {
         _ = NSApplication.shared
         weak var weakController: StatusBarController?
         do {
@@ -146,7 +146,7 @@ struct MemoryTests {
         do {
             // Hold it through the scope: assigning a temporary straight to the
             // weak var deallocates it immediately and can never fail.
-            let coordinator = ScreenshotCoordinator()
+            let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
             coordinator.onPermissionDenied = {}
             weakCoordinator = coordinator
         }

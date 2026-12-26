@@ -289,6 +289,19 @@ struct AnnotationObjectTests {
         #expect(!rectangle.hitTest(point: CGPoint(x: 200, y: 200), threshold: 4))
     }
 
+    @Test(arguments: [true, false])
+    func shapeHitsRespectCurvatureAndPixelTolerance(filled: Bool) {
+        let style = StrokeStyle(lineWidth: 2, filled: filled)
+        let ellipse = EllipseObject(rect: CGRect(x: 0, y: 0, width: 400, height: 10), style: style)
+        #expect(!ellipse.hitTest(point: CGPoint(x: 500, y: 5), threshold: 8))
+        #expect(ellipse.hitTest(point: CGPoint(x: 402, y: 5), threshold: 4))
+        let rectangle = RectangleObject(rect: CGRect(x: 0, y: 0, width: 100, height: 100), style: style)
+        rectangle.cornerRadius = 40
+        #expect(!rectangle.hitTest(point: CGPoint(x: 1, y: 1), threshold: 4))
+        #expect(rectangle.hitTest(point: CGPoint(x: 12, y: 12), threshold: 4))
+        #expect(rectangle.hitTest(point: CGPoint(x: 50, y: 50), threshold: 0) == filled)
+    }
+
     @Test func ellipseHitTestMatchesRing() {
         let ellipse = EllipseObject(
             rect: CGRect(x: 0, y: 0, width: 100, height: 50),

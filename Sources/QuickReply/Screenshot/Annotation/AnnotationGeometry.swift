@@ -3,6 +3,15 @@ import CoreGraphics
 import Foundation
 
 enum AnnotationGeometry {
+    static func hits(_ path: CGPath, at point: CGPoint, threshold: CGFloat, style: StrokeStyle) -> Bool {
+        if style.filled && path.contains(point) { return true }
+        let width = 2 * max(0, threshold) + (style.filled ? 0 : style.lineWidth)
+        guard width > 0 else { return false }
+        // The picking tolerance is in image pixels, independent of the two radii.
+        return path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .miter, miterLimit: 10)
+            .contains(point)
+    }
+
     static func distanceToQuadraticCurve(
         point: CGPoint,
         start: CGPoint,

@@ -18,16 +18,9 @@ public final class EllipseObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
-        let cx = rect.midX
-        let cy = rect.midY
-        let rx = rect.width / 2
-        let ry = rect.height / 2
-        guard rx > 0, ry > 0 else { return false }
-        let dx = point.x - cx
-        let dy = point.y - cy
-        let norm = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry)
-        if style.filled { return norm <= 1.0 + threshold / min(rx, ry) }
-        return abs(norm - 1.0) <= (threshold + style.lineWidth / 2) / min(rx, ry)
+        guard !rect.isEmpty else { return false }
+        return AnnotationGeometry.hits(
+            CGPath(ellipseIn: rect, transform: nil), at: point, threshold: threshold, style: style)
     }
 
     public func render(in ctx: CGContext) {

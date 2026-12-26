@@ -18,24 +18,18 @@ public final class RectangleObject: AnnotationObject, @unchecked Sendable {
         AnnotationGeometry.strokeBounds(rect, lineWidth: style.lineWidth, filled: style.filled)
     }
 
+    private var path: CGPath {
+        guard cornerRadius > 0 else { return CGPath(rect: rect, transform: nil) }
+        return CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+    }
+
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
-        if style.filled {
-            return rect.insetBy(dx: -threshold, dy: -threshold).contains(point)
-        }
-        let outer = rect.insetBy(dx: -(threshold + style.lineWidth / 2), dy: -(threshold + style.lineWidth / 2))
-        let inner = rect.insetBy(dx: threshold + style.lineWidth / 2, dy: threshold + style.lineWidth / 2)
-        return outer.contains(point) && !inner.contains(point)
+        AnnotationGeometry.hits(path, at: point, threshold: threshold, style: style)
     }
 
     public func render(in ctx: CGContext) {
         ctx.saveGState()
         ctx.setAlpha(style.opacity)
-        let path: CGPath
-        if cornerRadius > 0 {
-            path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-        } else {
-            path = CGPath(rect: rect, transform: nil)
-        }
         if style.filled {
             ctx.setFillColor(style.color.cgColor)
             ctx.addPath(path)

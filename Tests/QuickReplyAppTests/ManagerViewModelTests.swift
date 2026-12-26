@@ -1082,6 +1082,37 @@ struct ManagerViewModelTests {
         #expect(ManagerViewModel.acceptedImageAttachment(nil) == nil)
     }
 
+    @Test func invalidClipboardImageFallsBackToPNGOrReportsConversionFailure() async throws {
+        let (vm, store) = try makeViewModel()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = NSPasteboardItem()
+        item.setData(Data([0, 1, 2]), forType: .tiff)
+        item.setData(try #require(ScreenshotService.pngData(from: TestSupport.makeImage())), forType: .png)
+        #expect(board.writeObjects([item]))
+        let created = try #require(await vm.createPhraseFromPasteboard(board))
+        let image = try #require(store.phrase(id: created)?.imageData)
+        #expect(NSBitmapImageRep(data: image)?.pixelsWide == 64)
+        #expect(!vm.statusIsError)
+    }
+
+    @Test(arguments: [true, false])
+    func invalidClipboardImageIsNotReportedAsOversized(withText: Bool) async throws {
+        let (vm, store) = try makeViewModel()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = NSPasteboardItem()
+        item.setData(Data([0, 1, 2]), forType: .tiff)
+        if withText { item.setString("保留", forType: .string) }
+        #expect(board.writeObjects([item]))
+        let id = await vm.createPhraseFromPasteboard(board)
+        #expect((id != nil) == withText)
+        #expect(vm.statusMessage.contains("无法转换"))
+        #expect(!vm.statusMessage.contains("超过"))
+        #expect(vm.statusIsError == !withText)
+        if withText { #expect(store.phrases.first?.content == "保留") }
+    }
+
     @Test func oversizedClipboardTIFFIsRejectedBeforeDecoding() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))
@@ -1096,7 +1127,7 @@ struct ManagerViewModelTests {
 
         #expect(await viewModel.createPhraseFromPasteboard(pasteboard) == nil)
         #expect(store.phrases.isEmpty)
-        #expect(viewModel.statusMessage.contains("图片超过"))
+        #expect(viewModel.statusMessage.contains("图片超过 192 MB"))
         // The view must not replace this specific failure with "nothing to save".
         #expect(viewModel.statusIsError)
 

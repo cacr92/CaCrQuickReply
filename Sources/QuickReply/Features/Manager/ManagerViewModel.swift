@@ -451,34 +451,39 @@ final class ManagerViewModel: ObservableObject {
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
         let rtfRejected = rawRTF != nil && rtf == nil
-        // Decoding allocates the uncompressed bitmap, so skip pathological
-        // blobs; the stored PNG gets the real 32 MB cap after encoding.
-        let rawImage = pasteboard.data(forType: .tiff) ?? pasteboard.data(forType: .png)
-        guard pasteboard.changeCount == version else {
-            showStatus("读取期间剪贴板已变化，请重试", isError: true)
-            return nil
+        var image: Data?
+        var imageFailure: String?
+        // Read a fallback representation only when needed and from the same pasteboard version.
+        for type in [NSPasteboard.PasteboardType.tiff, .png] {
+            let raw = pasteboard.data(forType: type)
+            guard pasteboard.changeCount == version else {
+                showStatus("读取期间剪贴板已变化，请重试", isError: true)
+                return nil
+            }
+            guard let raw else { continue }
+            guard raw.count <= Self.maxClipboardImageBytes else {
+                imageFailure = "剪贴板图片超过 \(Self.maxClipboardImageBytes / 1024 / 1024) MB 解码上限"
+                continue
+            }
+            guard let encoded = await Self.pngAttachment(fromImageData: raw) else {
+                imageFailure = "无法转换剪贴板图片"
+                continue
+            }
+            guard let accepted = Self.acceptedImageAttachment(encoded) else {
+                imageFailure = "转换后的图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB 附件上限"
+                continue
+            }
+            image = accepted
+            imageFailure = nil
+            break
         }
-        let imageTooLargeToDecode =
-            rawImage.map { $0.count > Self.maxClipboardImageBytes } ?? false
-        let encoded: Data?
-        if imageTooLargeToDecode {
-            encoded = nil
-        } else if let rawImage {
-            encoded = await Self.pngAttachment(fromImageData: rawImage)
-        } else {
-            encoded = nil
-        }
-        let image = Self.acceptedImageAttachment(encoded)
-        let imageRejected = imageTooLargeToDecode || (rawImage != nil && image == nil)
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.
         let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text
         guard !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || rtf != nil || image != nil
         else {
-            if imageRejected {
-                showStatus(
-                    "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，未创建短语",
-                    isError: true)
+            if let imageFailure {
+                showStatus(imageFailure + "，未创建短语", isError: true)
             } else if rtfRejected {
                 showStatus(
                     "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，未创建短语",
@@ -499,9 +504,8 @@ final class ManagerViewModel: ObservableObject {
         store.add(phrase)
         // Keep the new row visible even when a favorites/recent/search filter is active.
         select(id: phrase.id)
-        if imageRejected {
-            showStatus(
-                "剪贴板图片超过 \(Self.maxImageAttachmentBytes / 1024 / 1024) MB，已仅保留文字内容")
+        if let imageFailure {
+            showStatus(imageFailure + "，已保留文字内容")
         } else if rtfRejected {
             showStatus(
                 "剪贴板富文本超过 \(Self.maxRTFAttachmentBytes / 1024 / 1024) MB，已仅保留纯文本内容")

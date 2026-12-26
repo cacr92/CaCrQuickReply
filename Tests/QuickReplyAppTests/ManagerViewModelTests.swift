@@ -483,6 +483,36 @@ struct ManagerViewModelTests {
         #expect(viewModel.statusMessage.contains("保存失败"))
     }
 
+    @Test func protectedLibraryRejectsCreationAndImportButAllowsExport() async throws {
+        let root = try TestSupport.makeTempDirectory()
+        let file = root.appendingPathComponent("phrases.json")
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let store = PhraseStore(fileURL: file)
+        try #require(store.isReadOnly)
+        let vm = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        vm.newPhrase()
+        #expect(vm.statusIsError)
+        let external: UUID? = vm.createPhrase(content: "外部")
+        #expect(external == nil)
+        var read = false
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let id = await vm.createPhraseFromPasteboard(board) { _ in
+            read = true
+            return "剪贴板"
+        }
+        #expect(id == nil)
+        #expect(!read)
+        let source = root.appendingPathComponent("导入.txt")
+        try Data("一行".utf8).write(to: source)
+        #expect(await vm.importFile(at: source) == false)
+        #expect(vm.statusIsError && vm.statusMessage.contains("只读"))
+        #expect(vm.selectedId == nil)
+        #expect(vm.editing == nil)
+        #expect(store.phrases.isEmpty)
+        #expect(await vm.exportFile(to: root.appendingPathComponent("备份.json")))
+    }
+
     @Test func readOnlySaveErrorIsMarkedAndSurvivesSelection() throws {
         let directory = try TestSupport.makeTempDirectory()
         let url = directory.appendingPathComponent("phrases.json")
@@ -965,7 +995,7 @@ struct ManagerViewModelTests {
 
     @Test func createPhraseFromOutsideSelectsAndEditsIt() throws {
         let (viewModel, store) = try makeViewModel()
-        let id = viewModel.createPhrase(content: "来自剪贴板")
+        let id = try #require(viewModel.createPhrase(content: "来自剪贴板"))
 
         #expect(store.phrase(id: id)?.content == "来自剪贴板")
         #expect(viewModel.selectedId == id)

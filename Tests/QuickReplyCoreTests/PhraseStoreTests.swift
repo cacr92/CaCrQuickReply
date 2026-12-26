@@ -400,6 +400,26 @@ struct PhraseStoreTests {
         #expect(try Data(contentsOf: url) == original)
     }
 
+    @Test func protectedStoreRejectsAddRestoreAndImportWithoutPublishingChanges() throws {
+        let file = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let store = PhraseStore(fileURL: file)
+        try #require(store.isReadOnly)
+        var updates = 0
+        let observation = store.$phrases.dropFirst().sink { _ in updates += 1 }
+        store.add(Phrase(content: "直接添加"))
+        store.addNew(content: "新建")
+        store.restore(Phrase(content: "撤销"))
+        #expect(store.importParsed([Phrase(content: "导入")]) == 0)
+        #expect(store.importLines("文本").added == 0)
+        #expect(store.importUnique([Phrase(content: "表格")]).added == 0)
+        #expect(store.phrases.isEmpty)
+        #expect(updates == 0)
+        #expect(store.saveError?.contains("只读") == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: file.path).isEmpty)
+        withExtendedLifetime(observation) {}
+    }
+
     @Test func unreadableFileIsNotTreatedAsCorrupt() throws {
         // A path that exists but cannot be read (here: a directory) is an I/O
         // failure; moving it aside and reseeding would destroy recoverable data.

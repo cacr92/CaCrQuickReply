@@ -350,7 +350,14 @@ final class ManagerViewModel: ObservableObject {
         }
     }
 
+    private func canWriteLibrary() -> Bool {
+        guard store.isReadOnly else { return true }
+        showStatus(PhraseStore.readOnlyMessage, isError: true)
+        return false
+    }
+
     func newPhrase() {
+        guard canWriteLibrary() else { return }
         commitDraft()
         let phrase = store.addNew(
             group: currentGroupName,
@@ -364,7 +371,8 @@ final class ManagerViewModel: ObservableObject {
 
     /// Creates a phrase from outside the editor (clipboard entry or search term).
     @discardableResult
-    func createPhrase(content: String, title: String = "") -> UUID {
+    func createPhrase(content: String, title: String = "") -> UUID? {
+        guard canWriteLibrary() else { return nil }
         commitDraft()
         let phrase = store.addNew(
             title: title,
@@ -432,6 +440,7 @@ final class ManagerViewModel: ObservableObject {
         _ pasteboard: NSPasteboard = .general,
         readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }
     ) async -> UUID? {
+        guard canWriteLibrary() else { return nil }
         commitDraft()
         // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
         showStatus("")
@@ -642,6 +651,7 @@ final class ManagerViewModel: ObservableObject {
     /// Copies a phrase (with its group and Enter setting) and selects the copy.
     @discardableResult
     func duplicate(id: UUID) -> UUID? {
+        guard canWriteLibrary() else { return nil }
         commitDraft()
         guard var copy = store.phrase(id: id) else { return nil }
         let baseTitle = copy.displayTitle
@@ -817,7 +827,7 @@ final class ManagerViewModel: ObservableObject {
     @MainActor
     @discardableResult
     func importFile(at url: URL) async -> Bool {
-        guard beginImport() else { return false }
+        guard canWriteLibrary(), beginImport() else { return false }
         defer { endImport() }
         let ext = url.pathExtension.lowercased()
         guard ext != "xls" else {

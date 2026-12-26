@@ -127,11 +127,20 @@ public final class PhraseStore: ObservableObject {
 
     // MARK: - CRUD
 
+    public static let readOnlyMessage = "数据文件处于只读保护状态，未写入。"
+
+    private func permitWrite() -> Bool {
+        guard isReadOnly else { return true }
+        saveError = Self.readOnlyMessage
+        return false
+    }
+
     private static func reserveID(_ phrase: inout Phrase, in used: inout Set<UUID>) {
         while !used.insert(phrase.id).inserted { phrase.id = UUID() }
     }
 
     public func add(_ phrase: Phrase) {
+        guard permitWrite() else { return }
         var phrase = phrase
         while self.phrase(id: phrase.id) != nil { phrase.id = UUID() }
         phrase.group = Self.normalizedGroup(phrase.group)
@@ -161,6 +170,8 @@ public final class PhraseStore: ObservableObject {
         }
     }
 
+    /// Returns the draft even if storage is protected. Callers displaying it
+    /// must check isReadOnly before selecting a new record.
     @discardableResult
     public func addNew(
         title: String = "",
@@ -174,6 +185,7 @@ public final class PhraseStore: ObservableObject {
             group: Self.normalizedGroup(group),
             pressEnterAfter: pressEnterAfter
         )
+        guard permitWrite() else { return phrase }
         phrase.sortOrder = nextSortOrder()
         phrases.append(phrase)
         save()
@@ -181,6 +193,7 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func update(_ phrase: Phrase, persist: Bool = true) {
+        guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == phrase.id }) else { return }
         var phrase = phrase
         phrase.group = Self.normalizedGroup(phrase.group)
@@ -225,10 +238,7 @@ public final class PhraseStore: ObservableObject {
     /// Encodes and writes a snapshot on the serial queue. Kept off the main
     /// thread because image/RTF attachments make the JSON large.
     private func writeScheduledSnapshot() {
-        guard !isReadOnly else {
-            saveError = "数据文件处于只读保护状态，未写入。"
-            return
-        }
+        guard permitWrite() else { return }
         writeGeneration += 1
         let generation = writeGeneration
         let snapshot = phrases
@@ -263,11 +273,13 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func delete(id: UUID) {
+        guard permitWrite() else { return }
         phrases.removeAll { $0.id == id }
         save()
     }
 
     public func delete(ids: Set<UUID>) {
+        guard permitWrite() else { return }
         guard !ids.isEmpty else { return }
         phrases.removeAll { ids.contains($0.id) }
         save()
@@ -275,6 +287,7 @@ public final class PhraseStore: ObservableObject {
 
     /// Re-inserts a deleted phrase (used by undo); the original order is kept.
     public func restore(_ phrase: Phrase, at index: Int? = nil) {
+        guard permitWrite() else { return }
         guard !phrases.contains(where: { $0.id == phrase.id }) else { return }
         let position = min(max(index ?? phrases.count, 0), phrases.count)
         phrases.insert(phrase, at: position)
@@ -282,6 +295,7 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func setFavorite(ids: Set<UUID>, isFavorite: Bool) {
+        guard permitWrite() else { return }
         guard !ids.isEmpty else { return }
         var updated = phrases
         var changed = false
@@ -295,6 +309,7 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func setGroup(ids: Set<UUID>, group: String?) {
+        guard permitWrite() else { return }
         guard !ids.isEmpty else { return }
         let target = Self.normalizedGroup(group)
         var updated = phrases
@@ -310,6 +325,7 @@ public final class PhraseStore: ObservableObject {
 
     /// Renames a group in place; an empty target removes the group.
     public func renameGroup(_ old: String, to new: String) {
+        guard permitWrite() else { return }
         let target = Self.normalizedGroup(new)
         var updated = phrases
         var changed = false
@@ -329,6 +345,7 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func mergeGroups(_ groups: [String], into target: String) {
+        guard permitWrite() else { return }
         guard let destination = Self.normalizedGroup(target), !destination.isEmpty else { return }
         let sources = Set(groups.compactMap(Self.normalizedGroup))
         var updated = phrases
@@ -365,6 +382,7 @@ public final class PhraseStore: ObservableObject {
 
     /// Remembers the values typed into a phrase's custom-variable form.
     public func setLastVariables(id: UUID, values: [String: String]) {
+        guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         let cleaned = values.filter { !$0.value.isEmpty }
         phrases[index].lastVariables = cleaned.isEmpty ? nil : cleaned
@@ -372,12 +390,14 @@ public final class PhraseStore: ObservableObject {
     }
 
     public func toggleFavorite(id: UUID) {
+        guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         phrases[index].isFavorite.toggle()
         save()
     }
 
     public func touch(id: UUID) {
+        guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         phrases[index].lastUsedAt = Date()
         // Imported JSON may carry an extreme count; never trap on Int overflow.
@@ -392,6 +412,7 @@ public final class PhraseStore: ObservableObject {
     /// Reorders the visible subset and rewrites the global order around it.
     /// onMove semantics: `toOffset` is the index in the original array.
     public func move(fromOffsets: IndexSet, toOffset: Int, within visibleIds: [UUID]) {
+        guard permitWrite() else { return }
         guard !visibleIds.isEmpty else { return }
 
         let reordered = Self.reordering(visibleIds, fromOffsets: fromOffsets, toOffset: toOffset)
@@ -459,6 +480,7 @@ public final class PhraseStore: ObservableObject {
     /// Applies already-decoded phrases, keeping the JSON import dedupe rules.
     @discardableResult
     public func importParsed(_ imported: [Phrase]) -> Int {
+        guard permitWrite() else { return 0 }
         var existing = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded(reserving: imported.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
@@ -483,6 +505,7 @@ public final class PhraseStore: ObservableObject {
     /// as every other import so importing the same text twice adds nothing.
     @discardableResult
     public func importLines(_ text: String) -> ImportSummary {
+        guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }
         let newPhrases = text.components(separatedBy: .newlines).compactMap { line -> Phrase? in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : Phrase(content: trimmed)
@@ -494,6 +517,7 @@ public final class PhraseStore: ObservableObject {
     /// so importing the same Excel export twice doesn't create duplicates.
     @discardableResult
     public func importUnique(_ newPhrases: [Phrase]) -> ImportSummary {
+        guard permitWrite() else { return ImportSummary(added: 0, skipped: 0) }
         var keys = Set(phrases.map(Self.identityKey))
         var used = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded(reserving: newPhrases.count)
@@ -692,10 +716,7 @@ public final class PhraseStore: ObservableObject {
     /// failures surface later through `saveError`.
     @discardableResult
     public func save() -> Bool {
-        guard !isReadOnly else {
-            saveError = "数据文件处于只读保护状态，未写入。"
-            return false
-        }
+        guard permitWrite() else { return false }
         // A synchronous save supersedes any scheduled snapshot; serialize with
         // in-flight writes so a stale snapshot cannot land after this one.
         pendingSave?.cancel()

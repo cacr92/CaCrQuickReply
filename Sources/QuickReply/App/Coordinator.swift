@@ -216,8 +216,7 @@ final class Coordinator: NSObject {
         peekVM.onCreatePhrase = { [weak self] text in
             guard let self else { return }
             self.panel.hide()
-            let id = self.managerVM.createPhrase(content: text)
-            self.openManager(selecting: id)
+            self.saveServiceText(text)
         }
 
         panel.onUp = { [weak self] in self?.peekVM.moveSelection(-1) }
@@ -622,6 +621,10 @@ final class Coordinator: NSObject {
             return
         }
         if Thread.isMainThread {
+            guard !store.isReadOnly else {
+                error.pointee = PhraseStore.readOnlyMessage as NSString
+                return
+            }
             saveServiceText(text)
         } else {
             DispatchQueue.main.async { [weak self] in self?.saveServiceText(text) }
@@ -629,7 +632,10 @@ final class Coordinator: NSObject {
     }
 
     private func saveServiceText(_ text: String) {
-        let id = managerVM.createPhrase(content: text)
+        guard let id = managerVM.createPhrase(content: text) else {
+            showSaveError(managerVM.statusMessage)
+            return
+        }
         openManager(selecting: id)
     }
 

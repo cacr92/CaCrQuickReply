@@ -127,8 +127,13 @@ public final class PhraseStore: ObservableObject {
 
     // MARK: - CRUD
 
+    private static func reserveID(_ phrase: inout Phrase, in used: inout Set<UUID>) {
+        while !used.insert(phrase.id).inserted { phrase.id = UUID() }
+    }
+
     public func add(_ phrase: Phrase) {
         var phrase = phrase
+        while self.phrase(id: phrase.id) != nil { phrase.id = UUID() }
         phrase.group = Self.normalizedGroup(phrase.group)
         if phrase.sortOrder == 0 {
             phrase.sortOrder = nextSortOrder()
@@ -486,6 +491,7 @@ public final class PhraseStore: ObservableObject {
     @discardableResult
     public func importUnique(_ newPhrases: [Phrase]) -> ImportSummary {
         var keys = Set(phrases.map(Self.identityKey))
+        var used = Set(phrases.map(\.id))
         normalizeSortOrdersIfNeeded(reserving: newPhrases.count)
         var maxOrder = phrases.map(\.sortOrder).max() ?? 0
         var additions: [Phrase] = []
@@ -497,6 +503,7 @@ public final class PhraseStore: ObservableObject {
                 continue
             }
             keys.insert(key)
+            Self.reserveID(&phrase, in: &used)
             maxOrder += 1
             phrase.sortOrder = maxOrder
             phrase.group = Self.normalizedGroup(phrase.group)
@@ -586,10 +593,18 @@ public final class PhraseStore: ObservableObject {
         case .phrases(let loaded):
             // Older files may still carry untrimmed group names; normalize on
             // load so drafts and the stored copy never disagree forever.
-            phrases = loaded.map { phrase in
-                var phrase = phrase
+            var used = Set<UUID>()
+            var repaired = 0
+            phrases = loaded.map { original in
+                var phrase = original
+                Self.reserveID(&phrase, in: &used)
+                if phrase.id != original.id { repaired += 1 }
                 phrase.group = Self.normalizedGroup(phrase.group)
                 return phrase
+            }
+            if repaired > 0 {
+                recoveryNotice = "已为 \(repaired) 条标识重复的短语重新分配标识，原有内容已保留。"
+                save()
             }
         case .corrupt:
             recoverCorruptFile()

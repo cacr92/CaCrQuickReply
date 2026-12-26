@@ -480,6 +480,35 @@ struct PhraseStoreTests {
         #expect(store.phrases.first?.group == "工作")
     }
 
+    @Test func duplicateIDsAreRepairedBeforeReorderingOrDeleting() throws {
+        let file = try TestSupport.makeStore().fileURL
+        let first = Phrase(content: "一", sortOrder: .max)
+        let second = Phrase(id: first.id, content: "二", sortOrder: 2, imageData: Data([42]))
+        try PhraseStore.encodeJSON([first, second]).write(to: file)
+        let store = PhraseStore(fileURL: file)
+        #expect(store.recoveryNotice != nil)
+        #expect(store.phrases.first?.id == first.id)
+        let recovered = try #require(store.phrases.last)
+        try #require(recovered.id != first.id)
+        #expect(recovered.imageData == second.imageData)
+        #expect(PhraseStore(fileURL: file).phrases.last?.id == recovered.id)
+        store.addNew(content: "三")
+        store.delete(id: first.id)
+        #expect(store.phrases.map(\.content) == ["二", "三"])
+    }
+
+    @Test func directAndContentBasedImportsKeepUniqueIDs() throws {
+        let store = try TestSupport.makeStore()
+        let first = store.addNew(content: "一")
+        store.add(Phrase(id: first.id, content: "二"))
+        let result = store.importUnique([
+            Phrase(id: first.id, content: "三"), Phrase(id: first.id, content: "四"),
+        ])
+        #expect(result.added == 2)
+        #expect(Set(store.phrases.map(\.id)).count == 4)
+        #expect(store.importParsed([first]) == 0)
+    }
+
     @Test func loadingNormalizesLegacyPaddedGroups() throws {
         let url = try TestSupport.makeTempDirectory().appendingPathComponent("phrases.json")
         let legacy = Phrase(title: "旧数据", content: "原文", group: " 工作 ")

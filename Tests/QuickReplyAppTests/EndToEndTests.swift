@@ -492,6 +492,25 @@ struct EndToEndTests {
         #expect(harness.showingPanel == false)
     }
 
+    @Test func reopeningDuringLaunchWaitsForWiringAndPreservesQueuedSearch() throws {
+        let h = try Harness(wire: false)
+        h.coordinator.handleReopen()
+        h.coordinator.handleReopen()
+        #expect(!h.showingPanel)
+        #expect(h.coordinator.statusBar.button == nil)
+        h.coordinator.wireFlows()
+        #expect(h.showingPanel)
+        #expect(h.coordinator.panel.onEnter != nil)
+
+        let search = try Harness(wire: false)
+        search.coordinator.handle(url: try #require(URL(string: "quickreply://search?q=hello")))
+        search.coordinator.handleReopen()
+        #expect(!search.showingPanel)
+        search.coordinator.wireFlows()
+        #expect(search.showingPanel)
+        #expect(search.coordinator.peekVM.searchText == "hello")
+    }
+
     @Test func reopeningTheAppShowsThePeekPanel() throws {
         let harness = try Harness()
         #expect(harness.showingPanel == false)

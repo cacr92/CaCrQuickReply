@@ -3,6 +3,7 @@ import QuickReplyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: Coordinator?
+    private var pendingReopen = false
     private var instanceLock: SingleInstanceLock?
     /// URLs delivered before the coordinator exists (cold launch via scheme).
     private var pendingURLs: [(url: URL, target: pid_t?)] = []
@@ -22,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // synchronous there so the check is deterministic.
         coordinator.store.savesInBackground = !UITestMode.isActive()
         self.coordinator = coordinator
+        if pendingReopen {
+            pendingReopen = false
+            coordinator.handleReopen()
+        }
         if !pendingURLs.isEmpty {
             for entry in pendingURLs { coordinator.handle(url: entry.url, target: entry.target) }
             pendingURLs.removeAll()
@@ -93,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(
         _ sender: NSApplication, hasVisibleWindows flag: Bool
     ) -> Bool {
-        coordinator?.handleReopen()
+        if let coordinator { coordinator.handleReopen() } else { pendingReopen = true }
         return true
     }
 

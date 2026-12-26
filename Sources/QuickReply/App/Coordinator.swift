@@ -13,6 +13,7 @@ final class Coordinator: NSObject {
 
     let statusBar = StatusBarController()
     private var urlCommands = URLCommandQueue()
+    private var pendingReopen = false
     private let paste: PasteService
     private var latestFillID = UUID()
     private let screenshot: ScreenshotCoordinator
@@ -152,8 +153,7 @@ final class Coordinator: NSObject {
             .store(in: &cancellables)
 
         history.start()
-        wireFlows(registerShortcuts: true)
-        statusBar.install()
+        wireFlows(installSystemIntegrations: true)
         showOnboardingIfNeeded()
     }
 
@@ -191,7 +191,7 @@ final class Coordinator: NSObject {
 
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
-    func wireFlows(registerShortcuts: Bool = false) {
+    func wireFlows(installSystemIntegrations: Bool = false) {
         settings.$clipboardHistoryPaused
             .removeDuplicates()
             .sink { [weak history] paused in history?.isPaused = paused }
@@ -246,7 +246,12 @@ final class Coordinator: NSObject {
         }
         // Flows are connected, so commands that arrived during a cold launch
         // can run now instead of being dropped.
-        for command in urlCommands.markReady() {
+        if installSystemIntegrations { statusBar.install() }
+        let commands = urlCommands.markReady()
+        // An explicit search or fill must not be replaced by an empty panel.
+        if pendingReopen && commands.isEmpty { handleReopen() }
+        pendingReopen = false
+        for command in commands {
             perform(command)
         }
         // A text edit republishes the whole list on every keystroke; coalesce
@@ -255,7 +260,7 @@ final class Coordinator: NSObject {
             .sink { [weak self] phrases in
                 // Use the emitted value: @Published fires in willSet, before
                 // `store.phrases` reflects the change.
-                if registerShortcuts { self?.reconcilePhraseShortcuts(phrases) }
+                if installSystemIntegrations { self?.reconcilePhraseShortcuts(phrases) }
                 self?.updateQuickGroups(phrases)
             }
             .store(in: &cancellables)
@@ -356,6 +361,10 @@ final class Coordinator: NSObject {
     /// Opening the already-running app again should surface the search panel
     /// instead of silently doing nothing.
     func handleReopen() {
+        guard urlCommands.isReady else {
+            pendingReopen = true
+            return
+        }
         guard !panel.isVisible else { return }
         showPeek()
     }
@@ -852,7 +861,7 @@ struct URLCommandQueue {
     }
 
     private var pending: [Entry] = []
-    private var isReady = false
+    private(set) var isReady = false
 
     /// Returns the command when startup already finished, otherwise queues it.
     mutating func receive(_ command: Entry) -> Entry? {

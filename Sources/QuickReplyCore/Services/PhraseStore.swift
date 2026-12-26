@@ -376,6 +376,20 @@ public final class PhraseStore: ObservableObject {
         return reservedGroupNames.contains(group)
     }
 
+    /// Disambiguate imported groups only for display; raw names remain filter and export keys.
+    public static func groupTitle(_ group: String?, among groups: @autoclosure () -> [String]) -> String {
+        guard let group = normalizedGroup(group) else { return "未分组" }
+        guard reservedGroupNames.contains(group) else { return group }
+        let taken = Set(groups())
+        var title = "\(group)（分组）"
+        var index = 2
+        while taken.contains(title) {
+            title = "\(group)（分组 \(index)）"
+            index += 1
+        }
+        return title
+    }
+
     public static func isUngrouped(_ group: String?) -> Bool {
         normalizedGroup(group) == nil
     }

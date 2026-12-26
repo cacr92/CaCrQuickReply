@@ -30,6 +30,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // during decoding would be overwritten when the load completes.
         Task { @MainActor in
             await AppLaunch.start(store: store) {
+                // Only the isolated UI-test app may supply imported group names as launch fixtures.
+                if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+                    let data = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_GROUPS"]?.data(using: .utf8),
+                    let groups = try? JSONDecoder().decode([String].self, from: data)
+                {
+                    store.importUnique(
+                        groups.enumerated().map { index, name in
+                            Phrase(title: "导入样例\(index)", content: "内容\(index)", group: name)
+                        })
+                }
                 coordinator.start()
                 NSApp.servicesProvider = coordinator
                 NSUpdateDynamicServices()

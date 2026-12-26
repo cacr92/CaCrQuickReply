@@ -711,7 +711,7 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func mergeGroups(_ groups: [String], into target: String) {
-        if PhraseStore.isReservedGroupName(target) {
+        if PhraseStore.isReservedGroupName(target), !self.groups.contains(target) {
             showStatus("「\(target)」是内置筛选名称，请换一个名称", isError: true)
             return
         }
@@ -983,7 +983,7 @@ final class ManagerViewModel: ObservableObject {
             get: { self.editing?.group ?? "" },
             set: { newValue in
                 let group = PhraseStore.normalizedGroup(newValue)
-                if let group, PhraseStore.isReservedGroupName(group) {
+                if let group, PhraseStore.isReservedGroupName(group), !self.groups.contains(group) {
                     self.showStatus("「\(group)」是内置筛选名称，请换一个名称", isError: true)
                     return
                 }

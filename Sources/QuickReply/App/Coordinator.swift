@@ -161,7 +161,7 @@ final class Coordinator: NSObject {
         let snapshot = PhraseGroupSnapshot(phrases: sorted)
         var groups = snapshot.groups.map { group in
             QuickPhraseGroup(
-                title: group,
+                title: PhraseStore.groupTitle(group, among: snapshot.groups),
                 phrases: PhraseScope.group(group).filter(sorted).map { ($0.displayTitle, $0.id) }
             )
         }

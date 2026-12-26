@@ -153,8 +153,11 @@ final class PeekViewModel: ObservableObject {
         var chips = [
             PeekFilterChip(key: "all", title: "全部", icon: "square.grid.2x2", filter: .all)
         ]
-        chips += groups.map {
-            PeekFilterChip(key: "group:\($0)", title: $0, icon: "folder", filter: .group($0))
+        let groupNames = groups
+        chips += groupNames.map {
+            PeekFilterChip(
+                key: "group:\($0)", title: PhraseStore.groupTitle($0, among: groupNames), icon: "folder",
+                filter: .group($0))
         }
         if ungroupedCount > 0 {
             chips.append(

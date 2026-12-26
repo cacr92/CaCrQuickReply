@@ -281,6 +281,22 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
 
+    func testImportedGroupIsDistinctFromUngrouped() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": #"["未分组",""]"#])
+        openManager()
+        let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
+        XCTAssertTrue(groupMenu.waitForExistence(timeout: 5))
+        groupMenu.click()
+        XCTAssertTrue(app.menuItems["未分组"].waitForExistence(timeout: 3))
+        let imported = app.menuItems["未分组（分组）"]
+        XCTAssertTrue(imported.waitForExistence(timeout: 3))
+        imported.click()
+        XCTAssertNotNil(try waitForStoredGroup(of: "问候开场", toEqual: "未分组"))
+        app.descendants(matching: .any)["sidebarFilter_ungrouped"].click()
+        XCTAssertTrue(app.staticTexts["导入样例1"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["导入样例0"].exists)
+    }
+
     /// Selecting a group applies it in one click: the dropdown used to open a
     /// single-item submenu ("使用此分组"), now the group itself is the choice.
     func testManagerGroupDropdownAssignsGroupOnSingleClick() throws {

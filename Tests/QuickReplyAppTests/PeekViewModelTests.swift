@@ -7,6 +7,36 @@ import Testing
 
 @MainActor
 struct PeekViewModelTests {
+    @Test func importedReservedGroupsStayDistinctAndKeepTheirIdentities() throws {
+        let store = try TestSupport.makeStore()
+        let imported = Phrase(content: "导入内容", group: "未分组")
+        #expect(store.importParsed([imported]) == 1)
+        let rows = [
+            Phrase(content: "无分组"), Phrase(content: "真名", group: "未分组（分组）"),
+            Phrase(content: "同名", group: "收藏"),
+        ]
+        #expect(store.importUnique(rows).added == 3)
+        let loaded = PhraseStore(fileURL: store.fileURL)
+        let peek = PeekViewModel(
+            store: loaded, history: TestSupport.makeHistory(), settings: TestSupport.makeSettings())
+        let chips = peek.filterChips
+        #expect(Set(chips.map(\.title)).count == chips.count)
+        #expect(chips.first { $0.key == "group:未分组" }?.title == "未分组（分组 2）")
+        #expect(chips.first { $0.key == "group:收藏" }?.title == "收藏（分组）")
+        let groups = Coordinator.quickGroups(for: loaded.phrases)
+        #expect(Set(groups.map(\.title)).count == groups.count)
+        #expect(groups.first { $0.title == "未分组（分组 2）" }?.phrases.first?.id == imported.id)
+        #expect(loaded.phrase(id: imported.id)?.group == "未分组")
+        #expect(loaded.importUnique(rows).skipped == rows.count)
+        peek.filter = .group("未分组")
+        #expect(peek.entries.count == 1)
+
+        let manager = ManagerViewModel(store: loaded, settings: TestSupport.makeSettings())
+        manager.selectionChanged(to: rows[0].id)
+        manager.groupBinding.wrappedValue = "未分组"
+        #expect(loaded.phrase(id: rows[0].id)?.group == "未分组")
+    }
+
     @Test func favoritesSortFirst() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "普通", content: "one")

@@ -350,7 +350,7 @@ struct PeekView: View {
                         .accessibilityLabel("保留格式")
                 }
                 if let group = PhraseStore.normalizedGroup(phrase.group) {
-                    Text(group)
+                    Text(PhraseStore.groupTitle(group, among: viewModel.groups))
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)

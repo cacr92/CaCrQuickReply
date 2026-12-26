@@ -68,7 +68,7 @@ struct ManagerView: View {
                 if !viewModel.groups.isEmpty {
                     Section("分组") {
                         ForEach(viewModel.groups, id: \.self) { group in
-                            sidebarRow(group, icon: "folder", filter: .group(group))
+                            sidebarRow(groupTitle(group), icon: "folder", filter: .group(group))
                                 .accessibilityIdentifier("sidebarGroup_\(group)")
                                 .contextMenu {
                                     groupMenu(group)
@@ -123,7 +123,7 @@ struct ManagerView: View {
         if viewModel.groups.count > 1 {
             Menu("合并到") {
                 ForEach(viewModel.groups.filter { $0 != group }, id: \.self) { target in
-                    Button(target) { viewModel.mergeGroups([group], into: target) }
+                    Button(groupTitle(target)) { viewModel.mergeGroups([group], into: target) }
                 }
             }
         }
@@ -201,7 +201,7 @@ struct ManagerView: View {
             Menu {
                 Button("未分组") { viewModel.batchMove(toGroup: nil) }
                 ForEach(viewModel.groups, id: \.self) { group in
-                    Button(group) { viewModel.batchMove(toGroup: group) }
+                    Button(groupTitle(group)) { viewModel.batchMove(toGroup: group) }
                 }
             } label: {
                 Image(systemName: "folder")
@@ -367,7 +367,7 @@ struct ManagerView: View {
         case .all: return "全部短语"
         case .favorites: return "收藏"
         case .ungrouped: return "未分组"
-        case .group(let group): return group
+        case .group(let group): return groupTitle(group)
         }
     }
 
@@ -493,7 +493,7 @@ struct ManagerView: View {
                     .foregroundStyle(.secondary)
             }
             if let group = PhraseStore.normalizedGroup(phrase.group) {
-                Text(group)
+                Text(groupTitle(group))
                     .font(.caption2)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
@@ -557,9 +557,9 @@ struct ManagerView: View {
                                         viewModel.groupBinding.wrappedValue = group
                                     } label: {
                                         if PhraseStore.normalizedGroup(phrase.group) == group {
-                                            Label(group, systemImage: "checkmark")
+                                            Label(groupTitle(group), systemImage: "checkmark")
                                         } else {
-                                            Text(group)
+                                            Text(groupTitle(group))
                                         }
                                     }
                                 }
@@ -712,7 +712,7 @@ struct ManagerView: View {
     }
 
     private func groupTitle(_ group: String?) -> String {
-        PhraseStore.normalizedGroup(group) ?? "未分组"
+        PhraseStore.groupTitle(group, among: viewModel.groups)
     }
 
     private func contentEditor(_ phrase: Phrase) -> some View {

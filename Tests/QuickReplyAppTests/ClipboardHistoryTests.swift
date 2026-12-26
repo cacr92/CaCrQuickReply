@@ -157,15 +157,14 @@ struct ClipboardHistoryTests {
     @Test func pausedRecordingSkipsButResumes() {
         let pasteboard = makePasteboard()
         let history = ClipboardHistory(pasteboard: pasteboard)
-        var paused = true
-        history.shouldRecord = { !paused }
+        history.isPaused = true
 
         pasteboard.clearContents()
         pasteboard.setString("暂停时复制", forType: .string)
         history.refresh()
         #expect(history.items.isEmpty)
 
-        paused = false
+        history.isPaused = false
         pasteboard.clearContents()
         pasteboard.setString("恢复后复制", forType: .string)
         history.refresh()

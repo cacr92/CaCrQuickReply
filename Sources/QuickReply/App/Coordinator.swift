@@ -132,7 +132,6 @@ final class Coordinator: NSObject {
             .sink { [weak self] _ in self?.resumeDoubleTapMonitorIfNeeded() }
             .store(in: &cancellables)
 
-        history.shouldRecord = { [weak self] in self?.settings.clipboardHistoryPaused == false }
         history.start()
         wireFlows()
         showOnboardingIfNeeded()
@@ -174,6 +173,10 @@ final class Coordinator: NSObject {
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
     func wireFlows() {
+        settings.$clipboardHistoryPaused
+            .removeDuplicates()
+            .sink { [weak history] paused in history?.isPaused = paused }
+            .store(in: &cancellables)
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
         statusBar.onCaptureArea = { [weak self] in self?.screenshot.captureArea() }
         statusBar.onCaptureScrolling = { [weak self] in self?.screenshot.captureScrolling() }

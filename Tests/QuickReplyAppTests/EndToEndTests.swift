@@ -52,6 +52,18 @@ struct EndToEndTests {
         }
     }
 
+    @Test func resumingHistorySkipsCopiesMadeBetweenPolls() throws {
+        let harness = try Harness()
+        harness.settings.clipboardHistoryPaused = true
+        harness.setClipboard("暂停期间")
+        harness.settings.clipboardHistoryPaused = false
+        harness.history.refresh()
+        #expect(harness.history.items.isEmpty)
+        harness.setClipboard("恢复之后")
+        harness.history.refresh()
+        #expect(harness.history.items == ["恢复之后"])
+    }
+
     @Test func urlFillRequiresExplicitOptIn() throws {
         let harness = try Harness()
         let phrase = harness.store.addNew(title: "URL", content: "URL 填入")

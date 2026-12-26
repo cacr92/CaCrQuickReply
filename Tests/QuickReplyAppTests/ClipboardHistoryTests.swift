@@ -119,6 +119,21 @@ struct ClipboardHistoryTests {
         #expect(history.items.last == "item-5")
     }
 
+    @Test func clearIgnoresPendingCopyAndKeepsClipboard() {
+        let board = makePasteboard()
+        let history = ClipboardHistory(pasteboard: board)
+        board.clearContents()
+        board.setString("清空之前", forType: .string)
+        history.clear()
+        history.refresh()
+        #expect(history.items.isEmpty)
+        #expect(board.string(forType: .string) == "清空之前")
+        board.clearContents()
+        board.setString("清空之后", forType: .string)
+        history.refresh()
+        #expect(history.items == ["清空之后"])
+    }
+
     @Test func removeAndClear() {
         let pasteboard = makePasteboard()
         let history = ClipboardHistory(pasteboard: pasteboard)

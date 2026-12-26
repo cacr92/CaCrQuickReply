@@ -65,6 +65,7 @@ final class ClipboardHistory: ObservableObject {
     }
 
     func clear() {
+        discardPendingChanges()
         items.removeAll()
     }
 

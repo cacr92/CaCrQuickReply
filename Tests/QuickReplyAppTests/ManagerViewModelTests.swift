@@ -1044,6 +1044,29 @@ struct ManagerViewModelTests {
         #expect(board.string(forType: .string) == "新正文")
     }
 
+    @Test func clipboardCreationRejectsReentryUntilEncodingFinishes() async throws {
+        let (model, store) = try makeViewModel()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let png = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        #expect(board.setData(png, forType: .png))
+        let first = await model.createPhraseFromPasteboard(
+            board,
+            encodeImage: { data in
+                let duplicate = await model.createPhraseFromPasteboard(board)
+                #expect(duplicate == nil)
+                #expect(store.phrases.isEmpty)
+                return data
+            })
+        #expect(first != nil)
+        #expect(store.phrases.count == 1)
+        board.clearContents()
+        #expect(await model.createPhraseFromPasteboard(board) == nil)
+        board.setString("下次主动新建", forType: .string)
+        #expect(await model.createPhraseFromPasteboard(board) != nil)
+        #expect(store.phrases.count == 2)
+    }
+
     @Test func clipboardCreationPublishesOnMainAndKeepsInitialGroup() async throws {
         let (vm, store) = try makeViewModel()
         store.addNew(content: "A", group: "原组")

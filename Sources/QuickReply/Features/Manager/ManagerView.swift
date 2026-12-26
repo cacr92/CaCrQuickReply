@@ -294,6 +294,7 @@ struct ManagerView: View {
                         .disabled(viewModel.isImporting)
                     Button("从剪贴板新建（保留格式）…") {
                         Task {
+                            guard !viewModel.isCreatingFromClipboard else { return }
                             // Keep the view model's specific rejection message.
                             if await viewModel.createPhraseFromPasteboard() == nil,
                                 !viewModel.statusIsError
@@ -302,6 +303,7 @@ struct ManagerView: View {
                             }
                         }
                     }
+                    .disabled(viewModel.isCreatingFromClipboard)
                 } label: {
                     Image(systemName: "square.and.arrow.down")
                         .frame(width: 24, height: 24)

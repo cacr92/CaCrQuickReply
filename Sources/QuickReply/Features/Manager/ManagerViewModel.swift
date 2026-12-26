@@ -61,6 +61,7 @@ final class ManagerViewModel: ObservableObject {
     /// File parsing can hold hundreds of MB; only one import may run at a time.
     @Published private(set) var isImporting = false
     @Published private(set) var isExporting = false
+    @Published private(set) var isCreatingFromClipboard = false
     private var recoveryNotice: String?
     @Published var isBatchMode = false {
         didSet {
@@ -446,9 +447,12 @@ final class ManagerViewModel: ObservableObject {
     @discardableResult
     func createPhraseFromPasteboard(
         _ pasteboard: NSPasteboard = UITestMode.pasteboard,
-        readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }
+        readString: (NSPasteboard) -> String? = { $0.string(forType: .string) },
+        encodeImage: @MainActor (Data) async -> Data? = ManagerViewModel.pngAttachment(fromImageData:)
     ) async -> UUID? {
-        guard canWriteLibrary() else { return nil }
+        guard !isCreatingFromClipboard, canWriteLibrary() else { return nil }
+        isCreatingFromClipboard = true
+        defer { isCreatingFromClipboard = false }
         commitDraft()
         // Drop an earlier error so the view's empty-clipboard fallback stays reachable.
         showStatus("")
@@ -473,7 +477,7 @@ final class ManagerViewModel: ObservableObject {
                 imageFailure = "剪贴板图片超过 \(Self.maxClipboardImageBytes / 1024 / 1024) MB 解码上限"
                 continue
             }
-            guard let encoded = await Self.pngAttachment(fromImageData: raw) else {
+            guard let encoded = await encodeImage(raw) else {
                 imageFailure = "无法转换剪贴板图片"
                 continue
             }

@@ -151,9 +151,9 @@ struct ViewRenderingTests {
         store.addNew(title: "邮箱", content: "hi@example.com", group: "工作")
 
         let pasteboard = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: pasteboard)
         pasteboard.clearContents()
         pasteboard.setString("剪贴板内容", forType: .string)
-        let history = ClipboardHistory(pasteboard: pasteboard)
         history.refresh()
         let viewModel = PeekViewModel(store: store, history: history, settings: TestSupport.makeSettings())
 
@@ -161,6 +161,12 @@ struct ViewRenderingTests {
         renderOffscreen(PeekView(viewModel: viewModel), size: size)
 
         viewModel.filter = .clipboard
+        let clipboard = try #require(viewModel.entries.first)
+        guard case .clipboard(let text) = clipboard else {
+            Issue.record("expected a clipboard entry")
+            return
+        }
+        #expect(text == "剪贴板内容")
         renderOffscreen(PeekView(viewModel: viewModel), size: size)
 
         viewModel.filter = .favorites

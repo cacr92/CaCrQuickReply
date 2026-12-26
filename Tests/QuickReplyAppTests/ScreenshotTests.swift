@@ -6,7 +6,7 @@ import Testing
 @testable import QuickReply
 
 /// Screenshot flow: geometry, tool mapping, clipboard/save output and offscreen
-/// rendering. Capture itself needs TCC and is covered by the UI-test layer.
+/// rendering. System capture is replaced by synthetic images at every test layer.
 @MainActor
 struct ScreenshotTests {
     private let pasteboards = TestPasteboards()
@@ -822,7 +822,7 @@ struct ScreenshotTests {
             image: TestSupport.makeImage(width: 100, height: 80))
         let probe = ExportThreadProbe()
         editor.exportAction = { image, _ in
-            probe.exportedOnMain = Thread.isMainThread
+            probe.recordExportThread()
             return ScreenshotService.pngData(from: image)
         }
         editor.copyAction = { _ in
@@ -1054,20 +1054,17 @@ struct ScreenshotTests {
 
     @Test func canvasDragsSelectedObject() throws {
         let (canvas, window) = makeCanvasWindow()
+        defer { window.contentView = nil }
         let object = RectangleObject(
             rect: CGRect(x: 20, y: 20, width: 40, height: 40),
-            style: StrokeStyle(lineWidth: 4)
+            style: StrokeStyle(lineWidth: 4, filled: true)
         )
         canvas.document.addObject(object)
         canvas.tool = .select
 
-        drag(
-            canvas, window,
-            from: CGPoint(x: 20, y: 20),
-            to: CGPoint(x: 50, y: 40)
-        )
-
-        #expect(object.bounds.origin == CGPoint(x: 48, y: 38))
+        // The corner grips resize the selection. A center drag must preserve its size.
+        drag(canvas, window, from: CGPoint(x: 40, y: 40), to: CGPoint(x: 70, y: 60))
+        #expect(object.rect == CGRect(x: 50, y: 40, width: 40, height: 40))
     }
 
     @Test func canvasDeleteRemovesSelectedObject() throws {
@@ -1339,6 +1336,8 @@ private final class LockedFlag: @unchecked Sendable {
 
 /// Records the threads used by the editor's export halves.
 private final class ExportThreadProbe: @unchecked Sendable {
-    var exportedOnMain = true
+    private(set) var exportedOnMain = true
     var copiedOnMain = false
+
+    func recordExportThread() { exportedOnMain = Thread.isMainThread }
 }

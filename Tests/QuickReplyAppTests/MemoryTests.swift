@@ -222,14 +222,39 @@ struct MemoryTests {
         #expect(weakEditor == nil)
     }
 
+    @Test func updateCheckReleasesItsCapturedDependencies() {
+        final class Probe { var count = 0 }
+        weak var captured: Probe?
+        do {
+            let probe = Probe()
+            captured = probe
+            let updater = AppUpdater(feedURL: "https://example.invalid/appcast.xml") {
+                { probe.count += 1 }
+            }
+            updater?.checkForUpdates()
+            #expect(probe.count == 1)
+        }
+        #expect(captured == nil)
+    }
+
     @Test func scrollCaptureHUDControllerDeallocatesAfterCancel() {
         _ = NSApplication.shared
         weak var weakHUD: ScrollCaptureHUDController?
-        do {
+        weak var weakPanel: NSPanel?
+        autoreleasepool {
             let hud = ScrollCaptureHUDController()
             weakHUD = hud
+            let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
+            hud.buildPanel(
+                selection: ScreenshotSelection(
+                    rect: CGRect(x: 100, y: 100, width: 400, height: 300),
+                    displayID: 0, scale: 2, screenFrame: screen, screenVisibleFrame: screen))
+            weakPanel = hud.panel
+            #expect(weakPanel != nil)
             hud.cancel()
+            #expect(hud.panel == nil)
         }
+        #expect(weakPanel == nil)
         #expect(weakHUD == nil)
     }
 

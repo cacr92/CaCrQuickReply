@@ -183,7 +183,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 3))
         save.click()
 
-        // The new draft must land in the temporary store this build was pointed at.
+        // Creating a draft already changes the count. Only a completed save shows this feedback.
+        XCTAssertTrue(window.staticTexts["已保存"].waitForExistence(timeout: 5))
         XCTAssertEqual(try storedPhrases().count, before + 1)
     }
 

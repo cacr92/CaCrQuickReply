@@ -39,8 +39,28 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
         self.style = style
     }
 
+    /// Bounding box for a multi-line label, in image pixels. `TextObject` adds
+    /// 4 px padding on each side when it draws into `boxSize`.
+    static func textBoxSize(text: String, font: NSFont, maxWidth: CGFloat) -> CGSize {
+        let measured = (text as NSString).boundingRect(
+            with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        return CGSize(width: ceil(measured.width) + 8, height: ceil(measured.height) + 8)
+    }
+
+    private var font: NSFont {
+        NSFont(name: fontName, size: fontSize) ?? NSFont.safeSystemFont(ofSize: fontSize, weight: .medium)
+    }
+
+    func reflowBox() {
+        guard let boxSize else { return }
+        let measured = Self.textBoxSize(text: text, font: font, maxWidth: max(1, boxSize.width - 2 * boxPadding))
+        self.boxSize = CGSize(width: max(boxSize.width, measured.width), height: measured.height)
+    }
+
     private var fillAttributes: [NSAttributedString.Key: Any] {
-        let font = NSFont(name: fontName, size: fontSize) ?? NSFont.safeSystemFont(ofSize: fontSize, weight: .medium)
         return [
             .font: font,
             .foregroundColor: style.color.nsColor.withAlphaComponent(style.opacity),

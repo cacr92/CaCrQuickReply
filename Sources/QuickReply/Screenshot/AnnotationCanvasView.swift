@@ -604,17 +604,6 @@ final class AnnotationCanvasView: NSView {
         needsDisplay = true
     }
 
-    /// Bounding box for a multi-line label, in image pixels. `TextObject` adds
-    /// 4 px padding on each side when it draws into `boxSize`.
-    static func textBoxSize(text: String, font: NSFont, maxWidth: CGFloat) -> CGSize {
-        let measured = (text as NSString).boundingRect(
-            with: CGSize(width: maxWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font]
-        )
-        return CGSize(width: ceil(measured.width) + 8, height: ceil(measured.height) + 8)
-    }
-
     /// Drops the inline text, leaving the document untouched.
     func cancelTextEditing() {
         _ = inlineText.finish(in: self)

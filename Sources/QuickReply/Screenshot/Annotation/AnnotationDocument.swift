@@ -167,6 +167,7 @@ public final class AnnotationDocument {
         guard text.fontSize != clamped else { return }
         pushUndo()
         text.fontSize = clamped
+        text.reflowBox()
     }
 
     /// Updates the backing image size while keeping annotation coordinates meaningful.

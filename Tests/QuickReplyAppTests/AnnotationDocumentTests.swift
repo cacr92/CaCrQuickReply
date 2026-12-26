@@ -16,6 +16,32 @@ struct AnnotationDocumentTests {
         RectangleObject(rect: rect)
     }
 
+    @Test func changingFontSizeReflowsBoxedTextAndUndoesAsOneEdit() throws {
+        let document = makeDocument()
+        let original = CGSize(width: 180, height: 88)
+        let label = TextObject(text: "第一行\nReply", origin: CGPoint(x: 12, y: 14), boxSize: original, fontSize: 28)
+        document.addObject(label)
+        let depth = document.undoDepth
+        document.updateSelectedTextSize(72)
+        let expanded = try #require(label.boxSize)
+        #expect(expanded.width == original.width)
+        #expect(expanded.height > original.height)
+        let font = NSFont.systemFont(ofSize: 72, weight: .medium)
+        let measured = (label.text as NSString).boundingRect(
+            with: CGSize(width: original.width - 8, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        #expect(expanded.height >= ceil(measured.height) + 8)
+        #expect(label.origin == CGPoint(x: 12, y: 14))
+        document.updateSelectedTextSize(72)
+        #expect(document.undoDepth == depth + 1)
+        document.undo()
+        let restored = try #require(document.objects.first as? TextObject)
+        #expect(restored.fontSize == 28)
+        #expect(restored.boxSize == original)
+        document.redo()
+        #expect((document.objects.first as? TextObject)?.boxSize == expanded)
+    }
+
     @Test func addObjectSelectsItAndPushesUndo() {
         let document = makeDocument()
         let object = makeRectangle()

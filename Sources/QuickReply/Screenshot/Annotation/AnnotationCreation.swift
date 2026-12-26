@@ -93,7 +93,7 @@ enum AnnotationInlineText {
         let fontSize = pointSize * pixelsPerPoint
         // The field soft-wraps without inserting newlines, so measuring only
         // explicit "\n" text would commit wrapped text as a clipped single line.
-        let boxSize = AnnotationCanvasView.textBoxSize(
+        let boxSize = TextObject.textBoxSize(
             text: text,
             font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
             maxWidth: fieldWidth * pixelsPerPoint

@@ -1,4 +1,5 @@
 import Foundation
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
@@ -38,6 +39,13 @@ struct SearchHighlightTests {
 
 @Suite("TextPreview")
 struct TextPreviewTests {
+    @Test func titleAndListPreviewsShareNewlineHandlingButUseDifferentLimits() {
+        let content = "甲\r\n乙\r丙\n" + String(repeating: "好", count: 220)
+        #expect(Phrase(content: content).displayTitle == "甲 乙 丙 " + String(repeating: "好", count: 14))
+        #expect(TextPreview.singleLine(content) == "甲 乙 丙 " + String(repeating: "好", count: 214) + "…")
+        #expect(TextPreview.singleLine(content, limit: 0, truncationMarker: "") == "")
+    }
+
     @Test func longTextIsBoundedAndSingleLine() {
         let text = String(repeating: "a", count: 300) + "\n尾部"
         let preview = TextPreview.singleLine(text)

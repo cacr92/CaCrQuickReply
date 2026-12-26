@@ -48,7 +48,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.imageData = imageData
     }
 
-    /// Title for display; falls back to the first line of content.
+    /// An untitled phrase uses a short preview without an ellipsis.
     public var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
@@ -57,13 +57,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
             if rtfData != nil { return "（富文本短语）" }
             return "（空短语）"
         }
-        // Bound before replacing newlines so a huge paste is not copied whole.
-        let prefix =
-            String(content.prefix(20))
-            .replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-        return prefix.isEmpty ? "（空短语）" : prefix
+        return TextPreview.singleLine(content, limit: 20, truncationMarker: "")
     }
 
     public var hasAttachments: Bool { rtfData != nil || imageData != nil }

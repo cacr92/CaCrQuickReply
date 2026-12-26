@@ -64,29 +64,14 @@ struct PeekView: View {
 
     private var searchBar: some View {
         HStack(spacing: 9) {
-            Image(systemName: "magnifyingglass")
-                .font(.body.weight(.medium))
-                .foregroundStyle(.secondary)
-            TextField("搜索短语、拼音或首字母", text: $viewModel.searchText)
-                .textFieldStyle(.plain)
-                .font(.title3)
-                .focused($searchFocused)
-                .accessibilityLabel("搜索短语")
-            if !viewModel.searchText.isEmpty {
-                Button {
-                    viewModel.searchText = ""
-                    focusSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("清空搜索")
-                .accessibilityLabel("清空搜索")
-            } else if viewModel.filter == .clipboard && !viewModel.history.items.isEmpty {
+            PhraseSearchControls(
+                text: $viewModel.searchText, iconFont: .body.weight(.medium), clearFont: .body, onClear: focusSearch
+            ) {
+                TextField("搜索短语、拼音或首字母", text: $0)
+                    .font(.title3)
+                    .focused($searchFocused)
+            }
+            if viewModel.searchText.isEmpty && viewModel.filter == .clipboard && !viewModel.history.items.isEmpty {
                 Button {
                     viewModel.clearClipboardHistory()
                     focusSearch()
@@ -340,57 +325,17 @@ struct PeekView: View {
     }
 
     private func phraseContent(_ phrase: Phrase, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let labels = PhraseRowLabels(phrase: phrase, query: viewModel.searchText, layout: .peek)
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text.highlighted(
-                    TextPreview.singleLine(phrase.displayTitle), query: viewModel.searchText
-                )
-                .font(.body.weight(.medium))
-                .lineLimit(1)
-                if phrase.imageData != nil {
-                    Image(systemName: "photo")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .accessibilityLabel("图片短语")
-                } else if phrase.rtfData != nil {
-                    Image(systemName: "textformat")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .accessibilityLabel("保留格式")
-                }
-                if let group = PhraseStore.normalizedGroup(phrase.group) {
-                    Text(PhraseStore.groupTitle(group, among: viewModel.groups))
-                        .font(.caption2.weight(.medium))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                labels.title
+                labels.attachment
+                labels.group(among: viewModel.groups)
                 Spacer(minLength: 4)
-                if phrase.pressEnterAfter {
-                    Image(systemName: "return")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .help("填入后自动回车；按 ⌘↵ 可跳过")
-                        .accessibilityLabel("填入后自动回车")
-                }
-                if phrase.isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.yellow)
-                        .accessibilityLabel("已收藏")
-                }
+                labels.autoReturn
+                labels.favorite
             }
-            if showsContentLine(phrase) {
-                Text.highlighted(
-                    TextPreview.singleLine(phrase.displayContent),
-                    query: viewModel.searchText
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(selected ? 2 : 1)
-            }
+            labels.summary(lines: selected ? 2 : 1)
         }
     }
 
@@ -409,10 +354,6 @@ struct PeekView: View {
             .lineLimit(selected ? 2 : 1)
             Spacer(minLength: 0)
         }
-    }
-
-    private func showsContentLine(_ phrase: Phrase) -> Bool {
-        !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle
     }
 
     private func helpText(for entry: PeekEntry) -> String {

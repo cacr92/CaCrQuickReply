@@ -235,26 +235,9 @@ struct ManagerView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    TextField("搜索标题、内容或拼音", text: $viewModel.searchText)
-                        .textFieldStyle(.plain)
-                        .font(.callout)
-                        .accessibilityLabel("搜索短语")
-                    if !viewModel.searchText.isEmpty {
-                        Button {
-                            viewModel.searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 20, height: 20)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("清空搜索")
-                        .accessibilityLabel("清空搜索")
+                    PhraseSearchControls(text: $viewModel.searchText, iconFont: .callout, clearFont: .caption) {
+                        TextField("搜索标题、内容或拼音", text: $0)
+                            .font(.callout)
                     }
                 }
                 .padding(.horizontal, 8)
@@ -420,7 +403,8 @@ struct ManagerView: View {
     }
 
     private func phraseRow(_ phrase: Phrase) -> some View {
-        HStack(spacing: 8) {
+        let labels = PhraseRowLabels(phrase: phrase, query: viewModel.searchText, layout: .manager)
+        return HStack(spacing: 8) {
             if viewModel.isBatchMode {
                 Button {
                     viewModel.toggleBatchSelection(phrase.id)
@@ -445,64 +429,21 @@ struct ManagerView: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text.highlighted(
-                        TextPreview.singleLine(phrase.displayTitle), query: viewModel.searchText
-                    )
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    if phrase.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.yellow)
-                            .accessibilityLabel("已收藏")
-                    }
+                    labels.title
+                    labels.favorite
                 }
-                if !phrase.displayContent.isEmpty && phrase.displayContent != phrase.displayTitle {
-                    Text.highlighted(
-                        TextPreview.singleLine(phrase.displayContent),
-                        query: viewModel.searchText
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
+                labels.summary(lines: 1)
             }
             Spacer(minLength: 4)
-            if phrase.imageData != nil {
-                Image(systemName: "photo")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .help("图片短语")
-                    .accessibilityLabel("图片短语")
-            } else if phrase.rtfData != nil {
-                Image(systemName: "textformat")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .help("保留格式")
-                    .accessibilityLabel("保留格式")
-            }
-            if phrase.pressEnterAfter {
-                Image(systemName: "return")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .help("填入后自动回车")
-                    .accessibilityLabel("填入后自动回车")
-            }
+            labels.attachment
+            labels.autoReturn
             if viewModel.sort == .mostUsed && phrase.useCount > 0 {
                 Text("\(phrase.useCount) 次")
                     .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            if let group = PhraseStore.normalizedGroup(phrase.group) {
-                Text(groupTitle(group))
-                    .font(.caption2)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            labels.group(among: viewModel.groups)
         }
         .padding(.vertical, 2)
     }

@@ -168,6 +168,22 @@ struct ScrollStitcherTests {
 
     /// Stopping at the cap must be reported, otherwise the UI hands back a
     /// silently truncated image with no explanation.
+    @Test(arguments: [(99, 3200), (100, 3199), (100, 1)])
+    func overBudgetFirstFrameIsRejected(maxHeight: Int, pixels: Int) async {
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1,
+                maxHeight: maxHeight, maxPixelCount: pixels))
+        controller.captureFrameOverride = { TestSupport.makeImage(width: 32, height: 100) }
+        let result: (CGImage?, ScrollCaptureFailure?, Bool) = await withCheckedContinuation { continuation in
+            controller.start(
+                onProgress: { _ in Issue.record("An oversized frame is not captured progress") },
+                onComplete: { continuation.resume(returning: ($0, $1, $2)) })
+        }
+        #expect(result.0 == nil)
+        #expect(result.1?.message.contains("上限") == true)
+    }
+
     @Test func stoppingAtTheHeightLimitIsReportedToTheCaller() async {
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(

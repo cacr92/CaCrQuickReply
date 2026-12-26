@@ -401,10 +401,16 @@ final class ManagerViewModel: ObservableObject {
 
     /// TIFF is uncompressed (a 5K screenshot is ~56 MB); PNG keeps it usable.
     /// Runs off-main: decoding and re-encoding allocate the full bitmap.
-    nonisolated static func pngAttachment(fromImageData data: Data) async -> Data? {
+    nonisolated static func pngAttachment(fromImageData data: Data, maxPixels: Int = ImagePixelBudget.defaultLimit)
+        async -> Data?
+    {
         await Task.detached(priority: .userInitiated) {
             guard
                 let source = CGImageSourceCreateWithData(data as CFData, nil),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                ImagePixelBudget.allows(width: width, height: height, limit: maxPixels),
                 let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
             else { return nil }
             let output = NSMutableData()
@@ -433,7 +439,7 @@ final class ManagerViewModel: ObservableObject {
     func createPhraseFromPasteboard(
         _ pasteboard: NSPasteboard = UITestMode.pasteboard,
         readString: (NSPasteboard) -> String? = { $0.string(forType: .string) },
-        encodeImage: @MainActor (Data) async -> Data? = ManagerViewModel.pngAttachment(fromImageData:)
+        encodeImage: @MainActor (Data) async -> Data? = { await ManagerViewModel.pngAttachment(fromImageData: $0) }
     ) async -> UUID? {
         guard !isCreatingFromClipboard, canWriteLibrary() else { return nil }
         isCreatingFromClipboard = true

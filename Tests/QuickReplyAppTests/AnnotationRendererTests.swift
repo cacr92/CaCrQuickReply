@@ -9,6 +9,22 @@ import Testing
 struct AnnotationRendererTests {
     private let source = TestSupport.makeImage(width: 200, height: 100)
 
+    @Test func pixelBudgetChecksDimensionsWithoutMultiplicationOverflow() {
+        #expect(ImagePixelBudget.defaultLimit == 48_000_000)
+        #expect(!ImagePixelBudget.allows(width: Int.max, height: 2, limit: Int.max))
+        #expect(!ImagePixelBudget.allows(width: 0, height: 2, limit: 10))
+        #expect(!ImagePixelBudget.allows(width: 1, height: 0, limit: 10))
+        #expect(ImagePixelBudget.allows(width: 8000, height: 6000, limit: ImagePixelBudget.defaultLimit))
+    }
+
+    @Test func expandedCanvasRespectsPixelBudget() {
+        let shape = RectangleObject(rect: CGRect(x: 185, y: 85, width: 30, height: 30))
+        #expect(
+            AnnotationRenderer.render(sourceImage: source, objects: [shape], expandsCanvas: true, maxPixels: 20_000)
+                == nil)
+        #expect(AnnotationRenderer.render(sourceImage: source, objects: [shape], maxPixels: 20_000) != nil)
+    }
+
     @Test func renderWithoutObjectsKeepsSourceSize() throws {
         let rendered = try #require(
             AnnotationRenderer.render(sourceImage: source, objects: []))

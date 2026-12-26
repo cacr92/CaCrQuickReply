@@ -16,7 +16,7 @@ public struct ScrollCaptureConfig: Sendable {
         captureRect: CGRect,
         displayID: CGDirectDisplayID,
         maxHeight: Int = 30_000,
-        maxPixelCount: Int = 48_000_000
+        maxPixelCount: Int = ImagePixelBudget.defaultLimit
     ) {
         self.captureRect = captureRect
         self.displayID = displayID
@@ -247,6 +247,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
         guard let firstFrame = await captureFrame(), !isCancelled else {
             return (nil, lastFailure, false)
         }
+        guard firstFrame.height <= config.maxHeight,
+            ImagePixelBudget.allows(width: firstFrame.width, height: firstFrame.height, limit: config.maxPixelCount)
+        else { return (nil, .failed("首帧超过高度或像素上限，请缩小截图区域。"), false) }
         stitcher.setInitialFrame(firstFrame)
         shotA = firstFrame
         frameCount = 1

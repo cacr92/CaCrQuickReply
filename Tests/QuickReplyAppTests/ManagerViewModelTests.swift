@@ -1217,6 +1217,12 @@ struct ManagerViewModelTests {
         #expect(!viewModel.statusIsError, "an empty clipboard leaves the fallback to the view")
     }
 
+    @Test func compressedClipboardImageRespectsPixelBudget() async throws {
+        let data = try #require(ScreenshotService.pngData(from: TestSupport.makeImage(width: 80, height: 40)))
+        #expect(await ManagerViewModel.pngAttachment(fromImageData: data, maxPixels: 3199) == nil)
+        #expect(await ManagerViewModel.pngAttachment(fromImageData: data, maxPixels: 3200) != nil)
+    }
+
     @Test func imageAttachmentIsStoredAsPNG() async throws {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("com.cacr92.quickreply.tests.\(UUID().uuidString)"))

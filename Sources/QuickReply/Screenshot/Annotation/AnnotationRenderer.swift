@@ -53,15 +53,17 @@ public enum AnnotationRenderer {
         sourceImage: CGImage,
         objects: [any AnnotationObject],
         cropRect: CGRect? = nil,
-        expandsCanvas: Bool = false
+        expandsCanvas: Bool = false,
+        maxPixels: Int = ImagePixelBudget.defaultLimit
     ) -> CGImage? {
         let imageSize = CGSize(width: sourceImage.width, height: sourceImage.height)
         let canvas =
             expandsCanvas && cropRect == nil
             ? canvasRect(imageSize: imageSize, objects: objects)
             : CGRect(origin: .zero, size: imageSize)
-        let width = Int(canvas.width)
-        let height = Int(canvas.height)
+        guard let width = Int(exactly: canvas.width), let height = Int(exactly: canvas.height),
+            ImagePixelBudget.allows(width: width, height: height, limit: maxPixels)
+        else { return nil }
 
         guard
             let ctx = CGContext(

@@ -144,6 +144,21 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "内容 B")
     }
 
+    @Test(arguments: ["", "{clipboard}", "{name}"])
+    func emptyPayloadNeverPostsReturnOrTouchesUsage(template: String) throws {
+        let harness = try Harness()
+        let phrase = harness.store.addNew(content: template, pressEnterAfter: true)
+        harness.coordinator.variablePrompt = { _ in ["name": ""] }
+        harness.pasteboard.clearContents()
+        harness.pasteboard.setData(Data([42]), forType: .png)
+        let version = harness.pasteboard.changeCount
+        harness.coordinator.peekVM.confirmSelection()
+        harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.spy.keys.isEmpty)
+        #expect(harness.pasteboard.changeCount == version)
+        #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
     @Test func phraseWithAutoReturnPostsReturnKey() throws {
         let harness = try Harness()
         harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)

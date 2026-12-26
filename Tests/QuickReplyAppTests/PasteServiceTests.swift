@@ -109,6 +109,19 @@ struct PasteServiceTests {
         #expect(service.clipboardTemplate?.text == "新短语")
     }
 
+    @Test func emptyPayloadSkipsPermissionCheck() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let service = PasteService(
+            pasteboard: board,
+            checkAccess: {
+                Issue.record("Unexpected permission check")
+                return false
+            },
+            requestAccess: { false }, postKey: { _, _ in Issue.record("Unexpected key") })
+        #expect(!service.fill("", rtfData: Data(), imageData: Data(), pressEnter: true))
+    }
+
     @Test func consecutiveFillsReplaceClipboardWithLatestPhrase() {
         let (service, pasteboard, _, scheduler) = makeHarness()
         pasteboard.clearContents()

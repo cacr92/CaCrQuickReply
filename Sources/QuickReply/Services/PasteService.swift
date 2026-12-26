@@ -64,6 +64,10 @@ final class PasteService {
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool
     ) -> Bool {
+        // Empty template output must never submit an existing draft.
+        guard !text.isEmpty || rtfData?.isEmpty == false || imageData?.isEmpty == false else {
+            return false
+        }
         // Preflight can report false even though the grant is in place, so a
         // granted request must let the fill continue instead of showing the guide.
         if !AccessibilityPermission.ensure(hasAccess: checkAccess, requestAccess: requestAccess) {
@@ -75,13 +79,13 @@ final class PasteService {
         var itemBuilt = true
         // Attachment-only phrases must not put an empty string in front of the
         // payload, or apps that ignore RTF/image paste nothing.
-        if !text.isEmpty || (rtfData == nil && imageData == nil) {
+        if !text.isEmpty {
             itemBuilt = item.setString(text, forType: .string) && itemBuilt
         }
-        if let rtfData {
+        if let rtfData, !rtfData.isEmpty {
             itemBuilt = item.setData(rtfData, forType: .rtf) && itemBuilt
         }
-        if let imageData {
+        if let imageData, !imageData.isEmpty {
             itemBuilt =
                 item.setData(imageData, forType: Self.imagePasteboardType(for: imageData))
                 && itemBuilt

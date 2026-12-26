@@ -30,6 +30,30 @@ struct PasteServiceTests {
         return (service, pasteboard, spy, scheduler)
     }
 
+    @Test func isolatedPasteTargetConsumesOnlyPasteAndRequestedReturn() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard(name: .init("test.receiver.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let target = UITestPasteTarget(board: board)
+        defer { target.close() }
+        let time = DispatchQueue.test
+        let service = PasteService(
+            pasteboard: board, checkAccess: { true },
+            postKey: { key, flags in target.receive(key, flags: flags) },
+            scheduler: time.eraseToAnyScheduler())
+        #expect(!target.isVisible)
+        #expect(!target.canBecomeKey && !target.canBecomeMain && target.ignoresMouseEvents)
+        #expect(!target.receive(PasteService.commandVKeyCode, flags: []))
+        #expect(!target.receive(36, flags: .maskCommand))
+        #expect(service.fill("您好，Reply！\n第二行", pressEnter: true))
+        #expect(target.field.string == "您好，Reply！\n第二行")
+        time.advance(by: .milliseconds(60))
+        #expect(target.field.string == "您好，Reply！\n第二行\n")
+        #expect(board.string(forType: .string) == "您好，Reply！\n第二行")
+        target.makeFirstResponder(nil)
+        #expect(!target.receive(PasteService.commandVKeyCode, flags: .maskCommand))
+    }
+
     @Test func fillClearsOldClipboardWritesTextAndPostsCommandV() {
         let (service, pasteboard, spy, scheduler) = makeHarness()
         pasteboard.clearContents()

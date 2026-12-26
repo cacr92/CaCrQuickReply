@@ -120,3 +120,41 @@ enum UITestMode {
         return context.makeImage()
     }
 }
+
+/// Local destination for the UI-test app only. Consume the same paste command
+/// and private item as a native field, without dispatching any system events.
+@MainActor
+final class UITestPasteTarget: NSPanel {
+    // The field accepts only the injected local command, never keyboard input from the desktop.
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 84))
+    private let board: NSPasteboard
+
+    init(board: NSPasteboard) {
+        self.board = board
+        super.init(
+            contentRect: field.frame, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        title = "填入测试"
+        ignoresMouseEvents = true
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        field.isRichText = false
+        field.setAccessibilityIdentifier("isolatedPasteTarget")
+        contentView = field
+        makeFirstResponder(field)
+        if let frame = NSScreen.main?.visibleFrame {
+            setFrameTopLeftPoint(NSPoint(x: frame.minX + 20, y: frame.maxY - 20))
+        }
+    }
+
+    func receive(_ key: CGKeyCode, flags: CGEventFlags) -> Bool {
+        guard firstResponder === field else { return false }
+        if key == PasteService.commandVKeyCode, flags == .maskCommand {
+            return field.readSelection(from: board, type: .string)
+        }
+        guard key == 36, flags.isEmpty else { return false }
+        field.insertNewline(nil)
+        return true
+    }
+}

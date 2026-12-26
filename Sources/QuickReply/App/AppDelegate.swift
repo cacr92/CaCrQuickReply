@@ -18,7 +18,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)
-        let coordinator = Coordinator(store: store)
+        let paste: PasteService
+        if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+            ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_RECEIVER"] == "1"
+        {
+            // The service owns the receiver for this launch. It never targets another app.
+            let target = UITestPasteTarget(board: UITestMode.pasteboard)
+            target.orderFrontRegardless()
+            paste = PasteService(postKey: { key, flags in target.receive(key, flags: flags) })
+        } else {
+            paste = PasteService()
+        }
+        let coordinator = Coordinator(store: store, paste: paste)
         // UI tests assert the file right after a click; keep save completion
         // synchronous there so the check is deterministic.
         coordinator.store.savesInBackground = !UITestMode.isActive()

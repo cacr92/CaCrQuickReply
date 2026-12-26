@@ -112,6 +112,20 @@ struct MemoryTests {
         #expect(weakMonitor == nil)
     }
 
+    @Test func isolatedReceiverIsReleasedWithItsPasteService() {
+        _ = NSApplication.shared
+        let board = NSPasteboard(name: .init("test.receiver.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        weak var released: UITestPasteTarget?
+        autoreleasepool {
+            let target = UITestPasteTarget(board: board)
+            released = target
+            let service = PasteService(pasteboard: board, postKey: { key, flags in target.receive(key, flags: flags) })
+            withExtendedLifetime(service) { target.close() }
+        }
+        #expect(released == nil)
+    }
+
     @Test func pasteServiceDeallocates() {
         weak var weakService: PasteService?
         do {

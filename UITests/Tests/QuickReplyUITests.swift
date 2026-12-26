@@ -669,7 +669,13 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(titles.contains("剪贴板转短语测试") || contents.contains("剪贴板转短语测试"))
     }
 
-    func testFillWithoutAccessibilityShowsPermissionGuide() {
+    func testFillWithoutAccessibilityShowsPermissionGuide() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_RECEIVER": "1"])
+        let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
+        let board = try XCTUnwrap(testPasteboard)
+        let version = board.changeCount
+        let receiver = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 5))
         openPeek()
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -677,18 +683,30 @@ final class QuickReplyUITests: XCTestCase {
         peekEntry("问候开场").click()
 
         // The test application simulates denial without invoking the system permission API.
-        let alert = app.dialogs.firstMatch
+        let alert = app.dialogs.containing(.staticText, identifier: "需要“辅助功能”权限").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "permission guide should appear")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
-        alert.buttons["稍后"].click()
+        let later = alert.buttons["稍后"]
+        XCTAssertTrue(later.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        later.click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(board.changeCount, version)
+        XCTAssertEqual(receiver.value as? String, "")
+        XCTAssertEqual(try storedUseCount(of: "问候开场"), before)
     }
 
     /// The granted branch of the permission gate must also run on any machine:
     /// the fill pipeline completes and no guide appears.
     func testFillWithGrantedAccessibilitySkipsPermissionGuide() throws {
-        relaunch(accessibility: "granted")
+        relaunch(accessibility: "granted", additionalEnvironment: ["QUICKREPLY_UITEST_RECEIVER": "1"])
         let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
+        let expected = try XCTUnwrap(
+            try storedPhrases().first { $0["title"] as? String == "问候开场" }?["content"] as? String)
+        let board = try XCTUnwrap(testPasteboard)
+        let version = board.changeCount
+        let receiver = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 5))
+        XCTAssertEqual(receiver.value as? String, "")
 
         openPeek()
         let search = app.textFields["搜索短语"]
@@ -704,8 +722,40 @@ final class QuickReplyUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         XCTAssertEqual(after, before + 1, "a granted fill should record usage")
-        XCTAssertTrue(
-            app.dialogs.firstMatch.waitForNonExistence(timeout: 3), "a granted fill must not show the permission guide")
+        XCTAssertTrue(search.waitForNonExistence(timeout: 3))
+        XCTAssertNotEqual(board.changeCount, version)
+        XCTAssertEqual(board.string(forType: .string), expected)
+        XCTAssertEqual(receiver.value as? String, expected, "the text view must receive exactly the selected content")
+        // The receiver itself is an AX dialog. Only an actual permission guide should fail this check.
+        XCTAssertFalse(app.staticTexts["需要“辅助功能”权限"].exists)
+        XCTAssertFalse(app.staticTexts["填入失败"].exists)
+    }
+
+    func testTemplateDefaultsReachIsolatedNativeReceiver() throws {
+        let template = (1...8).map { "{field\($0)=值\($0)}" }.joined(separator: " ")
+        let expected = (1...8).map { "值\($0)" }.joined(separator: " ")
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1", "QUICKREPLY_UITEST_TEMPLATE": template,
+            ])
+        let target = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        statusItem().rightClick()
+        app.menuItems["常用短语"].click()
+        app.menuItems["模板验证"].click()
+        app.menuItems["多变量模板"].click()
+        let dialog = app.dialogs.containing(.staticText, identifier: "填写短语变量").firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.value as? String, "")
+        let fill = dialog.buttons["填入"]
+        XCTAssertTrue(fill.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        fill.click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: target)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertEqual(testPasteboard.string(forType: .string), expected)
+        XCTAssertEqual(try storedUseCount(of: "多变量模板"), 1)
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {

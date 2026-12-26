@@ -58,6 +58,14 @@ struct FuzzySearchTests {
         #expect(prefixScore > substringScore)
     }
 
+    @Test func compactPinyinKeepsItsScoreBelowLiteralMatches() {
+        let phrase = Phrase(title: "工作汇报", content: "")
+        #expect(FuzzySearch.score(query: "g z h b", phrase: phrase) == 30)
+        #expect(FuzzySearch.score(query: "gongzuo", phrase: phrase) == 30)
+        let literal = Phrase(title: "工作汇报", content: "gzhb")
+        #expect(FuzzySearch.score(query: "gzhb", phrase: literal) == 90)
+    }
+
     @Test func pinyinInitialsMatchAsSubsequence() throws {
         let phrase = Phrase(title: "工作汇报", content: "本周进展")
         let score = try #require(FuzzySearch.score(query: "gzhb", phrase: phrase))

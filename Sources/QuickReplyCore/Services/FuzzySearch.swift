@@ -75,7 +75,7 @@ public enum FuzzySearch {
         // Skip when a substring match already outranks anything pinyin can add.
         if query.isLatin && !query.compact.isEmpty && best < 30 {
             let index = pinyinIndex(for: pinyinSource(for: phrase))
-            if isSubsequence(query.compact, of: index.full) { best = max(best, 30) }
+            if isSubsequence(query.compact, of: index.full) { return 30 }
             if isSubsequence(query.compact, of: index.initials) { best = max(best, 25) }
         }
         return best > 0 ? best : nil

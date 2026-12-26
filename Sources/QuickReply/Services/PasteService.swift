@@ -29,9 +29,6 @@ final class PasteService {
 
     var hasPostEventAccess: Bool { checkAccess() }
 
-    /// Current clipboard text through the injected pasteboard (tests use a private one).
-    var pasteboardString: String? { pasteboard.string(forType: .string) }
-
     /// Clipboard text for `{clipboard}` templates, read before the fill clears the board.
     var clipboardTemplate: (text: String?, markers: Set<NSPasteboard.PasteboardType>)? {
         let version = pasteboard.changeCount

@@ -167,7 +167,8 @@ struct PeekView: View {
                     } else {
                         // Entries are positional; never use clipboard text as a
                         // SwiftUI identity or it is hashed on every render.
-                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                        ForEach(entries.indices, id: \.self) { index in
+                            let entry = entries[index]
                             row(entry, selected: index == viewModel.selectionIndex, index: index)
                                 .id(index)
                                 .onTapGesture { viewModel.activate(entry) }

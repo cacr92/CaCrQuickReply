@@ -100,11 +100,20 @@ def unpack_results(archive, out, allowed):
 
 
 @contextlib.contextmanager
-def guest(log, *, allow_boot_retry=True):
+def guest(log, *, allow_boot_retry=True, console=None):
     # Only stop the foreground Tart process this invocation started.
     flags = ["--no-graphics", "--no-clipboard", "--no-audio", "--no-usb-accessories"]
+    if console:
+        flags.append("--vnc-experimental")
+    with console.startup(log) if console else contextlib.nullcontext(log) as output:
+        with running_guest(log, flags, output, allow_boot_retry, console):
+            yield
+
+
+@contextlib.contextmanager
+def running_guest(log, flags, output, allow_boot_retry, console):
     vm = subprocess.Popen([TART, "run", VM, *flags], env=TART_ENV,
-                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                          stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
     try:
         # A fresh Xcode image may spend several minutes reaching the login session.
         deadline = time.monotonic() + 300
@@ -128,7 +137,7 @@ def guest(log, *, allow_boot_retry=True):
                     and b"VZErrorDomain Code=1 " in Path(log.name).read_bytes()):
                 require_stopped()
                 print("虚拟机首次启动失败，确认已停止后重试一次。", flush=True)
-                with guest(log, allow_boot_retry=False):
+                with guest(log, allow_boot_retry=False, console=console):
                     yield
                 return
             raise RuntimeError("虚拟机未能启动或客户机代理未就绪，请查看 vm.log。")
@@ -150,7 +159,7 @@ def output_folder(parent):
     return Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=parent)).resolve()
 
 
-def run_job(project, out, snapshot, entry, arguments, allowed=None):
+def run_job(project, out, snapshot, entry, arguments, allowed=None, *, console=None):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}", project):
         raise ValueError("无效的项目名称。")
     prefix = "/tmp/macos-tests." + project + "."
@@ -167,7 +176,7 @@ def run_job(project, out, snapshot, entry, arguments, allowed=None):
         (out / "source.sha256").write_text(digest.hexdigest() + "\n")
         with queue():
             require_stopped()
-            with guest(log):
+            with guest(log, console=console):
                 work = tart("exec", VM, "/usr/bin/mktemp", "-d", prefix + "XXXXXXXX",
                             capture_output=True, text=True, check=True, timeout=60).stdout.strip()
                 if not re.fullmatch(re.escape(prefix) + r"[a-zA-Z0-9]{6,16}", work):
@@ -177,10 +186,11 @@ def run_job(project, out, snapshot, entry, arguments, allowed=None):
                         tart("exec", "-i", VM, "/usr/bin/tar", "-xf", "-", "-C", work,
                              stdin=stream, timeout=120, check=True)
                     # Pass arguments as argv, never as interpolated shell text.
-                    return tart("exec", VM, "/usr/bin/env", "MACOS_TEST_PROJECT=" + project,
-                                "MACOS_TEST_RESULTS=" + work + "/results", "/bin/bash", "-c",
-                                'cd "$1" && mkdir results && shift && exec /bin/bash "$@"',
-                                "macos-test-vm", work, entry, *arguments, timeout=7200).returncode
+                    with console.output() if console else contextlib.nullcontext() as stream:
+                        return tart("exec", VM, "/usr/bin/env", "MACOS_TEST_PROJECT=" + project,
+                                    "MACOS_TEST_RESULTS=" + work + "/results", "/bin/bash", "-c",
+                                    'cd "$1" && mkdir results && shift && exec /bin/bash "$@"',
+                                    "macos-test-vm", work, entry, *arguments, stdout=stream, timeout=7200).returncode
                 finally:
                     try:
                         with archive.open("wb") as stream:

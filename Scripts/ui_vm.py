@@ -13,6 +13,7 @@ from pathlib import Path
 # The launcher uses isolated Python mode. Import only the adjacent VM driver.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import macos_test_vm as vm
+import ui_keyboard
 
 
 def select_tests(requested):
@@ -37,7 +38,7 @@ def snapshot(archive):
     paths = [Path(name) for name in ("Package.swift", "Package.resolved", "Scripts/check-ui-dependencies.rb",
              "UITests/project.yml",
              "UITests/UITestApp-Info.plist", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh")]
-    for directory in ("Sources", "UITests/Tests"):
+    for directory in ("Sources", "UITests/Tests", "UITests/Support"):
         paths.extend(sorted(Path(directory).rglob("*.swift")))
     executable = os.environ.get("XCODEGEN") or shutil.which("xcodegen")
     if not executable:
@@ -63,14 +64,14 @@ def snapshot(archive):
             package.add(path, "tools/share/xcodegen/" + str(path.relative_to(presets.parent)))
 
 
-def execute(selected, filters):
+def execute(selected, filters, keyboard):
     out = vm.output_folder(os.environ.get("QUICKREPLY_UI_RESULTS") or ".build/ui-tests")
     (out / "expected.json").write_text(json.dumps(selected, indent=2))
-    allowed = re.compile(r"(?:guest\.log|tests\.json|build\.xcresult|"
-                         r"(?:run-[12]\.log|attempt-[12]\.json|tests-[12]\.xcresult|failures-[12]))")
+    allowed = re.compile(r"(?:guest\.log|tests\.json|build(?:-log)?\.json|build\.xcresult|"
+                         r"(?:run-[12]\.log|console-[12]\.log|attempt-[12]\.json|tests-[12]\.xcresult|failures-[12]))")
     try:
         code = vm.run_job("cacrquickreply", out, snapshot, "Scripts/ui-test-guest.sh",
-                          selected if filters else [], allowed)
+                          selected if filters else [], allowed, console=keyboard)
     except (OSError, RuntimeError, tarfile.TarError, subprocess.SubprocessError) as error:
         print("隔离运行失败", error, "不会在宿主机运行 XCUITest。", file=sys.stderr)
         code = 1
@@ -92,9 +93,10 @@ def main():
         if args.cases:
             parser.error("--setup 不接受测试用例")
         with vm.queue():
+            ui_keyboard.setup(vm.HOME)
             vm.setup()
         return 0
-    return execute(selected, args.cases)
+    return execute(selected, args.cases, ui_keyboard.for_tests(selected, vm.HOME))
 
 
 if __name__ == "__main__":

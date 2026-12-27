@@ -78,6 +78,10 @@ xcodebuild build-for-testing \
     "${PACKAGES[@]}" \
     -resultBundlePath "$RESULTS/build.xcresult" \
     -quiet
+xcrun xcresulttool get build-results --path "$RESULTS/build.xcresult" > "$RESULTS/build.json"
+# The summary can report zero even when a build tool emitted warnings.
+xcrun xcresulttool get log --type build --path "$RESULTS/build.xcresult" > "$RESULTS/build-log.json"
+test -s "$RESULTS/build-log.json"
 codesign --verify --strict "$APP"
 codesign --verify --strict "$DERIVED/Build/Products/Debug/QuickReplyUITests-Runner.app"
 
@@ -117,9 +121,18 @@ for attempt in 1 2; do
             xcrun xcresulttool export attachments --only-failures --path "$BUNDLE" \
                 --output-path "$RESULTS/failures-$attempt" || echo "附件导出失败，保留原始 xcresult。"
         fi
+        # AppKit may only warn on stderr. Keep that evidence even after a failure or a launch retry.
+        diagnostics="$PWD/diagnostics-$attempt"
+        if ! xcrun xcresulttool export diagnostics --path "$BUNDLE" --output-path "$diagnostics" ||
+            ! cat "$diagnostics"/*/*/*/StandardOutputAndStandardError-com.cacr92.quickreply.uitest.txt \
+                "$diagnostics"/*/*/*/StandardOutputAndStandardError.txt > "$RESULTS/console-$attempt.log"; then
+            echo "未能完整导出应用和 Runner 控制台，保留原始 xcresult。" >&2
+            if [[ "$status" == 0 ]]; then exit 1; fi
+        fi
     fi
     if [[ "$status" == 0 ]]; then
         test -s "$RESULTS/tests.json"
+        test -s "$RESULTS/console-$attempt.log"
         exit 0
     fi
     if [[ "$attempt" == 1 ]] && grep -Eqi "$LAUNCH_WEDGE" "$LOG" &&

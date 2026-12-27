@@ -47,7 +47,7 @@ fi
 find -H ".build/$CONFIG" -maxdepth 1 -name "*.bundle" ! -name "*Tests*" \
     -exec cp -R {} "$APP/Contents/Resources/" \;
 
-# Sparkle is a binaryTarget; the executable finds it via @loader_path/../Frameworks.
+# Sparkle is a binaryTarget; the executable finds it via @executable_path/../Frameworks.
 mkdir -p "$APP/Contents/Frameworks"
 ditto ".build/$CONFIG/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 

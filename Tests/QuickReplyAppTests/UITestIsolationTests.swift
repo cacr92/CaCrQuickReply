@@ -35,9 +35,74 @@ struct UITestIsolationTests {
 
     @Test func unavailableVMStopsBeforeStartingLocalTools() throws {
         let home = try TestSupport.makeTempDirectory()
-        let (status, output) = try run("ui-test.sh", home: home)
+        let (status, output) = try run("ui-test.sh", ["testStatusItemTogglesPanelClosed"], home: home)
         #expect(status != 0)
         #expect(output.contains("不会在宿主机运行"), Comment(rawValue: output))
+    }
+
+    @Test func unavailableVirtualKeyboardCannotPassOrRunOnHost() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let (status, output) = try run("ui-test.sh", ["testCustomGlobalHotkeyOpensPanel"], home: home)
+        #expect(status != 0)
+        #expect(output.contains("虚拟键盘未安装"), Comment(rawValue: output))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent("run.lock").path))
+    }
+
+    @Test func virtualKeyboardRejectsUnexpectedRequestsAndKeepsCredentialsOutOfLogs() throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        // This fixture owns no socket or GUI. It only records which keys the adapter would send.
+        let probe = #"""
+            import io, os, sys
+            from unittest.mock import Mock
+            sys.path.insert(0, sys.argv[1])
+            from ui_keyboard import Keyboard, CASES
+            keyboard = Keyboard(CASES)
+            keyboard.client = Mock()
+            for case, actions in CASES.items():
+                def marker(name):
+                    return f"    t =     1.20s QuickReply virtual keyboard {name}\n".encode()
+                def reject(action):
+                    try:
+                        keyboard.observe(marker(action))
+                    except RuntimeError:
+                        return
+                    raise AssertionError("unexpected request accepted")
+                reject(actions[0])
+                keyboard.observe(f"Test Case '-[QuickReplyUITests.QuickReplyUITests {case}]' started.\n".encode())
+                reject("capture" if actions[0] == "peek" else "peek")
+                for action in actions:
+                    keyboard.observe(marker(action))
+                reject(actions[-1])
+                keyboard.observe(f"Test Case '-[QuickReplyUITests.QuickReplyUITests {case}]' passed (2.1 seconds).\n".encode())
+            for call in keyboard.client.keyPress.call_args_list:
+                print("SENT", call.args[0])
+            log = io.BytesIO()
+            for host in ("127.0.0.1", "192.0.2.1"):
+                try:
+                    with keyboard.startup(log) as fd:
+                        os.write(fd, f"VNC server is running at vnc://:test-only-secret@{host}:53421\n".encode())
+                except RuntimeError:
+                    if host == "127.0.0.1":
+                        raise
+                else:
+                    if host != "127.0.0.1":
+                        raise AssertionError("external endpoint accepted")
+            print(log.getvalue())
+            """#
+        process.arguments = ["-IB", "-c", probe, root.appendingPathComponent("Scripts").path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let log = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0, Comment(rawValue: log))
+        #expect(!log.contains("test-only-secret"))
+        let sent = log.split(separator: "\n").filter { $0.hasPrefix("SENT ") }
+        #expect(sent.count == 5)
+        #expect(sent.filter { $0 == "SENT ctrl-alt-meta-k" }.count == 3)
+        #expect(sent.filter { $0 == "SENT ctrl-alt-meta-x" }.count == 2)
     }
 
     @Test func guestRejectsDirectHostInvocation() throws {
@@ -106,6 +171,54 @@ struct UITestIsolationTests {
         let (code, log) = try run("ui-results.py", [home.path, String(build)], home: home)
         #expect(code == expected, Comment(rawValue: log))
         if expected != 0 { #expect(log.contains("testExample") || build != 0) }
+    }
+
+    @Test func runtimeWarningsFailEvenWhenXcodeMarksTheCasePassed() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
+        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        let result: [String: Any] = [
+            "nodeType": "Test Case", "name": "testExample()", "result": "Passed",
+            "children": [["nodeType": "Runtime Warning", "name": "Conflicting constraints detected"]],
+        ]
+        try JSONSerialization.data(withJSONObject: ["testNodes": [result]])
+            .write(to: home.appendingPathComponent("tests.json"))
+        let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code != 0)
+        #expect(log.contains("Conflicting constraints detected"))
+    }
+
+    @Test(arguments: ["guest.log", "build.json", "console-1.log", "console-2.log", "build-log.json"])
+    func warningsOutsideTheTestTreeFailAcceptance(source: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
+        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        let test = ["nodeType": "Test Case", "name": "testExample()", "result": "Passed"]
+        try JSONSerialization.data(withJSONObject: ["testNodes": [test]])
+            .write(to: home.appendingPathComponent("tests.json"))
+        let issue: String
+        switch source {
+        case "build-log.json": issue = "warning: Metadata extraction skipped, no AppIntents.framework dependency found"
+        case "console-1.log": issue = "[Window] Warning: cannot make key"
+        case "console-2.log": issue = "[WarnOnce] It's not legal to call -layoutSubtreeIfNeeded"
+        default: issue = "ld: warning: duplicate -rpath"
+        }
+        let data: Data
+        if source.hasSuffix(".log") {
+            data = Data(issue.utf8)
+        } else if source == "build-log.json" {
+            let command = ["commandInvocationDetails": ["emittedOutput": "Starting extraction\n" + issue]]
+            data = try JSONSerialization.data(withJSONObject: ["subsections": [["subsections": [command]]]])
+        } else {
+            data = try JSONSerialization.data(withJSONObject: ["warningCount": 1, "warnings": [["message": issue]]])
+        }
+        try data.write(to: home.appendingPathComponent(source))
+        let (code, output) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code != 0)
+        #expect(output.contains(issue))
+        let summary = try Data(contentsOf: home.appendingPathComponent("summary.json"))
+        let result = try #require(try JSONSerialization.jsonObject(with: summary) as? [String: Any])
+        #expect(result["exitCode"] as? Int == Int(code))
     }
 
     @Test func sharedRunnerRejectsInvalidNamespacesAndUnlistedSecrets() throws {
@@ -203,6 +316,7 @@ struct UITestIsolationTests {
         #expect(code == (["passed", "bootRetry"].contains(scenario) ? 0 : 1), Comment(rawValue: log))
         let commands = try String(contentsOf: home.appendingPathComponent("commands"), encoding: .utf8)
         #expect(commands.contains("run macos-test-runner --no-graphics --no-clipboard --no-audio --no-usb-accessories"))
+        #expect(!commands.contains("--vnc"))
         #expect(commands.contains("stop macos-test-runner"))
         let attempts = commands.split(separator: "\n").filter { $0.hasPrefix("run macos-test-runner ") }
         #expect(attempts.count == (scenario == "bootRetry" ? 2 : 1))
@@ -224,6 +338,8 @@ struct UITestIsolationTests {
         #expect(!inputs.contains(".keychain") && !inputs.contains(".p12") && !inputs.contains("signing.key"))
         #expect(inputs.contains("Sources/QuickReply/main.swift"))
         #expect(inputs.contains("UITests/Tests/QuickReplyUITests.swift"))
+        #expect(inputs.contains("UITests/Support/GlassWindowFocus.swift"))
+        #expect(inputs.contains("UITests/Support/StatusBarResize.swift"))
         #expect(!inputs.contains(".git") && !inputs.contains(".build") && !inputs.contains("phrases.json"))
         let folder = home.appendingPathComponent("output")
         let out = try #require(

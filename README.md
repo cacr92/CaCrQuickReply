@@ -251,11 +251,13 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 #### 跨项目共享的测试环境
 
-在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen 和系统 Python 3。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。默认位置为 `~/Library/Application Support/macOS-TestVM`。自定义存储位置时，让安装和运行使用同一个 `MACOS_TEST_VM_HOME` 目录。
+在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen、系统 Python 3 和 uv。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像，并用 uv 在共享工具目录创建独立的 Python 3.12 环境，安装 vncdotool 2.0.0。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。默认位置为 `~/Library/Application Support/macOS-TestVM`。自定义存储位置时，让安装和运行使用同一个 `MACOS_TEST_VM_HOME` 目录。
 
 所有项目及其工作区使用该目录时会自动排队。脚本在排队前固定当前工作区的构建输入，包括未提交的代码，同时保存快照摘要。排队期间其他任务更新源码不会改变这次测试。虚拟机在后台启动，关闭剪贴板、音频和 USB 共享，使用独立的签名、临时数据及测试版 `com.cacr92.quickreply.uitest`。结果取回后关闭本次启动的虚拟机。环境不可用时直接报错，不在本机桌面运行 UI 测试。
 
-自动化测试不申请系统权限。权限分支使用注入结果，截图使用合成帧，文本和按键通过离屏事件验证。真实全局热键仅在虚拟机内的 Runner 已有投递权限时执行。测试不操作系统授权弹窗，不要求人工验收。
+自动化测试不申请系统权限。权限分支使用注入结果，截图使用合成帧，文本和按键通过离屏事件验证。四项热键测试通过本次后台虚拟机的虚拟键盘触发真实组合键，核对搜索浮层、截图两种取消方式以及设置和短语录制器的冲突提示。无需 Runner 的按键投递权限。其余用例默认不开启虚拟键盘。测试不操作系统授权弹窗，不要求人工验收。
+
+测试版的菜单快照只遍历应用菜单，不读取 Apple 菜单中的最近项目，也不加载外部系统服务。macOS 27.3.0 测试进程还会对 AppKit 的玻璃装饰窗口做焦点检查，避免它在菜单出现时尝试成为键盘焦点。该兼容代码仅编入虚拟机 UI 测试目标。
 
 #### 其他项目如何复用
 
@@ -280,7 +282,7 @@ macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input S
 
 #### 查看结果
 
-本机覆盖率见 `.build/coverage.txt`。每次界面测试在 `.build/ui-tests/` 下创建独立目录，保留预期用例、运行日志、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例均会导致检查失败。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
+本机覆盖率见 `.build/coverage.txt`。每次界面测试在 `.build/ui-tests/` 下创建独立目录，保留预期用例、构建摘要 `build.json`、构建命令原始输出 `build-log.json`、运行日志、应用与 Runner 控制台 `console-*.log`、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例以及 Xcode 构建或运行时警告均会导致检查失败，警告详情保存在 `warnings` 和原始日志中。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
 
 ### 技术要点
 

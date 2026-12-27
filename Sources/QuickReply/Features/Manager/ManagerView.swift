@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct ManagerView: View {
     @ObservedObject var viewModel: ManagerViewModel
     @FocusState private var contentFocused: Bool
+    @State private var selectedRow: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -356,15 +357,9 @@ struct ManagerView: View {
         }
     }
 
-    private var listSelection: Binding<UUID?> {
-        Binding(
-            get: { viewModel.selectedId },
-            set: { viewModel.userSelectionChanged(to: $0) }
-        )
-    }
-
     private var phraseList: some View {
-        List(selection: listSelection) {
+        // AppKit can write the binding while List is updating. Publish model changes only after that update.
+        List(selection: $selectedRow) {
             ForEach(viewModel.visiblePhrases) { phrase in
                 phraseRow(phrase)
                     .moveDisabled(!viewModel.canReorder)
@@ -387,8 +382,12 @@ struct ManagerView: View {
             }
         }
         .listStyle(.inset)
-        .onChange(of: viewModel.selectedId) { _, newValue in
-            viewModel.selectionChanged(to: newValue)
+        .onChange(of: selectedRow) { _, id in
+            if id != viewModel.selectedId { viewModel.userSelectionChanged(to: id) }
+        }
+        .onChange(of: viewModel.selectedId, initial: true) { oldID, id in
+            selectedRow = id
+            if oldID != id { viewModel.selectionChanged(to: id) }
         }
         .onDeleteCommand {
             if let id = viewModel.selectedId {

@@ -2,6 +2,7 @@
 """Compare xcresulttool's test tree to the worktree snapshot, including skipped tests."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -12,11 +13,19 @@ def walk(nodes):
         yield from walk(node.get("children", []))
 
 
+def command_output(section):
+    command = section.get("commandInvocationDetails", {})
+    yield from command.get("emittedOutput", "").splitlines()
+    for child in section.get("subsections", []):
+        yield from command_output(child)
+
+
 def report(directory, status):
     expected = json.loads((directory / "expected.json").read_text())
     source = directory / "tests.json"
     tree = json.loads(source.read_text()) if source.is_file() else {}
     cases = {}
+    warnings = {}
     for node in walk(tree.get("testNodes", [])):
         if node.get("nodeType") != "Test Case":
             continue
@@ -28,12 +37,39 @@ def report(directory, status):
             name = "QuickReplyUITests/" + name
         reason = [child["name"] for child in walk(node.get("children", []))
                   if child["nodeType"] in ("Failure Message", "Skip Message")]
+        issues = [child["name"] for child in walk(node.get("children", []))
+                  if child["nodeType"].endswith("Warning")]
+        if issues:
+            warnings[name] = issues
+            print("Xcode 警告", name, *issues)
         if name in cases:
             cases[name] = ("重复", [])
         else:
             cases[name] = (node.get("result", "unknown"), reason)
 
-    summary = {"exitCode": status, "passed": [], "skipped": [], "failed": [], "missing": []}
+    # The test tree groups runtime issues and omits warnings from build-for-testing.
+    build = directory / "build.json"
+    if build.is_file():
+        result = json.loads(build.read_text())
+        for field in ("warning", "analyzerWarning"):
+            count = result.get(field + "Count", 0)
+            issues = [issue["message"] for issue in result.get(field + "s", [])]
+            if count or issues:
+                warnings[field] = issues or [f"{count} 条未展开的诊断"]
+                print("Xcode 构建警告", field, *warnings[field])
+    warning = re.compile(r"\bwarning:|\[(?:[\w.]+:)?warn(?:once|ing)?\]", re.I)
+    for log in [directory / "build-log.json", directory / "guest.log",
+                *directory.glob("run-*.log"), *directory.glob("console-*.log")]:
+        if not log.is_file():
+            continue
+        with log.open(errors="replace") as stream:
+            lines = command_output(json.load(stream)) if log.suffix == ".json" else stream
+            diagnostics = [line.strip() for line in lines if warning.search(line)]
+        if diagnostics:
+            warnings[log.name] = diagnostics
+            print("Xcode 警告", log.name, len(diagnostics), diagnostics[0])
+
+    summary = {"runnerExitCode": status, "passed": [], "skipped": [], "failed": [], "missing": []}
     for name in sorted(set(expected).union(cases)):
         result, reason = cases.get(name, ("未执行", []))
         if name not in expected:
@@ -43,12 +79,15 @@ def report(directory, status):
         if category != "passed":
             print(result, name, *reason)
     summary["cases"] = cases
+    summary["warnings"] = warnings
+    if status or warnings or not expected or summary["missing"] or summary["failed"]:
+        summary["exitCode"] = 1
+    else:
+        summary["exitCode"] = 3 if summary["skipped"] else 0
     (directory / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
     print("UI 测试  通过 %d  失败 %d  跳过 %d  未执行 %d" % tuple(
         len(summary[key]) for key in ("passed", "failed", "skipped", "missing")))
-    if status or not expected or summary["missing"] or summary["failed"]:
-        return 1
-    return 3 if summary["skipped"] else 0
+    return summary["exitCode"]
 
 
 if __name__ == "__main__":

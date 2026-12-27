@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import XCTest
 
 /// Real-UI end-to-end tests: launches the UI-test build (separate bundle id,
@@ -113,6 +112,7 @@ final class QuickReplyUITests: XCTestCase {
             "app menu should be titled with the display name")
         XCTAssertTrue(menuBar.menuBarItems["编辑"].waitForExistence(timeout: 3))
         XCTAssertTrue(menuBar.menuBarItems["窗口"].exists)
+        XCTAssertEqual(menuBar.menuBarItems.count, 3, "snapshots should traverse only the app's own menus")
         // Submenu contents are only published once a menu opens, which an
         // accessory app cannot do here; MenuAndStatusBarTests covers them.
     }
@@ -737,9 +737,8 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {
-        try requireExistingHIDAccess()
         // Seeded through launch arguments, so it cannot clash with production.
-        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        pressVirtualShortcut(.peek)
 
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), "global hotkey should open the peek panel")
@@ -772,24 +771,11 @@ final class QuickReplyUITests: XCTestCase {
         ).firstMatch
     }
 
-    // Never request consent or fall back to typing through testmanagerd.
-    private func requireExistingHIDAccess() throws {
-        try XCTSkipUnless(
-            CGPreflightPostEventAccess(),
-            "当前无全局按键投递权限，跳过真实热键验证，不申请授权")
-    }
+    // The host matches this activity to the active test and uses only the guest's virtual keyboard.
+    private enum Shortcut: String { case peek, capture }
 
-    private func postGlobalKeystroke(keyCode: CGKeyCode, flags: CGEventFlags) throws {
-        try requireExistingHIDAccess()
-        let source = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        let press = try XCTUnwrap(down)
-        let release = try XCTUnwrap(up)
-        press.flags = flags
-        release.flags = flags
-        press.post(tap: .cghidEventTap)
-        release.post(tap: .cghidEventTap)
+    private func pressVirtualShortcut(_ shortcut: Shortcut) {
+        XCTContext.runActivity(named: "QuickReply virtual keyboard \(shortcut.rawValue)") { _ in }
     }
 
     /// Closes an open status menu by clicking the status item, avoiding the
@@ -915,9 +901,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(item.waitForExistence(timeout: 10), "menu bar item should exist")
         // Right after a relaunch the item can report a stale frame; clicking it
         // then lands at the menu bar's far left and opens the Apple menu.
-        let deadline = Date().addingTimeInterval(3)
-        while !item.isHittable && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        if !item.isHittable {
+            XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 3), "menu bar item should be hittable")
         }
         return item
     }
@@ -1411,8 +1396,7 @@ final class QuickReplyUITests: XCTestCase {
     /// background; its quick bar must still take clicks, and its close button
     /// and right click must dismiss the overlay.
     func testScreenshotHotkeyOverlayCancelsFromQuickBarAndRightClick() throws {
-        try requireExistingHIDAccess()
-        try postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+        pressVirtualShortcut(.capture)
 
         let overlay = app.descendants(matching: .any)["captureOverlay"]
         XCTAssertTrue(overlay.waitForExistence(timeout: 10), "the screenshot hotkey should open the overlay")
@@ -1425,7 +1409,7 @@ final class QuickReplyUITests: XCTestCase {
             "the quick bar's close button must dismiss a hotkey-started capture")
 
         // Escape is covered by the overlay key handler tests without sending a system key.
-        try postGlobalKeystroke(keyCode: 7, flags: [.maskControl, .maskAlternate, .maskCommand])
+        pressVirtualShortcut(.capture)
         XCTAssertTrue(overlay.waitForExistence(timeout: 10))
         overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
         XCTAssertTrue(
@@ -1473,25 +1457,20 @@ final class QuickReplyUITests: XCTestCase {
     /// A shortcut that is currently registered as a global hotkey must still
     /// reach a focused recorder. Before KeyboardShortcuts 3.1 the Carbon hotkey
     /// stayed registered while recording and swallowed the keystroke, so it
-    /// could never be re-recorded. Only exercise this with existing HID access.
+    /// could never be re-recorded.
     func testShortcutRecorderCapturesACurrentlyRegisteredShortcut() throws {
-        try requireExistingHIDAccess()
         openSettings()
         let window = app.windows["\(appDisplayName) 设置"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         let recorder = window.descendants(matching: .any)["screenshotShortcutRecorder"]
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
-        recorder.click()
-        // Let becomeFirstResponder pause the hotkeys before posting. macOS
-        // exposes no focus attribute on XCUIElement, so this stays a short
-        // fixed settle rather than a condition wait.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        startRecording(in: recorder)
 
         // The test build registers ⌃⌥⌘K for the peek hotkey (launch arguments).
         // Recording it as the screenshot shortcut must trigger the conflict
         // warning — proof the recorder received an event the hotkey would have
         // consumed before 3.1.
-        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        pressVirtualShortcut(.peek)
 
         let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(
@@ -1646,10 +1625,9 @@ final class QuickReplyUITests: XCTestCase {
 
     /// Recording a live global hotkey on a phrase must report the conflict.
     func testManagerPhraseShortcutRecorderReportsConflict() throws {
-        try requireExistingHIDAccess()
         focusPhraseRecorder()
         // The test build registers ⌃⌥⌘K for the peek hotkey.
-        try postGlobalKeystroke(keyCode: 40, flags: [.maskControl, .maskAlternate, .maskCommand])
+        pressVirtualShortcut(.peek)
         let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(conflictSheet.waitForExistence(timeout: 3))
         XCTAssertTrue(
@@ -1673,6 +1651,10 @@ final class QuickReplyUITests: XCTestCase {
 
         let recorder = window.searchFields["phraseShortcutRecorder"]
         XCTAssertTrue(recorder.waitForExistence(timeout: 3))
+        startRecording(in: recorder)
+    }
+
+    private func startRecording(in recorder: XCUIElement) {
         let idle = recorder.placeholderValue
         recorder.click()
         let recording = NSPredicate { _, _ in recorder.placeholderValue != idle }

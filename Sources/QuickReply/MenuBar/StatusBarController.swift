@@ -31,6 +31,9 @@ final class StatusBarController: NSObject {
         guard statusItem == nil else { return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button { configureButton(button) }
+        #if QUICKREPLY_UI_TEST
+            MainActor.assumeIsolated { deferInitialStatusBarResize(button?.window) }
+        #endif
     }
 
     func configureButton(_ button: NSButton) {

@@ -13,6 +13,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     ENABLE_HARDENED_RUNTIME: NO
     ONLY_ACTIVE_ARCH: YES
+    # No target in this test-only project links AppIntents or declares shortcuts for Siri.
+    LM_SKIP_METADATA_EXTRACTION: YES
 packages:
   KeyboardShortcuts:
     url: https://github.com/sindresorhus/KeyboardShortcuts
@@ -57,6 +59,7 @@ targets:
     platform: macOS
     sources:
       - path: ../Sources/QuickReply
+      - path: Support
     dependencies:
       - target: QuickReplyCore
         embed: true

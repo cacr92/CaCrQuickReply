@@ -36,6 +36,8 @@ final class CaptureQuickBarView: NSView {
         self.model = model
         super.init(frame: .zero)
         build()
+        // The hidden bar joins a frame-based overlay before the first selection.
+        setFrameSize(fittingSize)
     }
 
     required init?(coder: NSCoder) {

@@ -595,6 +595,15 @@ struct CaptureOverlayTests {
 
     // MARK: - Quick bar view
 
+    @Test func quickBarHasItsFittingSizeBeforeItJoinsTheOverlay() {
+        _ = NSApplication.shared
+        let bar = CaptureQuickBarView(model: CaptureQuickBarModel())
+        let initial = bar.frame.size
+        #expect(initial.width > 200)
+        #expect(initial.height > 20)
+        #expect(initial == bar.fittingSize)
+    }
+
     @Test func quickBarRendersOffscreenAndFitsItsButtons() throws {
         _ = NSApplication.shared
         let model = CaptureQuickBarModel()

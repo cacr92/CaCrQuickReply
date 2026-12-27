@@ -5,11 +5,11 @@ import Testing
 
 struct AutomationTests {
     // The test manager can ask to enable an input method before the app sees a key.
-    // Check the runner source without exercising that system prompt.
+    // Check the runner and guest-only helpers without exercising that system prompt.
     @Test func uiAutomationNeverRequestsConsentOrTypesThroughTestmanagerd() throws {
         let folder = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("UITests/Tests")
+            .appendingPathComponent("UITests")
         let enumerator = try #require(
             FileManager.default.enumerator(
                 at: folder, includingPropertiesForKeys: nil))
@@ -20,6 +20,8 @@ struct AutomationTests {
             for forbidden in [
                 #"\.\s*type(Key|Text)\s*\("#,
                 #"\b(CGRequestPostEventAccess|CGRequestScreenCaptureAccess|AXIsProcessTrustedWithOptions)\s*\("#,
+                #"\b(CGEvent|CGEventSource|CGPreflightPostEventAccess|XCTSkip\w*)\s*\("#,
+                #"\.post\s*\(tap:"#,
                 #"\bNSPasteboard\s*\.\s*general\b"#,
             ] {
                 #expect(

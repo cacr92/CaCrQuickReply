@@ -37,6 +37,10 @@ enum MainMenu {
         NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = mainMenu
+        #if QUICKREPLY_UI_TEST
+            // A full XCTest snapshot otherwise resolves the system Apple menu's recent files and apps synchronously.
+            mainMenu.setAccessibilityChildren(mainMenu.items)
+        #endif
     }
 
     private static func makeAppMenu(
@@ -64,7 +68,10 @@ enum MainMenu {
         let servicesItem = NSMenuItem(title: "服务", action: nil, keyEquivalent: "")
         let servicesMenu = NSMenu()
         servicesItem.submenu = servicesMenu
-        NSApp.servicesMenu = servicesMenu
+        #if !QUICKREPLY_UI_TEST
+            // XCTest inspects submenus on focus changes. Keep external service discovery out of those snapshots.
+            NSApp.servicesMenu = servicesMenu
+        #endif
         menu.addItem(servicesItem)
 
         menu.addItem(.separator())

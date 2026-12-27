@@ -53,7 +53,7 @@ CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标�
 swift build                                    # 编译
 swift format lint --strict --recursive Sources Tests UITests   # 格式检查（提交前必须零输出）
 swift test                                     # 仅 Swift Testing，禁止占用桌面
-./Scripts/ui-test.sh --setup                   # 首次安装或检查共享 Tart 与带 Xcode 的 macOS 镜像
+./Scripts/ui-test.sh --setup                   # 准备 Tart、Xcode 镜像及隔离的虚拟键盘依赖
 ./Scripts/ui-test.sh --list                    # 仅列出当前工作区的用例，不开机
 ./Scripts/ui-test.sh                           # 共享测试机内全量 XCUITest
 ./Scripts/test-all.sh                          # 宿主机检查和覆盖率 + 虚拟机全量 XCUITest
@@ -72,11 +72,17 @@ swift format --in-place --recursive Sources Tests UITests
 ### 测试不得占用用户桌面
 
 - 所有工作区和自动化代理统一使用以上入口。宿主机仅做构建、Swift Testing、离屏渲染和虚拟机调度。禁止在用户桌面运行 XCUITest、直接执行 `xcodebuild test`、打开测试 App 或用桌面自动化替代。禁止移动系统指针、抢焦点、占用系统剪贴板、切换输入法或要求用户暂停操作。
-- 真实窗口、菜单、焦点、拖拽和系统控件由 `Scripts/ui-test.sh` 调度到后台的共享 macOS 测试机。Apple 芯片宿主机需要 Xcode 和 XcodeGen。缺少工具由代理安装，首次用 `--setup` 准备固定版本的 Tart 和镜像。默认目录为 `~/Library/Application Support/macOS-TestVM`，可用 `MACOS_TEST_VM_HOME` 指向专用本地磁盘目录，所有项目和工作区共用排队锁。禁止复用用户日常工作的虚拟机、共享宿主机剪贴板或挂载用户目录。
+- 真实窗口、菜单、焦点、拖拽和系统控件由 `Scripts/ui-test.sh` 调度到后台的共享 macOS 测试机。Apple 芯片宿主机需要 Xcode、XcodeGen 和 uv。缺少工具由代理安装，首次用 `--setup` 准备固定版本的 Tart、镜像与虚拟键盘依赖（独立的 Python 3.12 环境和 vncdotool 2.0.0）。默认目录为 `~/Library/Application Support/macOS-TestVM`，可用 `MACOS_TEST_VM_HOME` 指向专用本地磁盘目录，所有项目和工作区共用排队锁。禁止复用用户日常工作的虚拟机、共享宿主机剪贴板或挂载用户目录。
 - **跨项目复用**。共享命令 `macos-test-vm`、虚拟机 `macos-test-runner`、基础镜像 `macos-xcode-27.3-base`、根目录 `macOS-TestVM` 与 `run.lock` 统一使用通用名称。不得用某个项目名命名或独占这些资源。基础镜像只用于克隆，不在上面执行任务。通用调度代码放在 `Scripts/macos_test_vm.py`，本项目的 XcodeGen、输入清单与 XCUITest 结果核对放在项目脚本中。
 - **按项目隔离**。本项目的任务标识为 `cacrquickreply`。不同项目使用独立的标识、测试 App、签名、数据、缓存和结果目录，任务目录每次重新生成。不得清理其他项目的文件、停止其他任务或绕过队列。共享机仅运行可信代码。修改通用入口后要同步安装并用独立示例验证跨项目调用及成果回传。
 - 仅传送当前工作区的测试构建输入，包含未提交修改。密钥、宿主机签名身份、正式数据、Git 目录均不得传入。客户机独立签名，构建产物放在客户机内置磁盘，测试前执行 `lsregister -f`，仅对已知的 XCUITest 启动卡死重试一次。虚拟机自身启动报 `VZErrorDomain Code=1` 时，调度器在传送任何输入前确认进程退出且工作机已停止，最多重新启动一次。不得因断言失败而重试。
-- 环境缺失、客户机未就绪、结果不完整均须失败并由代理排查，禁止回退到用户桌面。每次结果留在 `.build/ui-tests/` 的独立目录。核对用例清单、`summary.json`、日志及 `.xcresult`，逐项报告跳过、失败和未执行。只有完整通过才算验收完成。不得要求用户手工操作或补验。
+- 环境缺失、客户机未就绪、结果不完整、有 Xcode 构建或运行时警告均须失败并由代理排查，禁止回退到用户桌面。每次结果留在 `.build/ui-tests/` 的独立目录。核对用例清单、`summary.json`、日志及 `.xcresult`，逐项报告跳过、失败和未执行。只有完整通过才算验收完成。不得要求用户手工操作或补验。
+
+### 虚拟机热键验收
+
+- 仅当选中热键用例时开启本次后台实例的虚拟键盘。始终保留 `--no-graphics`、`--no-clipboard` 等隔离参数。只从本次 Tart 进程解析一次性回环地址。禁止连接现有桌面、打开图形客户端、在日志、参数或结果中保存连接口令。其他项目和非热键测试默认不开通道。
+- 只接受当前用例按顺序发出的指定活动。搜索浮层用 `⌃⌥⌘K` 检查全局响应。短语和设置两处录制器都须先确认进入录制状态，再用同一组合键检查冲突提示。截图用 `⌃⌥⌘X` 两次，分别验证选区快捷栏关闭与右键取消。四个用例共五次输入，通道故障、漏发、越界或重复请求必须失败。
+- 更新系统、Tart 或键盘库后，以虚拟机里录制器的实际显示和界面结果校准映射。Tart 2.43 在当前 macOS 中将 `Alt` 映射为 Command、`Meta` 映射为 Option，`Super` 被忽略。曾因使用 `Super` 导致录制器只收到 `⌃⌘K`。不得为修复映射改动正式快捷键或申请输入权限。
 
 ### 隔离测试排错与防回归
 
@@ -91,6 +97,13 @@ swift format --in-place --recursive Sources Tests UITests
 | 解析依赖卡住、版本不一致 | 对照 `Package.resolved`、`UITests/project.yml` 和客户机的 `guest.log`。宿主机下载成功不代表客户机可访问依赖。优先复用客户机 `~/Library/Caches/CaCrQuickReply-UI` 下的 SwiftPM 缓存，按锁文件核对版本、提交和二进制校验值。不得删除锁文件、放宽版本或把宿主机凭据拷入客户机。 |
 | XcodeGen 提示 `No "base" settings found` 或编译报 `Module name "" is not a valid identifier` | 对照 `Scripts/ui_vm.py` 的传输清单。保留同一版本的 `tools/bin/xcodegen` 和 `tools/share/xcodegen/SettingPresets` 相对位置，尤其是 `base.yml` 和 `Products/bundle.ui-testing.yml`。只复制可执行文件会漏掉默认配置。修复传输后重新生成工程，禁止改生成物掩盖问题。 |
 | 客户机重启后签名卡住，`codesign` 等待钥匙串交互 | 停止本次构建，禁止操作系统弹窗。沿用发布 CI 的临时钥匙串做法，使用客户机独立保存的测试身份，只在本次临时钥匙串中配置签名。先对临时副本试签并校验，再构建并校验 App 与 Runner。退出时恢复客户机原有搜索列表、删除临时钥匙串。不得向宿主机取证书、修改登录钥匙串或回退到临时签名。 |
+| Xcode 报布局冲突或 SwiftUI 更新期间发布状态 | 先按首条约束查初始尺寸。截图快捷栏即使隐藏也要在加入父视图前设置 `fittingSize`。管理页列表先写入本地选中状态，在 `onChange` 中同步模型，检查程序选中、行点击和状态提示。禁止关闭诊断、降低约束优先级或只清除重复输出。 |
+| XCUITest 查询时出现 Security 主线程警告 | 对照运行时归档里的查询时间和 `sharedfilelist`。AppKit 会在菜单的辅助功能树中额外插入系统 Apple 菜单，XCTest 抓取快照时可能同步解析其他应用的最近使用记录。仅在 `QUICKREPLY_UI_TEST` 构建中将主菜单的辅助功能子项限定为应用自己的 `mainMenu.items`，同时验证应用、编辑、窗口三个菜单及状态栏操作。不要过滤所有菜单栏或把所有查询改成只找下级控件，状态菜单和顶层截图窗口会漏掉。正式版不得裁剪辅助功能树。 |
+| 录制器或填入对话框出现线程优先级警告 | 在对应客户机系统上符号化调用栈。系统「服务」子菜单会在 XCTest 快照期间触发 AppKit 的数据识别和外部服务扫描，表现为 `_getDataDetectorsScanner` 等待。测试版保留菜单结构，不把子菜单交给系统自动填充。普通构建必须继续注册 `NSApp.servicesMenu`，用 `MenuAndStatusBarTests` 的独立子进程验证菜单身份。仅在主线程执行也可能读到其他用例的进程级菜单。不要修改业务线程优先级、关闭线程检查或屏蔽系统日志。 |
+| 控制台报告 `_NSGlassEffectWindow` 不可成为键盘焦点 | macOS 27.3.0 的 AppKit 在排列菜单及对话框时会对装饰窗口调用 `makeKey`。仅虚拟机测试目标编入 `UITests/Support/GlassWindowFocus.swift`，在该系统版本、确切类及继承实现均匹配时，阻止对 `canBecomeKey == false` 的该类实例提出无效请求。禁止替换全局 `NSWindow` 方法、放宽到业务窗口、改动正式应用或过滤日志。升级镜像先在无兼容处理的环境复测，复核菜单、对话框、快捷键和原始输出，确认系统修复后删除此处理。 |
+| 启动时出现 `[WarnOnce]` 布局重入 | 先对照日志时间和调用栈。macOS 27.3.0 状态栏窗口初始高度可能为零，内容尺寸通知在布局中同步触发 `setFrame`。预设按钮尺寸、强制布局、改窗口最小高度均不能稳定解决。仅在虚拟机测试版使用 `UITests/Support/StatusBarResize.swift`，核对版本、类型、继承方法和本应用窗口身份，仅延后高度从零变为内容高度的同步显示请求。下一轮主线程重新核对尺寸，系统已更新时不覆盖。禁止修改全局 `NSWindow` 或 `NSView`。升级镜像后先去掉兼容代码复测。连续冷启动分批执行，核对状态栏可点击、左右键行为和原始日志，单次无警告不足以排除复发。 |
+| `warningCount` 为零仍有 `Metadata extraction skipped` | `xcresulttool get build-results` 会漏掉工具的标准输出。还要用 `xcresulttool get log --type build` 保存 `build-log.json`，逐层检查 `subsections` 中的 `commandInvocationDetails.emittedOutput`。测试工程三个目标都不使用 App Intents，仅在 `UITests/project.yml` 设置 `LM_SKIP_METADATA_EXTRACTION`。新增 App Intents 依赖、快捷指令或更新 Xcode 后复核该设置，有实际元数据的目标必须恢复提取并验证。不要引入无用框架、关闭编译警告或过滤输出。 |
+| Xcode 统计全绿但日志有警告 | 同时查 `build.json`、`build-log.json`、`guest.log`、`run-*.log`、`console-*.log` 和 `.xcresult`。Xcode 可能只把 AppKit 的警告写进应用标准错误输出，须同时检查 `warning:` 和 `[WarnOnce]` 等标签。新增格式先用原始日志复现检查漏报，再补回归测试。用 `xcresulttool export diagnostics` 导出应用与 Runner 原始输出，失败和启动重试也要收集。成功运行缺少输出时停止验收。一个 `Multiple Runtime Warnings` 节点可能合并数百条诊断。用本次结果的诊断归档、对应构建的符号和触发时的查询定位原因。修改链接路径后用 `otool -l` 核对可执行文件和测试包，避免 SwiftPM 的默认搜索路径重复。 |
 | 命令返回成功但结果不全 | SwiftPM 逐包核对最终汇总和失败标记。XCUITest 将 `expected.json` 与本次 `.xcresult` 的实际用例逐项对照。退出码 `3` 表示有跳过，漏跑、重复、额外执行、构建失败皆判失败。先修复原因再重跑，禁止用上次报告、筛选结果或 CI 覆盖率替代全量结果。 |
 
 修改调度、打包或结果解析时，先在 `UITestIsolationTests` 用临时目录和替身复现，再运行 `./Scripts/test-all.sh` 验证真实客户机。新增测试文件或改变命名时，同时核对 `--list`、传输清单与 XcodeGen 的测试目标，避免新增用例只在源代码中出现。
@@ -180,7 +193,7 @@ swift format --in-place --recursive Sources Tests UITests
 - 延迟/时序用 **CombineSchedulers** 的 `DispatchQueue.test` 推进虚拟时间，禁止 `sleep`、真实等待或手写调度记录器。
 - Swift Testing 层的 UI 验证用系统 **`NSHostingView`** 离屏构建、布局并绘制（与生产隔离）；XCUITest 层负责驱动真实窗口与系统交互。
 - 测试替身用语言级闭包/轻量 spy，或注入的临时实现；禁止引入代码生成类 mock 框架，禁止自研测试框架、断言库、时钟。
-- 禁止手写 CGEvent、AXUIElement 或 AppleScript 脚本替代 XCUITest。只有真实全局热键用例可以在 Runner 已有事件投递权限时发送指定的 HID 组合键。投递前只允许静默预检，未获权限用 `XCTSkip` 说明未覆盖的系统边界。禁止通过 HID 发送普通按键、输入文字或控制授权弹窗。
+- 禁止手写 CGEvent、AXUIElement 或 AppleScript 脚本替代 XCUITest。真实全局热键由 XCUITest 发出具名活动，`Scripts/ui_keyboard.py` 在共享队列内通过本次 Tart 的虚拟键盘发送预设组合键。禁止调用 Runner 的 HID 投递接口、跳过热键用例、直接调用业务回调代替按键或以发送成功代替界面断言。
 
 ### 测试分层（任何功能或修复都必须补齐对应层）
 
@@ -198,7 +211,7 @@ swift format --in-place --recursive Sources Tests UITests
 - **全功能自动化**。所有用户可见功能都必须覆盖单元、集成与用户操作路径。对系统权限分支注入已授权和拒绝两种结果，验证应用自己的引导及后续行为。权限相关业务逻辑不得因缺少真实系统授权而跳过。
 - **XCUITest 必须真实运行**。新增或修改 UI、菜单、快捷键、窗口行为后，运行相关 XCUITest（如 `./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly`）。改动共享 UI 或测试基础设施时运行 `./Scripts/test-all.sh`。工具缺失先安装，权限不足遵守下方零权限规则。逐项报告失败和跳过，禁止将跳过的用例算作通过。
 - **禁止测试申请任何权限（最高优先级）**。所有 Swift Testing、XCUITest、测试版 App、Runner、脚本和 CI 均不得请求、诱导用户授予、重置或代为批准任何系统权限，包括输入法、输入监控、辅助功能、屏幕录制、自动化及剪贴板访问。遇到系统授权提示立即停止触发该提示的操作并修复测试路径，不操作弹窗，不要求用户授权。正式版由用户主动触发的权限流程保持不变。
-- **禁止触发输入法授权**。XCUITest 只操作共享测试机的桌面，只使用点击、拖拽和系统控件完成常规操作。禁止使用 `typeKey`、`typeText` 等合成键盘输入，不切换或启用输入法，不允许让 `testmanagerd` 触发系统授权框。文本、按键路由和快捷键冲突规则用 Swift Testing 配合注入数据或离屏事件验证，界面层验证控件、焦点与反馈。缺少 HID 权限时也不得改用合成输入。
+- **禁止触发输入法授权**。XCUITest 只操作共享测试机的桌面，只使用点击、拖拽和系统控件完成常规操作。禁止使用 `typeKey`、`typeText` 等合成键盘输入，不切换或启用输入法，不允许让 `testmanagerd` 触发系统授权框。文本、按键路由和快捷键冲突规则用 Swift Testing 配合注入数据或离屏事件验证，界面层验证控件、焦点与反馈。四个真实热键用例只允许使用「虚拟机热键验收」所列的固定组合键，不发送普通按键或文本。
 - **缺陷修复**：先写能复现缺陷的失败测试，再修复到通过；测试必须留在仓库中防回归。界面缺陷必须用 XCUITest 复现真实操作路径。
 - **新增功能**：每个分支至少一个单元测试，外加一条集成或端到端用户路径；新增窗口视图必须补离屏渲染测试；每个用户可见交互入口（按钮、菜单、快捷键、拖拽、开关）必须补 XCUITest 路径。
 - **禁止零测试入库**：新增公开类型/方法必须有测试引用。系统/框架胶水（`NSAlert`、`NSOpenPanel`、`SMAppService`、`KeyboardShortcuts` 全局注册等）可例外，但必须先把可测逻辑下沉到 ViewModel/Service 再测，并由 XCUITest 覆盖真实弹窗/快捷键路径。
@@ -223,7 +236,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 搜索浮层（筛选/筛选顺序拖拽与持久化/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`SettingsStoreTests`、`EndToEndTests`、`UITests` |
 | 填入管线（模板/剪贴板版本/目标校验/⌘V/回车/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |
 | 面板按键、窗口行为与浮层定位 | `PanelControllerTests` |
-| 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests` |
+| 全局热键、单条短语快捷键与双击修饰键 | `HotKeysTests`、`DoubleTapDetectorTests`、`UITestIsolationTests`、`UITests`（虚拟键盘验证全局组合键及录制冲突） |
 | 菜单、状态栏与常用短语子菜单 | `MenuAndStatusBarTests` |
 | 设置持久化（含浮层位置、剪贴板暂停） | `SettingsStoreTests` |
 | 系统集成（Services / URL Scheme） | `AutomationTests` |

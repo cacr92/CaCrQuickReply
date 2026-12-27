@@ -37,7 +37,7 @@ let package = Package(
             path: "Sources/QuickReply",
             // The framework is embedded in Contents/Frameworks by build.sh.
             linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../Frameworks"])
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
         ),
         .testTarget(

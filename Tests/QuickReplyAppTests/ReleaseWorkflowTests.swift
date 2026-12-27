@@ -210,7 +210,10 @@ struct ReleaseWorkflowTests {
         #expect(try runSigning(cleanup, in: success) == 0)
     }
 
-    @Test(arguments: ["passed", "empty", "missing", "skipped", "failed", "timeout", "launch", "assertion"])
+    @Test(arguments: [
+        "passed", "empty", "missing", "skipped", "failed", "timeout", "launch", "assertion",
+        "noConsole", "appWarning", "runnerWarning", "retryWarning",
+    ])
     func uiRunnerChecksRequestedCasesAndOnlyRetriesLaunchFailures(_ scenario: String) throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -238,7 +241,7 @@ struct ReleaseWorkflowTests {
                 if [ ! -e ran ]; then
                     echo first > ran
                     case "$CASE" in
-                        launch) echo 'test runner failed to launch'; return 65 ;;
+                        launch|retryWarning) echo 'test runner failed to launch'; return 65 ;;
                         assertion) echo 'XCTAssert failed: Failed to launch'; return 65 ;;
                         timeout) echo 'timed out while waiting for toolbar'; return 65 ;;
                     esac
@@ -248,6 +251,20 @@ struct ReleaseWorkflowTests {
                 echo 'test executed'
             }
             xcrun() {
+                if [[ "$2 $3" == "export diagnostics" ]]; then
+                    local logs="$7/host/session/launch"
+                    mkdir -p "$logs"
+                    local app="$logs/StandardOutputAndStandardError-com.cacr92.quickreply.uitest.txt"
+                    local runner="$logs/StandardOutputAndStandardError.txt"
+                    echo app > "$app"
+                    if [[ "$CASE" == noConsole ]]; then return 0; fi
+                    echo runner > "$runner"
+                    if [[ "$CASE" == appWarning || ( "$CASE" == retryWarning && "$attempt" == 1 ) ]]; then
+                        echo '[WarnOnce] layout recursion' >> "$app"
+                    fi
+                    if [[ "$CASE" == runnerWarning ]]; then echo 'Warning: invalid focus' >> "$runner"; fi
+                    return 0
+                fi
                 local result=Passed name=testWanted
                 case "$CASE" in
                     empty) echo '{"testNodes":[]}'; return ;;
@@ -272,8 +289,9 @@ struct ReleaseWorkflowTests {
         process.waitUntilExit()
         let attempts = try String(contentsOf: dir.appendingPathComponent("ran"), encoding: .utf8)
         #expect((process.terminationStatus == 0) == ["passed", "launch"].contains(scenario), "\(diagnostics)")
-        #expect(attempts == (scenario == "launch" ? "first\nsecond\n" : "first\n"))
-        if scenario == "launch" {
+        let retried = ["launch", "retryWarning"].contains(scenario)
+        #expect(attempts == (retried ? "first\nsecond\n" : "first\n"))
+        if retried {
             let first = try String(contentsOf: dir.appendingPathComponent("run-1.log"), encoding: .utf8)
             #expect(first.contains("test runner failed to launch"))
         }

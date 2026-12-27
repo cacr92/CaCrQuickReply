@@ -86,6 +86,19 @@ struct MenuAndStatusBarTests {
         }
     }
 
+    @Test func standardBuildRegistersTheSystemServicesSubmenu() async {
+        // AppKit caches the Services menu across replacements of the process-wide main menu.
+        await #expect(processExitsWith: .success) {
+            try await MainActor.run {
+                try MenuAndStatusBarTests().withMainMenu {
+                    let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
+                    let services = try #require(menu.item(withTitle: "服务")?.submenu)
+                    try #require(NSApp.servicesMenu === services)
+                }
+            }
+        }
+    }
+
     @Test func mainMenuEditActionsUseResponderSelectors() throws {
         try withMainMenu {
             let items = try #require(NSApp.mainMenu?.items)

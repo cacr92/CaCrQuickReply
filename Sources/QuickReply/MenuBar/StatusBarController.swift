@@ -1,11 +1,13 @@
 import AppKit
 import Foundation
+import QuickReplyCore
 
 /// One group in the status menu's direct-fill submenu, mirroring the groups
 /// and order shown in the manager sidebar.
 struct QuickPhraseGroup {
+    typealias Entry = (title: String, id: UUID, isFavorite: Bool)
     let title: String
-    let phrases: [(title: String, id: UUID)]
+    let phrases: [Entry]
 }
 
 final class StatusBarController: NSObject {
@@ -22,8 +24,8 @@ final class StatusBarController: NSObject {
     var onQuickFill: ((UUID) -> Void)?
     /// Groups with their phrases, shown as a direct-fill submenu.
     var quickGroups: [QuickPhraseGroup] = []
-    /// Menu title hint for the current trigger; the menu is rebuilt on each right click.
-    var triggerDescription: () -> String = { "搜索浮层" }
+    /// Read on each opening. These are global triggers, not local key equivalents.
+    var shortcutHints: () -> (search: String?, capture: String?) = { (nil, nil) }
 
     var button: NSStatusBarButton? { statusItem?.button }
 
@@ -51,10 +53,18 @@ final class StatusBarController: NSObject {
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
 
-    private func menuItem(_ title: String, _ action: Selector, symbol: String) -> NSMenuItem {
+    private func menuItem(_ title: String, _ action: Selector? = nil, symbol: String, tint: NSColor? = nil)
+        -> NSMenuItem
+    {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        if action != nil { item.target = self }
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        if let tint {
+            item.image = image?.withSymbolConfiguration(.init(paletteColors: [tint]))
+        } else {
+            item.image = image
+        }
+        if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
         return item
     }
 
@@ -62,39 +72,57 @@ final class StatusBarController: NSObject {
         menuItem(command.title, action, symbol: command.symbol)
     }
 
+    private func quickPhrasesItem() -> NSMenuItem {
+        let quick = menuItem("常用短语", symbol: "text.bubble")
+        // AppKit includes the current badge count in the accessible title.
+        quick.setAccessibilityIdentifier("quickPhrases")
+        quick.badge = NSMenuItemBadge(count: quickGroups.reduce(0) { $0 + $1.phrases.count })
+        let groups = NSMenu()
+        groups.minimumWidth = 156
+        for group in quickGroups {
+            let folder = menuItem(TextPreview.singleLine(group.title, limit: 26), symbol: "folder")
+            folder.setAccessibilityIdentifier("quickGroup_\(group.title)")
+            if folder.title != group.title { folder.toolTip = group.title }
+            folder.badge = NSMenuItemBadge(count: group.phrases.count)
+            let phrases = NSMenu()
+            phrases.minimumWidth = 176
+            for phrase in group.phrases {
+                let item = menuItem(
+                    TextPreview.singleLine(phrase.title, limit: 36), #selector(quickFillClicked(_:)),
+                    symbol: phrase.isFavorite ? "star.fill" : "text.bubble",
+                    tint: phrase.isFavorite ? .systemOrange : nil)
+                item.representedObject = phrase.id.uuidString
+                if item.title != phrase.title { item.toolTip = phrase.title }
+                phrases.addItem(item)
+            }
+            folder.submenu = phrases
+            groups.addItem(folder)
+        }
+        quick.submenu = groups
+        return quick
+    }
+
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        let showTitle = triggerDescription()
-
-        menu.addItem(menuItem(showTitle, #selector(toggleClicked), symbol: "magnifyingglass"))
-        if !quickGroups.isEmpty {
-            let quickItem = NSMenuItem(title: "常用短语", action: nil, keyEquivalent: "")
-            quickItem.image = NSImage(systemSymbolName: "star", accessibilityDescription: nil)
-            let submenu = NSMenu()
-            for group in quickGroups {
-                let groupItem = NSMenuItem(title: group.title, action: nil, keyEquivalent: "")
-                groupItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-                let groupMenu = NSMenu()
-                for phrase in group.phrases {
-                    let item = NSMenuItem(
-                        title: phrase.title, action: #selector(quickFillClicked(_:)), keyEquivalent: "")
-                    item.target = self
-                    item.representedObject = phrase.id.uuidString
-                    groupMenu.addItem(item)
-                }
-                groupItem.submenu = groupMenu
-                submenu.addItem(groupItem)
-            }
-            quickItem.submenu = submenu
-            menu.addItem(quickItem)
-        }
-        menu.addItem(.separator())
-        menu.addItem(menuItem(.captureArea, #selector(captureAreaClicked)))
-        menu.addItem(menuItem(.captureScrolling, #selector(captureScrollingClicked)))
-        menu.addItem(.separator())
+        menu.minimumWidth = 244
+        let hints = shortcutHints()
+        menu.addItem(.sectionHeader(title: "快捷短语"))
+        let search = menuItem("搜索短语", #selector(toggleClicked), symbol: "magnifyingglass")
+        search.badge = hints.search.map(NSMenuItemBadge.init(string:))
+        menu.addItem(search)
+        if !quickGroups.isEmpty { menu.addItem(quickPhrasesItem()) }
         menu.addItem(menuItem(.manage, #selector(manageClicked)))
-        menu.addItem(menuItem(.settings, #selector(settingsClicked)))
+
         menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "截图工具"))
+        let capture = menuItem(.captureArea, #selector(captureAreaClicked))
+        capture.badge = hints.capture.map(NSMenuItemBadge.init(string:))
+        menu.addItem(capture)
+        menu.addItem(menuItem(.captureScrolling, #selector(captureScrollingClicked)))
+
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "应用"))
+        menu.addItem(menuItem(.settings, #selector(settingsClicked)))
         menu.addItem(menuItem("打开数据文件夹", #selector(openDataFolderClicked), symbol: "folder"))
         menu.addItem(menuItem(.about, #selector(aboutClicked)))
         if onCheckForUpdates != nil {

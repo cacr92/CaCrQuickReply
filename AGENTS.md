@@ -220,6 +220,7 @@ swift format --in-place --recursive Sources Tests UITests
 - **XCUITest 层隔离规则**。仅在共享 macOS 测试机中运行 `UITests/project.yml` 生成的测试版（`com.cacr92.quickreply.uitest`）。`QUICKREPLY_SUPPORT_DIR` 指向专用目录下每次运行独立的临时目录。禁止操作正式实例和真实数据。测试 App 和 Runner 共用按运行目录命名的私有 `NSPasteboard`，测试结束后释放，不读取、清空、备份或还原系统剪贴板。使用独立 UserDefaults suite，跳过首次引导。
 - **系统边界隔离**。测试模式不得调用真实 TCC 请求、打开隐私设置、启动全局输入监听或触发登录项注册。使用模拟权限结果，未配置时默认拒绝。填入只写私有剪贴板，测试版不向其他应用发按键。截图和长截图使用合成帧，不枚举真实窗口或查询外部辅助功能树。Swift Testing 的资源释放测试使用离屏窗口和本地监听替身。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
+- **视觉验收必须在最终回复中直接展示修改前后的图片**。修改前留存原图，修改后按同一界面、数据、窗口尺寸、主题和操作状态复拍，逐组标明「修改前」「修改后」并内嵌图片。不得只给文件路径、下载链接、文字描述或测试通过结论。缺少原图时，从修改前的代码快照在隔离环境补拍。逐项检查文案、换行、截断、对齐、间距、对比度和控件可达性，覆盖相关的浅色、深色和最小窗口，发现问题后修正并重新拍摄。使用真实渲染结果，注明离屏或虚拟机来源，遵守上述隔离与零权限要求。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
 - 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 或测试基础设施时跑全量 `./Scripts/test-all.sh`。普通推送和 PR 不触发 CI 或 Release。自动发版和手动 CI 共用 `./Scripts/check.sh --coverage`，该结果仅代表宿主机检查。
 - 覆盖率下限：全量测试行覆盖率不得低于 65%（`./Scripts/check.sh --coverage` 强制）；新增或修改逻辑应补测试，而不是调低 `MIN_COVERAGE`。

@@ -80,7 +80,7 @@ final class Coordinator: NSObject {
         peekVM = peekViewModel
         managerVM = ManagerViewModel(store: store, settings: settings)
         panel = PanelController(
-            contentSize: NSSize(width: 400, height: 440),
+            contentSize: PeekView.panelSize,
             rootView: PeekView(viewModel: peekViewModel), presentation: presentation
         )
         super.init()
@@ -171,6 +171,9 @@ final class Coordinator: NSObject {
     /// Groups for the status bar's direct-fill menu: same groups and manual
     /// order as the manager sidebar, so no group is missing or phantom there.
     static func quickGroups(for phrases: [Phrase]) -> [QuickPhraseGroup] {
+        func entry(_ phrase: Phrase) -> QuickPhraseGroup.Entry {
+            (phrase.displayTitle, phrase.id, phrase.isFavorite)
+        }
         let sorted = PhraseStore.manualOrdered(phrases)
         // Group after sorting to preserve manual order without rescanning the library for each submenu.
         var buckets = Dictionary(grouping: sorted) { PhraseStore.normalizedGroup($0.group) ?? "" }
@@ -179,10 +182,10 @@ final class Coordinator: NSObject {
         var groups = names.map { name in
             QuickPhraseGroup(
                 title: PhraseStore.groupTitle(name, among: names),
-                phrases: (buckets[name] ?? []).map { ($0.displayTitle, $0.id) })
+                phrases: (buckets[name] ?? []).map(entry))
         }
         if !ungrouped.isEmpty {
-            groups.append(QuickPhraseGroup(title: "未分组", phrases: ungrouped.map { ($0.displayTitle, $0.id) }))
+            groups.append(QuickPhraseGroup(title: "未分组", phrases: ungrouped.map(entry)))
         }
         return groups
     }
@@ -214,9 +217,12 @@ final class Coordinator: NSObject {
             guard let self, let phrase = self.store.phrase(id: id) else { return }
             self.fillPhrase(phrase, pressEnterOverride: nil)
         }
-        statusBar.triggerDescription = { [weak self] in
-            guard let self else { return "搜索浮层" }
-            return HotKeys.triggerDescription(settings: settings)
+        statusBar.shortcutHints = { [weak self] in
+            guard let self else { return (nil, nil) }
+            return (
+                HotKeys.triggerHint(settings: settings, shortcut: managerVM.getShortcut(.togglePeek)?.description),
+                managerVM.getShortcut(.screenshot)?.description
+            )
         }
 
         peekVM.onFill = { [weak self] entry, pressEnterOverride in
@@ -611,7 +617,7 @@ final class Coordinator: NSObject {
                 title: "\(AppInfo.displayName) · 短语管理", size: NSSize(width: 920, height: 600),
                 additionalStyle: [.miniaturizable, .resizable], content: ManagerView(viewModel: managerVM))
             if let name = presentation.managerAutosaveName { window.setFrameAutosaveName(name) }
-            window.minSize = NSSize(width: 900, height: 580)
+            window.contentMinSize = ManagerView.minimumContentSize
             managerWindow = window
         }
         if let managerWindow { presentation.show(managerWindow) }

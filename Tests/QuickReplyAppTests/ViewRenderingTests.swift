@@ -14,7 +14,9 @@ struct ViewRenderingTests {
     /// Renders the view offscreen with a real bitmap pass and returns the
     /// result, so callers can compare states instead of trusting their input.
     @discardableResult
-    private func renderOffscreen(_ view: some View, size: NSSize) -> NSBitmapImageRep? {
+    private func renderOffscreen(
+        _ view: some View, size: NSSize, appearance: NSAppearance? = nil
+    ) -> NSBitmapImageRep? {
         _ = NSApplication.shared
         let hosting = NSHostingView(rootView: AnyView(view))
         hosting.frame = NSRect(origin: .zero, size: size)
@@ -24,6 +26,7 @@ struct ViewRenderingTests {
             backing: .buffered,
             defer: false
         )
+        window.appearance = appearance
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         guard let representation = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
@@ -56,6 +59,87 @@ struct ViewRenderingTests {
 
     @Test func sharedEmptyStateIconRenders() {
         renderOffscreen(EmptyStateIcon(systemName: "tray"), size: NSSize(width: 56, height: 56))
+    }
+
+    @Test func windowRootsFollowTheHostAppearance() throws {
+        let settings = TestSupport.makeSettings()
+        let store = try TestSupport.makeStore()
+        let greeting = store.addNew(title: "问候开场", content: "您好，请问有什么可以帮您？", group: "常用")
+        store.toggleFavorite(id: greeting.id)
+        store.addNew(title: "稍后回复", content: "收到，我稍后回复您。", group: "常用")
+        store.addNew(title: "确认时间", content: "我们约在 {时间=明天下午} 见。", group: "工作")
+        store.addNew(title: "邮件落款", content: "感谢您的来信，祝工作顺利！", group: "工作")
+        let manager = ManagerViewModel(store: store, settings: settings)
+        manager.select(id: greeting.id)
+        let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: settings)
+
+        func check(_ view: some View, _ name: String, _ size: NSSize) throws {
+            let images = try [AppTheme.light, .dark].map { theme in
+                let bitmap = try #require(renderOffscreen(view, size: size, appearance: theme.appearance))
+                let data = try #require(bitmap.representation(using: .png, properties: [:]))
+                Attachment.record(data, named: "\(name)-\(theme.rawValue).png")
+                return data
+            }
+            #expect(images.first != images.last, "\(name) must reflect the window appearance")
+        }
+
+        try check(PeekView(viewModel: peek), "Peek", PeekView.panelSize)
+        try check(ManagerView(viewModel: manager), "Manager", NSSize(width: 900, height: 580))
+        try check(SettingsView(settings: settings, loginStatus: { nil }), "Settings", NSSize(width: 480, height: 620))
+        try check(
+            OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: true, onFinish: {}), "Welcome",
+            NSSize(width: 520, height: 440))
+    }
+
+    @Test func shortcutRecorderCanUseTheAppLanguageInBothBuilds() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for path in ["Resources/Info.plist", "UITests/UITestApp-Info.plist"] {
+            let data = try Data(contentsOf: root.appendingPathComponent(path))
+            let plist = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+            #expect(plist["CFBundleDevelopmentRegion"] as? String == "zh-Hans")
+            #expect((plist["CFBundleLocalizations"] as? [String])?.contains("zh-Hans") == true)
+        }
+    }
+
+    @Test func selectedPhraseSymbolStandsOutAgainstTheHighlight() throws {
+        let view = ReplySymbol(name: "text.bubble.fill", color: .blue)
+            .environment(\.backgroundProminence, .increased)
+            .background(Color.blue)
+        let bitmap = try #require(renderOffscreen(view, size: NSSize(width: 32, height: 32)))
+        let pixels = (0..<bitmap.pixelsWide).compactMap { x in
+            bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+        }
+        #expect(pixels.contains { $0.redComponent > 0.85 && $0.greenComponent > 0.85 && $0.blueComponent > 0.85 })
+    }
+
+    @Test func phraseSymbolsDistinguishFavoritesAndAttachments() throws {
+        let variants = [
+            Phrase(content: "回复"), Phrase(content: "回复", isFavorite: true),
+            Phrase(content: "回复", rtfData: Data([1])), Phrase(content: "", imageData: Data([1])),
+        ]
+        let icons = try variants.map { phrase in
+            let labels = PhraseRowLabels(phrase: phrase, query: "", layout: .peek)
+            let bitmap = try #require(renderOffscreen(labels.symbol, size: CGSize(width: 36, height: 36)))
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        #expect(Set(icons).count == variants.count)
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func opaqueSurfaceBlocksBackdropButKeepsRoundedCorners(_ scheme: ColorScheme) throws {
+        let size = NSSize(width: 100, height: 64)
+        let view = Color.clear
+            .frame(width: size.width, height: size.height)
+            .modifier(ReplySurface(cornerRadius: 20, opaque: true))
+            .environment(\.colorScheme, scheme)
+        let bitmap = try #require(renderOffscreen(view, size: size))
+        let center = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+        let corner = try #require(bitmap.colorAt(x: 0, y: 0))
+        #expect(center.alphaComponent == 1)
+        #expect(corner.alphaComponent == 0)
+        let color = try #require(center.usingColorSpace(.sRGB))
+        #expect((color.redComponent > 0.5) == (scheme == .light))
     }
 
     @Test func managerViewRendersWithPhrases() throws {
@@ -200,6 +284,21 @@ struct ViewRenderingTests {
         #expect(ChipFlowLayout.fittedSizes(sizes, maxWidth: .infinity) == sizes)
     }
 
+    @Test func compactFiltersYieldUnusedSpaceToResults() throws {
+        let store = try TestSupport.makeStore()
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        let panel = VStack(spacing: 0) {
+            PeekView(viewModel: vm).filterBar
+            Color.green
+        }
+        .frame(width: 400, height: 320)
+        let bitmap = try #require(renderOffscreen(panel, size: NSSize(width: 400, height: 320)))
+        // A one-line filter bar leaves the area below the first 60 points to the results list.
+        let pixel = try #require(
+            bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 5)?.usingColorSpace(.sRGB))
+        #expect(pixel.greenComponent > pixel.redComponent && pixel.greenComponent > pixel.blueComponent)
+    }
+
     @Test func peekGroupsHaveBoundedHeight() throws {
         let store = try TestSupport.makeStore()
         let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
@@ -207,7 +306,7 @@ struct ViewRenderingTests {
         #expect(normal.fittingSize.height < 100)
         store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
         let many = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: 400))
-        #expect(many.fittingSize.height <= 120)
+        #expect((100...120).contains(many.fittingSize.height))
         #expect(vm.filterChips.count == 49)
         renderOffscreen(PeekView(viewModel: vm), size: NSSize(width: 400, height: 440))
     }
@@ -239,7 +338,7 @@ struct ViewRenderingTests {
 
     @Test func onboardingViewRenders() {
         renderOffscreen(
-            OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", onFinish: {}),
+            OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: false, onFinish: {}),
             size: NSSize(width: 520, height: 440)
         )
     }

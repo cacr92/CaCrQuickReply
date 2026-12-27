@@ -5,41 +5,44 @@ struct OnboardingView: View {
     let hotKeyDescription: String
     let onFinish: () -> Void
 
-    @State private var accessibilityGranted = AccessibilityPermission.hasAccess()
+    @State private var accessibilityGranted: Bool
+
+    init(
+        hotKeyDescription: String,
+        accessibilityGranted: Bool = AccessibilityPermission.hasAccess(),
+        onFinish: @escaping () -> Void
+    ) {
+        self.hotKeyDescription = hotKeyDescription
+        self.onFinish = onFinish
+        _accessibilityGranted = State(initialValue: accessibilityGranted)
+    }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             VStack(spacing: 6) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 64, height: 64)
-                    .background(
-                        Color.accentColor.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    )
+                ReplyMark(size: 56)
                 Text("欢迎使用 \(AppInfo.displayName)")
-                    .font(.title2.weight(.semibold))
-                Text("常用短语常驻菜单栏，选中即填入当前输入框。")
+                    .font(.title.weight(.semibold))
+                Text("从菜单栏选取常用短语，直接填入当前输入框。")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
             }
-            .padding(.top, 8)
+            .padding(.bottom, 6)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 step(
-                    number: 1,
-                    title: "随时唤起",
-                    detail: "\(hotKeyDescription)，输入关键词后按 ↵ 填入。也可以在菜单栏图标上左键打开。"
+                    icon: "magnifyingglass", color: .blue,
+                    title: hotKeyDescription,
+                    detail: "点击菜单栏图标打开搜索，输入关键词后按回车填入。"
                 ) {
                     EmptyView()
                 }
                 step(
-                    number: 2,
-                    title: "授权辅助功能",
+                    icon: "hand.raised.fill", color: .indigo,
+                    title: "辅助功能权限",
                     detail: accessibilityGranted
-                        ? "已授权，可以直接把短语填入其他应用。"
-                        : "填入通过模拟 ⌘V 实现，需要在系统设置中勾选 \(AppInfo.displayName)。"
+                        ? "可以直接把短语填入其他应用。"
+                        : "填入需要模拟 ⌘V。请在系统设置中允许 \(AppInfo.displayName) 使用辅助功能。"
                 ) {
                     HStack(spacing: 8) {
                         if !accessibilityGranted {
@@ -62,9 +65,9 @@ struct OnboardingView: View {
                     }
                 }
                 step(
-                    number: 3,
+                    icon: "folder.fill", color: .teal,
                     title: "管理短语与模板",
-                    detail: "右键菜单栏图标进入管理，支持分组、收藏、Excel 导入与 {date}、{变量} 等模板。"
+                    detail: "右键点击菜单栏图标，管理分组、导入 Excel 或编辑 {date} 等模板。"
                 ) {
                     EmptyView()
                 }
@@ -75,35 +78,33 @@ struct OnboardingView: View {
 
             Button("开始使用") { onFinish() }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }
-        .padding(24)
+        .padding(.horizontal, 38)
+        .padding(.vertical, 22)
         .frame(width: 520, height: 440)
+        .background { ReplyLight() }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func step<Accessory: View>(
-        number: Int,
+        icon: String,
+        color: Color,
         title: String,
         detail: String,
         @ViewBuilder accessory: () -> Accessory
     ) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text("\(number)")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 22, height: 22)
-                .background(
-                    Color.accentColor.opacity(0.14),
-                    in: Circle()
-                )
+            ReplySymbol(name: icon, color: color)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.callout.weight(.semibold))
+                    .font(.headline)
                 Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.primary.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
                 accessory()
             }

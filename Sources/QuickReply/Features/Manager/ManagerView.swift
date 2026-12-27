@@ -5,21 +5,26 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ManagerView: View {
+    static let minimumContentSize = CGSize(width: 900, height: 580)
+
     @ObservedObject var viewModel: ManagerViewModel
     @FocusState private var contentFocused: Bool
     @State private var selectedRow: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.prefersOpaqueSurfaces) private var opaque
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
+                .zIndex(1)
             phraseColumn
             Divider()
             editor
+                .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 900, minHeight: 580)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(minWidth: Self.minimumContentSize.width, minHeight: Self.minimumContentSize.height)
+        .background(Color(nsColor: .controlBackgroundColor))
         .onAppear {
             if viewModel.selectedId == nil, let first = viewModel.visiblePhrases.first {
                 viewModel.selectedId = first.id
@@ -34,29 +39,16 @@ struct ManagerView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Image(systemName: "text.bubble.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        Color.accentColor.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(AppInfo.displayName)
-                        .font(.headline)
-                    Text("快捷短语")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                ReplyMark(size: 34)
+                Text("短语库")
+                    .font(.title2.weight(.semibold))
                 Spacer()
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 17)
+            .frame(height: 60)
 
             List {
-                Section("短语") {
+                Section {
                     sidebarRow("全部", icon: "square.grid.2x2", filter: .all)
                         .accessibilityIdentifier("sidebarFilter_all")
                     sidebarRow("收藏", icon: "star", filter: .favorites)
@@ -65,9 +57,11 @@ struct ManagerView: View {
                         sidebarRow("未分组", icon: "tray", filter: .ungrouped)
                             .accessibilityIdentifier("sidebarFilter_ungrouped")
                     }
+                } header: {
+                    Text("短语").foregroundStyle(.primary.opacity(0.76))
                 }
                 if !viewModel.groups.isEmpty {
-                    Section("分组") {
+                    Section {
                         ForEach(viewModel.groups, id: \.self) { group in
                             sidebarRow(groupTitle(group), icon: "folder", filter: .group(group))
                                 .accessibilityIdentifier("sidebarGroup_\(group)")
@@ -75,14 +69,20 @@ struct ManagerView: View {
                                     groupMenu(group)
                                 }
                         }
+                    } header: {
+                        Text("分组").foregroundStyle(.primary.opacity(0.76))
                     }
                 }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
         }
-        .frame(width: 190)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.bottom, 10)
+        .frame(width: 180)
+        .background { ReplyLight().clipShape(.rect(cornerRadius: 20)) }
+        .modifier(ReplySurface(cornerRadius: 20, opaque: opaque))
+        .padding(.vertical, 10)
+        .padding(.leading, 10)
     }
 
     private func sidebarRow(_ title: String, icon: String, filter: ManagerFilter) -> some View {
@@ -92,28 +92,33 @@ struct ManagerView: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.caption.weight(.medium))
-                    .frame(width: 14)
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .font(.body.weight(.medium))
+                    .symbolVariant(selected ? .fill : .none)
+                    .frame(width: 18)
+                    .foregroundStyle(filter == .favorites ? Color.orange : Color.accentColor)
                 Text(title)
-                    .font(.callout.weight(selected ? .semibold : .regular))
+                    .font(.body.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Text("\(viewModel.count(for: filter))")
-                    .font(.caption2)
+                    .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.75))
+                    .fixedSize()
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(
-                selected ? Color.accentColor.opacity(0.15) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
-            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 32)
+            .background(selected ? Color.accentColor.opacity(0.17) : .clear, in: .rect(cornerRadius: 11))
+            .overlay {
+                if selected && opaque {
+                    RoundedRectangle(cornerRadius: 11).strokeBorder(.primary)
+                }
+            }
             .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: selected)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .listRowInsets(EdgeInsets(top: 1, leading: 5, bottom: 1, trailing: 5))
     }
 
@@ -138,7 +143,6 @@ struct ManagerView: View {
                 dataWarningBanner(warning)
             }
             searchHeader
-            Divider()
             phraseList
             if viewModel.isBatchMode {
                 batchBar
@@ -147,7 +151,7 @@ struct ManagerView: View {
                 undoBar
             }
         }
-        .frame(minWidth: 300)
+        .frame(minWidth: 300, idealWidth: 320, maxWidth: 328)
     }
 
     private func dataWarningBanner(_ warning: String) -> some View {
@@ -233,38 +237,21 @@ struct ManagerView: View {
     }
 
     private var searchHeader: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    PhraseSearchControls(text: $viewModel.searchText, iconFont: .callout, clearFont: .caption) {
-                        TextField("搜索标题、内容或拼音", text: $0)
-                            .font(.callout)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(
-                    Color.primary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-
-                Button {
-                    viewModel.newPhrase()
-                } label: {
-                    Image(systemName: "plus")
-                        .frame(width: 20, height: 20)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .keyboardShortcut("n", modifiers: .command)
-                .help("新增短语（⌘N）")
-                .accessibilityLabel("新增短语")
-
+                Text(filterTitle)
+                    .font(.title2.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(viewModel.visiblePhrases.count)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
                 Button {
                     viewModel.isBatchMode.toggle()
                 } label: {
                     Image(systemName: viewModel.isBatchMode ? "checklist.checked" : "checklist")
-                        .frame(width: 24, height: 24)
+                        .frame(width: 26, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -290,7 +277,7 @@ struct ManagerView: View {
                     .disabled(viewModel.isCreatingFromClipboard)
                 } label: {
                     Image(systemName: "square.and.arrow.down")
-                        .frame(width: 24, height: 24)
+                        .frame(width: 26, height: 28)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
@@ -309,7 +296,7 @@ struct ManagerView: View {
                     .disabled(viewModel.visiblePhrases.isEmpty || viewModel.isExporting)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
-                        .frame(width: 24, height: 24)
+                        .frame(width: 26, height: 28)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
@@ -318,16 +305,28 @@ struct ManagerView: View {
                 .help("导出 JSON")
                 .accessibilityLabel("导出 JSON")
                 .accessibilityIdentifier("exportMenu")
+                Button {
+                    viewModel.newPhrase()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.headline)
+                        .frame(width: 18, height: 22)
+                }
+                .modifier(ReplyPrimaryAction())
+                .keyboardShortcut("n", modifiers: .command)
+                .help("新增短语（⌘N）")
+                .accessibilityLabel("新增短语")
             }
-            HStack(spacing: 5) {
-                Text(filterTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text("\(viewModel.visiblePhrases.count)")
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Spacer()
+            HStack(spacing: 9) {
+                HStack(spacing: 6) {
+                    PhraseSearchControls(text: $viewModel.searchText, iconFont: .callout, clearFont: .caption) {
+                        TextField("搜索标题、内容或拼音", text: $0)
+                            .font(.callout)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(.primary.opacity(0.06), in: .capsule)
                 Menu {
                     Picker("排序", selection: $viewModel.sort) {
                         ForEach(ManagerSort.allCases) { sort in
@@ -344,8 +343,9 @@ struct ManagerView: View {
                 .accessibilityIdentifier("managerSortMenu")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 15)
+        .padding(.bottom, 5)
     }
 
     private var filterTitle: String {
@@ -362,6 +362,7 @@ struct ManagerView: View {
         List(selection: $selectedRow) {
             ForEach(viewModel.visiblePhrases) { phrase in
                 phraseRow(phrase)
+                    .listRowSeparator(.hidden)
                     .moveDisabled(!viewModel.canReorder)
                     .tag(phrase.id)
                     .contextMenu {
@@ -382,6 +383,7 @@ struct ManagerView: View {
             }
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
         .onChange(of: selectedRow) { _, id in
             if id != viewModel.selectedId { viewModel.userSelectionChanged(to: id) }
         }
@@ -426,15 +428,15 @@ struct ManagerView: View {
                 )
                 .accessibilityIdentifier("selectPhraseCheckbox")
             }
-            VStack(alignment: .leading, spacing: 2) {
+            labels.symbol
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     labels.title
-                    labels.favorite
+                    labels.favoriteBadge
                 }
                 labels.summary(lines: 1)
             }
             Spacer(minLength: 4)
-            labels.attachment
             labels.autoReturn
             if viewModel.sort == .mostUsed && phrase.useCount > 0 {
                 Text("\(phrase.useCount) 次")
@@ -444,14 +446,12 @@ struct ManagerView: View {
             }
             labels.group(among: viewModel.groups)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
     }
 
     private var emptyListState: some View {
         VStack(spacing: 8) {
-            Image(systemName: viewModel.emptyListIcon)
-                .font(.title2.weight(.light))
-                .foregroundStyle(.tertiary)
+            EmptyStateIcon(systemName: viewModel.emptyListIcon)
             Text(viewModel.emptyListTitle)
                 .font(.body.weight(.medium))
             Text(viewModel.emptyListHint)
@@ -465,7 +465,6 @@ struct ManagerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.92))
     }
 
     // MARK: - Editor
@@ -475,119 +474,131 @@ struct ManagerView: View {
         if let phrase = viewModel.editing {
             VStack(alignment: .leading, spacing: 0) {
                 editorHeader(phrase)
-                Divider()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        field("标题") {
-                            TextField("给短语起个名字（可留空）", text: viewModel.titleBinding)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                        field("分组") {
-                            Menu {
-                                Button {
-                                    viewModel.groupBinding.wrappedValue = ""
-                                } label: {
-                                    if PhraseStore.isUngrouped(phrase.group) {
-                                        Label("未分组", systemImage: "checkmark")
-                                    } else {
-                                        Text("未分组")
-                                    }
-                                }
-                                Divider()
-                                ForEach(viewModel.groups, id: \.self) { group in
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .top, spacing: 12) {
+                            field("标题") {
+                                TextField("给短语起个名字（可留空）", text: viewModel.titleBinding)
+                                    .textFieldStyle(.roundedBorder)
+                                    .controlSize(.large)
+                            }
+                            field("分组") {
+                                Menu {
                                     Button {
-                                        viewModel.groupBinding.wrappedValue = group
+                                        viewModel.groupBinding.wrappedValue = ""
                                     } label: {
-                                        if PhraseStore.normalizedGroup(phrase.group) == group {
-                                            Label(groupTitle(group), systemImage: "checkmark")
+                                        if PhraseStore.isUngrouped(phrase.group) {
+                                            Label("未分组", systemImage: "checkmark")
                                         } else {
-                                            Text(groupTitle(group))
+                                            Text("未分组")
                                         }
                                     }
-                                }
-                                Divider()
-                                Button("新增分组…") { promptGroupName() }
-                            } label: {
-                                HStack(spacing: 6) {
+                                    Divider()
+                                    ForEach(viewModel.groups, id: \.self) { group in
+                                        Button {
+                                            viewModel.groupBinding.wrappedValue = group
+                                        } label: {
+                                            if PhraseStore.normalizedGroup(phrase.group) == group {
+                                                Label(groupTitle(group), systemImage: "checkmark")
+                                            } else {
+                                                Text(groupTitle(group))
+                                            }
+                                        }
+                                    }
+                                    Divider()
+                                    Button("新增分组…") { promptGroupName() }
+                                } label: {
                                     Text(groupTitle(phrase.group))
-                                        .foregroundStyle(
-                                            (phrase.group ?? "").isEmpty ? .secondary : .primary
-                                        )
                                         .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+                                        .truncationMode(.middle)
                                 }
-                                .padding(.horizontal, 8)
-                                .frame(height: 22)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 5)
-                                        .fill(Color(nsColor: .textBackgroundColor))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
-                                        .stroke(Color(nsColor: .separatorColor))
-                                )
+                                .controlSize(.large)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("groupMenuButton")
+                                .accessibilityLabel("分组")
+                                .help("选择分组")
                             }
-                            .menuStyle(.borderlessButton)
-                            .menuIndicator(.hidden)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("groupMenuButton")
-                            .accessibilityLabel("分组")
-                            .help("选择分组")
+                            .frame(width: 124, alignment: .leading)
                         }
                         field("内容") {
                             VStack(alignment: .leading, spacing: 6) {
                                 if phrase.hasAttachments {
-                                    Label(
-                                        phrase.imageData != nil
-                                            ? "含图片，编辑内容会移除图片；保留格式的短语不展开模板变量"
-                                            : "保留剪贴板格式，编辑内容会移除格式；保留格式的短语不展开模板变量",
-                                        systemImage: phrase.imageData != nil ? "photo" : "textformat"
-                                    )
-                                    .font(.caption2)
-                                    .foregroundStyle(.orange)
+                                    Label {
+                                        Text(phrase.imageData != nil ? "编辑内容会移除图片" : "编辑内容会移除原有格式")
+                                    } icon: {
+                                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                    }
+                                    .font(.callout.weight(.medium))
                                 }
                                 contentEditor(phrase)
-                                HStack {
-                                    Text(
-                                        "支持 {date} {time:HH:mm} {datetime} {clipboard}、{变量} 与 {变量=默认值}"
-                                    )
-                                    Spacer()
+                                HStack(alignment: .top, spacing: 8) {
+                                    if phrase.hasAttachments {
+                                        Text("保留图片或格式时，模板变量不会展开。")
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text("内置变量  {date}  {time:HH:mm}  {datetime}  {clipboard}")
+                                            Text("自定义变量  {姓名}  {称呼=朋友}")
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
                                     Text("\(phrase.content.count) 字")
                                         .monospacedDigit()
+                                        .fixedSize()
                                 }
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                                .foregroundStyle(.primary.opacity(0.7))
                             }
                         }
-                        Toggle("填入后自动按回车（一键发送）", isOn: viewModel.pressEnterBinding)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .accessibilityIdentifier("pressEnterToggle")
-                        field("全局快捷键") {
-                            HStack(spacing: 8) {
-                                KeyboardShortcuts.Recorder("填入此短语：", name: .phrase(phrase.id))
-                                    .shortcutValidation { shortcut in
-                                        phraseShortcutValidation(shortcut, for: phrase.id)
-                                    }
-                                    .accessibilityIdentifier("phraseShortcutRecorder")
-                                Text("无需打开浮层，直接填入当前输入框")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        deliveryOptions(phrase)
                     }
-                    .padding(16)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
                 }
                 Divider()
                 editorFooter
             }
-            .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
         } else {
             emptyEditorState
         }
+    }
+
+    private func deliveryOptions(_ phrase: Phrase) -> some View {
+        VStack(spacing: 11) {
+            Toggle(isOn: viewModel.pressEnterBinding) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("填入后自动按回车")
+                        .font(.body.weight(.medium))
+                    Text("在聊天应用中可能会直接发送消息")
+                        .font(.callout)
+                        .foregroundStyle(.primary.opacity(0.7))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityIdentifier("pressEnterToggle")
+            Divider()
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("全局快捷键")
+                        .font(.body.weight(.medium))
+                    Text("无需打开浮层即可填入此短语")
+                        .font(.callout)
+                        .foregroundStyle(.primary.opacity(0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                KeyboardShortcuts.Recorder(for: .phrase(phrase.id))
+                    .shortcutValidation { shortcut in
+                        phraseShortcutValidation(shortcut, for: phrase.id)
+                    }
+                    .fixedSize()
+                    .accessibilityLabel("填入此短语的全局快捷键")
+                    .accessibilityIdentifier("phraseShortcutRecorder")
+            }
+        }
+        .padding(12)
+        .background(.primary.opacity(0.045), in: .rect(cornerRadius: 14))
     }
 
     /// Rejects a combo owned by another action before it is stored; the
@@ -602,53 +613,58 @@ struct ManagerView: View {
     private func editorHeader(_ phrase: Phrase) -> some View {
         HStack(spacing: 8) {
             Text("编辑短语")
-                .font(.headline)
+                .font(.title2.weight(.semibold))
             Spacer()
-            Button {
-                viewModel.toggleFavorite(phrase.id)
-            } label: {
-                Image(systemName: phrase.isFavorite ? "star.fill" : "star")
-                    .foregroundStyle(phrase.isFavorite ? Color.yellow : Color.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .help(phrase.isFavorite ? "取消收藏" : "收藏")
-            .accessibilityLabel(phrase.isFavorite ? "取消收藏" : "收藏")
+            HStack(spacing: 8) {
+                Button {
+                    viewModel.toggleFavorite(phrase.id)
+                } label: {
+                    Image(systemName: phrase.isFavorite ? "star.fill" : "star")
+                        .foregroundStyle(phrase.isFavorite ? Color.yellow : Color.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(phrase.isFavorite ? "取消收藏" : "收藏")
+                .accessibilityLabel(phrase.isFavorite ? "取消收藏" : "收藏")
 
-            Button {
-                viewModel.duplicate(id: phrase.id)
-            } label: {
-                Image(systemName: "doc.on.doc")
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .keyboardShortcut("d", modifiers: .command)
-            .help("创建副本（⌘D）")
-            .accessibilityLabel("创建副本")
+                Button {
+                    viewModel.duplicate(id: phrase.id)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("d", modifiers: .command)
+                .help("创建副本（⌘D）")
+                .accessibilityLabel("创建副本")
 
-            Button {
-                confirmDelete(id: phrase.id)
-            } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(.red)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                Button {
+                    confirmDelete(id: phrase.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .foregroundStyle(.red)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("删除短语")
+                .accessibilityLabel("删除短语")
             }
-            .buttonStyle(.borderless)
-            .help("删除短语")
-            .accessibilityLabel("删除短语")
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .modifier(ReplySurface(cornerRadius: 17, opaque: opaque))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.callout.weight(.medium))
             content()
         }
     }
@@ -662,27 +678,28 @@ struct ManagerView: View {
             TextEditor(text: viewModel.contentBinding)
                 .font(.body)
                 .scrollContentBackground(.hidden)
-                .padding(6)
+                .padding(9)
+                .lineSpacing(3)
                 .focused($contentFocused)
             if phrase.content.isEmpty && phrase.imageData == nil && phrase.rtfData == nil {
                 Text("在这里输入短语内容…")
                     .font(.body)
                     .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                     .allowsHitTesting(false)
             }
         }
-        .frame(minHeight: 220)
+        .containerRelativeFrame(.vertical) { height, _ in max(164, height - 288) }
         .background(
             Color(nsColor: .textBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    contentFocused ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.12),
-                    lineWidth: contentFocused ? 1 : 0.5
+                    contentFocused ? Color.accentColor : Color.primary.opacity(opaque ? 0.45 : 0.16),
+                    lineWidth: contentFocused ? 1.5 : 1
                 )
         )
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: contentFocused)
@@ -690,14 +707,15 @@ struct ManagerView: View {
 
     private var editorFooter: some View {
         HStack(spacing: 10) {
-            Label("自动保存", systemImage: "checkmark.circle")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(viewModel.statusMessage)
-                .font(.caption2)
-                .foregroundStyle(statusColor)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if viewModel.statusMessage.isEmpty {
+                Label("自动保存", systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(viewModel.statusMessage)
+                    .foregroundStyle(statusColor)
+                    .lineLimit(2)
+                    .help(viewModel.statusMessage)
+            }
             Spacer()
             if let useCount = viewModel.editing?.useCount, useCount > 0 {
                 Label("已填入 \(useCount) 次", systemImage: "arrowshape.turn.up.left")
@@ -707,11 +725,11 @@ struct ManagerView: View {
             Button("保存") {
                 viewModel.save()
             }
-            .controlSize(.small)
+            .modifier(ReplyPrimaryAction())
             .keyboardShortcut("s", modifiers: .command)
             .help("保存当前短语（⌘S）")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
         .padding(.vertical, 10)
     }
 

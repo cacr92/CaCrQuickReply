@@ -41,80 +41,90 @@ struct SettingsView: View {
         Form {
             appHeader
 
-            Section("外观") {
-                Picker("应用主题：", selection: $settings.appTheme) {
+            Section {
+                Picker("应用主题", selection: $settings.appTheme) {
                     ForEach(AppTheme.allCases) { theme in
                         Text(theme.label).tag(theme)
                     }
                 }
                 .accessibilityIdentifier("appThemePicker")
-                Text("调整主窗口、搜索浮层、设置页与截图界面的明暗外观。")
+                Text("同时应用于短语管理、搜索浮层、设置和截图界面。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("外观", systemImage: "circle.lefthalf.filled")
             }
 
-            Section("全局快捷键") {
-                Picker("唤起方式：", selection: $settings.hotKeyTrigger) {
+            Section {
+                Picker("唤起方式", selection: $settings.hotKeyTrigger) {
                     Text("快捷键").tag(HotKeyTrigger.shortcut)
                     Text("双击修饰键").tag(HotKeyTrigger.doubleTapModifier)
                 }
                 if settings.hotKeyTrigger == .shortcut {
-                    KeyboardShortcuts.Recorder("快捷键：", name: .togglePeek)
+                    KeyboardShortcuts.Recorder("搜索浮层", name: .togglePeek)
                         .shortcutValidation { shortcut in
                             validationResult(for: shortcut, name: .togglePeek)
                         }
-                    Text("在任何应用中都能唤出搜索浮层；清空即可禁用快捷键。")
+                    Text("在任何应用中唤出搜索浮层。清空快捷键即可停用。")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(0.7))
                 } else {
-                    Picker("双击修饰键：", selection: $settings.doubleTapModifier) {
+                    Picker("双击修饰键", selection: $settings.doubleTapModifier) {
                         ForEach(DoubleTapDetector.Modifier.allCases, id: \.self) { modifier in
                             Text("\(modifier.symbol) \(modifier.displayName)").tag(modifier)
                         }
                     }
-                    Text("在任何应用中快速连按两次所选修饰键即可唤出浮层；监听全局按键需要辅助功能权限。")
+                    Text("快速连按两次所选修饰键即可唤出浮层。此功能需要辅助功能权限。")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(0.7))
                 }
 
-                KeyboardShortcuts.Recorder("截图快捷键：", name: .screenshot)
+                KeyboardShortcuts.Recorder("区域截图", name: .screenshot)
                     .shortcutValidation { shortcut in
                         validationResult(for: shortcut, name: .screenshot)
                     }
                     .accessibilityIdentifier("screenshotShortcutRecorder")
-                Text("按此快捷键在任意应用中框选截图；清空即可禁用。")
+                Text("按下快捷键后拖动鼠标框选截图。清空快捷键即可停用。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("全局快捷键", systemImage: "keyboard")
             }
 
-            Section("浮层") {
-                Picker("打开位置：", selection: $settings.panelPosition) {
+            Section {
+                Picker("打开位置", selection: $settings.panelPosition) {
                     ForEach(PanelPosition.allCases) { position in
                         Text(position.label).tag(position)
                     }
                 }
-                Text("“鼠标指针附近”适合多显示器。")
+                Text("使用多台显示器时，建议选择“鼠标指针附近”。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("浮层", systemImage: "rectangle.on.rectangle")
             }
 
-            Section("自动化") {
+            Section {
                 Toggle("允许通过 URL 填入短语", isOn: $settings.allowURLFill)
                     .accessibilityIdentifier("allowURLFillToggle")
-                Text("关闭时只允许 URL 打开搜索浮层；开启后任何能打开本应用 URL 的程序都可向当前输入框填入指定短语。")
+                Text("关闭时，URL 只能打开搜索浮层。开启后，任何能打开本应用 URL 的程序都可以向当前输入框填入指定短语。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("自动化", systemImage: "link")
             }
 
-            Section("填入行为") {
-                Toggle("默认填入后按回车（一键发送）", isOn: $settings.pressEnterByDefault)
+            Section {
+                Toggle("新建短语默认在填入后按回车", isOn: $settings.pressEnterByDefault)
                     .accessibilityIdentifier("pressEnterDefaultToggle")
-                Text("填入时会清除原剪贴板内容并写入该短语，不再备份或还原旧剪贴板。")
+                Text("填入时会用短语替换剪贴板内容，原内容不会自动恢复。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("填入行为", systemImage: "arrow.turn.down.left")
             }
 
-            Section("启动") {
+            Section {
                 Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: setLaunchAtLogin))
                     .accessibilityIdentifier("launchAtLoginToggle")
                 if let error = login.error {
@@ -122,9 +132,11 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
+            } header: {
+                Label("启动", systemImage: "power")
             }
 
-            Section("权限") {
+            Section {
                 HStack(spacing: 8) {
                     Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(permissionGranted ? Color.green : Color.orange)
@@ -136,12 +148,14 @@ struct SettingsView: View {
                         AccessibilityPermission.openSettings()
                     }
                 }
-                Text("填入功能通过模拟 ⌘V 实现，需要辅助功能权限。授权后回到这里点“检查权限”即可生效。")
+                Text("填入时需要辅助功能权限来模拟 ⌘V。授权后请点“检查权限”。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("权限", systemImage: "hand.raised")
             }
 
-            Section("数据") {
+            Section {
                 Toggle("暂停记录剪贴板历史", isOn: $settings.clipboardHistoryPaused)
                     .accessibilityIdentifier("clipboardHistoryPausedToggle")
                 HStack {
@@ -153,12 +167,14 @@ struct SettingsView: View {
                         confirmClearClipboardHistory()
                     }
                 }
-                Text("短语保存在本地 phrases.json（每日自动备份 7 份）；剪贴板历史仅存于内存，退出应用后清空。密码管理器标记的隐藏内容不会被记录。")
+                Text("短语保存在本地 phrases.json，每天备份，保留最近 7 份。剪贴板历史仅保存在内存中，退出时清空。密码管理器标记的隐藏内容不会被记录。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("数据", systemImage: "externaldrive")
             }
 
-            Section("关于") {
+            Section {
                 LabeledContent("版本", value: AppInfo.version)
                 LabeledContent("项目主页") {
                     Link(
@@ -167,7 +183,9 @@ struct SettingsView: View {
                 }
                 Text("\(AppInfo.displayName) — 快捷短语，一点即填")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.7))
+            } header: {
+                Label("关于", systemImage: "info.circle")
             }
         }
         .formStyle(.grouped)
@@ -236,24 +254,30 @@ struct SettingsView: View {
     private var appHeader: some View {
         Section {
             HStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 48, height: 48)
+                ReplyMark(size: 46)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(AppInfo.displayName)
                         .font(.title2.weight(.semibold))
                     Text("常用短语，一点即填")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(0.7))
                 }
                 Spacer()
                 Text("v\(AppInfo.version)")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 23)
+                    .background(.primary.opacity(0.065), in: .capsule)
+                    .fixedSize()
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background {
+                ReplyLight()
+                    .clipShape(.rect(cornerRadius: 12))
+                    .padding(-10)
+            }
         }
     }
 

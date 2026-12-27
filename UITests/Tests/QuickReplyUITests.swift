@@ -121,10 +121,10 @@ final class QuickReplyUITests: XCTestCase {
         let template = (1...30).map { "{field\($0)}" }.joined(separator: " ")
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": template])
         statusItem().rightClick()
-        let quick = app.menuItems["常用短语"]
+        let quick = app.menuItems["quickPhrases"]
         XCTAssertTrue(quick.waitForExistence(timeout: 5))
         quick.click()
-        app.menuItems["模板验证"].click()
+        app.menuItems["quickGroup_模板验证"].click()
         app.menuItems["多变量模板"].click()
         let dialog = app.dialogs.firstMatch
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
@@ -138,19 +138,29 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
     }
 
-    func testStatusMenuQuickPhrasesMirrorGroups() {
+    func testStatusMenuQuickPhrasesMirrorGroups() throws {
         statusItem().rightClick()
-        let quick = app.menuItems["常用短语"]
+        let quick = app.menuItems["quickPhrases"]
         XCTAssertTrue(quick.waitForExistence(timeout: 3))
+        XCTAssertTrue(quick.title.hasPrefix("常用短语") && quick.title.hasSuffix("3"))
+        let search = app.menuItems["toggleClicked"]
+        XCTAssertTrue(search.title.hasPrefix("搜索短语") && search.title.contains("⌃⌥⌘K"))
+        XCTAssertTrue(app.menuItems["captureAreaClicked"].title.contains("⌃⌥⌘X"))
+        keepAppearance(of: app.menus.containing(.menuItem, identifier: "quickPhrases").firstMatch, name: "Menu")
         quick.click()
 
-        let group = app.menuItems["常用"]
+        let group = app.menuItems["quickGroup_常用"]
         XCTAssertTrue(group.waitForExistence(timeout: 3), "used group should appear in the menu")
+        XCTAssertTrue(group.title.hasPrefix("常用") && group.title.hasSuffix("3"))
+        let groups = app.menus.containing(.menuItem, identifier: "quickGroup_常用").allElementsBoundByIndex
+        keepAppearance(of: try XCTUnwrap(groups.last), name: "Groups")
         group.click()
 
         XCTAssertTrue(
             app.menuItems["稍后回复"].waitForExistence(timeout: 3),
             "group submenu should list its phrases")
+        let phrases = app.menus.containing(.menuItem, identifier: "稍后回复").allElementsBoundByIndex
+        keepAppearance(of: try XCTUnwrap(phrases.last), name: "Quick-Phrases")
 
         // Clicking a phrase fills it directly, bypassing the peek panel. With
         // the pinned denied grant the pipeline must surface the guide instead
@@ -207,6 +217,27 @@ final class QuickReplyUITests: XCTestCase {
         let title = window.textFields["给短语起个名字（可留空）"]
         XCTAssertTrue(title.waitForExistence(timeout: 3))
         XCTAssertEqual(title.value as? String, "带日期", "row click should select that phrase")
+        XCTAssertTrue(window.buttons["保存"].isHittable)
+        keepAppearance(of: window, name: "Manager")
+        let right = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(
+            CGVector(dx: -1, dy: 0))
+        right.click(forDuration: 0.1, thenDragTo: right.withOffset(CGVector(dx: -80, dy: 0)))
+        let bottom = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(
+            CGVector(dx: 0, dy: -1))
+        bottom.click(forDuration: 0.1, thenDragTo: bottom.withOffset(CGVector(dx: 0, dy: -20)))
+        keepAppearance(of: window, name: "Manager-Compact")
+        XCTAssertEqual(window.frame.width, 900, accuracy: 1)
+        XCTAssertTrue(window.buttons["保存"].isHittable)
+        let shortcut = window.searchFields["phraseShortcutRecorder"]
+        let heading = window.staticTexts["全局快捷键"]
+        let hint = window.staticTexts["无需打开浮层即可填入此短语"]
+        XCTAssertTrue(shortcut.isHittable)
+        XCTAssertEqual(shortcut.placeholderValue, "设置快捷键")
+        XCTAssertTrue(heading.exists && hint.exists)
+        XCTAssertLessThanOrEqual(hint.frame.height, 20, "the shortcut hint must fit on one line")
+        XCTAssertLessThanOrEqual(hint.frame.maxX + 6, shortcut.frame.minX)
+        XCTAssertEqual(heading.frame.minX, hint.frame.minX, accuracy: 2)
+        XCTAssertEqual(shortcut.frame.midY, (heading.frame.minY + hint.frame.maxY) / 2, accuracy: 4)
     }
 
     func testManagerDragReorderPersistsInGlobalOrder() throws {
@@ -478,14 +509,37 @@ final class QuickReplyUITests: XCTestCase {
     /// the chip interaction.
     func testPeekFavoriteFilterShowsFavoritesOnly() {
         openPeek()
+        let search = app.textFields["搜索短语"]
+        let count = app.staticTexts["3 条"]
+        XCTAssertTrue(count.waitForExistence(timeout: 3))
+        XCTAssertLessThan(abs(count.frame.midY - search.frame.midY), 10)
+        keepPeekAppearance(name: "Peek")
         let favoriteChip = app.buttons["收藏"]
         XCTAssertTrue(favoriteChip.waitForExistence(timeout: 5))
         favoriteChip.click()
 
         XCTAssertTrue(peekEntry("问候开场").waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["1 条"].waitForExistence(timeout: 3))
         XCTAssertTrue(
             peekEntry("稍后回复").waitForNonExistence(timeout: 1),
             "favorites filter should hide non-favorite phrases")
+    }
+
+    private func keepPeekAppearance(name: String) {
+        // A nonactivating panel isn't a normal window. The manager also has a search field.
+        let panels = app.descendants(matching: .any).containing(.button, identifier: "收藏").allElementsBoundByIndex
+        guard let panel = panels.first(where: { $0.frame.size == CGSize(width: 400, height: 440) }) else {
+            XCTFail("Expected the visible 400 × 440 search panel")
+            return
+        }
+        keepAppearance(of: panel, name: name)
+    }
+
+    private func keepAppearance(of element: XCUIElement, name: String) {
+        let attachment = XCTAttachment(screenshot: element.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Chips default to groups-before-built-ins and both reorder paths (drag,
@@ -720,8 +774,8 @@ final class QuickReplyUITests: XCTestCase {
         let target = app.textViews["isolatedPasteTarget"]
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         statusItem().rightClick()
-        app.menuItems["常用短语"].click()
-        app.menuItems["模板验证"].click()
+        app.menuItems["quickPhrases"].click()
+        app.menuItems["quickGroup_模板验证"].click()
         app.menuItems["多变量模板"].click()
         let dialog = app.dialogs.containing(.staticText, identifier: "填写短语变量").firstMatch
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
@@ -1493,6 +1547,7 @@ final class QuickReplyUITests: XCTestCase {
 
         let picker = window.popUpButtons["appThemePicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 3), "settings should expose the app theme picker")
+        keepAppearance(of: window, name: "Settings")
         picker.click()
         let dark = app.menuItems["深色"]
         XCTAssertTrue(dark.waitForExistence(timeout: 3))
@@ -1507,6 +1562,19 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(reopenedPicker.waitForExistence(timeout: 3))
         XCTAssertEqual(
             reopenedPicker.value as? String, "深色", "app theme should persist across relaunch")
+        keepAppearance(of: reopened, name: "Settings-Dark")
+        openPeek()
+        XCTAssertTrue(app.buttons["收藏"].waitForExistence(timeout: 3))
+        keepPeekAppearance(name: "Peek-Dark")
+        statusItem().click()
+        XCTAssertTrue(app.textFields["搜索短语"].waitForNonExistence(timeout: 3))
+        let manage = statusMenuItem("manageClicked", name: "manager")
+        let menu = app.menus.containing(.menuItem, identifier: "quickPhrases").firstMatch
+        keepAppearance(of: menu, name: "Menu-Dark")
+        manage.click()
+        let manager = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(manager.buttons["保存"].waitForExistence(timeout: 3))
+        keepAppearance(of: manager, name: "Manager-Dark")
     }
 
     /// Import entry: the picker must open; parsing is covered by unit tests.

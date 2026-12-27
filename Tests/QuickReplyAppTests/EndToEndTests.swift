@@ -765,6 +765,8 @@ struct EndToEndTests {
         #expect(harness.coordinator.managerVM.selectedId == phrase.id)
         #expect(harness.coordinator.managerVM.editing?.id == phrase.id)
         let window = try #require(harness.coordinator.managerWindow)
+        let minimumContent = window.contentRect(forFrameRect: NSRect(origin: .zero, size: window.minSize))
+        #expect(minimumContent.width >= 900 && minimumContent.height >= 580)
         #expect(harness.presented.contains(window))
         #expect(window.frameAutosaveName.isEmpty)
         #expect(!window.isVisible && !window.isKeyWindow)

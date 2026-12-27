@@ -163,10 +163,10 @@ struct MenuAndStatusBarTests {
         withExtendedLifetime(cancellable) {}
     }
 
-    @Test func statusBarMenuUsesTriggerDescriptionAndWiresActions() {
+    @Test func statusBarMenuGroupsCommandsAndWiresActions() {
         _ = NSApplication.shared
         let controller = StatusBarController()
-        controller.triggerDescription = { "搜索浮层（测试）" }
+        controller.shortcutHints = { ("双击 ⌥", nil) }
 
         var events: [String] = []
         controller.onToggle = { events.append("toggle") }
@@ -181,12 +181,16 @@ struct MenuAndStatusBarTests {
         let titles = menu.items.map(\.title)
         #expect(
             titles == [
-                "搜索浮层（测试）", "", "截图…", "长截图…", "", "管理短语…", "设置…", "", "打开数据文件夹",
+                "快捷短语", "搜索短语", "管理短语…", "", "截图工具", "截图…", "长截图…", "", "应用", "设置…", "打开数据文件夹",
                 "关于 \(AppInfo.displayName)", "", "退出 \(AppInfo.displayName)",
             ])
 
-        for index in [0, 2, 3, 5, 6, 8, 9] {
-            invoke(menu.item(at: index))
+        #expect(menu.items.filter(\.isSectionHeader).map(\.title) == ["快捷短语", "截图工具", "应用"])
+        for title in ["搜索短语", "截图…", "长截图…", "管理短语…", "设置…", "打开数据文件夹", "关于 \(AppInfo.displayName)"] {
+            let item = menu.item(withTitle: title)
+            #expect(item?.image != nil)
+            if #available(macOS 27, *) { #expect(item?.preferredImageVisibility == .visible) }
+            invoke(item)
         }
         #expect(events == ["toggle", "capture", "scrolling", "manage", "settings", "folder", "about"])
     }
@@ -203,6 +207,30 @@ struct MenuAndStatusBarTests {
         #expect(item != nil)
         invoke(item)
         #expect(checked)
+    }
+
+    @Test func statusMenuKeepsLiveShortcutHintsSeparateFromCommands() throws {
+        let settings = TestSupport.makeSettings()
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(), settings: settings, history: pasteboards.makeHistory(),
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation())
+        TestSupport.isolateShortcuts(coordinator.managerVM)
+        coordinator.wireFlows()
+        coordinator.managerVM.setShortcut(HotKeys.defaultShortcut, .togglePeek)
+        coordinator.managerVM.setShortcut(HotKeys.defaultScreenshotShortcut, .screenshot)
+        let menu = coordinator.statusBar.makeContextMenu()
+        let search = try #require(menu.item(withTitle: "搜索短语"))
+        #expect(search.keyEquivalent.isEmpty)
+        #expect(search.badge?.stringValue == HotKeys.defaultShortcut.description)
+        #expect(menu.item(withTitle: "截图…")?.badge?.stringValue == HotKeys.defaultScreenshotShortcut.description)
+        coordinator.managerVM.setShortcut(nil, .togglePeek)
+        coordinator.managerVM.setShortcut(nil, .screenshot)
+        let cleared = coordinator.statusBar.makeContextMenu()
+        #expect(cleared.item(withTitle: "搜索短语")?.badge == nil)
+        #expect(cleared.item(withTitle: "截图…")?.badge == nil)
+        settings.hotKeyTrigger = .doubleTapModifier
+        settings.doubleTapModifier = .option
+        #expect(coordinator.statusBar.makeContextMenu().item(withTitle: "搜索短语")?.badge?.stringValue == "双击 ⌥")
     }
 
     @Test func statusBarPrimaryClickInvokesToggle() throws {
@@ -224,22 +252,41 @@ struct MenuAndStatusBarTests {
         _ = NSApplication.shared
         let controller = StatusBarController()
         let id = UUID()
-        controller.quickGroups = [
-            QuickPhraseGroup(title: "常用", phrases: [(title: "问候", id: id)])
-        ]
+        controller.quickGroups = Coordinator.quickGroups(for: [
+            Phrase(id: id, title: "问候", group: "常用", isFavorite: true)
+        ])
+        #expect(controller.quickGroups.first?.phrases.first?.isFavorite == true)
         var filled: UUID?
         controller.onQuickFill = { filled = $0 }
 
         let menu = controller.makeContextMenu()
         let quickItem = menu.items.first { $0.title == "常用短语" }
+        #expect(quickItem?.accessibilityIdentifier() == "quickPhrases")
+        #expect(quickItem?.badge?.itemCount == 1)
         let submenu = quickItem?.submenu
         let group = submenu?.items.first
         #expect(group?.title == "常用")
+        #expect(group?.accessibilityIdentifier() == "quickGroup_常用")
+        #expect(group?.badge?.itemCount == 1)
         let entry = group?.submenu?.items.first
         #expect(entry?.title == "问候")
+        #expect(entry?.image != nil)
 
         invoke(entry)
         #expect(filled == id)
+    }
+
+    @Test func quickMenuBoundsLongLabelsAndPreservesTheirFullNames() throws {
+        let controller = StatusBarController()
+        let title = "第一行\n" + String(repeating: "邮件", count: 32)
+        let group = String(repeating: "项目", count: 18)
+        controller.quickGroups = Coordinator.quickGroups(for: [Phrase(title: title, group: group)])
+        let menu = controller.makeContextMenu()
+        let folder = try #require(menu.item(withTitle: "常用短语")?.submenu?.items.first)
+        let phrase = try #require(folder.submenu?.items.first)
+        #expect(folder.title.hasSuffix("…") && folder.toolTip == group)
+        #expect(phrase.title.hasSuffix("…") && !phrase.title.contains("\n"))
+        #expect(phrase.toolTip == title)
     }
 
     @Test func quickGroupsPlaceEveryRowOnceAcrossManyGroups() throws {

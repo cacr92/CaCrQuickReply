@@ -23,7 +23,7 @@ struct PhraseSearchControls<Field: View>: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(clearFont)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
@@ -44,7 +44,7 @@ struct PhraseRowLabels {
 
     var title: some View {
         Text.highlighted(TextPreview.singleLine(phrase.displayTitle), query: query)
-            .font(layout == .peek ? .body.weight(.medium) : .callout.weight(.medium))
+            .font(layout == .peek ? .headline : .body.weight(.medium))
             .lineLimit(1)
     }
 
@@ -52,34 +52,36 @@ struct PhraseRowLabels {
         let content = phrase.displayContent
         if !content.isEmpty && content != phrase.displayTitle {
             Text.highlighted(TextPreview.singleLine(content), query: query)
-                .font(layout == .peek ? .subheadline : .caption)
-                .foregroundStyle(.secondary)
+                .font(layout == .peek ? .callout : .subheadline)
+                .foregroundStyle(.primary.opacity(0.75))
                 .lineLimit(lines)
         }
     }
 
-    @ViewBuilder var favorite: some View {
-        if phrase.isFavorite {
-            Image(systemName: "star.fill")
-                .font(.caption2)
-                .foregroundStyle(.yellow)
+    @ViewBuilder var symbol: some View {
+        if phrase.imageData != nil {
+            ReplySymbol(name: "photo.fill", color: .teal)
+                .accessibilityLabel("图片短语")
+                .help("图片短语")
+        } else if phrase.rtfData != nil {
+            ReplySymbol(name: "doc.richtext.fill", color: .indigo)
+                .accessibilityLabel("保留格式")
+                .help("保留格式")
+        } else if phrase.isFavorite {
+            ReplySymbol(name: "star.fill", color: .orange)
                 .accessibilityLabel("已收藏")
+        } else {
+            ReplySymbol(name: "text.bubble.fill", color: .blue)
+                .accessibilityHidden(true)
         }
     }
 
-    @ViewBuilder var attachment: some View {
-        if phrase.hasAttachments {
-            let image = phrase.imageData != nil
-            let label = image ? "图片短语" : "保留格式"
-            let icon = Image(systemName: image ? "photo" : "textformat")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .accessibilityLabel(label)
-            if layout == .manager {
-                icon.help(label)
-            } else {
-                icon
-            }
+    @ViewBuilder var favoriteBadge: some View {
+        if phrase.hasAttachments && phrase.isFavorite {
+            Image(systemName: "star.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .accessibilityLabel("已收藏")
         }
     }
 
@@ -87,7 +89,7 @@ struct PhraseRowLabels {
         if phrase.pressEnterAfter {
             Image(systemName: "return")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .help(layout == .peek ? "填入后自动回车；按 ⌘↵ 可跳过" : "填入后自动回车")
                 .accessibilityLabel("填入后自动回车")
         }
@@ -96,12 +98,29 @@ struct PhraseRowLabels {
     @ViewBuilder func group(among groups: @autoclosure () -> [String]) -> some View {
         if let group = PhraseStore.normalizedGroup(phrase.group) {
             Text(PhraseStore.groupTitle(group, among: groups()))
-                .font(layout == .peek ? .caption2.weight(.medium) : .caption2)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(Color.primary.opacity(layout == .peek ? 0.08 : 0.07)))
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.primary.opacity(0.065), in: .capsule)
+                .foregroundStyle(.primary.opacity(0.74))
                 .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 72, alignment: .trailing)
         }
+    }
+}
+
+struct ReplySymbol: View {
+    @Environment(\.backgroundProminence) private var prominence
+    let name: String
+    let color: Color
+
+    var body: some View {
+        let tint = prominence == .increased ? Color.white : color
+        Image(systemName: name)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(tint.gradient)
+            .frame(width: 32, height: 32)
+            .background(tint.opacity(0.13), in: .rect(cornerRadius: 10))
     }
 }

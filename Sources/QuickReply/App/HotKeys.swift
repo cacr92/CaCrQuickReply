@@ -279,15 +279,17 @@ enum HotKeys {
         return nil
     }
 
-    /// Menu hint for the current trigger, e.g. "搜索浮层（⌃⌥Space）".
-    static func triggerDescription(settings: SettingsStore) -> String {
+    static func triggerHint(settings: SettingsStore, shortcut: @autoclosure () -> String?) -> String? {
         switch settings.hotKeyTrigger {
-        case .shortcut:
-            // Shortcut.description is main-actor isolated; menus are built on main.
-            let shortcut = MainActor.assumeIsolated { KeyboardShortcuts.getShortcut(for: .togglePeek)?.description }
-            return shortcut.map { "搜索浮层（\($0)）" } ?? "搜索浮层"
-        case .doubleTapModifier:
-            return "搜索浮层（双击 \(settings.doubleTapModifier.symbol)）"
+        case .shortcut: return shortcut()
+        case .doubleTapModifier: return "双击 \(settings.doubleTapModifier.symbol)"
         }
+    }
+
+    @MainActor
+    static func triggerDescription(settings: SettingsStore) -> String {
+        let hint = triggerHint(
+            settings: settings, shortcut: KeyboardShortcuts.getShortcut(for: .togglePeek)?.description)
+        return hint.map { "搜索浮层（\($0)）" } ?? "搜索浮层"
     }
 }

@@ -10,10 +10,12 @@ struct KeyCap: View {
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .font(.system(.caption, design: .rounded, weight: .medium))
+            .foregroundStyle(.primary)
             .padding(.horizontal, 4)
-            .padding(.vertical, 1.5)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+            .frame(minWidth: 19, minHeight: 19)
+            .background(.primary.opacity(0.06), in: .rect(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.14), lineWidth: 0.5) }
+            .fixedSize()
     }
 }

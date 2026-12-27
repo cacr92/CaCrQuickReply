@@ -22,7 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-      - name: Gate
+      # The real UI gate runs in the shared Tart guest via Scripts/test-all.sh.
+      - name: Swift Testing and offscreen coverage
         run: ./Scripts/check.sh --coverage
 
       - name: Coverage summary
@@ -30,7 +31,8 @@ jobs:
         run: |
           if [ -f .build/coverage.txt ]; then
             {
-              echo "### 测试覆盖率"
+              echo "### Swift Testing 与离屏测试覆盖率"
+              echo "本次 CI 仅检查本机测试。虚拟机 XCUITest 单独报告。"
               echo '```'
               tail -1 .build/coverage.txt
               echo '```'

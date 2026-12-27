@@ -6,6 +6,15 @@
 set -euo pipefail
 
 NAME="QuickReply Self-Signed"
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+if [[ "${1:-}" == "--ui-keychain" ]]; then
+    [[ "$(/usr/sbin/sysctl -n hw.model)" =~ ^VirtualMac[0-9]+,[0-9]+$ ]] &&
+        [[ "$(pwd -P)" =~ ^/private/tmp/macos-tests\.cacrquickreply\.[a-zA-Z0-9]+$ ]] || exit 2
+    KEYCHAIN="$PWD/ui-signing.keychain-db"
+    [[ -f "$KEYCHAIN" ]] || exit 2
+elif [[ "$#" != 0 && "$1" != --check-only ]]; then
+    exit 2
+fi
 
 # codesign needs an identity (certificate *and* private key), not just a
 # certificate; a certificate left without its key must not count as ready.
@@ -41,13 +50,21 @@ cleanup() {
 trap cleanup EXIT
 P12_PASSWORD="$(openssl rand -base64 24)"
 export P12_PASSWORD
-openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
-    -keyout "$DIR/signing.key" -out "$DIR/signing.crt" \
-    -subj "/CN=$NAME/O=QuickReply" \
-    -addext "basicConstraints=critical,CA:false" \
-    -addext "keyUsage=critical,digitalSignature" \
-    -addext "extendedKeyUsage=critical,codeSigning" 2>/dev/null
-chmod 600 "$DIR/signing.key"
+# A guest uses its own stable test identity. Local signing material is temporary.
+KEY_DIR="$DIR"
+if [[ "${1:-}" == --ui-keychain ]]; then
+    KEY_DIR="$HOME/Library/Application Support/CaCrQuickReply-UI/Signing"
+    mkdir -p "$KEY_DIR"
+fi
+if [[ ! -s "$KEY_DIR/signing.key" || ! -s "$KEY_DIR/signing.crt" ]]; then
+    openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
+        -keyout "$KEY_DIR/signing.key" -out "$KEY_DIR/signing.crt" \
+        -subj "/CN=$NAME/O=QuickReply" \
+        -addext "basicConstraints=critical,CA:false" \
+        -addext "keyUsage=critical,digitalSignature" \
+        -addext "extendedKeyUsage=critical,codeSigning" 2>/dev/null
+fi
+chmod 600 "$KEY_DIR/signing.key"
 # OpenSSL 3 defaults to PBES2/AES, which macOS `security import` rejects unless
 # the legacy algorithms are enabled; LibreSSL (the system openssl) has no
 # -legacy flag and already writes RC2/3DES, so probe instead of guessing.
@@ -57,13 +74,13 @@ if openssl pkcs12 -export -legacy -help >/dev/null 2>&1; then
 fi
 # Unquoted on purpose: empty on LibreSSL, a single flag on OpenSSL 3.
 openssl pkcs12 -export $LEGACY_FLAG -out "$DIR/identity.p12" \
-    -inkey "$DIR/signing.key" -in "$DIR/signing.crt" \
+    -inkey "$KEY_DIR/signing.key" -in "$KEY_DIR/signing.crt" \
     -passout env:P12_PASSWORD -name "$NAME"
-security import "$DIR/identity.p12" -k "$HOME/Library/Keychains/login.keychain-db" \
+security import "$DIR/identity.p12" -k "$KEYCHAIN" \
     -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 unset P12_PASSWORD
 if ! has_identity; then
     echo "签名身份创建后仍不可用，请检查钥匙串中的私钥与信任设置: $NAME" >&2
     exit 1
 fi
-echo "已将签名身份导入登录钥匙串：${NAME}"
+echo "已将签名身份导入指定钥匙串：${NAME}"

@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             paste = PasteService()
         }
-        let coordinator = Coordinator(store: store, paste: paste)
+        let coordinator = Coordinator(store: store, paste: paste, presentation: .system)
         // UI tests assert the file right after a click; keep save completion
         // synchronous there so the check is deterministic.
         coordinator.store.savesInBackground = !UITestMode.isActive()

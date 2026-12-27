@@ -6,7 +6,7 @@ import Foundation
 /// unattended run — system TCC consent prompts, onboarding — keys off this.
 enum UITestMode {
     /// Shared with the runner's support-dir naming in QuickReplyUITests.swift.
-    static let supportDirectoryPrefix = "QuickReplyUITest-"
+    static let supportDirectoryPrefix = UITestHost.prefix
     static let defaultsSuitePrefix = "com.cacr92.quickreply.uitest.defaults."
 
     static func isActive(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
@@ -34,7 +34,7 @@ enum UITestMode {
     // identifies created runs and protects any still active in another task.
     static func cleanUpPreviousRuns(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        root: URL = URL(fileURLWithPath: "/tmp/CaCrQuickReply-UITests-\(getuid())", isDirectory: true)
+        root: URL = URL(fileURLWithPath: UITestHost.root, isDirectory: true)
     ) {
         let fm = FileManager.default
         func isRun(_ url: URL) -> Bool {

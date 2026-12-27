@@ -31,6 +31,7 @@ struct ViewRenderingTests {
             return nil
         }
         hosting.cacheDisplay(in: hosting.bounds, to: representation)
+        #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
         #expect(representation.pixelsWide >= Int(size.width))
         #expect(representation.pixelsHigh >= Int(size.height))
         #expect(hasVisiblePixels(representation), "the view must draw visible pixels")

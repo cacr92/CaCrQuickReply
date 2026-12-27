@@ -17,8 +17,13 @@ final class QuickReplyUITests: XCTestCase {
         // container (the app under test cannot write there) and it cannot write
         // /tmp at all. Point both at /tmp and let the unsandboxed app create it;
         // the runner only reads it, which its read-only "/" exception allows.
-        supportDir = URL(fileURLWithPath: "/tmp/CaCrQuickReply-UITests-\(getuid())", isDirectory: true)
-            .appendingPathComponent("QuickReplyUITest-\(UUID().uuidString)", isDirectory: true)
+        supportDir = URL(fileURLWithPath: UITestHost.root, isDirectory: true)
+            .appendingPathComponent(UITestHost.prefix + UUID().uuidString, isDirectory: true)
+        guard UITestHost.allowsLaunch(model: UITestHost.model, support: supportDir.path) else {
+            throw NSError(
+                domain: "QuickReplyUITests", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "拒绝在宿主机运行 UI 测试。"])
+        }
 
         testPasteboard = NSPasteboard(name: .init(supportDir.lastPathComponent))
         testPasteboard.clearContents()
@@ -45,8 +50,8 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        app.terminate()
-        testPasteboard.releaseGlobally()
+        app?.terminate()
+        testPasteboard?.releaseGlobally()
         // The sandboxed runner cannot delete /tmp; the test app removes the
         // previous run's support dirs (and defaults suites) on its next launch.
     }
@@ -592,6 +597,24 @@ final class QuickReplyUITests: XCTestCase {
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         XCTAssertFalse(titles.contains("稍后回复"))
         XCTAssertEqual(titles.count, 2)
+    }
+
+    func testPeekEditOpensManagerWithSelectedPhrase() {
+        openPeek()
+        let clipboardChip = app.buttons["剪贴板"]
+        XCTAssertTrue(clipboardChip.waitForExistence(timeout: 3))
+        let entry = peekEntry("带日期")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.rightClick()
+        let action = app.menuItems["在管理中编辑…"]
+        XCTAssertTrue(action.waitForExistence(timeout: 3))
+        action.click()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertTrue(clipboardChip.waitForNonExistence(timeout: 3))
+        let title = window.textFields["给短语起个名字（可留空）"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertEqual(title.value as? String, "带日期")
     }
 
     func testClipboardEntrySavesAsPhrase() throws {
@@ -1509,52 +1532,35 @@ final class QuickReplyUITests: XCTestCase {
 
     /// Import entry: the picker must open; parsing is covered by unit tests.
     func testManagerImportMenuShowsFilePicker() {
-        openManager()
-        let window = app.windows["\(appDisplayName) · 短语管理"]
-        XCTAssertTrue(window.waitForExistence(timeout: 5))
-
-        let importMenu = window.menuButtons["importMenu"]
-        XCTAssertTrue(importMenu.waitForExistence(timeout: 3))
-        importMenu.click()
-
-        let fileItem = app.menuItems.matching(
-            NSPredicate(format: "title == %@", "从文件导入…")
-        ).firstMatch
-        XCTAssertTrue(fileItem.waitForExistence(timeout: 3))
-        fileItem.click()
-
-        let panel = app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5), "import must open a file picker")
-        let cancel = panel.buttons.matching(
-            NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
-        ).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
-        cancel.click()
-        XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
+        openAndCancelFilePanel(menuID: "importMenu", itemTitle: "从文件导入…")
     }
 
     /// Export entry: the save panel must open; encoding is covered by unit tests.
     func testManagerExportMenuShowsSavePanel() {
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "导出全部…")
+    }
+
+    private func openAndCancelFilePanel(menuID: String, itemTitle: String) {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
-        let exportMenu = window.menuButtons["exportMenu"]
-        XCTAssertTrue(exportMenu.waitForExistence(timeout: 3))
-        exportMenu.click()
+        let menu = window.menuButtons[menuID]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.click()
 
-        let allItem = app.menuItems.matching(
-            NSPredicate(format: "title == %@", "导出全部…")
-        ).firstMatch
-        XCTAssertTrue(allItem.waitForExistence(timeout: 3))
-        allItem.click()
+        // XCUITest's automatic menu hover can leave the item highlighted without dismissing the menu.
+        let item = menu.menuItems.matching(NSPredicate(format: "title == %@", itemTitle)).firstMatch
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 3), "\(itemTitle) must be hittable")
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 3), "\(itemTitle) must dismiss the menu")
 
         let panel = app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5), "export must open a save panel")
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(itemTitle) must open its file panel")
         let cancel = panel.buttons.matching(
             NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
         ).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 3))
+        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 3))
         cancel.click()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 3))
     }

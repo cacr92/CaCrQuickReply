@@ -24,8 +24,7 @@ struct EndToEndTests {
         let pasteboard: NSPasteboard
         let paste: PasteService
         let coordinator: Coordinator
-        var showingPanel = false
-        var requestedManager = false
+        let presented = NSHashTable<NSWindow>.weakObjects()
 
         init(
             access: Bool = true,
@@ -44,16 +43,27 @@ struct EndToEndTests {
                 postKey: { key, flags in spy.record(key, flags) },
                 scheduler: scheduler.eraseToAnyScheduler()
             )
-            coordinator = Coordinator(store: store, settings: settings, history: history, paste: paste)
+            coordinator = Coordinator(
+                store: store, settings: settings, history: history, paste: paste,
+                presentation: TestSupport.offscreenPresentation(presented))
+            TestSupport.isolateShortcuts(coordinator.managerVM)
             coordinator.scheduler = scheduler.eraseToAnyScheduler()
+            coordinator.registerShortcut = { _, _ in Issue.record("Unexpected global shortcut registration") }
             coordinator.frontmostPID = { 101 }
-            coordinator.panel.onVisibilityRequest = { [weak self] in self?.showingPanel = $0 }
-            coordinator.presentManager = { [weak self] in self?.requestedManager = true }
-            coordinator.setPhraseHandler = { _, _ in Issue.record("Unexpected global shortcut registration") }
+            coordinator.variablePrompt = { _ in
+                Issue.record("Unexpected variable prompt")
+                return nil
+            }
             if wire { coordinator.wireFlows() }
         }
 
         deinit { pasteboard.releaseGlobally() }
+
+        func route(_ code: UInt16, flags: NSEvent.ModifierFlags = [], text: String = "") -> Bool {
+            let event = TestSupport.keyEvent(
+                code, characters: text, modifiers: flags, window: coordinator.panel.panel)
+            return coordinator.panel.handleKeyDown(event) == nil
+        }
 
         func setClipboard(_ text: String) {
             pasteboard.clearContents()
@@ -72,6 +82,25 @@ struct EndToEndTests {
         #expect(harness.coordinator.statusBar.button == nil)
         #expect(!harness.coordinator.panel.panel.isVisible)
         #expect(harness.coordinator.managerWindow == nil)
+    }
+
+    @Test func reopeningDuringLaunchWaitsForWiringAndPreservesQueuedSearch() throws {
+        let h = try Harness(wire: false)
+        h.coordinator.handleReopen()
+        h.coordinator.handleReopen()
+        #expect(!h.coordinator.panel.isVisible)
+        #expect(h.coordinator.statusBar.button == nil)
+        h.coordinator.wireFlows()
+        #expect(h.coordinator.panel.isVisible)
+        #expect(h.coordinator.panel.onEnter != nil)
+
+        let search = try Harness(wire: false)
+        search.coordinator.handle(url: try #require(URL(string: "quickreply://search?q=hello")))
+        search.coordinator.handleReopen()
+        #expect(!search.coordinator.panel.isVisible)
+        search.coordinator.wireFlows()
+        #expect(search.coordinator.panel.isVisible)
+        #expect(search.coordinator.peekVM.searchText == "hello")
     }
 
     @Test func resumingHistorySkipsCopiesMadeBetweenPolls() throws {
@@ -161,9 +190,11 @@ struct EndToEndTests {
         let second = harness.store.addNew(title: "B", content: "内容 B")
         harness.setClipboard("用户剪贴板")
 
-        harness.coordinator.panel.onDown?()
+        harness.coordinator.handleReopen()
+        #expect(harness.route(125))
         #expect(harness.coordinator.peekVM.selectionIndex == 1)
-        harness.coordinator.panel.onEnter?()
+        #expect(harness.route(36))
+        #expect(!harness.coordinator.panel.isVisible)
 
         // Nothing is pasted while the panel frees focus (120 ms).
         #expect(harness.spy.keys.isEmpty)
@@ -293,7 +324,8 @@ struct EndToEndTests {
         let harness = try Harness()
         harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)
 
-        harness.coordinator.panel.onCommandEnter?()
+        harness.coordinator.handleReopen()
+        #expect(harness.route(36, flags: .command))
         harness.scheduler.advance(by: .seconds(5))
 
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
@@ -305,7 +337,8 @@ struct EndToEndTests {
         harness.store.addNew(title: "B", content: "内容 B")
         harness.store.addNew(title: "C", content: "内容 C")
 
-        harness.coordinator.panel.onQuickFill?(2)
+        harness.coordinator.handleReopen()
+        #expect(harness.route(20, flags: .command, text: "3"))
         harness.scheduler.advance(by: .milliseconds(120))
 
         #expect(harness.coordinator.peekVM.selectionIndex == 2)
@@ -474,54 +507,58 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "历史内容")
     }
 
+    @Test func offscreenKeyboardRoutingRespectsVisibilityAndEditing() throws {
+        let h = try Harness()
+        h.store.addNew(title: "甲", content: "甲")
+        h.store.addNew(title: "乙", content: "乙")
+        #expect(!h.route(125))
+        h.coordinator.handleReopen()
+        #expect(!h.route(125, flags: .shift))
+        #expect(!h.route(0, text: "a"))
+        #expect(h.coordinator.peekVM.selectionIndex == 0)
+        #expect(h.route(125))
+        #expect(h.coordinator.peekVM.selectionIndex == 1)
+        #expect(h.route(126))
+        #expect(h.coordinator.peekVM.selectionIndex == 0)
+        #expect(h.route(53))
+        #expect(!h.route(36))
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.events.isEmpty)
+        #expect(!h.coordinator.panel.panel.isVisible)
+    }
+
     @Test func escapeClearsSearchThenFilterThenCloses() throws {
         let harness = try Harness()
         harness.coordinator.handleReopen()
-        #expect(harness.showingPanel == true)
+        #expect(harness.coordinator.panel.isVisible == true)
         let viewModel = harness.coordinator.peekVM
         viewModel.searchText = "abc"
         viewModel.filter = .favorites
 
-        harness.coordinator.panel.onEscape?()
+        #expect(harness.route(53))
         #expect(viewModel.searchText.isEmpty)
         #expect(viewModel.filter == .favorites)
-        #expect(harness.showingPanel == true)
+        #expect(harness.coordinator.panel.isVisible == true)
 
-        harness.coordinator.panel.onEscape?()
+        #expect(harness.route(53))
         #expect(viewModel.filter == .all)
-        #expect(harness.showingPanel == true)
+        #expect(harness.coordinator.panel.isVisible == true)
 
-        harness.coordinator.panel.onEscape?()
-        #expect(harness.showingPanel == false)
-    }
-
-    @Test func reopeningDuringLaunchWaitsForWiringAndPreservesQueuedSearch() throws {
-        let h = try Harness(wire: false)
-        h.coordinator.handleReopen()
-        h.coordinator.handleReopen()
-        #expect(!h.showingPanel)
-        #expect(h.coordinator.statusBar.button == nil)
-        h.coordinator.wireFlows()
-        #expect(h.showingPanel)
-        #expect(h.coordinator.panel.onEnter != nil)
-
-        let search = try Harness(wire: false)
-        search.coordinator.handle(url: try #require(URL(string: "quickreply://search?q=hello")))
-        search.coordinator.handleReopen()
-        #expect(!search.showingPanel)
-        search.coordinator.wireFlows()
-        #expect(search.showingPanel)
-        #expect(search.coordinator.peekVM.searchText == "hello")
+        #expect(harness.route(53))
+        #expect(harness.coordinator.panel.isVisible == false)
     }
 
     @Test func reopeningTheAppShowsThePeekPanel() throws {
         let harness = try Harness()
-        #expect(harness.showingPanel == false)
+        #expect(harness.coordinator.panel.isVisible == false)
 
         harness.coordinator.handleReopen()
 
-        #expect(harness.showingPanel == true)
-        #expect(!harness.coordinator.panel.panel.isVisible)
+        #expect(harness.coordinator.panel.isVisible == true)
+        let panel = harness.coordinator.panel.panel
+        #expect(harness.presented.contains(panel))
+        #expect(!panel.isVisible && !panel.isKeyWindow)
+        #expect(harness.coordinator.statusBar.button == nil)
     }
 
     // MARK: - Manager journey
@@ -529,6 +566,7 @@ struct EndToEndTests {
     @Test func managerJourneyPersistsEditsOrderAndDeletion() throws {
         let store = try TestSupport.makeStore()
         let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        TestSupport.isolateShortcuts(viewModel)
 
         viewModel.newPhrase()
         viewModel.titleBinding.wrappedValue = "第一条"
@@ -570,6 +608,7 @@ struct EndToEndTests {
     @Test func managerSearchFilterAndFavoriteFlow() throws {
         let store = try TestSupport.makeStore()
         let viewModel = ManagerViewModel(store: store, settings: TestSupport.makeSettings())
+        TestSupport.isolateShortcuts(viewModel)
         let work = store.addNew(title: "工作汇报", content: "本周进展", group: "工作")
         let life = store.addNew(title: "问候", content: "您好", group: "生活")
         store.toggleFavorite(id: life.id)
@@ -598,7 +637,7 @@ struct EndToEndTests {
             store: store,
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         var notices: [String] = []
         coordinator.showSaveError = { notices.append($0) }
@@ -632,7 +671,7 @@ struct EndToEndTests {
             store: store,
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         var saveNotices: [String] = []
         var recoveryNotices: [String] = []
@@ -657,7 +696,7 @@ struct EndToEndTests {
             store: store,
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         var notices: [String] = []
         coordinator.showRecoveryNotice = { notices.append($0) }
@@ -680,7 +719,7 @@ struct EndToEndTests {
             store: store,
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         var saveNotices: [String] = []
         var recoveryNotices: [String] = []
@@ -697,17 +736,22 @@ struct EndToEndTests {
 
     // MARK: - Peek and status-bar entries
 
-    /// Window ordering belongs to XCUITest. Here we check the requested transitions.
+    /// The peek panel's "open manager" entry must hide the panel and present
+    /// the real manager view to the injected window presenter.
     @Test func peekOpenManagerEntryHidesPanelAndPresentsManager() throws {
         let harness = try Harness()
         harness.coordinator.handleReopen()
-        #expect(harness.showingPanel)
+        #expect(harness.coordinator.panel.isVisible)
 
         harness.coordinator.peekVM.onOpenManager?()
 
-        #expect(harness.showingPanel == false)
-        #expect(harness.requestedManager)
-        #expect(harness.coordinator.managerWindow == nil)
+        #expect(harness.coordinator.panel.isVisible == false)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(harness.presented.contains(window))
+        #expect(window.frameAutosaveName.isEmpty)
+        #expect(!window.isVisible && !window.isKeyWindow)
+        #expect(window.contentView != nil)
+        window.close()
     }
 
     @Test func peekEditEntryOpensManagerOnPhrase() throws {
@@ -717,11 +761,15 @@ struct EndToEndTests {
 
         harness.coordinator.peekVM.onEditPhrase?(phrase.id)
 
-        #expect(harness.showingPanel == false)
+        #expect(harness.coordinator.panel.isVisible == false)
         #expect(harness.coordinator.managerVM.selectedId == phrase.id)
         #expect(harness.coordinator.managerVM.editing?.id == phrase.id)
-        #expect(harness.requestedManager)
-        #expect(harness.coordinator.managerWindow == nil)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(harness.presented.contains(window))
+        #expect(window.frameAutosaveName.isEmpty)
+        #expect(!window.isVisible && !window.isKeyWindow)
+        #expect(window.contentView != nil)
+        window.close()
     }
 
     @Test func peekCreateEntryAddsPhraseAndOpensManager() throws {
@@ -730,11 +778,15 @@ struct EndToEndTests {
 
         harness.coordinator.peekVM.onCreatePhrase?("新的回复")
 
-        #expect(harness.showingPanel == false)
+        #expect(harness.coordinator.panel.isVisible == false)
         let created = try #require(harness.store.phrases.first { $0.content == "新的回复" })
         #expect(harness.coordinator.managerVM.selectedId == created.id)
-        #expect(harness.requestedManager)
-        #expect(harness.coordinator.managerWindow == nil)
+        let window = try #require(harness.coordinator.managerWindow)
+        #expect(harness.presented.contains(window))
+        #expect(window.frameAutosaveName.isEmpty)
+        #expect(!window.isVisible && !window.isKeyWindow)
+        #expect(window.contentView != nil)
+        window.close()
     }
 
     /// The status bar's quick-phrase submenu fills the phrase directly,
@@ -755,7 +807,7 @@ struct EndToEndTests {
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
         #expect(harness.pasteboard.string(forType: .string) == "您好，请问有什么可以帮您？")
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 1)
-        #expect(harness.showingPanel == false)
+        #expect(harness.coordinator.panel.isVisible == false)
     }
 
     @Test func searchURLDoesNotOpenPeekWhileCaptureUIIsActive() throws {
@@ -764,7 +816,7 @@ struct EndToEndTests {
 
         harness.coordinator.handle(url: URL(string: "quickreply://search?q=nihao")!)
 
-        #expect(!harness.showingPanel)
+        #expect(!harness.coordinator.panel.isVisible)
     }
 
     @Test func searchURLOpensPeekWhenCaptureUIIsIdle() throws {
@@ -773,7 +825,7 @@ struct EndToEndTests {
 
         harness.coordinator.handle(url: URL(string: "quickreply://search?q=nihao")!)
 
-        #expect(harness.showingPanel)
+        #expect(harness.coordinator.panel.isVisible)
         #expect(harness.coordinator.peekVM.searchText == "nihao")
         harness.coordinator.panel.hide()
     }

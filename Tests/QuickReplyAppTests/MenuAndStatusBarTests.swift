@@ -132,7 +132,7 @@ struct MenuAndStatusBarTests {
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         let scheduler = DispatchQueue.test
         coordinator.scheduler = scheduler.eraseToAnyScheduler()
@@ -198,9 +198,11 @@ struct MenuAndStatusBarTests {
         var toggled = false
         controller.onToggle = { toggled = true }
 
+        #expect(controller.button == nil)
         let button = NSButton()
         controller.configureButton(button)
         TestSupport.click(button)
+        #expect(button.window == nil)
 
         #expect(toggled)
     }

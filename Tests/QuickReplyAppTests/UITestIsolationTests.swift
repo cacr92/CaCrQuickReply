@@ -1,0 +1,234 @@
+import Foundation
+import Testing
+
+@testable import QuickReply
+
+struct UITestIsolationTests {
+    private var root: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    private func run(_ script: String, _ arguments: [String] = [], home: URL) throws -> (Int32, String) {
+        let process = Process()
+        process.executableURL = root.appendingPathComponent("Scripts/" + script)
+        process.arguments = arguments
+        process.environment = [
+            "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin", "HOME": home.path, "MACOS_TEST_VM_HOME": home.path,
+            "QUICKREPLY_UI_RESULTS": home.appendingPathComponent("output").path,
+            "XCODEGEN": home.appendingPathComponent("tools/bin/xcodegen").path, "QUICKREPLY_UI_GUEST": "1",
+            "CI": "true",
+        ]
+        if script == "setup-signing.sh" {
+            // Even a missing guard must never let this fixture invoke security or openssl.
+            process.environment?["PATH"] = home.path
+        }
+        if script == "macos_test_vm.py" { process.currentDirectoryURL = home }
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let log = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: log, as: UTF8.self))
+    }
+
+    @Test func unavailableVMStopsBeforeStartingLocalTools() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let (status, output) = try run("ui-test.sh", home: home)
+        #expect(status != 0)
+        #expect(output.contains("不会在宿主机运行"), Comment(rawValue: output))
+    }
+
+    @Test func guestRejectsDirectHostInvocation() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let (status, output) = try run("ui-test-guest.sh", home: home)
+        #expect(status != 0)
+        #expect(output.contains("拒绝"))
+    }
+
+    @Test func guestSigningRejectsAnOrdinaryWorkspaceBeforeAccessingAnyKeychain() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let (status, log) = try run("setup-signing.sh", ["--ui-keychain"], home: home)
+        #expect(status == 2, Comment(rawValue: log))
+        #expect(log.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).isEmpty)
+    }
+
+    @Test func listsAndFiltersExistingTestsWithoutLaunchingTheVM() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let (status, output) = try run("ui-test.sh", ["--list"], home: home)
+        try #require(status == 0, Comment(rawValue: output))
+        let all = output.split(separator: "\n")
+        #expect(all.count >= 55)
+        #expect(Set(all).count == all.count)
+        for name in [
+            "testPeekFavoriteFilterShowsFavoritesOnly", "QuickReplyUITests/testPeekFavoriteFilterShowsFavoritesOnly",
+            "QuickReplyUITests/QuickReplyUITests/testPeekFavoriteFilterShowsFavoritesOnly",
+        ] {
+            let (code, filtered) = try run("ui-test.sh", ["--list", name], home: home)
+            #expect(code == 0)
+            #expect(filtered == "QuickReplyUITests/QuickReplyUITests/testPeekFavoriteFilterShowsFavoritesOnly\n")
+        }
+        let (invalid, _) = try run("ui-test.sh", ["--list", "testDoesNotExist"], home: home)
+        #expect(invalid != 0)
+    }
+
+    @Test func onlyVirtualHardwareWithAnIsolatedSupportDirectoryCanLaunch() {
+        let folder = "/tmp/CaCrQuickReply-UITests-\(getuid())/QuickReplyUITest-\(UUID().uuidString)"
+        #expect(UITestHost.allowsLaunch(model: "VirtualMac2,1", support: folder))
+        #expect(UITestHost.allowsLaunch(model: "VirtualMac2,1", support: folder + "/phrases.json"))
+        for model in ["", "Mac16,10", "VirtualMac", "VirtualMac1,1-Mac"] {
+            #expect(!UITestHost.allowsLaunch(model: model, support: folder))
+        }
+        for path in [nil, "", "/tmp", folder + "/../other", folder + "/private", "/Users/me/Library"] {
+            #expect(!UITestHost.allowsLaunch(model: "VirtualMac2,1", support: path))
+        }
+    }
+
+    @Test(arguments: [
+        ("Passed", 0, 0), ("Skipped", 0, 3), ("Failed", 0, 1), ("unknown", 0, 1),
+        ("missing", 0, 1), ("duplicate", 0, 1), ("Passed", 65, 1),
+    ])
+    func enforcesCompleteResults(result: String, build: Int, expected: Int) throws {
+        let home = try TestSupport.makeTempDirectory()
+        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
+        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        let test = [
+            "nodeType": "Test Case", "name": "testExample()", "result": result == "duplicate" ? "Passed" : result,
+        ]
+        let count = result == "missing" ? 0 : (result == "duplicate" ? 2 : 1)
+        let suite: [String: Any] = [
+            "nodeType": "Test Suite", "name": "QuickReplyUITests", "children": Array(repeating: test, count: count),
+        ]
+        try JSONSerialization.data(withJSONObject: ["testNodes": [suite]])
+            .write(to: home.appendingPathComponent("tests.json"))
+        let (code, log) = try run("ui-results.py", [home.path, String(build)], home: home)
+        #expect(code == expected, Comment(rawValue: log))
+        if expected != 0 { #expect(log.contains("testExample") || build != 0) }
+    }
+
+    @Test func sharedRunnerRejectsInvalidNamespacesAndUnlistedSecrets() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let script = home.appendingPathComponent("check.sh")
+        try Data("exit 0".utf8).write(to: script)
+        try Data().write(to: home.appendingPathComponent(".env"))
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("link"), withDestinationURL: script)
+        for (project, input) in [("../escape", "check.sh"), ("sample", ".env"), ("sample", "link"), ("sample", ".")] {
+            let (code, log) = try run(
+                "macos_test_vm.py", ["run", "--project", project, "--script", "check.sh", "--input", input], home: home)
+            #expect(code != 0)
+            #expect(log.contains("无效") || log.contains("禁止"), Comment(rawValue: log))
+        }
+    }
+
+    @Test func activeVirtualMachineIsNeverReusedOrStopped() throws {
+        let home = try TestSupport.makeTempDirectory()
+        let tools = home.appendingPathComponent("tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let stub = tools.appendingPathComponent("tart")
+        try """
+        #!/bin/sh
+        echo "$1" >> "$HOME/commands"
+        echo changed > "$HOME/check.sh"
+        tar -xOf "$HOME"/.build/macos-tests/sample/*/tmp*/source.tar check.sh > "$HOME/snapshot"
+        printf '%s\\n' '{"Running":true,"State":"running"}'
+        """.write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        // A different task may edit the worktree while this one waits for the VM.
+        try Data("original".utf8).write(to: home.appendingPathComponent("check.sh"))
+        let (code, message) = try run(
+            "macos_test_vm.py", ["run", "--project", "sample", "--script", "check.sh"], home: home)
+        #expect(try String(contentsOf: home.appendingPathComponent("snapshot"), encoding: .utf8) == "original")
+        #expect(code != 0)
+        #expect(message.contains("已在运行"))
+        #expect(try String(contentsOf: home.appendingPathComponent("commands"), encoding: .utf8) == "get\n")
+    }
+
+    @Test(arguments: ["passed", "bootRetry", "testFailure", "wrongMachine", "invalidArchive"])
+    func dispatchesOnlyToAnOwnedHeadlessSession(scenario: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        let tools = home.appendingPathComponent("tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let stub = tools.appendingPathComponent("tart")
+        let executable = tools.appendingPathComponent("bin/xcodegen")
+        let presets = tools.appendingPathComponent("share/xcodegen/SettingPresets")
+        try FileManager.default.createDirectory(
+            at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: presets.appendingPathComponent("Products"), withIntermediateDirectories: true)
+        try Data().write(to: presets.appendingPathComponent("Products/bundle.ui-testing.yml"))
+        try Data().write(to: presets.appendingPathComponent("base.yml"))
+        try "#!/bin/sh\nexit 42".write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        // Simulate the virtual socket and a running VM, without access to the actual VM directory.
+        try #"""
+        #!/bin/bash
+        set -eu
+        cd "$HOME"
+        echo "$*" >> commands
+        case "$1" in
+            get) echo '{"Running":false,"State":"stopped"}' ;;
+            run)
+                if [[ "\#(scenario)" == bootRetry && ! -e attempted ]]; then
+                    touch attempted
+                    echo 'Error Domain=VZErrorDomain Code=1 "The virtual machine failed to start."' >&2
+                    exit 1
+                fi
+                echo "$$" > pid
+                mkfifo waiting
+                read -t 30 -r line <> waiting
+                ;;
+            stop) kill "$(cat pid)" ;;
+            exec)
+                case "$*" in
+                    *sysctl*) [[ -f pid ]] || exit 1; echo "\#(scenario == "wrongMachine" ? "Mac16,10" : "VirtualMac2,1")" ;;
+                    *mktemp*) echo /tmp/macos-tests.cacrquickreply.TEST42 ;;
+                    *-xf*) tar -tf - > inputs ;;
+                    *ui-test-guest.sh*) exit \#(scenario == "testFailure" ? 65 : 0) ;;
+                    *-cf*)
+                        mkdir results
+                        echo '{"testNodes":[{"nodeType":"Test Case","name":"testStatusItemTogglesPanelClosed()","result":"Passed"}]}' > results/tests.json
+                        if [[ "\#(scenario)" == invalidArchive ]]; then ln -s /tmp results/link; fi
+                        COPYFILE_DISABLE=1 tar -C results -cf - .
+                        ;;
+                    */bin/rm*) ;;
+                    *) exit 8 ;;
+                esac ;;
+            *) exit 9 ;;
+        esac
+        """#.write(to: stub, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        let (code, log) = try run("ui-test.sh", ["testStatusItemTogglesPanelClosed"], home: home)
+        #expect(code == (["passed", "bootRetry"].contains(scenario) ? 0 : 1), Comment(rawValue: log))
+        let commands = try String(contentsOf: home.appendingPathComponent("commands"), encoding: .utf8)
+        #expect(commands.contains("run macos-test-runner --no-graphics --no-clipboard --no-audio --no-usb-accessories"))
+        #expect(commands.contains("stop macos-test-runner"))
+        let attempts = commands.split(separator: "\n").filter { $0.hasPrefix("run macos-test-runner ") }
+        #expect(attempts.count == (scenario == "bootRetry" ? 2 : 1))
+        if scenario != "wrongMachine" {
+            #expect(commands.contains("/tmp/macos-tests.cacrquickreply.XXXXXXXX"))
+        }
+        if scenario == "wrongMachine" {
+            #expect(!commands.contains("mktemp"))
+            return
+        }
+        #expect(
+            commands.contains("ui-test-guest.sh QuickReplyUITests/QuickReplyUITests/testStatusItemTogglesPanelClosed"))
+        let inputs = try String(contentsOf: home.appendingPathComponent("inputs"), encoding: .utf8)
+        #expect(inputs.contains("tools/bin/xcodegen"))
+        #expect(inputs.contains("tools/share/xcodegen/SettingPresets/Products/bundle.ui-testing.yml"))
+        #expect(inputs.contains("Scripts/setup-signing.sh"))
+        #expect(inputs.contains("Package.swift"))
+        #expect(inputs.contains("Scripts/check-ui-dependencies.rb"))
+        #expect(!inputs.contains(".keychain") && !inputs.contains(".p12") && !inputs.contains("signing.key"))
+        #expect(inputs.contains("Sources/QuickReply/main.swift"))
+        #expect(inputs.contains("UITests/Tests/QuickReplyUITests.swift"))
+        #expect(!inputs.contains(".git") && !inputs.contains(".build") && !inputs.contains("phrases.json"))
+        let folder = home.appendingPathComponent("output")
+        let out = try #require(
+            FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        #expect(FileManager.default.fileExists(atPath: out.appendingPathComponent("summary.json").path))
+        #expect(!FileManager.default.fileExists(atPath: out.appendingPathComponent("link").path))
+    }
+}

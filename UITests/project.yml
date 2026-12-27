@@ -70,6 +70,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.uitest
         PRODUCT_NAME: QuickReplyUITestApp
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) QUICKREPLY_UI_TEST"
         CODE_SIGN_IDENTITY: QuickReply Self-Signed
         INFOPLIST_FILE: UITestApp-Info.plist
   QuickReplyUITests:
@@ -77,6 +78,7 @@ targets:
     platform: macOS
     sources:
       - path: Tests
+      - path: ../Sources/QuickReply/App/UITestHost.swift
     dependencies:
       - target: QuickReplyUITestApp
     settings:

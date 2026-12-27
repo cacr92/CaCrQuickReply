@@ -12,6 +12,7 @@ final class Coordinator: NSObject {
     let history: ClipboardHistory
 
     let statusBar = StatusBarController()
+    private let presentation: WindowPresentation
     private var urlCommands = URLCommandQueue()
     private var pendingReopen = false
     private let paste: PasteService
@@ -39,15 +40,6 @@ final class Coordinator: NSObject {
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
-    var presentManager: (() -> Void)?
-    var setPhraseHandler: (KeyboardShortcuts.Name, (() -> Void)?) -> Void = { name, handler in
-        if let handler {
-            KeyboardShortcuts.onKeyUp(for: name, action: handler)
-        } else {
-            KeyboardShortcuts.removeHandler(for: name)
-            KeyboardShortcuts.disable(name)
-        }
-    }
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AnySchedulerOf<DispatchQueue> = .main
     /// Test seam; production checks the real screenshot coordinator.
@@ -61,9 +53,9 @@ final class Coordinator: NSObject {
     }
     /// Deleting a phrase disables its shortcut name in KeyboardShortcuts, so
     /// re-registering one (undo) must enable it again.
-    var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = {
-        KeyboardShortcuts.enable($0)
-    }
+    var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = { _ in }
+    var registerShortcut: (KeyboardShortcuts.Name, @escaping () -> Void) -> Void = { _, _ in }
+    var removeShortcut: (KeyboardShortcuts.Name) -> Void = { _ in }
     /// Saves also happen outside the manager page; surface failures instead of
     /// letting the user believe the change reached disk.
     var showSaveError: (String) -> Void = Coordinator.presentSaveErrorAlert
@@ -75,8 +67,10 @@ final class Coordinator: NSObject {
         store: PhraseStore = PhraseStore(),
         settings: SettingsStore = SettingsStore(defaults: Coordinator.defaults),
         history: ClipboardHistory = ClipboardHistory(),
-        paste: PasteService = PasteService()
+        paste: PasteService = PasteService(),
+        presentation: WindowPresentation
     ) {
+        self.presentation = presentation
         self.store = store
         self.settings = settings
         self.history = history
@@ -87,7 +81,7 @@ final class Coordinator: NSObject {
         managerVM = ManagerViewModel(store: store, settings: settings)
         panel = PanelController(
             contentSize: NSSize(width: 400, height: 440),
-            rootView: PeekView(viewModel: peekViewModel)
+            rootView: PeekView(viewModel: peekViewModel), presentation: presentation
         )
         super.init()
         store.$saveError
@@ -106,6 +100,13 @@ final class Coordinator: NSObject {
     }
 
     func start() {
+        // Only the application lifecycle may register system-wide shortcuts.
+        enablePhraseShortcut = { KeyboardShortcuts.enable($0) }
+        registerShortcut = { name, action in KeyboardShortcuts.onKeyUp(for: name, action: action) }
+        removeShortcut = { name in
+            KeyboardShortcuts.removeHandler(for: name)
+            KeyboardShortcuts.disable(name)
+        }
         updater = AppUpdater()
         MainMenu.install(
             target: self,
@@ -127,19 +128,14 @@ final class Coordinator: NSObject {
             .removeDuplicates()
             .sink { theme in NSApp.appearance = theme.appearance }
             .store(in: &cancellables)
-        KeyboardShortcuts.onKeyUp(for: .screenshot) { [weak self] in
-            self?.screenshot.captureArea()
-        }
+
         doubleTapMonitor.onDoubleTap = { [weak self] modifier in
             guard let self, self.settings.doubleTapModifier == modifier else { return }
             self.togglePeek()
         }
         // Register the combo first: the sink below fires immediately and must
         // be able to unregister it when double-tap mode is active.
-        KeyboardShortcuts.onKeyUp(for: .togglePeek) { [weak self] in
-            guard let self, self.settings.hotKeyTrigger == .shortcut else { return }
-            self.togglePeek()
-        }
+        wireShortcutHandlers { [weak self] in self?.screenshot.captureArea() }
         settings.$hotKeyTrigger
             .removeDuplicates()
             .sink { [weak self] trigger in
@@ -155,6 +151,14 @@ final class Coordinator: NSObject {
         history.start()
         wireFlows(installSystemIntegrations: true)
         showOnboardingIfNeeded()
+    }
+
+    func wireShortcutHandlers(onScreenshot: @escaping () -> Void) {
+        registerShortcut(.screenshot, onScreenshot)
+        registerShortcut(.togglePeek) { [weak self] in
+            guard let self, self.settings.hotKeyTrigger == .shortcut else { return }
+            self.togglePeek()
+        }
     }
 
     /// Debounced phrase-list changes for shortcut and quick-menu reconciliation.
@@ -272,7 +276,7 @@ final class Coordinator: NSObject {
         for id in Self.removedShortcutIDs(
             registered: registeredPhraseShortcuts, phrases: phrases)
         {
-            setPhraseHandler(.phrase(id), nil)
+            removeShortcut(.phrase(id))
             registeredPhraseShortcuts.remove(id)
         }
         registerPhraseShortcuts(phrases)
@@ -292,7 +296,7 @@ final class Coordinator: NSObject {
             // A name disabled by an earlier delete stays disabled in memory,
             // which would leave the undone phrase's shortcut dead until relaunch.
             enablePhraseShortcut(.phrase(id))
-            setPhraseHandler(.phrase(id)) { [weak self] in
+            registerShortcut(.phrase(id)) { [weak self] in
                 guard let self, let phrase = self.store.phrase(id: id) else { return }
                 self.fillPhrase(phrase, pressEnterOverride: nil)
             }
@@ -602,17 +606,15 @@ final class Coordinator: NSObject {
 
     private func openManager(selecting id: UUID? = nil) {
         if let id { managerVM.select(id: id) }
-        if let presentManager { return presentManager() }
         if managerWindow == nil {
             let window = makeWindow(
                 title: "\(AppInfo.displayName) · 短语管理", size: NSSize(width: 920, height: 600),
                 additionalStyle: [.miniaturizable, .resizable], content: ManagerView(viewModel: managerVM))
-            window.setFrameAutosaveName("ManagerWindow")
+            if let name = presentation.managerAutosaveName { window.setFrameAutosaveName(name) }
             window.minSize = NSSize(width: 900, height: 580)
             managerWindow = window
         }
-        activateApp()
-        managerWindow?.makeKeyAndOrderFront(nil)
+        if let managerWindow { presentation.show(managerWindow) }
     }
 
     private func openSettings() {
@@ -635,8 +637,7 @@ final class Coordinator: NSObject {
             window.isRestorable = false
             settingsWindow = window
         }
-        activateApp()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if let settingsWindow { presentation.show(settingsWindow) }
     }
 
     private func openDataFolder() {
@@ -723,8 +724,7 @@ final class Coordinator: NSObject {
             title: "欢迎使用 \(AppInfo.displayName)", size: NSSize(width: 520, height: 440), content: view)
         window.isRestorable = false
         onboardingWindow = window
-        activateApp()
-        window.makeKeyAndOrderFront(nil)
+        presentation.show(window)
     }
 
     private func finishOnboarding() {

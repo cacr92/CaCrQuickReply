@@ -23,7 +23,7 @@ CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标�
 | --- | --- | --- |
 | 全局热键 + 录制 UI | KeyboardShortcuts（sindresorhus） | 手写 Carbon `RegisterEventHotKey`、自制录制器 |
 | 测试框架（单元/集成） | Swift Testing（`@Test`/`#expect`/`#require`） | 用 XCTest 写单元/集成测试、自写断言/测试框架 |
-| 真机 UI 端到端 | XCUITest（Xcode 官方 UI 自动化），工程由 XcodeGen 生成、不入库 | 手写 CGEvent/AXUIElement/AppleScript 脚本驱动 UI |
+| 虚拟机 UI 端到端 | XCUITest（Xcode 官方 UI 自动化），工程由 XcodeGen 生成、不入库 | 手写 CGEvent/AXUIElement/AppleScript 脚本驱动 UI |
 | 测试中的时间控制 | CombineSchedulers `TestScheduler`（`DispatchQueue.test`） | 真实 `sleep`/等待、手写调度记录器 |
 | UI 离屏渲染 | 系统 `NSHostingView` + `cacheDisplay` | 启动生产实例做 UI 验证 |
 | 格式 / 静态检查 | Apple 官方 `swift format`（配置见 `.swift-format`） | 未格式化的提交、自写 lint 脚本 |
@@ -48,12 +48,15 @@ CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标�
 ## 环境与常用命令
 
 ```bash
-./Scripts/check.sh                             # 提交门槛：严格格式检查 + 构建 + 全部测试
+./Scripts/check.sh                             # 提交门槛：严格格式检查 + 构建 + 全部 Swift Testing（宿主机离屏）
 ./Scripts/check.sh --coverage                  # 同上，并生成覆盖率（行覆盖 ≥65%，MIN_COVERAGE 可调）
 swift build                                    # 编译
 swift format lint --strict --recursive Sources Tests UITests   # 格式检查（提交前必须零输出）
-swift test                                     # 全部测试（提交前必须全绿）
-./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + brew 安装的 XcodeGen）
+swift test                                     # 仅 Swift Testing，禁止占用桌面
+./Scripts/ui-test.sh --setup                   # 首次安装或检查共享 Tart 与带 Xcode 的 macOS 镜像
+./Scripts/ui-test.sh --list                    # 仅列出当前工作区的用例，不开机
+./Scripts/ui-test.sh                           # 共享测试机内全量 XCUITest
+./Scripts/test-all.sh                          # 宿主机检查和覆盖率 + 虚拟机全量 XCUITest
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑本次改动相关的 XCUITest 用例（开发迭代用）
 ./build.sh debug                               # 开发版 .app（debug 配置，功能测试用）→ build/CaCrQuickReply.app
 ./build.sh                                     # release 版 .app → build/CaCrQuickReply.app
@@ -64,9 +67,33 @@ open build/CaCrQuickReply.app                      # 启动（菜单栏图标，
 swift format --in-place --recursive Sources Tests UITests
 ```
 
-依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只是生成本地 XCUITest 工程的开发生成器（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
+依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只在虚拟机内生成 XCUITest 工程（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
 
-`Scripts/ui-test.sh` 的三个环境约束（不要删）：UI 测试构建产物放内置磁盘（外置卷上 dyld 偶发停顿会卡死启动）；测试前用 `lsregister -f` 把 App 固定到最新构建（同一 bundle id 的旧注册会让 testmanagerd 启动失败）；macOS 27 / Xcode 27 存在已知的 XCUITest 启动卡死，脚本做一次有界重试。
+### 测试不得占用用户桌面
+
+- 所有工作区和自动化代理统一使用以上入口。宿主机仅做构建、Swift Testing、离屏渲染和虚拟机调度。禁止在用户桌面运行 XCUITest、直接执行 `xcodebuild test`、打开测试 App 或用桌面自动化替代。禁止移动系统指针、抢焦点、占用系统剪贴板、切换输入法或要求用户暂停操作。
+- 真实窗口、菜单、焦点、拖拽和系统控件由 `Scripts/ui-test.sh` 调度到后台的共享 macOS 测试机。Apple 芯片宿主机需要 Xcode 和 XcodeGen。缺少工具由代理安装，首次用 `--setup` 准备固定版本的 Tart 和镜像。默认目录为 `~/Library/Application Support/macOS-TestVM`，可用 `MACOS_TEST_VM_HOME` 指向专用本地磁盘目录，所有项目和工作区共用排队锁。禁止复用用户日常工作的虚拟机、共享宿主机剪贴板或挂载用户目录。
+- **跨项目复用**。共享命令 `macos-test-vm`、虚拟机 `macos-test-runner`、基础镜像 `macos-xcode-27.3-base`、根目录 `macOS-TestVM` 与 `run.lock` 统一使用通用名称。不得用某个项目名命名或独占这些资源。基础镜像只用于克隆，不在上面执行任务。通用调度代码放在 `Scripts/macos_test_vm.py`，本项目的 XcodeGen、输入清单与 XCUITest 结果核对放在项目脚本中。
+- **按项目隔离**。本项目的任务标识为 `cacrquickreply`。不同项目使用独立的标识、测试 App、签名、数据、缓存和结果目录，任务目录每次重新生成。不得清理其他项目的文件、停止其他任务或绕过队列。共享机仅运行可信代码。修改通用入口后要同步安装并用独立示例验证跨项目调用及成果回传。
+- 仅传送当前工作区的测试构建输入，包含未提交修改。密钥、宿主机签名身份、正式数据、Git 目录均不得传入。客户机独立签名，构建产物放在客户机内置磁盘，测试前执行 `lsregister -f`，仅对已知的 XCUITest 启动卡死重试一次。虚拟机自身启动报 `VZErrorDomain Code=1` 时，调度器在传送任何输入前确认进程退出且工作机已停止，最多重新启动一次。不得因断言失败而重试。
+- 环境缺失、客户机未就绪、结果不完整均须失败并由代理排查，禁止回退到用户桌面。每次结果留在 `.build/ui-tests/` 的独立目录。核对用例清单、`summary.json`、日志及 `.xcresult`，逐项报告跳过、失败和未执行。只有完整通过才算验收完成。不得要求用户手工操作或补验。
+
+### 隔离测试排错与防回归
+
+| 现象或改动 | 先检查什么、怎样修复 |
+| --- | --- |
+| 本机突然切换焦点、出现菜单栏图标或快捷键冲突 | 检查测试有没有调用 `Coordinator.start()`、`NSApp.activate`、`makeKeyAndOrderFront` 或注册系统热键。只用 `wireFlows()`、`TestSupport.offscreenPresentation()`、未安装的按钮和内存里的回调。离屏断言还要确认窗口始终不可见、未成为键盘焦点。先显示再隐藏仍会打断用户。 |
+| 新增点击、拖拽、文本输入或填入用例 | 分开验证事件处理和系统交互。离屏 `NSEvent` 直接传给处理函数，填入检查私有剪贴板内容和按键记录。真实点击、拖拽交给虚拟机。不得向宿主机事件队列投递，也不得临时备份再恢复用户剪贴板。 |
+| 导入或导出菜单项高亮，文件面板没有出现 | 用 `xcrun xcresulttool export attachments --test-id` 取出该用例的控件树和录像。仅导出失败附件可能漏掉它们。把查询限制在对应菜单按钮下，等待菜单项可点击，再用 XCUITest 点击该项中心。分别验证菜单消失、系统文件面板出现和取消后关闭，禁止盲目二次点击或重跑掩盖失败。 |
+| 排队后提示缺少新源文件，工程清单与编译输入不一致 | 入队前一次性打包源码、配置和测试，计算并记录 `source.sha256`。不能先列文件、等队列空闲后再读工作树。遇到工作树后续变更，要用新快照重新验证对应版本。 |
+| 虚拟机忙、启动慢或连接中断 | 查看本次 `vm.log`，确认同一 `MACOS_TEST_VM_HOME` 的锁和登录会话。等待队列，禁止并发接管、强停其他任务或绕开脚本直跑。保留脚本、Runner 和测试版 App 各自的虚拟机校验。环境变量不能代替硬件型号检查。 |
+| 首次准备镜像报 `BlobDigestMismatch` | 核对存储空间和下载是否完整，按 `Scripts/macos_test_vm.py` 固定的镜像摘要重新获取损坏的层。分段下载后要核对清单、各层和解压数据，再从校验通过的基镜像克隆工作虚拟机。禁止跳过校验、把本地计算值改成期望值或用浮动版本替换固定镜像。 |
+| 解析依赖卡住、版本不一致 | 对照 `Package.resolved`、`UITests/project.yml` 和客户机的 `guest.log`。宿主机下载成功不代表客户机可访问依赖。优先复用客户机 `~/Library/Caches/CaCrQuickReply-UI` 下的 SwiftPM 缓存，按锁文件核对版本、提交和二进制校验值。不得删除锁文件、放宽版本或把宿主机凭据拷入客户机。 |
+| XcodeGen 提示 `No "base" settings found` 或编译报 `Module name "" is not a valid identifier` | 对照 `Scripts/ui_vm.py` 的传输清单。保留同一版本的 `tools/bin/xcodegen` 和 `tools/share/xcodegen/SettingPresets` 相对位置，尤其是 `base.yml` 和 `Products/bundle.ui-testing.yml`。只复制可执行文件会漏掉默认配置。修复传输后重新生成工程，禁止改生成物掩盖问题。 |
+| 客户机重启后签名卡住，`codesign` 等待钥匙串交互 | 停止本次构建，禁止操作系统弹窗。沿用发布 CI 的临时钥匙串做法，使用客户机独立保存的测试身份，只在本次临时钥匙串中配置签名。先对临时副本试签并校验，再构建并校验 App 与 Runner。退出时恢复客户机原有搜索列表、删除临时钥匙串。不得向宿主机取证书、修改登录钥匙串或回退到临时签名。 |
+| 命令返回成功但结果不全 | SwiftPM 逐包核对最终汇总和失败标记。XCUITest 将 `expected.json` 与本次 `.xcresult` 的实际用例逐项对照。退出码 `3` 表示有跳过，漏跑、重复、额外执行、构建失败皆判失败。先修复原因再重跑，禁止用上次报告、筛选结果或 CI 覆盖率替代全量结果。 |
+
+修改调度、打包或结果解析时，先在 `UITestIsolationTests` 用临时目录和替身复现，再运行 `./Scripts/test-all.sh` 验证真实客户机。新增测试文件或改变命名时，同时核对 `--list`、传输清单与 XcodeGen 的测试目标，避免新增用例只在源代码中出现。
 
 ## Skills（Swift/Apple 开发技能）
 
@@ -120,7 +147,7 @@ swift format --in-place --recursive Sources Tests UITests
 - `Sources/QuickReply/` — 可执行目标，AppKit/SwiftUI 组装层：App（Coordinator/AppDelegate/SettingsStore/HotKeys）、MenuBar（StatusBar/FloatingPanel/PanelController）、Features（Peek/Manager/Settings 的 View + ViewModel）、Services（PasteService/ClipboardHistory）、Screenshot（选区浮层、标注编辑器、长截图 HUD 与流程编排）。
 - `Sources/QuickReply/Screenshot/Capture/` — 项目内截图引擎：区域捕获（ScreenCaptureKit）、选区几何、窗口子区域命中（Accessibility）、长截图拼接（Vision 偏移检测）；`Annotation/` — 标注对象模型与渲染器。改编自 Capso（MIT），文件头保留来源注释，可直接修改。
 - `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）、内存测试与共享 fixture（`TestSupport`）。
-- `UITests/` — XCUITest 真机端到端测试与 XcodeGen 工程描述 `project.yml`（生成的 `.xcodeproj` 在 `UITests/`，已 gitignore，不入库）；由 `Scripts/ui-test.sh` 驱动。
+- `UITests/` — 共享 macOS 测试机中的 XCUITest 端到端测试与 XcodeGen 工程描述 `project.yml`（生成的 `.xcodeproj` 在 `UITests/`，已 gitignore，不入库）；由 `Scripts/ui-test.sh` 驱动。
 
 原则：**业务逻辑优先放 QuickReplyCore 或 ViewModel**（依赖可注入、可测试）；View 只做展示与系统弹窗（NSAlert/NSOpenPanel）。
 
@@ -148,7 +175,7 @@ swift format --in-place --recursive Sources Tests UITests
 ### 测试技术栈（固定，不要自造轮子）
 
 - **单元、集成、离屏渲染测试固定为 Swift Testing**（Apple 官方）：断言用 `#expect`/`#require`/`Issue.record`，参数化用 `@Test(arguments:)`；这些层不新增 XCTest 用例。
-- **真机 UI 端到端固定为 XCUITest**（Apple 官方 UI 自动化框架）：`UITests/` 中的 XCTest 用例只用于驱动真实 App 界面，不得下沉为单元/集成测试。
+- **虚拟机 UI 端到端固定为 XCUITest**（Apple 官方 UI 自动化框架）：`UITests/` 中的 XCTest 用例只用于驱动真实 App 界面，不得下沉为单元/集成测试。
 - XCUITest 工程由 **XcodeGen** 从 `UITests/project.yml` 生成（生成物 `UITests/*.xcodeproj/` 已 gitignore，不入库）。XcodeGen 是**必需的开发依赖**：未安装时先 `brew install xcodegen`，不得以工具缺失为由跳过 UI 测试；运行入口是 `Scripts/ui-test.sh`。
 - 延迟/时序用 **CombineSchedulers** 的 `DispatchQueue.test` 推进虚拟时间，禁止 `sleep`、真实等待或手写调度记录器。
 - Swift Testing 层的 UI 验证用系统 **`NSHostingView`** 离屏构建、布局并绘制（与生产隔离）；XCUITest 层负责驱动真实窗口与系统交互。
@@ -163,25 +190,25 @@ swift format --in-place --recursive Sources Tests UITests
 | 集成测试 | 两个以上组件真实接线（Store↔ViewModel、History↔ViewModel、Coordinator↔PasteService 等），外部依赖注入为临时对象 | `QuickReplyAppTests/` |
 | 端到端测试（逻辑层） | 从用户操作入口到最终效果（如 选择短语→模板展开→写私有剪贴板→模拟 ⌘V 成功→使用次数+1→按设置复核目标和剪贴板后模拟回车。另测新建→编辑→保存→排序→收藏→复制→删除→重载校验落盘） | `EndToEndTests.swift` |
 | UI 离屏渲染 | 每个窗口根视图（Peek / Manager / Settings）用临时数据构建、布局、绘制；新增窗口或大改视图必须补 | `ViewRenderingTests.swift` |
-| 真机 UI 端到端 | 驱动隔离的测试版 App 完成真实用户操作：状态栏/快捷键唤起浮层、搜索选择、填入目标 App；管理页新建/编辑/保存/收藏/删除/真实拖拽排序；设置持久化与权限引导；每个用户可见交互入口至少一条路径 | `UITests/`（XCUITest） |
+| 虚拟机 UI 端到端 | 驱动隔离的测试版 App 完成真实用户操作：状态栏/快捷键唤起浮层、搜索选择、核对私有剪贴板、隔离的原生文本框及填入反馈；管理页新建/编辑/保存/收藏/删除/真实拖拽排序；设置持久化与权限引导；每个用户可见交互入口至少一条路径 | `UITests/`（XCUITest） |
 | 内存释放 | 持有 Timer / 监听 / observer / 状态栏项 / 窗口 / 跨对象闭包的对象，释放后 weak 引用必须为 `nil` | `MemoryTests.swift` |
 
 ### 强制规则
 
 - **全功能自动化**。所有用户可见功能都必须覆盖单元、集成与用户操作路径。对系统权限分支注入已授权和拒绝两种结果，验证应用自己的引导及后续行为。权限相关业务逻辑不得因缺少真实系统授权而跳过。
-- **XCUITest 必须真实运行**。新增或修改 UI、菜单、快捷键、窗口行为后，运行相关 XCUITest（如 `./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly`）。改动共享 UI 基础设施时运行全量。工具缺失先安装，权限不足遵守下方零权限规则。逐项报告失败和跳过，禁止将跳过的用例算作通过。
+- **XCUITest 必须真实运行**。新增或修改 UI、菜单、快捷键、窗口行为后，运行相关 XCUITest（如 `./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly`）。改动共享 UI 或测试基础设施时运行 `./Scripts/test-all.sh`。工具缺失先安装，权限不足遵守下方零权限规则。逐项报告失败和跳过，禁止将跳过的用例算作通过。
 - **禁止测试申请任何权限（最高优先级）**。所有 Swift Testing、XCUITest、测试版 App、Runner、脚本和 CI 均不得请求、诱导用户授予、重置或代为批准任何系统权限，包括输入法、输入监控、辅助功能、屏幕录制、自动化及剪贴板访问。遇到系统授权提示立即停止触发该提示的操作并修复测试路径，不操作弹窗，不要求用户授权。正式版由用户主动触发的权限流程保持不变。
-- **禁止触发输入法授权**。XCUITest 会占用真实屏幕与鼠标，只使用点击、拖拽和系统控件完成常规操作。禁止使用 `typeKey`、`typeText` 等合成键盘输入，不切换或启用输入法，不允许让 `testmanagerd` 触发系统授权框。文本、按键路由和快捷键冲突规则用 Swift Testing 配合注入数据或离屏事件验证，界面层验证控件、焦点与反馈。缺少 HID 权限时也不得改用合成输入。
+- **禁止触发输入法授权**。XCUITest 只操作共享测试机的桌面，只使用点击、拖拽和系统控件完成常规操作。禁止使用 `typeKey`、`typeText` 等合成键盘输入，不切换或启用输入法，不允许让 `testmanagerd` 触发系统授权框。文本、按键路由和快捷键冲突规则用 Swift Testing 配合注入数据或离屏事件验证，界面层验证控件、焦点与反馈。缺少 HID 权限时也不得改用合成输入。
 - **缺陷修复**：先写能复现缺陷的失败测试，再修复到通过；测试必须留在仓库中防回归。界面缺陷必须用 XCUITest 复现真实操作路径。
 - **新增功能**：每个分支至少一个单元测试，外加一条集成或端到端用户路径；新增窗口视图必须补离屏渲染测试；每个用户可见交互入口（按钮、菜单、快捷键、拖拽、开关）必须补 XCUITest 路径。
 - **禁止零测试入库**：新增公开类型/方法必须有测试引用。系统/框架胶水（`NSAlert`、`NSOpenPanel`、`SMAppService`、`KeyboardShortcuts` 全局注册等）可例外，但必须先把可测逻辑下沉到 ViewModel/Service 再测，并由 XCUITest 覆盖真实弹窗/快捷键路径。
 - 新增或修改非平凡逻辑（分支、解析、存储、搜索、时序参数）必须带测试。
-- **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；不得启动、退出或替换 `/Applications/CaCrQuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
-- **XCUITest 层隔离规则**。只运行 `UITests/project.yml` 生成的测试版（`com.cacr92.quickreply.uitest`）。`QUICKREPLY_SUPPORT_DIR` 指向专用目录下每次运行独立的临时目录。禁止操作正式实例和真实数据。测试 App 和 Runner 共用按运行目录命名的私有 `NSPasteboard`，测试结束后释放，不读取、清空、备份或还原系统剪贴板。使用独立 UserDefaults suite，跳过首次引导。
+- **Swift Testing 层必须与生产完全隔离**：只使用临时目录、独立 UserDefaults suite、私有 NSPasteboard 和注入的临时 `phrases.json`；窗口呈现须注入离屏实现，菜单使用未安装的按钮，快捷键使用内存替身，按键事件只可直接调用处理函数，不得投递到系统队列。不得启动、退出或替换 `/Applications/CaCrQuickReply.app`，不得读写 `~/Library/Application Support/com.cacr92.quickreply` 下的真实数据。
+- **XCUITest 层隔离规则**。仅在共享 macOS 测试机中运行 `UITests/project.yml` 生成的测试版（`com.cacr92.quickreply.uitest`）。`QUICKREPLY_SUPPORT_DIR` 指向专用目录下每次运行独立的临时目录。禁止操作正式实例和真实数据。测试 App 和 Runner 共用按运行目录命名的私有 `NSPasteboard`，测试结束后释放，不读取、清空、备份或还原系统剪贴板。使用独立 UserDefaults suite，跳过首次引导。
 - **系统边界隔离**。测试模式不得调用真实 TCC 请求、打开隐私设置、启动全局输入监听或触发登录项注册。使用模拟权限结果，未配置时默认拒绝。填入只写私有剪贴板，测试版不向其他应用发按键。截图和长截图使用合成帧，不枚举真实窗口或查询外部辅助功能树。Swift Testing 的资源释放测试使用离屏窗口和本地监听替身。
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
-- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 基础设施时跑全量 `./Scripts/ui-test.sh`。普通推送和 PR 不触发 CI 或 Release。自动发版和手动检查共用 `./Scripts/check.sh --coverage`。
+- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 或测试基础设施时跑全量 `./Scripts/test-all.sh`。普通推送和 PR 不触发 CI 或 Release。自动发版和手动 CI 共用 `./Scripts/check.sh --coverage`，该结果仅代表宿主机检查。
 - 覆盖率下限：全量测试行覆盖率不得低于 65%（`./Scripts/check.sh --coverage` 强制）；新增或修改逻辑应补测试，而不是调低 `MIN_COVERAGE`。
 
 ### 功能 → 测试清单（新增功能时同步扩充）
@@ -201,8 +228,9 @@ swift format --in-place --recursive Sources Tests UITests
 | 设置持久化（含浮层位置、剪贴板暂停） | `SettingsStoreTests` |
 | 系统集成（Services / URL Scheme） | `AutomationTests` |
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
-| 真机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/Tests/QuickReplyUITests.swift`（XCUITest） |
+| 虚拟机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/Tests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
+| 共享测试机启动保护、用例过滤、源文件传输、结果完整性和异常收尾 | `UITestIsolationTests` |
 | CI 与发布触发条件、版本比较和异常处理 | `ReleaseWorkflowTests` |
 | 截图（选区几何/窗口推荐/窗口子区域/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
 
@@ -223,8 +251,9 @@ swift format --in-place --recursive Sources Tests UITests
 
 ## 常见易错点（代理必读，均真实发生过）
 
-动相关代码前逐条对照：
+动相关代码前逐条对照。涉及测试时还要检查上方「隔离测试排错与防回归」。
 
+- **截图超时与取消会并发完成**。超时分支先取得 `once.claim()`，再取消操作。取消可能唤醒等待中的任务并返回最后一帧，也可能抛出 `CancellationError`。两种路径都要验证只恢复一次且仍报告超时。用注入的超时回调和明确的同步信号复现，禁止依赖多等几秒或反复重跑碰运气。
 - **TCC preflight 会滞后**：`CGPreflight…Access()` 可能在实际已授权时返回 false。必须以 `CGRequest…Access()` 的返回值为准（已授权时直接返回 true、不弹框）；忽略返回值会让用户每次都被要求重新授权（截图与填入都踩过）。`UITestMode` 下禁止发起真实 TCC 请求，测试断言引导路径。
 - **用户可见文案不得硬编码 App 名**：UI 测试版是独立 App（`com.cacr92.quickreply.uitest`，名称「CaCrQuickReply UITest」），在 TCC 中是独立条目。权限引导与错误提示一律用 `AppInfo.displayName`，否则会引导用户勾错条目。
 - **窗口子区域识别必须用 App 作用域的 AX 命中测试**：`AXUIElementCopyElementAtPosition` 要传目标窗口所属 App 的 AX 元素（`AXUIElementCreateApplication(ownerPID)`），传 system-wide 会命中最上层的全屏截图浮层自己。该能力依赖辅助功能权限，未授权时静默退化为整窗，**不得**在截图流程里发起 TCC 请求；无响应 App 需限制 AX messaging timeout，避免卡住悬停。
@@ -244,4 +273,4 @@ swift format --in-place --recursive Sources Tests UITests
     如遇本地超前、分叉、冲突或其他任务的改动阻碍同步，先保留现场并处理同步问题。禁止跳过同步直接提交、强制推送、重置或覆盖他人改动。
 - 提交信息用中文、Conventional Commits 前缀：`feat:` `fix:` `refactor:` `test:` `docs:` `chore:`。
 - 不提交 `.build/`、`build/`、`dist/`、`.DS_Store`、任何密钥或本地配置。
-- 不要在未运行测试的情况下声称改动完成；涉及权限、热键、焦点行为的改动需在回复中注明「需人工验证」的部分。
+- 不要在未运行测试的情况下声称改动完成；权限、热键、焦点行为须由代理验证，区分离屏逻辑、虚拟机真实交互和受系统权限限制而未覆盖的部分，不把跳过算作通过。

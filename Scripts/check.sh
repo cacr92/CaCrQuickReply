@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Commit gate: strict format check, build, full unit/integration tests.
+# Host gate: format, build, and all isolated SwiftPM suites. Never drive a desktop here.
 # --coverage also writes .build/coverage.txt and fails below MIN_COVERAGE
 # (line coverage, default 65; override with MIN_COVERAGE=70 ./Scripts/check.sh --coverage).
 COVERAGE=0
@@ -24,7 +24,12 @@ echo "==> swift format lint --strict"
 swift format lint --strict --recursive Sources Tests UITests
 
 echo "==> swift build"
-swift build
+# Match swift test's instrumentation to avoid compiling the entire dependency graph twice.
+if [ "$COVERAGE" -eq 1 ]; then
+    swift build --enable-code-coverage
+else
+    swift build
+fi
 
 TEST_LOG=".build/test.log"
 

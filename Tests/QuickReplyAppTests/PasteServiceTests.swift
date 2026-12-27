@@ -230,13 +230,14 @@ struct PasteServiceTests {
     }
 
     @Test func failedReturnReportsFailureWithoutRetryingThePaste() {
-        let (service, _, spy, scheduler) = makeHarness()
+        let (service, board, spy, scheduler) = makeHarness()
         var failed = false
         service.onPasteFailed = { failed = $0 == .returnKey }
         spy.failingKey = 36
         #expect(service.fill("正常粘贴", pressEnter: true))
         scheduler.advance(by: .seconds(1))
         #expect(spy.keys == [PasteService.commandVKeyCode])
+        #expect(board.string(forType: .string) == "正常粘贴")
         #expect(failed)
     }
 

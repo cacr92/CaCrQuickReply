@@ -103,7 +103,9 @@ struct MemoryTests {
         _ = NSApplication.shared
         weak var weakController: PanelController?
         do {
-            let controller = PanelController(contentSize: NSSize(width: 10, height: 10), rootView: EmptyView())
+            let controller = PanelController(
+                contentSize: NSSize(width: 10, height: 10), rootView: EmptyView(),
+                presentation: TestSupport.offscreenPresentation())
             controller.onEnter = {}
             weakController = controller
         }
@@ -112,13 +114,16 @@ struct MemoryTests {
 
     @Test func statusBarControllerDeallocatesWithoutInstallingAnItem() {
         _ = NSApplication.shared
+        let button = NSButton()
         weak var weakController: StatusBarController?
         do {
             let controller = StatusBarController()
+            controller.configureButton(button)
             controller.onToggle = {}
             weakController = controller
         }
         #expect(weakController == nil)
+        #expect(button.target == nil)
     }
 
     @Test func doubleTapModifierMonitorDeallocatesAndRemovesEventMonitors() {
@@ -151,7 +156,7 @@ struct MemoryTests {
     @Test func pasteServiceDeallocates() {
         weak var weakService: PasteService?
         do {
-            let service = PasteService()
+            let service = pasteboards.makePasteService()
             service.onPasteBlocked = {}
             service.onPasteboardWrite = { _ in }
             weakService = service
@@ -168,7 +173,9 @@ struct MemoryTests {
 
         weak var weakCoordinator: Coordinator?
         do {
-            let coordinator = Coordinator(store: store, settings: settings, history: history, paste: PasteService())
+            let coordinator = Coordinator(
+                store: store, settings: settings, history: history, paste: pasteboards.makePasteService(),
+                presentation: TestSupport.offscreenPresentation())
             coordinator.wireFlows()
             weakCoordinator = coordinator
         }

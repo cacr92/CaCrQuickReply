@@ -214,22 +214,27 @@ struct ReleaseWorkflowTests {
     func uiRunnerChecksRequestedCasesAndOnlyRetriesLaunchFailures(_ scenario: String) throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let script = try String(contentsOf: root.appendingPathComponent("Scripts/ui-test.sh"), encoding: .utf8)
+        let script = try String(contentsOf: root.appendingPathComponent("Scripts/ui-test-guest.sh"), encoding: .utf8)
         let start = try #require(script.range(of: "run_ui_tests() {")?.lowerBound)
         let dir = try TestSupport.makeTempDirectory()
         let process = Process()
         process.currentDirectoryURL = dir
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.environment = ["PATH": "/usr/bin:/bin", "CASE": scenario]
+        process.environment = [
+            "PATH": "/usr/bin:/bin", "CASE": scenario,
+            "VERIFY": root.appendingPathComponent("Scripts/ui-results.py").path,
+        ]
         process.arguments = [
             "-euo", "pipefail", "-c",
             #"""
-            UI_WORK_DIR="$PWD"
-            LOG="$PWD/run.log"
+            RESULTS="$PWD"
+            PACKAGES=(-skipPackageUpdates)
+            echo '["QuickReplyUITests/QuickReplyUITests/testWanted"]' > expected.json
             LSREGISTER=true
             APP=fake DERIVED=fake
             ONLY_TESTING=("-only-testing:QuickReplyUITests/QuickReplyUITests/testWanted")
             xcodebuild() {
+                mkdir -p "$BUNDLE"
                 if [ ! -e ran ]; then
                     echo first > ran
                     case "$CASE" in
@@ -252,7 +257,11 @@ struct ReleaseWorkflowTests {
                 esac
                 echo '{"testNodes":[{"children":[{"nodeType":"Test Case","nodeIdentifier":"QuickReplyUITests/'"$name"'()","result":"'"$result"'"}]}]}'
             }
+            rc=0
+            (
             \#(script[start...])
+            ) || rc=$?
+            "$VERIFY" "$RESULTS" "$rc"
             """#,
         ]
         process.standardOutput = FileHandle.nullDevice

@@ -34,7 +34,27 @@ enum PanelKeyAction: Equatable {
     case passThrough
 }
 
+// Keep activation and ordering together so offscreen flows never change keyboard focus.
+struct WindowPresentation {
+    var show: (NSWindow) -> Void
+    var hide: (NSWindow) -> Void
+    var isVisible: (NSWindow) -> Bool
+    var managerAutosaveName: String?
+
+    static let system = WindowPresentation(
+        show: { window in
+            if !window.styleMask.contains(.nonactivatingPanel) {
+                NSRunningApplication.current.activate(options: [.activateAllWindows])
+            }
+            window.makeKeyAndOrderFront(nil)
+        },
+        hide: { $0.orderOut(nil) },
+        isVisible: { $0.isVisible },
+        managerAutosaveName: UITestMode.isActive() ? nil : "ManagerWindow")
+}
+
 final class PanelController {
+    private let presentation: WindowPresentation
     let panel: FloatingPanel
 
     var onUp: (() -> Void)?
@@ -44,13 +64,12 @@ final class PanelController {
     var onQuickFill: ((Int) -> Void)?
     var onEscape: (() -> Void)?
 
-    var onVisibilityRequest: ((Bool) -> Void)?
-
     private var lastHiddenAt = Date.distantPast
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
 
-    init(contentSize: NSSize, rootView: some View) {
+    init(contentSize: NSSize, rootView: some View, presentation: WindowPresentation) {
+        self.presentation = presentation
         panel = FloatingPanel(contentSize: contentSize)
 
         let hostingView = NSHostingView(rootView: rootView)
@@ -66,37 +85,30 @@ final class PanelController {
         }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.panel.isVisible else { return event }
-            // Don't steal keys while an input method is composing (e.g. Chinese IME).
-            let isComposing = (self.panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
-            switch Self.action(
-                forKeyCode: event.keyCode,
-                flags: event.modifierFlags,
-                characters: event.charactersIgnoringModifiers,
-                isComposing: isComposing
-            ) {
-            case .up:
-                self.onUp?()
-                return nil
-            case .down:
-                self.onDown?()
-                return nil
-            case .enter:
-                self.onEnter?()
-                return nil
-            case .commandEnter:
-                self.onCommandEnter?()
-                return nil
-            case .quickFill(let index):
-                self.onQuickFill?(index)
-                return nil
-            case .escape:
-                self.onEscape?()
-                return nil
-            case .passThrough:
-                return event
-            }
+            guard let self else { return event }
+            return self.handleKeyDown(event)
         }
+    }
+
+    func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+        guard isVisible else { return event }
+        // Preserve marked text while the input method is composing.
+        let isComposing = (panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+        switch Self.action(
+            forKeyCode: event.keyCode,
+            flags: event.modifierFlags,
+            characters: event.charactersIgnoringModifiers,
+            isComposing: isComposing
+        ) {
+        case .up: onUp?()
+        case .down: onDown?()
+        case .enter: onEnter?()
+        case .commandEnter: onCommandEnter?()
+        case .quickFill(let index): onQuickFill?(index)
+        case .escape: onEscape?()
+        case .passThrough: return event
+        }
+        return nil
     }
 
     /// Pure key mapping so the panel's shortcuts are testable without events.
@@ -133,7 +145,7 @@ final class PanelController {
         }
     }
 
-    var isVisible: Bool { panel.isVisible }
+    var isVisible: Bool { presentation.isVisible(panel) }
 
     deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -145,7 +157,6 @@ final class PanelController {
     var canReopenNow: Bool { Date().timeIntervalSince(lastHiddenAt) > 0.25 }
 
     func show(relativeTo button: NSStatusBarButton?, at pointer: NSPoint? = nil) {
-        if let onVisibilityRequest { return onVisibilityRequest(true) }
         let buttonWindow = button?.window
         let buttonRect = button.flatMap { button in
             buttonWindow.map { window in
@@ -166,7 +177,7 @@ final class PanelController {
         }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = reduceMotion ? 1 : 0
-        panel.makeKeyAndOrderFront(nil)
+        presentation.show(panel)
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -206,10 +217,9 @@ final class PanelController {
     }
 
     func hide() {
-        if let onVisibilityRequest { return onVisibilityRequest(false) }
-        guard panel.isVisible else { return }
+        guard isVisible else { return }
         lastHiddenAt = Date()
-        panel.orderOut(nil)
+        presentation.hide(panel)
         panel.alphaValue = 1
     }
 }

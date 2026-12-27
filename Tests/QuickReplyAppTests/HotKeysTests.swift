@@ -174,21 +174,58 @@ struct HotKeysTests {
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         var enabled: [String] = []
-        coordinator.enablePhraseShortcut = { enabled.append($0.rawValue) }
         var installed: [Bool] = []
-        coordinator.setPhraseHandler = { _, handler in installed.append(handler != nil) }
+        var active = Set<KeyboardShortcuts.Name>()
+        coordinator.enablePhraseShortcut = { enabled.append($0.rawValue) }
+        coordinator.registerShortcut = { name, _ in
+            installed.append(true)
+            active.insert(name)
+        }
+        coordinator.removeShortcut = {
+            installed.append(false)
+            active.remove($0)
+        }
 
         let phrase = Phrase(title: "撤销", content: "a")
         coordinator.reconcilePhraseShortcuts([phrase])
+        #expect(active == [.phrase(phrase.id)])
         coordinator.reconcilePhraseShortcuts([])
+        #expect(active.isEmpty)
         coordinator.reconcilePhraseShortcuts([phrase])
+        #expect(active == [.phrase(phrase.id)])
 
         let name = KeyboardShortcuts.Name.phrase(phrase.id).rawValue
         #expect(enabled == [name, name])
         #expect(installed == [true, false, true])
+    }
+
+    @Test func registeredActionsUseTheChosenTriggerWithoutInstallingGlobalHotkeys() throws {
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(), settings: TestSupport.makeSettings(),
+            history: pasteboards.makeHistory(), paste: pasteboards.makePasteService(),
+            presentation: TestSupport.offscreenPresentation())
+        var actions: [KeyboardShortcuts.Name: () -> Void] = [:]
+        var captures = 0
+        coordinator.registerShortcut = { actions[$0] = $1 }
+        coordinator.wireShortcutHandlers { captures += 1 }
+
+        let toggle = try #require(actions[.togglePeek])
+        let screenshot = try #require(actions[.screenshot])
+        coordinator.settings.hotKeyTrigger = .doubleTapModifier
+        toggle()
+        #expect(!coordinator.panel.isVisible)
+        coordinator.settings.hotKeyTrigger = .shortcut
+        toggle()
+        #expect(coordinator.panel.isVisible)
+        #expect(!coordinator.panel.panel.isVisible && !coordinator.panel.panel.isKeyWindow)
+        toggle()
+        #expect(!coordinator.panel.isVisible)
+        screenshot()
+        #expect(captures == 1)
+        #expect(!coordinator.doubleTapMonitor.isRunning)
     }
 
     @Test func reconcilesDeletedPhraseShortcuts() {
@@ -304,7 +341,7 @@ struct HotKeysTests {
             store: try TestSupport.makeStore(),
             settings: TestSupport.makeSettings(),
             history: pasteboards.makeHistory(),
-            paste: PasteService()
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         coordinator.doubleTapMonitor.installGlobal = TestSupport.installLocalKeyMonitor
         defer { coordinator.doubleTapMonitor.stop() }

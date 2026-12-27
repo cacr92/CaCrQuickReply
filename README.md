@@ -215,7 +215,7 @@ Sources/
 ├── Tests/
 │   ├── QuickReplyCoreTests/   # 核心逻辑测试
 │   └── QuickReplyAppTests/    # ViewModel / 服务 / 离屏渲染 / 内存测试
-└── UITests/                   # XCUITest 真机 UI 端到端（XcodeGen 工程，由脚本驱动）
+└── UITests/                   # 共享 macOS 测试机内的 XCUITest 与 XcodeGen 工程描述
 ```
 
 设计原则：业务逻辑放在 `QuickReplyCore` 或 ViewModel（依赖可注入），View 只做展示与系统弹窗，保证核心行为都能被测试覆盖。
@@ -227,7 +227,11 @@ swift build                                    # 编译
 swift format lint --strict --recursive Sources Tests UITests   # 严格格式检查
 swift test                                     # 运行全部单元 / 集成 / 端到端 / 离屏渲染测试（Swift Testing）
 brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）
-./Scripts/ui-test.sh                           # XCUITest 真机 UI 端到端全量（需 Xcode + XcodeGen）
+./Scripts/check.sh --coverage                  # 格式、构建、Swift Testing、行覆盖率（至少 65%）
+./Scripts/ui-test.sh --setup                   # 首次准备共享 macOS 测试机
+./Scripts/ui-test.sh --list                    # 只查看 UI 测试清单
+./Scripts/ui-test.sh                           # 全量 XCUITest，仅在共享测试机中运行
+./Scripts/test-all.sh                          # 先运行本机覆盖率检查，再执行全部虚拟机测试
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
 ./build.sh debug                               # 开发版 .app（debug 配置）→ build/CaCrQuickReply.app
 ./build.sh                                     # release 版 .app → build/CaCrQuickReply.app
@@ -236,18 +240,47 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 ### 测试
 
-测试分四层：
+日常检查用 `./Scripts/check.sh`。包括真实窗口交互的完整验收用 `./Scripts/test-all.sh`。两条命令都允许你继续使用鼠标、键盘和剪贴板。
 
-- **单元 / 集成（Swift Testing）**：短语存储（CRUD、排序、分组、撤销、导入导出、备份与损坏恢复）、Excel 导入、模板引擎（格式 / 默认值 / 记忆值）、搜索、剪贴板历史隐私过滤、URL 解析、Peek / Manager ViewModel 完整交互；截图与标注（选区几何、长截图行拼接、标注对象模型与渲染、画布交互、复制/保存）
-- **端到端（Swift Testing）**验证选择短语、展开模板、写入私有剪贴板和模拟投递 ⌘V。投递成功后记录使用次数，再按设置和当前目标决定是否模拟回车。另覆盖新建、编辑、保存、排序、收藏、复制、删除和重载校验
-- **离屏渲染**：Peek / Manager / Settings / Onboarding / 截图标注画布用临时数据构建、布局并绘制
-- **真机 UI（XCUITest）**：驱动独立 bundle id 的测试版 App，覆盖浮层、筛选、管理编辑 / 拖拽 / 批量操作、剪贴板转短语、设置持久化与权限引导、截图菜单与快捷键入口
+| 测试范围 | 执行环境 | 验证方式 |
+| --- | --- | --- |
+| 业务与集成 | 本机 Swift Testing | 临时文件、独立偏好设置和私有剪贴板，覆盖短语管理、导入导出、模板、搜索、历史、设置、截图与标注 |
+| 操作流程与按键 | 本机 Swift Testing | 将离屏事件直接传给浮层，推进虚拟时间，检查选择、模板展开和私有剪贴板内容。模拟投递 ⌘V 成功后核对使用次数，再按设置和目标验证回车 |
+| 视图与内存 | 本机 Swift Testing | `NSHostingView` 在不可见窗口布局、绘制并比较像素，`MemoryTests` 检查对象释放 |
+| 真实界面 | 后台 macOS 虚拟机内 XCUITest | 在独立桌面驱动测试版 App，验证状态栏、浮层、原生文本框接收短语、管理、拖拽、设置、权限引导和截图交互 |
 
-自动化测试禁止申请任何系统权限，也不需要为测试启用输入法。XCUITest 使用鼠标和系统控件，禁止 `typeKey`、`typeText` 等会让 `testmanagerd` 触发输入法授权的操作。权限分支使用模拟结果，截图使用合成帧，剪贴板按运行隔离。真实全局热键只在 Runner 已有权限时验证，否则明确标为跳过。若出现授权提示，请停止对应测试，无需授权。
+#### 跨项目共享的测试环境
 
-XCUITest 会真实占用屏幕与鼠标。开发迭代时用上面的过滤参数只跑相关用例，不传参时跑全量。无人值守的批量运行建议放在 CI Mac 或虚拟机。
+在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen 和系统 Python 3。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。默认位置为 `~/Library/Application Support/macOS-TestVM`。自定义存储位置时，让安装和运行使用同一个 `MACOS_TEST_VM_HOME` 目录。
 
-另有 `MemoryTests` 锁定 Timer、监听、状态栏项、窗口等资源宿主对象的「释放即销毁」。测试全部使用隔离环境（临时目录、独立 UserDefaults suite、私有 NSPasteboard、一次性测试数据目录），不会触碰真实数据。
+所有项目及其工作区使用该目录时会自动排队。脚本在排队前固定当前工作区的构建输入，包括未提交的代码，同时保存快照摘要。排队期间其他任务更新源码不会改变这次测试。虚拟机在后台启动，关闭剪贴板、音频和 USB 共享，使用独立的签名、临时数据及测试版 `com.cacr92.quickreply.uitest`。结果取回后关闭本次启动的虚拟机。环境不可用时直接报错，不在本机桌面运行 UI 测试。
+
+自动化测试不申请系统权限。权限分支使用注入结果，截图使用合成帧，文本和按键通过离屏事件验证。真实全局热键仅在虚拟机内的 Runner 已有投递权限时执行。测试不操作系统授权弹窗，不要求人工验收。
+
+#### 其他项目如何复用
+
+共享工作机叫 `macos-test-runner`，基础镜像叫 `macos-xcode-27.3-base`。本项目用 `cacrquickreply` 标识任务，通过 `./Scripts/ui-test.sh` 调用同一套调度逻辑。其他可信项目可使用独立命令 `macos-test-vm`，无需检出本仓库。在新电脑上可把 `Scripts/macos_test_vm.py` 安装为 `~/.local/bin/macos-test-vm`，然后运行 `macos-test-vm setup`。
+
+例如，另一个项目在根目录运行以下命令。测试脚本和显式列出的文件进入客户机的临时目录，Bash 脚本将报告写入 `$MACOS_TEST_RESULTS`。本机通过 `.build/macos-tests/<项目标识>/<运行编号>/artifacts/` 接收结果。
+
+```bash
+macos-test-vm status
+macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input Sources --input Tests
+```
+
+所有项目使用同一把 `run.lock` 排队，工作机一次只执行一个任务。各项目独立管理缓存和测试签名，只清理自己的数据。共享机使用同一个客户机账户，禁止运行不可信代码或传入生产凭据。
+
+#### 隔离测试常见问题
+
+- **本机被抢焦点**。把窗口改为注入 `TestSupport.offscreenPresentation()`，按键直接交给处理函数。需要真实前台窗口的用例放进 `UITests/`，通过脚本在独立桌面上运行。测试结束后恢复焦点或剪贴板仍会干扰正在进行的操作。
+- **虚拟机正在使用或未就绪**。同一台共享测试机一次只运行一组测试。查看本次 `vm.log` 和 `guest.log` 区分排队、启动、依赖解析和构建阶段。请勿强制停止其他项目或工作区的任务或改在当前桌面执行。
+- **构建时缺少模块名或默认配置**。XcodeGen 依赖与可执行文件同版本的 `SettingPresets`。调度脚本会将二者按原目录结构一起传入。升级后应保留完整安装，重新生成测试工程。
+- **签名卡住**。测试机保留独立的自签名身份，每次构建使用临时钥匙串并先试签。测试不依赖用户的登录钥匙串。遇到签名交互时应停止该次构建并修复签名流程，禁止点击授权弹窗。
+- **首次解析依赖缓慢**。客户机拥有独立的网络与 SwiftPM 缓存。检查客户机能否取得锁定版本，核对 `Package.resolved` 与 `UITests/project.yml`，保留客户机中的依赖缓存。每次运行仍使用独立的源文件、构建目录和测试数据。
+
+#### 查看结果
+
+本机覆盖率见 `.build/coverage.txt`。每次界面测试在 `.build/ui-tests/` 下创建独立目录，保留预期用例、运行日志、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例均会导致检查失败。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
 
 ### 技术要点
 

@@ -59,7 +59,10 @@ struct ScreenshotTests {
         case .success: Issue.record("expected the bounded wait to time out")
         }
     }
-    @Test func captureTimeoutCancelsWithoutRealWaiting() async {
+
+    @Test(arguments: [false, true])
+    func captureTimeoutCancelsWithoutRealWaiting(operationThrows: Bool) async {
+        let fallback = TestSupport.makeRowIndexedImage(height: 1)
         let timeout = TestSupport.captureTimeout(after: 60)
         let cancelled = LockedFlag()
         let (frames, continuation) = AsyncStream<CGImage?>.makeStream()
@@ -69,9 +72,10 @@ struct ScreenshotTests {
                     60,
                     scheduleTimeout: timeout.schedule,
                     operation: {
-                        await withTaskCancellationHandler {
+                        try await withTaskCancellationHandler {
                             for await _ in frames {}
-                            return TestSupport.makeRowIndexedImage(height: 1)
+                            if operationThrows { try Task.checkCancellation() }
+                            return fallback
                         } onCancel: {
                             cancelled.set()
                         }

@@ -96,7 +96,9 @@ struct PanelControllerTests {
 
     @Test func reopenGuardIsOpenAtStartup() {
         _ = NSApplication.shared
-        let controller = PanelController(contentSize: NSSize(width: 10, height: 10), rootView: EmptyView())
+        let controller = PanelController(
+            contentSize: NSSize(width: 10, height: 10), rootView: EmptyView(),
+            presentation: TestSupport.offscreenPresentation())
         #expect(controller.canReopenNow)
     }
 

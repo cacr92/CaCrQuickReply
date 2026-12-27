@@ -1,6 +1,7 @@
 import AppKit
 import CombineSchedulers
 import Foundation
+import KeyboardShortcuts
 import QuickReplyCore
 import Testing
 
@@ -60,6 +61,15 @@ final class TestPasteboards {
         ClipboardHistory(pasteboard: make())
     }
 
+    func makePasteService() -> PasteService {
+        PasteService(
+            pasteboard: make(), checkAccess: { false }, requestAccess: { false },
+            postKey: { _, _ in
+                Issue.record("Unexpected system key")
+                return false
+            })
+    }
+
     deinit {
         for board in boards { board.releaseGlobally() }
     }
@@ -67,6 +77,19 @@ final class TestPasteboards {
 
 /// Shared fixtures for the app-target test suites.
 enum TestSupport {
+    @MainActor
+    static func offscreenPresentation(_ windows: NSHashTable<NSWindow> = .weakObjects()) -> WindowPresentation {
+        WindowPresentation(
+            show: { windows.add($0) }, hide: { windows.remove($0) }, isVisible: { windows.contains($0) })
+    }
+
+    @MainActor
+    static func isolateShortcuts(_ viewModel: ManagerViewModel) {
+        var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
+        viewModel.getShortcut = { shortcuts[$0] }
+        viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
+    }
+
     // These events are passed directly to offscreen views, never to the system event queue.
     @MainActor static func mouseEvent(
         _ type: NSEvent.EventType, location: CGPoint, window: NSWindow?,

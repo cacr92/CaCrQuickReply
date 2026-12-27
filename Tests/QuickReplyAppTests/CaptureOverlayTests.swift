@@ -1767,6 +1767,6 @@ private final class KeyRecordingWindow: NSWindow {
 
     override func makeKey() {
         didMakeKey = true
-        super.makeKey()
+        // Record focus intent without asking the window server for key status.
     }
 }

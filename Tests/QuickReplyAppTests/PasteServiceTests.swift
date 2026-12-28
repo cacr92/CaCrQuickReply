@@ -201,6 +201,46 @@ struct PasteServiceTests {
         #expect(board.string(forType: .string) == "外部复制")
     }
 
+    @Test(arguments: ["same", "firstUnavailable", "secondUnavailable", "focusChanged", "copy", "target", "ordinary"])
+    func checksFocusOnlyForRequestedReturns(_ scenario: String) {
+        let (service, board, spy, scheduler) = makeHarness()
+        let first = NSObject()
+        var current = true
+        var reads = 0
+        service.focusedElement = { pid in
+            #expect(pid == 42)
+            reads += 1
+            if reads == 1 { return scenario == "firstUnavailable" ? nil : first }
+            switch scenario {
+            case "secondUnavailable": return nil
+            case "focusChanged": return NSObject()
+            case "copy": board.clearContents()
+            case "target": current = false
+            default: break
+            }
+            return first
+        }
+        #expect(service.fill("内容", pressEnter: scenario != "ordinary", targetPID: 42, targetIsCurrent: { current }))
+        scheduler.advance(by: .milliseconds(60))
+        #expect(reads == (scenario == "ordinary" ? 0 : (scenario == "firstUnavailable" ? 1 : 2)))
+        let submit = ["same", "firstUnavailable", "secondUnavailable"].contains(scenario)
+        #expect(spy.keys == (submit ? [PasteService.commandVKeyCode, 36] : [PasteService.commandVKeyCode]))
+    }
+
+    @Test func focusLookupCannotPasteAfterANewerCopy() {
+        #expect(PasteService.currentFocus(in: 0) == nil)
+        let (service, board, spy, scheduler) = makeHarness()
+        service.focusedElement = { _ in
+            board.clearContents()
+            board.setString("新复制的内容", forType: .string)
+            return NSObject()
+        }
+        #expect(!service.fill("待填入", pressEnter: true, targetPID: 42))
+        scheduler.advance(by: .milliseconds(60))
+        #expect(spy.keys.isEmpty)
+        #expect(board.string(forType: .string) == "新复制的内容")
+    }
+
     @Test func externalCopyCancelsReturn() {
         let (service, board, spy, scheduler) = makeHarness()
         #expect(service.fill("正文", pressEnter: true))

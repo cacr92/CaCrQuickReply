@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import CombineSchedulers
 import CoreGraphics
@@ -9,6 +10,8 @@ import QuickReplyCore
 /// restored, so an oversized clipboard can never block filling.
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
+    // Installed only by the production delegate. Tests never inspect external applications.
+    var focusedElement: (pid_t) -> CFTypeRef? = { _ in nil }
     enum Failure: String {
         case clipboard = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
         case pasteKey = "无法生成粘贴按键，内容已写入剪贴板，请手动粘贴。"
@@ -66,6 +69,7 @@ final class PasteService {
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
+        targetPID: pid_t? = nil,
         targetIsCurrent: @escaping () -> Bool = { true },
         returnIsCurrent: @escaping () -> Bool = { true }
     ) -> Bool {
@@ -118,6 +122,8 @@ final class PasteService {
 
         let key = Self.commandVKeyCode
         guard targetIsCurrent(), pasteboard.changeCount == writtenVersion else { return false }
+        let originalFocus = pressEnter ? targetPID.flatMap(focusedElement) : nil
+        if pressEnter, !targetIsCurrent() || pasteboard.changeCount != writtenVersion { return false }
         guard postKey(key, .maskCommand) else {
             onPasteFailed?(.pasteKey)
             return false
@@ -127,10 +133,28 @@ final class PasteService {
                 guard let self, returnIsCurrent(), targetIsCurrent(),
                     self.pasteboard.changeCount == writtenVersion
                 else { return }
+                if let originalFocus, let targetPID {
+                    // Missing AX support is inconclusive. Suppress Return only for a confirmed change.
+                    if let current = self.focusedElement(targetPID), !CFEqual(originalFocus, current) { return }
+                    guard returnIsCurrent(), targetIsCurrent(), self.pasteboard.changeCount == writtenVersion else {
+                        return
+                    }
+                }
                 if !self.postKey(36, []) { self.onPasteFailed?(.returnKey) }
             }
         }
         return true
+    }
+
+    static func currentFocus(in pid: pid_t) -> CFTypeRef? {
+        guard pid > 0, !UITestMode.isActive(), AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        guard AXUIElementSetMessagingTimeout(app, 0.03) == .success else { return nil }
+        var element: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &element) == .success,
+            let element, CFGetTypeID(element) == AXUIElementGetTypeID()
+        else { return nil }
+        return element
     }
 
     /// New phrases store PNG; older saves may still carry TIFF bytes.

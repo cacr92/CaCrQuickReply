@@ -506,6 +506,7 @@ final class Coordinator: NSObject {
                 imageData: imageData,
                 markers: markers,
                 pressEnter: pressEnter && requestID == self.latestFillID,
+                targetPID: target,
                 targetIsCurrent: { [weak self] in self?.frontmostPID() == target },
                 returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
             )

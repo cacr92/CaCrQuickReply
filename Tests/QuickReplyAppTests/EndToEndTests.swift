@@ -256,6 +256,29 @@ struct EndToEndTests {
         #expect(failed)
     }
 
+    @Test func changedFieldInTheSameAppCancelsOnlyTheReturn() throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
+        var field = NSObject()
+        var observations: [pid_t] = []
+        h.paste.focusedElement = { pid in
+            observations.append(pid)
+            return field
+        }
+        h.coordinator.peekVM.confirmSelection()
+        h.scheduler.advance(by: .milliseconds(119))
+        #expect(observations.isEmpty && h.spy.keys.isEmpty)
+        h.scheduler.advance(by: .milliseconds(1))
+        #expect(observations == [101])
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        field = NSObject()
+        h.scheduler.advance(by: .milliseconds(60))
+        #expect(observations == [101, 101])
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+        #expect(h.pasteboard.string(forType: .string) == "正文")
+    }
+
     @Test func changedTargetCancelsReturnAfterPaste() throws {
         let harness = try Harness()
         harness.store.addNew(content: "正文", pressEnterAfter: true)

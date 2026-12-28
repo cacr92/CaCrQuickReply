@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             paste = PasteService(postKey: { key, flags in target.receive(key, flags: flags) })
         } else {
             paste = PasteService()
+            if !UITestMode.isActive() { paste.focusedElement = PasteService.currentFocus(in:) }
         }
         let coordinator = Coordinator(store: store, paste: paste, presentation: .system)
         // UI tests assert the file right after a click; keep save completion

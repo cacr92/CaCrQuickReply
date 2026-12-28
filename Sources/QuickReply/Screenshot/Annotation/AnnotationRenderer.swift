@@ -35,7 +35,7 @@ public enum AnnotationRenderer {
         var complete = true
         for object in objects + (draft.map { [$0] } ?? []) {
             if let pixelate = object as? PixelateObject, let sourceImage {
-                if !pixelate.renderWithSource(in: ctx, sourceImage: sourceImage) {
+                if !pixelate.renderWithSource(in: ctx, sourceImage: sourceImage, canvasSize: canvas.size) {
                     complete = false
                 }
             } else {
@@ -56,9 +56,15 @@ public enum AnnotationRenderer {
         objects: [any AnnotationObject],
         cropRect: CGRect? = nil,
         expandsCanvas: Bool = false,
-        maxPixels: Int = ImagePixelBudget.defaultLimit
+        maxPixels: Int = ImagePixelBudget.defaultLimit,
+        annotationSize: CGSize? = nil
     ) -> CGImage? {
         let imageSize = CGSize(width: sourceImage.width, height: sourceImage.height)
+        // The overlay can already have drawings when the actual frozen pixel dimensions arrive.
+        let drawingSize = annotationSize ?? imageSize
+        guard drawingSize.width > 0, drawingSize.height > 0,
+            !expandsCanvas || drawingSize == imageSize
+        else { return nil }
         let canvas =
             expandsCanvas && cropRect == nil
             ? canvasRect(imageSize: imageSize, objects: objects)
@@ -87,14 +93,14 @@ public enum AnnotationRenderer {
 
         ctx.saveGState()
         ctx.translateBy(x: -canvas.minX, y: canvas.maxY)
-        ctx.scaleBy(x: 1, y: -1)
+        ctx.scaleBy(x: imageSize.width / drawingSize.width, y: -imageSize.height / drawingSize.height)
 
         // Dim only the screenshot itself; the expanded margin is transparent
         // canvas added for out-of-bounds annotations, not content.
         let composed = compose(
             objects,
             sourceImage: sourceImage,
-            canvas: CGRect(origin: .zero, size: imageSize),
+            canvas: CGRect(origin: .zero, size: drawingSize),
             in: ctx
         )
         ctx.restoreGState()

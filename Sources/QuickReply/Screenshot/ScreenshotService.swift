@@ -11,6 +11,15 @@ struct ScreenshotSelection: Equatable {
     let screenFrame: CGRect
     let screenVisibleFrame: CGRect
 
+    var annotationSize: CGSize {
+        CGSize(width: rect.width * scale, height: rect.height * scale)
+    }
+
+    func outputScale(for image: CGImage) -> CGFloat {
+        guard rect.width > 0, CGFloat(image.width) != pixelSize.width else { return scale }
+        return CGFloat(image.width) / rect.width
+    }
+
     var pixelSize: CGSize {
         CGSize(
             width: (rect.width * scale).rounded(),
@@ -71,15 +80,23 @@ enum ScreenshotGeometry {
 
     /// Crops a full-display freeze snapshot (top-left pixel space) down to the
     /// selection rect in the overlay's local point space.
-    static func cropSnapshot(_ snapshot: CGImage, to rect: CGRect, scale: CGFloat) -> CGImage? {
-        let imageBounds = CGRect(x: 0, y: 0, width: snapshot.width, height: snapshot.height)
+    static func snapshotRect(_ snapshot: CGImage, to rect: CGRect, displaySize: CGSize) -> CGRect? {
+        guard displaySize.width > 0, displaySize.height > 0, !rect.isEmpty else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: snapshot.width, height: snapshot.height)
+        let x = bounds.width / displaySize.width
+        let y = bounds.height / displaySize.height
+        let left = (rect.minX * x).rounded()
+        let top = (rect.minY * y).rounded()
         let crop = CGRect(
-            x: (rect.minX * scale).rounded(),
-            y: (rect.minY * scale).rounded(),
-            width: (rect.width * scale).rounded(),
-            height: (rect.height * scale).rounded()
-        ).intersection(imageBounds)
-        guard crop.width >= 1, crop.height >= 1 else { return nil }
+            x: left, y: top,
+            width: (rect.maxX * x).rounded() - left,
+            height: (rect.maxY * y).rounded() - top
+        ).intersection(bounds)
+        return crop.isEmpty ? nil : crop
+    }
+
+    static func cropSnapshot(_ snapshot: CGImage, to rect: CGRect, displaySize: CGSize) -> CGImage? {
+        guard let crop = snapshotRect(snapshot, to: rect, displaySize: displaySize) else { return nil }
         return snapshot.cropping(to: crop)
     }
 

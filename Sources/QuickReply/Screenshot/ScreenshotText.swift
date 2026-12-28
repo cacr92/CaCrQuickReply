@@ -41,12 +41,12 @@ enum ScreenshotText {
 
     static func extract(
         _ region: FrozenRegion?, rect: CGRect, objects: [any AnnotationObject],
-        recognize: @escaping Recognizer
+        annotationSize: CGSize? = nil, recognize: @escaping Recognizer
     ) async throws -> String {
         // Never substitute a later live capture: it may contain different private content.
         guard let source = try await region?.image(in: rect) else { throw ScreenshotError.missingFrozenImage }
         try Task.checkCancellation()
-        guard let rendered = ScreenshotCoordinator.flatten(source, objects) else {
+        guard let rendered = ScreenshotCoordinator.flatten(source, objects, annotationSize: annotationSize) else {
             throw ScreenshotError.encodingFailed
         }
         try Task.checkCancellation()

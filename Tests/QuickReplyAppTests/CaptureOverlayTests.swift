@@ -463,6 +463,27 @@ struct CaptureOverlayTests {
         #expect(calls == 1)
     }
 
+    @Test func lateSnapshotAlignsTheMosaicWithRealPixels() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 300)
+        let view = CaptureOverlayView(
+            screenFrame: frame, scale: 2, regionProvider: RegionProviderStub(result: .noElement))
+        let window = KeyRecordingWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.contentView = nil }
+        view.layoutSubtreeIfNeeded()
+        drag(view, from: CGPoint(x: 30, y: 50), to: CGPoint(x: 490, y: 200))
+        view.quickBarModel.select(.pixelate)
+        drag(view, from: CGPoint(x: 286, y: 122), to: CGPoint(x: 462, y: 181))
+        let mask = try #require(view.annotations.first as? PixelateObject)
+        view.setFrozenSnapshot(makeVerticalStripedImage(width: 800, height: 330, stripe: 4))
+        #expect(window.accessibilityTitle()?.contains("460 × 165") == true)
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: frame))
+        view.cacheDisplay(in: frame, to: bitmap)
+        #expect(mask.redactionBuildCount == 1)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func infoHintMatchesOverlayPurpose() {
         let screenshot = CaptureOverlayView.infoText(
             pixelSize: "10 × 20", purpose: .screenshot)

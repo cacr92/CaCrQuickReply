@@ -58,27 +58,18 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
         ctx.restoreGState()
     }
 
-    /// Apply the selected redaction filter on the source image region.
-    /// `rect` is in image coordinates (top-left origin, matching source image pixel dimensions).
-    /// The CGContext is assumed to be in a flipped coordinate system (isFlipped NSView).
-    public func renderWithSource(in ctx: CGContext, sourceImage: CGImage) -> Bool {
+    /// Read the mask in source pixels and draw it back in the overlay's coordinate space.
+    public func renderWithSource(in ctx: CGContext, sourceImage: CGImage, canvasSize: CGSize? = nil) -> Bool {
         guard rect.width > 0, rect.height > 0 else { return true }
-
-        // Redaction bounds already use source-image pixel coordinates with a top-left origin.
-        let cropRect = CGRect(
-            x: rect.origin.x,
-            y: rect.origin.y,
-            width: rect.width,
-            height: rect.height
-        ).intersection(
-            CGRect(
-                x: 0,
-                y: 0,
-                width: CGFloat(sourceImage.width),
-                height: CGFloat(sourceImage.height)
-            ))
-
+        let pixels = CGSize(width: sourceImage.width, height: sourceImage.height)
+        let canvas = canvasSize ?? pixels
+        guard canvas.width > 0, canvas.height > 0 else { return false }
+        let x = pixels.width / canvas.width
+        let y = pixels.height / canvas.height
+        let mapped = rect.applying(CGAffineTransform(scaleX: x, y: y))
+        let cropRect = (canvas == pixels ? rect : mapped.integral).intersection(CGRect(origin: .zero, size: pixels))
         guard !cropRect.isEmpty else { return true }
+        let destination = cropRect.applying(CGAffineTransform(scaleX: 1 / x, y: 1 / y))
 
         let redacted: CGImage
         if cachedSource === sourceImage, cachedCropRect == cropRect,
@@ -91,7 +82,7 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
                 let cropped = sourceImage.cropping(to: cropRect),
                 let made = pixelationBuilder(cropped, blockSize)
             else {
-                cover(cropRect, in: ctx)
+                cover(destination, in: ctx)
                 return false
             }
             cachedSource = sourceImage
@@ -102,7 +93,7 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
             redacted = made
         }
 
-        draw(redacted, in: cropRect, context: ctx)
+        draw(redacted, in: destination, context: ctx)
         return true
     }
 

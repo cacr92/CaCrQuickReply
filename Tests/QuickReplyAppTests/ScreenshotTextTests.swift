@@ -47,7 +47,8 @@ struct ScreenshotTextTests {
         }
         #expect(text == "订单")
         for region: FrozenRegion? in [
-            nil, .pending(Task { throw ScreenshotError.missingFrozenImage }, displayWidth: 70),
+            nil,
+            .pending(Task { throw ScreenshotError.missingFrozenImage }, displaySize: CGSize(width: 70, height: 40)),
         ] {
             await #expect(throws: ScreenshotError.missingFrozenImage) {
                 _ = try await ScreenshotText.extract(
@@ -58,7 +59,7 @@ struct ScreenshotTextTests {
                 }
             }
         }
-        let pending = FrozenRegion.pending(Task { source }, displayWidth: 70)
+        let pending = FrozenRegion.pending(Task { source }, displaySize: CGSize(width: 70, height: 40))
         _ = try await ScreenshotText.extract(pending, rect: CGRect(x: 3, y: 5, width: 20, height: 10), objects: []) {
             image in
             #expect(image.width == 40 && image.height == 20)

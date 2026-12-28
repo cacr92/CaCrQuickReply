@@ -157,7 +157,7 @@ struct ScreenshotTests {
             ScreenshotGeometry.cropSnapshot(
                 snapshot,
                 to: CGRect(x: 5, y: 10, width: 15, height: 12),
-                scale: 2
+                displaySize: CGSize(width: 20, height: 30)
             )
         )
         #expect(crop.width == 30)
@@ -168,12 +168,38 @@ struct ScreenshotTests {
         #expect(abs(bottom.redComponent - 43 / 255) < 0.02)
 
         #expect(
-            ScreenshotGeometry.cropSnapshot(snapshot, to: .zero, scale: 2) == nil,
+            ScreenshotGeometry.cropSnapshot(snapshot, to: .zero, displaySize: CGSize(width: 20, height: 30)) == nil,
             "an empty selection must not produce an image")
         #expect(
-            ScreenshotGeometry.cropSnapshot(snapshot, to: CGRect(x: 80, y: 80, width: 10, height: 10), scale: 2)
+            ScreenshotGeometry.cropSnapshot(
+                snapshot, to: CGRect(x: 80, y: 80, width: 10, height: 10), displaySize: CGSize(width: 20, height: 30))
                 == nil,
             "a crop outside the display snapshot is discarded")
+    }
+
+    @Test(arguments: [false, true])
+    func bothFrozenPathsUseActualHeightAndWidth(_ pending: Bool) async throws {
+        let screen = CGRect(x: -100, y: 50, width: 100, height: 100)
+        let rect = CGRect(x: 4, y: 20, width: 32, height: 30)
+        let pixels = TestSupport.makeRowIndexedImage(width: 150, height: 120)
+        let overlay = CaptureOverlayController(prepareSnapshots: { { _, _ in pixels } })
+        let view = CaptureOverlayView(screenFrame: screen, scale: 2)
+        if pending {
+            let selection = ScreenshotSelection(
+                rect: CGRect(origin: .zero, size: screen.size), displayID: 2, scale: 2,
+                screenFrame: screen, screenVisibleFrame: screen)
+            overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
+            overlay.beginSnapshots([(view, selection)], excluding: [])
+        } else {
+            view.setFrozenSnapshot(pixels)
+        }
+        let region = try #require(overlay.takeSnapshot(from: view, rect: rect))
+        let image = try await region.image(in: rect)
+        #expect(image.width == 48 && image.height == 36)
+        let top = try #require(TestSupport.color(of: image, x: 0, y: 0))
+        #expect(abs(top.redComponent - 24 / 255) < 0.01)
+        let bottom = try #require(TestSupport.color(of: image, x: 47, y: 35))
+        #expect(abs(bottom.redComponent - 59 / 255) < 0.01)
     }
 
     @Test func modalAlertRestoresThePreviousApplication() {
@@ -242,7 +268,7 @@ struct ScreenshotTests {
         let selection = ScreenshotSelection(
             rect: CGRect(x: 40, y: 20, width: 10, height: 10), displayID: 1,
             scale: 1, screenFrame: .zero, screenVisibleFrame: .zero)
-        for region: FrozenRegion? in [nil, .pending(Task { image }, displayWidth: 10)] {
+        for region: FrozenRegion? in [nil, .pending(Task { image }, displaySize: CGSize(width: 10, height: 10))] {
             let error: Error? = await withCheckedContinuation { continuation in
                 coordinator.capture(selection, frozen: region, onFailure: { continuation.resume(returning: $0) }) {
                     _ in continuation.resume(returning: nil)
@@ -397,6 +423,43 @@ struct ScreenshotTests {
 
         #expect(flattened.width == 200)
         #expect(flattened.height == 100)
+    }
+
+    @Test func mismatchedFrozenPixelsKeepTheMaskAcrossCopyEditAndRecognition() async throws {
+        let screen = CGRect(x: -800, y: 20, width: 800, height: 300)
+        let rect = CGRect(x: 100, y: 10, width: 200, height: 100)
+        let selection = ScreenshotSelection(
+            rect: rect, displayID: 2, scale: 2,
+            screenFrame: screen, screenVisibleFrame: screen)
+        let pixels = TestSupport.makeImage(width: 200, height: 120, color: .white)
+        let mask = PixelateObject(rect: CGRect(x: 300, y: 140, width: 80, height: 50), blockSize: 12) { crop, _ in
+            #expect(crop.width == 40 && crop.height == 30)
+            return TestSupport.makeImage(width: 1, height: 1, color: .black)
+        }
+        let box = RectangleObject(
+            rect: CGRect(x: 40, y: 40, width: 80, height: 40),
+            style: StrokeStyle(color: .black, filled: true))
+        let objects: [any AnnotationObject] = [box, mask]
+        let canvas = selection.annotationSize
+        let edit = try #require(ScreenshotCoordinator.flatten(pixels, objects, annotationSize: canvas))
+        #expect(edit.width == 200 && edit.height == 120)
+        for (x, y) in [(21, 25), (151, 85), (189, 113)] {
+            let color = try #require(TestSupport.color(of: edit, x: x, y: y))
+            #expect(color.redComponent < 0.1)
+        }
+        let outside = try #require(TestSupport.color(of: edit, x: 149, y: 85))
+        #expect(outside.redComponent > 0.9)
+        #expect(selection.outputScale(for: pixels) == 1)
+        let data = try #require(
+            ScreenshotCoordinator.quickCopyPNGData(
+                pixels, objects: objects, scale: selection.outputScale(for: pixels), annotationSize: canvas))
+        #expect(ScreenshotService.pngData(from: edit) == data)
+        _ = try await ScreenshotText.extract(.ready(pixels), rect: rect, objects: objects, annotationSize: canvas) {
+            #expect(ScreenshotService.pngData(from: $0) == data)
+            return "已遮挡"
+        }
+        #expect(mask.rect.origin == CGPoint(x: 300, y: 140))
+        #expect(ScreenshotCoordinator.flatten(pixels, objects, annotationSize: .zero) == nil)
     }
 
     @Test func flattenAbortsWhenRedactionCannotBeRendered() {

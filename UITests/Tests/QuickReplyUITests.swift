@@ -1137,6 +1137,26 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
+    func testScreenshotUsesBothFrozenPixelScales() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        let size = overlay.frame.size
+        dragSelection(in: overlay)
+        XCTAssertTrue(app.buttons["rectangle"].waitForExistence(timeout: 5))
+        app.buttons["rectangle"].click()
+        app.buttons["color:blue"].click()
+        app.buttons["lineWidth:12"].click()
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.33)).click(
+            forDuration: 0.1,
+            thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
+        let version = try primePasteboardWithMissingFormat()
+        app.buttons["copy"].click()
+        try assertScreenshotCopy(
+            since: version,
+            screenSize: CGSize(width: size.width, height: size.height * 1.25), hasBlueRectangle: true)
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+    }
+
     func testFailedFreezePreservesClipboardAndClosesSelection() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_MISSING_FREEZE": "1"])
         for command in ["copy", "edit"] {

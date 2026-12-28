@@ -62,7 +62,11 @@ final class ScreenshotCoordinator {
                 self.capture(selection, frozen: frozen) { [weak self] image in
                     self?.renderOffMain(
                         image, objects,
-                        transform: { Self.quickCopyPNGData($0, objects: $1, scale: selection.scale) }
+                        transform: {
+                            Self.quickCopyPNGData(
+                                $0, objects: $1, scale: selection.outputScale(for: $0),
+                                annotationSize: selection.annotationSize)
+                        }
                     ) { data in
                         try copy(data).get()
                     }
@@ -71,11 +75,14 @@ final class ScreenshotCoordinator {
                 self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
                     guard !objects.isEmpty else {
-                        self.showEditor(image: image, selection: selection)
+                        self.showEditor(image: image, selection: selection, scale: selection.outputScale(for: image))
                         return
                     }
-                    self.renderOffMain(image, objects, transform: { Self.flatten($0, $1) }) { [weak self] flattened in
-                        self?.showEditor(image: flattened, selection: selection)
+                    self.renderOffMain(
+                        image, objects, transform: { Self.flatten($0, $1, annotationSize: selection.annotationSize) }
+                    ) { [weak self] flattened in
+                        self?.showEditor(
+                            image: flattened, selection: selection, scale: selection.outputScale(for: flattened))
                     }
                 }
             case .scrollCapture(let selection):
@@ -246,18 +253,18 @@ final class ScreenshotCoordinator {
     /// instead of growing transparent margins.
     nonisolated static func flatten(
         _ image: CGImage,
-        _ objects: [any AnnotationObject]
+        _ objects: [any AnnotationObject], annotationSize: CGSize? = nil
     ) -> CGImage? {
         guard !objects.isEmpty else { return image }
-        return AnnotationRenderer.render(sourceImage: image, objects: objects)
+        return AnnotationRenderer.render(sourceImage: image, objects: objects, annotationSize: annotationSize)
     }
 
     /// Flatten and encode the quick-copy PNG; called from a detached task so
     /// the main thread never waits for a large image.
     nonisolated static func quickCopyPNGData(
-        _ image: CGImage, objects: [any AnnotationObject], scale: CGFloat = 1
+        _ image: CGImage, objects: [any AnnotationObject], scale: CGFloat = 1, annotationSize: CGSize? = nil
     ) -> Data? {
-        guard let flattened = flatten(image, objects) else { return nil }
+        guard let flattened = flatten(image, objects, annotationSize: annotationSize) else { return nil }
         return ScreenshotService.pngData(from: flattened, scale: scale)
     }
 
@@ -293,12 +300,12 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func showEditor(image: CGImage, selection: ScreenshotSelection) {
+    private func showEditor(image: CGImage, selection: ScreenshotSelection, scale: CGFloat? = nil) {
         let screen = NSScreen.screens.first { $0.displayID == selection.displayID }
         let editor = AnnotationEditorController(
             image: image,
             style: settings.annotationStyle,
-            scale: selection.scale,
+            scale: scale ?? selection.scale,
             screen: screen,
             onStyleChange: { [weak self] style in
                 self?.settings.updateAnnotationStyle(style)

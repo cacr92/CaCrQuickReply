@@ -10,16 +10,15 @@ extension NSScreen {
 
 enum FrozenRegion {
     case ready(CGImage)
-    case pending(Task<CGImage, Error>, displayWidth: CGFloat)
+    case pending(Task<CGImage, Error>, displaySize: CGSize)
 
     func image(in rect: CGRect) async throws -> CGImage {
         switch self {
         case .ready(let image): return image
-        case .pending(let task, let width):
+        case .pending(let task, let size):
             let snapshot = try await task.value
             try Task.checkCancellation()
-            guard width > 0,
-                let image = ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: CGFloat(snapshot.width) / width)
+            guard let image = ScreenshotGeometry.cropSnapshot(snapshot, to: rect, displaySize: size)
             else { throw ScreenshotError.missingFrozenImage }
             return image
         }
@@ -234,6 +233,17 @@ final class CaptureOverlayController {
             beginSnapshots(snapshotSelections, excluding: overlayWindowIDs)
         }
 
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCALED_FREEZE"] == "1" {
+                for view in views {
+                    let size = CGSize(width: view.bounds.width, height: view.bounds.height * 1.25)
+                    if let frame = try? ScreenshotService.syntheticImage(size: size) {
+                        view.setFrozenSnapshot(frame)
+                    }
+                }
+            }
+        #endif
+
         // Window suggestions arrive asynchronously; the overlay stays usable
         // with plain drag selection until then.
         Task { [weak self] in
@@ -292,16 +302,15 @@ final class CaptureOverlayController {
     }
 
     func takeSnapshot(from view: CaptureOverlayView?, rect: CGRect, keepUntilClose: Bool = false) -> FrozenRegion? {
-        guard let view, view.bounds.width > 0 else { return nil }
-        let width = view.bounds.width
+        guard let view, !view.bounds.isEmpty else { return nil }
+        let size = view.bounds.size
         // Copy/edit outlive the overlay. OCR stays in it, so closing must still cancel its pending frame.
         let key = ObjectIdentifier(view)
         let task = keepUntilClose ? snapshots[key] : snapshots.removeValue(forKey: key)
         if let snapshot = view.frozenSnapshot {
-            let scale = CGFloat(snapshot.width) / width
-            return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: scale).map(FrozenRegion.ready)
+            return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, displaySize: size).map(FrozenRegion.ready)
         }
-        return task.map { .pending($0, displayWidth: width) }
+        return task.map { .pending($0, displaySize: size) }
     }
 
     private func extractText(from view: CaptureOverlayView, rect: CGRect, objects: [any AnnotationObject]) {
@@ -312,13 +321,15 @@ final class CaptureOverlayController {
                 region = UITestMode.textSample().map(FrozenRegion.ready)
             }
         #endif
+        let annotationSize = view.annotationSize(for: rect)
         let frozen = region
         let annotations = objects.map { $0.copy() }
         for overlay in views { overlay.showExtractionProgress() }
         extractionTask = Task { @MainActor [weak self, recognize, scheduleDeadline] in
             guard !Task.isCancelled else { return }
             let work = Task.detached(priority: .userInitiated) {
-                try await ScreenshotText.extract(frozen, rect: rect, objects: annotations, recognize: recognize)
+                try await ScreenshotText.extract(
+                    frozen, rect: rect, objects: annotations, annotationSize: annotationSize, recognize: recognize)
             }
             defer { work.cancel() }
             let result: Result<String, Error>
@@ -517,6 +528,7 @@ final class CaptureOverlayView: NSView {
         frozenSnapshot = image
         frozenSnapshotImage = NSImage(cgImage: image, size: bounds.size)
         selectionSnapshotCache = nil
+        if !selection.isEmpty { window?.setAccessibilityTitle(selectionHint) }
         needsDisplay = true
     }
 
@@ -655,6 +667,10 @@ final class CaptureOverlayView: NSView {
         ctx.restoreGState()
     }
 
+    func annotationSize(for rect: CGRect) -> CGSize {
+        CGSize(width: rect.width * scale, height: rect.height * scale)
+    }
+
     private func drawAnnotations(in ctx: CGContext) {
         guard !annotations.isEmpty || draft != nil else { return }
         ctx.saveGState()
@@ -662,7 +678,7 @@ final class CaptureOverlayView: NSView {
         ctx.scaleBy(x: 1 / scale, y: 1 / scale)
         let canvas = CGRect(
             origin: .zero,
-            size: CGSize(width: selection.width * scale, height: selection.height * scale)
+            size: annotationSize(for: selection)
         )
         // Match the exported image: annotations never paint outside the capture.
         ctx.clip(to: canvas)
@@ -691,7 +707,7 @@ final class CaptureOverlayView: NSView {
         }
         guard
             let cropped = ScreenshotGeometry.cropSnapshot(
-                frozenSnapshot, to: selection, scale: scale)
+                frozenSnapshot, to: selection, displaySize: bounds.size)
         else { return nil }
         selectionSnapshotCache = (selection, frozenSnapshot, cropped)
         return cropped
@@ -740,8 +756,11 @@ final class CaptureOverlayView: NSView {
     }
 
     private var selectionHint: String {
-        let pixelSize =
-            "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
+        let size =
+            frozenSnapshot.flatMap {
+                ScreenshotGeometry.snapshotRect($0, to: selection, displaySize: bounds.size)?.size
+            } ?? annotationSize(for: selection)
+        let pixelSize = "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"
         return Self.infoText(pixelSize: pixelSize, purpose: purpose, hasAnnotations: !annotations.isEmpty)
     }
 

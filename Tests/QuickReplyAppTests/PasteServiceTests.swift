@@ -227,6 +227,20 @@ struct PasteServiceTests {
         #expect(spy.keys == (submit ? [PasteService.commandVKeyCode, 36] : [PasteService.commandVKeyCode]))
     }
 
+    @Test func newerCopyDuringPreWriteCheckIsPreserved() {
+        let (service, board, spy, scheduler) = makeHarness()
+        let expected = NSObject()
+        service.focusedElement = { _ in
+            board.clearContents()
+            board.setString("新的复制", forType: .string)
+            return expected
+        }
+        #expect(!service.fill("正文", pressEnter: true, targetPID: 42, expectedFocus: expected))
+        scheduler.advance(by: .seconds(1))
+        #expect(board.string(forType: .string) == "新的复制")
+        #expect(spy.keys.isEmpty)
+    }
+
     @Test func focusLookupCannotPasteAfterANewerCopy() {
         #expect(PasteService.currentFocus(in: 0) == nil)
         let (service, board, spy, scheduler) = makeHarness()

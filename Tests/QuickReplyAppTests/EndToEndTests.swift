@@ -256,6 +256,42 @@ struct EndToEndTests {
         #expect(failed)
     }
 
+    @Test(arguments: ["waiting", "variables", "writing", "unavailable", "ordinary", "denied"])
+    func focusChangeBeforePastingProtectsTheOriginalField(_ stage: String) throws {
+        let h = try Harness(access: stage != "denied")
+        let phrase = h.store.addNew(
+            content: stage == "variables" ? "{name}" : "正文", pressEnterAfter: stage != "ordinary")
+        h.setClipboard("旧内容")
+        let version = h.pasteboard.changeCount
+        var field = NSObject()
+        var reads = 0
+        h.paste.focusedElement = { pid in
+            #expect(pid == 101)
+            reads += 1
+            return stage == "unavailable" ? nil : field
+        }
+        h.paste.onPasteBlocked = {}
+        h.coordinator.variablePrompt = { _ in
+            field = NSObject()
+            return ["name": "正文"]
+        }
+        if stage == "writing" { h.paste.onPasteboardWrite = { _ in field = NSObject() } }
+        h.coordinator.peekVM.confirmSelection()
+        if stage == "waiting" { field = NSObject() }
+        h.scheduler.advance(by: .seconds(1))
+        let pastes = stage == "ordinary" || stage == "unavailable"
+        if stage == "ordinary" || stage == "denied" { #expect(reads == 0) }
+        let keys = stage == "ordinary" ? [PasteService.commandVKeyCode] : [PasteService.commandVKeyCode, 36]
+        #expect(h.spy.keys == (pastes ? keys : []))
+        #expect(h.store.phrase(id: phrase.id)?.useCount == (pastes ? 1 : 0))
+        if stage == "writing" || pastes {
+            #expect(h.pasteboard.string(forType: .string) == "正文")
+        } else {
+            #expect(h.pasteboard.changeCount == version)
+            #expect(h.pasteboard.string(forType: .string) == "旧内容")
+        }
+    }
+
     @Test func changedFieldInTheSameAppCancelsOnlyTheReturn() throws {
         let h = try Harness()
         let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
@@ -267,13 +303,13 @@ struct EndToEndTests {
         }
         h.coordinator.peekVM.confirmSelection()
         h.scheduler.advance(by: .milliseconds(119))
-        #expect(observations.isEmpty && h.spy.keys.isEmpty)
+        #expect(observations == [101] && h.spy.keys.isEmpty)
         h.scheduler.advance(by: .milliseconds(1))
-        #expect(observations == [101])
+        #expect(observations == [101, 101, 101])
         #expect(h.spy.keys == [PasteService.commandVKeyCode])
         field = NSObject()
         h.scheduler.advance(by: .milliseconds(60))
-        #expect(observations == [101, 101])
+        #expect(observations == [101, 101, 101, 101])
         #expect(h.spy.keys == [PasteService.commandVKeyCode])
         #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
         #expect(h.pasteboard.string(forType: .string) == "正文")

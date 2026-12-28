@@ -415,6 +415,8 @@ final class Coordinator: NSObject {
         latestFillID = requestID
         guard let target = frontmostPID(), expectedTarget == nil || expectedTarget == target else { return }
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
+        // A variable dialog can temporarily take focus before the delayed paste.
+        let expectedFocus = pressEnter && paste.hasPostEventAccess ? paste.focusedElement(target) : nil
         // Formatted/image phrases paste their stored payload as-is; templates
         // only apply to plain text.
         if phrase.hasAttachments {
@@ -424,7 +426,7 @@ final class Coordinator: NSObject {
                 rtfData: phrase.rtfData,
                 imageData: phrase.imageData,
                 pressEnter: pressEnter,
-                touchId: phrase.id
+                expectedFocus: expectedFocus, touchId: phrase.id
             )
             return
         }
@@ -440,7 +442,8 @@ final class Coordinator: NSObject {
 
         guard !result.customVariables.isEmpty else {
             performPaste(
-                text: result.text, target: target, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
+                text: result.text, target: target, markers: markers, pressEnter: pressEnter,
+                expectedFocus: expectedFocus, touchId: phrase.id)
             return
         }
 
@@ -473,7 +476,8 @@ final class Coordinator: NSObject {
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(
-                text: finalText, target: target, markers: markers, pressEnter: pressEnter, touchId: phrase.id)
+                text: finalText, target: target, markers: markers, pressEnter: pressEnter, expectedFocus: expectedFocus,
+                touchId: phrase.id)
         }
     }
 
@@ -494,6 +498,7 @@ final class Coordinator: NSObject {
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
+        expectedFocus: CFTypeRef? = nil,
         touchId: UUID?
     ) {
         panel.hide()
@@ -508,6 +513,7 @@ final class Coordinator: NSObject {
                 markers: markers,
                 pressEnter: pressEnter && requestID == self.latestFillID,
                 targetPID: target,
+                expectedFocus: expectedFocus,
                 targetIsCurrent: { [weak self] in self?.frontmostPID() == target },
                 returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
             )

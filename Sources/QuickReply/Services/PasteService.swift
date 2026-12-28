@@ -70,6 +70,7 @@ final class PasteService {
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
         targetPID: pid_t? = nil,
+        expectedFocus: CFTypeRef? = nil,
         targetIsCurrent: @escaping () -> Bool = { true },
         returnIsCurrent: @escaping () -> Bool = { true }
     ) -> Bool {
@@ -111,6 +112,11 @@ final class PasteService {
         // snapshot over 256 MB used to refuse every fill until the user
         // manually cleared the clipboard.
         guard targetIsCurrent() else { return false }
+        if let expectedFocus, let targetPID {
+            let version = pasteboard.changeCount
+            if let current = focusedElement(targetPID), !CFEqual(current, expectedFocus) { return false }
+            guard targetIsCurrent(), pasteboard.changeCount == version else { return false }
+        }
         let writtenVersion = pasteboard.clearContents()
         guard pasteboard.changeCount == writtenVersion else { return false }
         guard write(pasteboard, [item]) else {
@@ -122,8 +128,12 @@ final class PasteService {
 
         let key = Self.commandVKeyCode
         guard targetIsCurrent(), pasteboard.changeCount == writtenVersion else { return false }
-        let originalFocus = pressEnter ? targetPID.flatMap(focusedElement) : nil
-        if pressEnter, !targetIsCurrent() || pasteboard.changeCount != writtenVersion { return false }
+        let observed = pressEnter || expectedFocus != nil ? targetPID.flatMap(focusedElement) : nil
+        if let expectedFocus, let observed, !CFEqual(expectedFocus, observed) { return false }
+        if pressEnter || expectedFocus != nil, !targetIsCurrent() || pasteboard.changeCount != writtenVersion {
+            return false
+        }
+        let originalFocus = expectedFocus ?? observed
         guard postKey(key, .maskCommand) else {
             onPasteFailed?(.pasteKey)
             return false

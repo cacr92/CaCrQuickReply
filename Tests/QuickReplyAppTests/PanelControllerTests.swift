@@ -102,6 +102,21 @@ struct PanelControllerTests {
         #expect(controller.canReopenNow)
     }
 
+    @Test func growingNearTheBottomEdgeKeepsAllResultsOnScreen() throws {
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        let panel = FloatingPanel(contentSize: NSSize(width: 400, height: 212))
+        panel.setFrameOrigin(NSPoint(x: screen.midX - 200, y: screen.minY + 25))
+        let original = panel.frame
+        panel.fitContent(.zero)
+        #expect(panel.frame == original)
+        panel.fitContent(PeekView.panelSize)
+        #expect(panel.frame.minY == screen.minY + 8)
+        #expect(panel.frame.minX == original.minX)
+        #expect(panel.frame.size == PeekView.panelSize)
+        #expect(!panel.isVisible && !panel.isKeyWindow)
+    }
+
     @Test func originAnchorsUnderStatusItemAndClampsToScreen() throws {
         let size = NSSize(width: 400, height: 440)
         let visible = NSRect(x: 0, y: 0, width: 1000, height: 800)

@@ -21,6 +21,7 @@ struct ManagerView: View {
             Divider()
             editor
                 .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                .background(.primary.opacity(0.025))
                 .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: Self.minimumContentSize.width, minHeight: Self.minimumContentSize.height)
@@ -39,13 +40,13 @@ struct ManagerView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                ReplyMark(size: 34)
+                ReplyMark(size: 28)
                 Text("短语库")
                     .font(.title2.weight(.semibold))
                 Spacer()
             }
             .padding(.horizontal, 17)
-            .frame(height: 60)
+            .frame(height: 44)
 
             List {
                 Section {
@@ -57,8 +58,6 @@ struct ManagerView: View {
                         sidebarRow("未分组", icon: "tray", filter: .ungrouped)
                             .accessibilityIdentifier("sidebarFilter_ungrouped")
                     }
-                } header: {
-                    Text("短语").foregroundStyle(.primary.opacity(0.76))
                 }
                 if !viewModel.groups.isEmpty {
                     Section {
@@ -107,7 +106,7 @@ struct ManagerView: View {
                     .fixedSize()
             }
             .padding(.horizontal, 9)
-            .frame(minHeight: 32)
+            .frame(minHeight: 34)
             .background(selected ? Color.accentColor.opacity(0.17) : .clear, in: .rect(cornerRadius: 11))
             .overlay {
                 if selected && opaque {
@@ -243,9 +242,13 @@ struct ManagerView: View {
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
                 Text("\(viewModel.visiblePhrases.count)")
-                    .font(.subheadline.weight(.medium))
+                    .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.76))
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 21, minHeight: 21)
+                    .background(.primary.opacity(0.065), in: .capsule)
+                    .fixedSize()
                 Spacer(minLength: 0)
                 Button {
                     viewModel.isBatchMode.toggle()
@@ -419,7 +422,7 @@ struct ManagerView: View {
                         viewModel.batchSelection.contains(phrase.id)
                             ? Color.accentColor : Color.secondary
                     )
-                    .frame(width: 18, height: 18)
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -429,24 +432,9 @@ struct ManagerView: View {
                 .accessibilityIdentifier("selectPhraseCheckbox")
             }
             labels.symbol
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    labels.title
-                    labels.favoriteBadge
-                }
-                labels.summary(lines: 1)
-            }
-            Spacer(minLength: 4)
-            labels.autoReturn
-            if viewModel.sort == .mostUsed && phrase.useCount > 0 {
-                Text("\(phrase.useCount) 次")
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            labels.group(among: viewModel.groups)
+            labels.details(among: viewModel.groups, lines: 1, showUseCount: viewModel.sort == .mostUsed)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 
     private var emptyListState: some View {
@@ -520,34 +508,25 @@ struct ManagerView: View {
                             }
                             .frame(width: 124, alignment: .leading)
                         }
-                        field("内容") {
-                            VStack(alignment: .leading, spacing: 6) {
-                                if phrase.hasAttachments {
-                                    Label {
-                                        Text(phrase.imageData != nil ? "编辑内容会移除图片" : "编辑内容会移除原有格式")
-                                    } icon: {
-                                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                                    }
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("内容")
                                     .font(.callout.weight(.medium))
-                                }
-                                contentEditor(phrase)
-                                HStack(alignment: .top, spacing: 8) {
-                                    if phrase.hasAttachments {
-                                        Text("保留图片或格式时，模板变量不会展开。")
-                                    } else {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("内置变量  {date}  {time:HH:mm}  {datetime}  {clipboard}")
-                                            Text("自定义变量  {姓名}  {称呼=朋友}")
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                    Text("\(phrase.content.count) 字")
-                                        .monospacedDigit()
-                                        .fixedSize()
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.primary.opacity(0.7))
+                                Spacer()
+                                Text("\(phrase.content.count) 字")
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.primary.opacity(0.75))
                             }
+                            if phrase.hasAttachments {
+                                Label {
+                                    Text(phrase.imageData != nil ? "编辑内容会移除图片" : "编辑内容会移除原有格式")
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                }
+                                .font(.callout.weight(.medium))
+                            }
+                            contentEditor(phrase)
                         }
                         deliveryOptions(phrase)
                     }
@@ -598,7 +577,11 @@ struct ManagerView: View {
             }
         }
         .padding(12)
-        .background(.primary.opacity(0.045), in: .rect(cornerRadius: 14))
+        .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.primary.opacity(opaque ? 0.45 : 0.1), lineWidth: 1)
+        }
     }
 
     /// Rejects a combo owned by another action before it is stored; the
@@ -620,7 +603,7 @@ struct ManagerView: View {
                     viewModel.toggleFavorite(phrase.id)
                 } label: {
                     Image(systemName: phrase.isFavorite ? "star.fill" : "star")
-                        .foregroundStyle(phrase.isFavorite ? Color.yellow : Color.secondary)
+                        .foregroundStyle(phrase.isFavorite ? Color.orange : Color.secondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -674,27 +657,55 @@ struct ManagerView: View {
     }
 
     private func contentEditor(_ phrase: Phrase) -> some View {
-        ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) {
             TextEditor(text: viewModel.contentBinding)
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .padding(9)
                 .lineSpacing(3)
                 .focused($contentFocused)
-            if phrase.content.isEmpty && phrase.imageData == nil && phrase.rtfData == nil {
-                Text("在这里输入短语内容…")
-                    .font(.body)
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .allowsHitTesting(false)
+                .overlay(alignment: .topLeading) {
+                    if phrase.content.isEmpty && !phrase.hasAttachments {
+                        Text("在这里输入短语内容…")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                    }
+                }
+            Divider()
+            Group {
+                if phrase.hasAttachments {
+                    Text("保留图片或格式时，模板变量不会展开。")
+                } else {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
+                        GridRow(alignment: .firstTextBaseline) {
+                            Text("内置变量")
+                            Text("{date} {time:HH:mm} {datetime} {clipboard}")
+                                .monospaced()
+                        }
+                        GridRow(alignment: .firstTextBaseline) {
+                            Text("自定义变量")
+                            Text("{姓名} {称呼=朋友}")
+                                .monospaced()
+                        }
+                    }
+                }
             }
+            .font(.caption)
+            .foregroundStyle(.primary.opacity(0.78))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.primary.opacity(0.035))
         }
-        .containerRelativeFrame(.vertical) { height, _ in max(164, height - 288) }
+        .containerRelativeFrame(.vertical) { height, _ in max(205, height - 242) }
         .background(
             Color(nsColor: .textBackgroundColor),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
+        .clipShape(.rect(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(

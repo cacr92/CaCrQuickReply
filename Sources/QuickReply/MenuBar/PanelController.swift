@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import SwiftUI
 
 final class FloatingPanel: NSPanel {
@@ -21,6 +22,16 @@ final class FloatingPanel: NSPanel {
         hidesOnDeactivate = false
         isMovable = false
         isReleasedWhenClosed = false
+    }
+
+    /// AppKit normally grows a borderless window from the bottom, moving the search field under the pointer.
+    func fitContent(_ size: NSSize) {
+        guard size.width > 0, size.height > 0, size != frame.size else { return }
+        var origin = NSPoint(x: frame.minX, y: frame.maxY - size.height)
+        if let visible = screen?.visibleFrame {
+            origin.y = max(origin.y, visible.minY + 8)
+        }
+        setFrame(NSRect(origin: origin, size: size), display: false)
     }
 }
 
@@ -68,11 +79,25 @@ final class PanelController {
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
 
-    init(contentSize: NSSize, rootView: some View, presentation: WindowPresentation) {
+    init(
+        contentSize: NSSize, rootView: some View, presentation: WindowPresentation,
+        layoutScheduler: AnySchedulerOf<DispatchQueue> = .main
+    ) {
         self.presentation = presentation
         panel = FloatingPanel(contentSize: contentSize)
 
-        let hostingView = NSHostingView(rootView: rootView)
+        let hostingView = NSHostingView(
+            rootView: rootView.onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: { [weak self] size in
+                guard let self, self.isVisible, self.panel.frame.size != size else { return }
+                // Resizing inside SwiftUI layout reenters AppKit. Apply only the latest measurement after layout.
+                layoutScheduler.schedule { [weak self] in
+                    guard let self, self.isVisible, let content = self.panel.contentView else { return }
+                    self.panel.fitContent(content.fittingSize)
+                }
+            })
+        hostingView.sizingOptions = [.intrinsicContentSize]
         hostingView.frame = NSRect(origin: .zero, size: contentSize)
         panel.contentView = hostingView
 
@@ -167,6 +192,7 @@ final class PanelController {
             pointer.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } }
             ?? buttonWindow?.screen
             ?? NSScreen.main
+        if let content = panel.contentView { panel.fitContent(content.fittingSize) }
         if let origin = Self.origin(
             panelSize: panel.frame.size,
             buttonRect: buttonRect,

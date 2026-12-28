@@ -15,14 +15,18 @@ struct PeekView: View {
         VStack(spacing: 0) {
             searchBar
             filterBar
-            Divider().padding(.horizontal, 16)
+            Divider().padding(.horizontal, 14)
             resultList
-            Divider().padding(.horizontal, 16)
+            Divider().padding(.horizontal, 14)
             footer
         }
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.25), in: .rect(cornerRadius: 24))
-        .modifier(ReplySurface(cornerRadius: 24, opaque: opaque))
+        .frame(width: Self.panelSize.width)
+        .frame(maxHeight: Self.panelSize.height)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(opaque ? 0 : 0.64), in: .rect(cornerRadius: 24))
+        .background {
+            Color.clear.modifier(ReplySurface(cornerRadius: 24, opaque: opaque))
+        }
         .onAppear { focusSearch() }
         .onReceive(NotificationCenter.default.publisher(for: .peekDidShow)) { _ in
             viewModel.hoveredIndex = nil
@@ -49,9 +53,12 @@ struct PeekView: View {
                     .focused($searchFocused)
             }
             Text("\(viewModel.entries.count) 条")
-                .font(.subheadline.weight(.medium))
+                .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.82))
+                .padding(.horizontal, 8)
+                .frame(minHeight: 22)
+                .background(.primary.opacity(0.065), in: .capsule)
                 .fixedSize()
                 .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: viewModel.entries.count)
@@ -71,25 +78,31 @@ struct PeekView: View {
                 .accessibilityLabel("清空剪贴板历史")
             }
         }
-        .padding(.horizontal, 19)
+        .padding(.horizontal, 18)
         .frame(height: 56)
     }
 
+    private static let chipHeight: CGFloat = 28
+    private static let chipSpacing: CGFloat = 4
+
     var filterBar: some View {
-        ViewThatFits(in: .vertical) {
+        // Keep the divider clear of a partially visible fourth row.
+        let visibleHeight = 3 * Self.chipHeight + 2 * Self.chipSpacing
+        return ViewThatFits(in: .vertical) {
             filterChips
             ScrollView(.vertical) {
                 filterChips
             }
-            .frame(height: 112)
+            .frame(height: visibleHeight)
             .accessibilityIdentifier("peekFilterScroll")
         }
-        .frame(maxHeight: 112)
+        .frame(maxHeight: visibleHeight)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 10)
     }
 
     private var filterChips: some View {
-        ChipFlowLayout(spacing: 6) {
+        ChipFlowLayout(spacing: Self.chipSpacing) {
             ForEach(viewModel.filterChips) { item in
                 chip(item)
                     .draggable(item.key)
@@ -106,7 +119,6 @@ struct PeekView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 12)
         .animation(reduceMotion ? nil : .snappy(duration: 0.23), value: viewModel.filter)
     }
 
@@ -115,25 +127,26 @@ struct PeekView: View {
         return Button {
             viewModel.filter = item.filter
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Image(systemName: item.icon)
                     .font(.caption.weight(.medium))
                     .symbolVariant(selected ? .fill : .none)
+                    .frame(width: 13)
                 Text(item.title)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
+            .padding(.horizontal, 7)
+            .frame(maxWidth: .infinity, minHeight: Self.chipHeight)
             .foregroundStyle(.primary)
             .background {
                 if selected {
                     Capsule()
-                        .fill(Color.accentColor.opacity(0.21))
-                        .overlay { Capsule().strokeBorder(Color.accentColor, lineWidth: opaque ? 1.5 : 0.8) }
+                        .fill(Color.accentColor.opacity(0.18))
+                        .overlay { Capsule().strokeBorder(opaque ? Color.primary : .clear, lineWidth: 1.5) }
                         .matchedGeometryEffect(id: "selection", in: filterSelection)
                 } else {
-                    Capsule().fill(.primary.opacity(0.055))
+                    Capsule().fill(.primary.opacity(0.05))
                 }
             }
             .contentShape(.capsule)
@@ -147,50 +160,60 @@ struct PeekView: View {
 
     private var resultList: some View {
         let entries = viewModel.entries
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    if entries.isEmpty {
-                        emptyState
-                    } else {
-                        // Entries are positional; never use clipboard text as a
-                        // SwiftUI identity or it is hashed on every render.
-                        ForEach(entries.indices, id: \.self) { index in
-                            let entry = entries[index]
-                            row(entry, selected: index == viewModel.selectionIndex, index: index)
-                                .id(index)
-                                .onTapGesture { viewModel.activate(entry) }
-                                .onHover { hovering in
-                                    if hovering {
-                                        viewModel.hoveredIndex = index
-                                    } else if viewModel.hoveredIndex == index {
-                                        viewModel.hoveredIndex = nil
-                                    }
-                                }
-                                .contextMenu { contextMenu(for: entry) }
+        return ViewThatFits(in: .vertical) {
+            // Only measure short lists eagerly. Larger collections always need the lazy scroll view.
+            if entries.count <= 5 {
+                VStack(spacing: 3) { results(entries) }
+                    .padding(8)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 3) { results(entries) }
+                        .padding(8)
+                }
+                .frame(idealHeight: Self.panelSize.height)
+                .onChange(of: viewModel.selectionIndex) { _, newValue in
+                    let current = viewModel.entries
+                    if current.indices.contains(newValue) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+                            proxy.scrollTo(newValue, anchor: .center)
                         }
                     }
                 }
-                .padding(9)
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: viewModel.selectionIndex) { _, newValue in
-                let current = viewModel.entries
-                if current.indices.contains(newValue) {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
-                        proxy.scrollTo(newValue, anchor: .center)
+                .onChange(of: viewModel.searchText) { _, _ in
+                    if !viewModel.entries.isEmpty {
+                        proxy.scrollTo(0, anchor: .top)
+                    }
+                }
+                .onChange(of: viewModel.filter) { _, _ in
+                    if !viewModel.entries.isEmpty {
+                        proxy.scrollTo(0, anchor: .top)
                     }
                 }
             }
-            .onChange(of: viewModel.searchText) { _, _ in
-                if !viewModel.entries.isEmpty {
-                    proxy.scrollTo(0, anchor: .top)
-                }
-            }
-            .onChange(of: viewModel.filter) { _, _ in
-                if !viewModel.entries.isEmpty {
-                    proxy.scrollTo(0, anchor: .top)
-                }
+        }
+    }
+
+    @ViewBuilder
+    private func results(_ entries: [PeekEntry]) -> some View {
+        if entries.isEmpty {
+            emptyState
+        } else {
+            // Entries are positional; never use clipboard text as a
+            // SwiftUI identity or it is hashed on every render.
+            ForEach(entries.indices, id: \.self) { index in
+                let entry = entries[index]
+                row(entry, selected: index == viewModel.selectionIndex, index: index)
+                    .id(index)
+                    .onTapGesture { viewModel.activate(entry) }
+                    .onHover { hovering in
+                        if hovering {
+                            viewModel.hoveredIndex = index
+                        } else if viewModel.hoveredIndex == index {
+                            viewModel.hoveredIndex = nil
+                        }
+                    }
+                    .contextMenu { contextMenu(for: entry) }
             }
         }
     }
@@ -199,7 +222,9 @@ struct PeekView: View {
         VStack(spacing: 10) {
             EmptyStateIcon(systemName: emptyIcon)
             Text(emptyTitle)
-                .font(.body.weight(.medium))
+                .font(.headline)
+                .lineLimit(2)
+                .truncationMode(.middle)
             Text(emptyHint)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -208,6 +233,8 @@ struct PeekView: View {
                 Button("新建短语「\(viewModel.searchText)」") {
                     viewModel.createPhraseFromSearch()
                 }
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .padding(.top, 2)
@@ -219,7 +246,7 @@ struct PeekView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 56)
+        .padding(.vertical, 16)
         .padding(.horizontal, 24)
     }
 
@@ -276,20 +303,20 @@ struct PeekView: View {
             case .clipboard(let text):
                 clipboardContent(text, selected: selected)
             }
-            // Reserved space keeps rows from shifting when the badge fades in.
-            KeyCap("⌘\(index + 1)")
-                .frame(width: 26, alignment: .trailing)
-                .opacity(index < 9 && (selected || hovered) ? 1 : 0)
-                .accessibilityHidden(true)
+            if index < 9 {
+                KeyCap("⌘\(index + 1)")
+                    .opacity(selected || hovered || opaque ? 1 : 0.68)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
             if selected {
-                shape.fill(Color.accentColor.opacity(0.14))
-                    .overlay { shape.strokeBorder(Color.accentColor.opacity(opaque ? 1 : 0.42), lineWidth: 1) }
+                shape.fill(Color.accentColor.opacity(0.15))
+                    .overlay { shape.strokeBorder(opaque ? Color.primary : .clear, lineWidth: 1.5) }
             } else if hovered {
                 shape.fill(.primary.opacity(0.065))
             }
@@ -307,16 +334,7 @@ struct PeekView: View {
         let labels = PhraseRowLabels(phrase: phrase, query: viewModel.searchText, layout: .peek)
         return HStack(spacing: 10) {
             labels.symbol
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    labels.title
-                    labels.favoriteBadge
-                    labels.autoReturn
-                }
-                labels.summary(lines: selected ? 2 : 1)
-            }
-            Spacer(minLength: 0)
-            labels.group(among: viewModel.groups)
+            labels.details(among: viewModel.groups, lines: selected ? 2 : 1)
         }
     }
 
@@ -383,15 +401,22 @@ struct PeekView: View {
     // MARK: - Footer
 
     private var footer: some View {
-        HStack(spacing: 8) {
-            hint("↑↓", "选择")
-            hint("↵", "填入")
-            hint("⌘↵", "不回车")
-            hint("⌘1–9", "直接填入")
+        HStack(spacing: 4) {
+            if !viewModel.entries.isEmpty {
+                hint("↑↓", "选择")
+                Spacer(minLength: 0)
+                hint("↵", "填入")
+                Spacer(minLength: 0)
+                hint("⌘↵", "不回车")
+                Spacer(minLength: 0)
+                let count = min(9, viewModel.entries.count)
+                hint(count == 1 ? "⌘1" : "⌘1–\(count)", "直接填入")
+            }
+            Spacer(minLength: 0)
             hint("esc", escapeHintLabel)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 40)
+        .padding(.horizontal, 16)
+        .frame(height: 42)
     }
 
     private var escapeHintLabel: String {
@@ -440,11 +465,14 @@ struct ChipFlowLayout: Layout {
         var y = bounds.minY
         for row in rows {
             var x = bounds.minX
+            let occupied = row.reduce(CGFloat.zero) { $0 + sizes[$1].width } + CGFloat(row.count - 1) * spacing
+            let extra = max(0, bounds.width - occupied) / CGFloat(row.count)
             for index in row {
+                let fitted = CGSize(width: sizes[index].width + extra, height: sizes[index].height)
                 subviews[index].place(
                     at: CGPoint(x: x, y: y), anchor: .topLeading,
-                    proposal: ProposedViewSize(sizes[index]))
-                x += sizes[index].width + spacing
+                    proposal: ProposedViewSize(fitted))
+                x += fitted.width + spacing
             }
             y += (row.map { sizes[$0].height }.max() ?? 0) + spacing
         }
@@ -469,6 +497,16 @@ struct ChipFlowLayout: Layout {
             }
             rowWidth += (row.isEmpty ? 0 : spacing) + size.width
             row.append(index)
+        }
+        // Balance just the last two lines without reordering a user's draggable filters.
+        if var previous = rows.popLast() {
+            while previous.count > row.count + 1, let last = previous.last,
+                rowWidth + spacing + sizes[last].width <= width
+            {
+                rowWidth += spacing + sizes[last].width
+                row.insert(previous.removeLast(), at: 0)
+            }
+            rows.append(previous)
         }
         if !row.isEmpty { rows.append(row) }
         return rows

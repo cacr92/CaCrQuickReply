@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import QuickReplyCore
 import SwiftUI
 import Testing
@@ -84,7 +85,14 @@ struct ViewRenderingTests {
         }
 
         try check(PeekView(viewModel: peek), "Peek", PeekView.panelSize)
-        try check(ManagerView(viewModel: manager), "Manager", NSSize(width: 900, height: 580))
+        peek.filter = .favorites
+        try check(PeekView(viewModel: peek), "Peek-Favorite", PeekView.panelSize)
+        peek.filter = .all
+        try check(ManagerView(viewModel: manager), "Manager", ManagerView.minimumContentSize)
+        store.importUnique((0..<10).map { Phrase(title: "样例\($0)", content: "感谢您的耐心等待", group: "客服") })
+        try check(PeekView(viewModel: peek), "Peek-Seven", PeekView.panelSize)
+        store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
+        try check(PeekView(viewModel: peek), "Peek-Many", PeekView.panelSize)
         try check(SettingsView(settings: settings, loginStatus: { nil }), "Settings", NSSize(width: 480, height: 620))
         try check(
             OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: true, onFinish: {}), "Welcome",
@@ -107,6 +115,19 @@ struct ViewRenderingTests {
             .environment(\.backgroundProminence, .increased)
             .background(Color.blue)
         let bitmap = try #require(renderOffscreen(view, size: NSSize(width: 32, height: 32)))
+        let pixels = (0..<bitmap.pixelsWide).compactMap { x in
+            bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+        }
+        #expect(pixels.contains { $0.redComponent > 0.85 && $0.greenComponent > 0.85 && $0.blueComponent > 0.85 })
+    }
+
+    @Test func searchMatchesRetainTheForegroundOnSelectedRows() throws {
+        let labels = PhraseRowLabels(phrase: Phrase(title: "问候开场", content: "你好"), query: "问候开场", layout: .manager)
+        let view = labels.title
+            .environment(\.backgroundProminence, .increased)
+            .foregroundStyle(.white)
+            .background(Color.accentColor)
+        let bitmap = try #require(renderOffscreen(view, size: NSSize(width: 100, height: 30)))
         let pixels = (0..<bitmap.pixelsWide).compactMap { x in
             bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
         }
@@ -276,6 +297,13 @@ struct ViewRenderingTests {
                 width: 300, spacing: 6) == [[0], [1]])
     }
 
+    @Test func lastFilterDoesNotSitAloneWhenBothLinesCanShareTheSpace() {
+        let chips = Array(repeating: CGSize(width: 50, height: 28), count: 7)
+        #expect(ChipFlowLayout.rows(for: chips, width: 330, spacing: 4) == [[0, 1, 2, 3], [4, 5, 6]])
+        let long = CGSize(width: 320, height: 28)
+        #expect(ChipFlowLayout.rows(for: [chips[0], chips[1], long], width: 330, spacing: 4) == [[0, 1], [2]])
+    }
+
     @Test func oversizedChipIsClampedToTheAvailableWidth() {
         let sizes = [CGSize(width: 100, height: 20), CGSize(width: 900, height: 20)]
         let fitted = ChipFlowLayout.fittedSizes(sizes, maxWidth: 300)
@@ -299,6 +327,87 @@ struct ViewRenderingTests {
         #expect(pixel.greenComponent > pixel.redComponent && pixel.greenComponent > pixel.blueComponent)
     }
 
+    @Test func twoShortGroupsFitAlongsideTheBuiltInFilters() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "问候", content: "您好", group: "常用")
+        store.addNew(title: "回复", content: "收到", group: "工作")
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        let panel = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: PeekView.panelSize.width))
+        #expect(vm.filterChips.count == 6)
+        #expect(panel.fittingSize.height <= 44, "a second short group should not cost an entire line of results")
+    }
+
+    @Test func peekDoesNotResizeItsWindowDuringLayout() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(title: "问候", content: "您好", group: "常用")
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        let scheduler = DispatchQueue.test
+        let controller = PanelController(
+            contentSize: PeekView.panelSize, rootView: PeekView(viewModel: vm),
+            presentation: TestSupport.offscreenPresentation(), layoutScheduler: scheduler.eraseToAnyScheduler())
+        let panel = controller.panel
+        let content = try #require(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        scheduler.advance()
+        #expect(content.fittingSize.height < PeekView.panelSize.height)
+        #expect(panel.frame.size == PeekView.panelSize)
+        controller.show(relativeTo: nil)
+        #expect(panel.frame.size == content.fittingSize)
+        let original = panel.frame
+        vm.filter = .recent
+        content.layoutSubtreeIfNeeded()
+        #expect(content.fittingSize != original.size)
+        #expect(panel.frame == original)
+        vm.filter = .all
+        content.layoutSubtreeIfNeeded()
+        scheduler.advance()
+        #expect(panel.frame == original)
+        vm.filter = .recent
+        content.layoutSubtreeIfNeeded()
+        controller.hide()
+        scheduler.advance()
+        #expect(panel.frame == original)
+        #expect(!panel.isVisible && !panel.isKeyWindow)
+    }
+
+    @Test func peekFitsItsResultsAndCapsLongLists() throws {
+        let store = try TestSupport.makeStore()
+        for index in 0..<15 {
+            let phrase = store.addNew(title: "问候\(index)", content: "您好", group: index < 3 ? "常用" : "工作")
+            if index == 0 { store.toggleFavorite(id: phrase.id) }
+        }
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        let scheduler = DispatchQueue.test
+        let controller = PanelController(
+            contentSize: PeekView.panelSize, rootView: PeekView(viewModel: vm),
+            presentation: TestSupport.offscreenPresentation(), layoutScheduler: scheduler.eraseToAnyScheduler())
+        let window = controller.panel
+        let hosting = try #require(window.contentView)
+        let visible = try #require(NSScreen.main?.visibleFrame)
+        let pointer = CGPoint(x: visible.midX, y: visible.maxY - 12)
+        controller.show(relativeTo: nil, at: pointer)
+        let top = window.frame.maxY
+        func size(for filter: PeekFilter) -> CGSize {
+            vm.filter = filter
+            hosting.layoutSubtreeIfNeeded()
+            scheduler.advance()
+            window.layoutIfNeeded()
+            #expect(window.frame.size == hosting.fittingSize)
+            #expect(window.frame.maxY == top)
+            return hosting.fittingSize
+        }
+
+        let three = size(for: .group("常用"))
+        let one = size(for: .favorites)
+        let empty = size(for: .recent)
+        #expect(three.width == 400 && one.width == 400)
+        #expect((300...355).contains(three.height))
+        #expect((190...237).contains(one.height))
+        #expect((260...360).contains(empty.height))
+        #expect(size(for: .all) == PeekView.panelSize)
+        #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+    }
+
     @Test func peekGroupsHaveBoundedHeight() throws {
         let store = try TestSupport.makeStore()
         let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
@@ -306,7 +415,8 @@ struct ViewRenderingTests {
         #expect(normal.fittingSize.height < 100)
         store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
         let many = NSHostingView(rootView: PeekView(viewModel: vm).filterBar.frame(width: 400))
-        #expect((100...120).contains(many.fittingSize.height))
+        let threeRowsWithInset: CGFloat = 3 * 28 + 2 * 4 + 10
+        #expect(many.fittingSize.height == threeRowsWithInset, "Only three complete rows and their bottom inset")
         #expect(vm.filterChips.count == 49)
         renderOffscreen(PeekView(viewModel: vm), size: NSSize(width: 400, height: 440))
     }

@@ -495,12 +495,33 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(first.isHittable)
         let filters = app.scrollViews["peekFilterScroll"]
         XCTAssertTrue(filters.waitForExistence(timeout: 3))
-        XCTAssertLessThanOrEqual(filters.frame.height, 120)
+        let panel = keepPeekAppearance(name: "Peek-ManyGroups")
+        XCTAssertEqual(panel.height, 440)
+        let firstChip = app.buttons["全部"].frame
+        let secondRow = app.buttons["测试分组04"].frame
+        let threeRows = firstChip.height + 2 * (secondRow.minY - firstChip.minY)
+        XCTAssertEqual(filters.frame.height, threeRows, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(first.frame.minY - filters.frame.maxY, 14)
         let group = app.buttons["测试分组00"]
         XCTAssertTrue(group.waitForExistence(timeout: 3))
         group.click()
         XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
         XCTAssertFalse(first.exists)
+    }
+
+    func testPeekTwoShortGroupsKeepClipboardOnTheFirstLine() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": #"["工作"]"#])
+        openPeek()
+        let clipboard = app.buttons["剪贴板"]
+        XCTAssertTrue(clipboard.waitForExistence(timeout: 3))
+        keepPeekAppearance(name: "Peek-TwoGroups")
+        for name in ["全部", "常用", "工作", "收藏", "最近", "剪贴板"] {
+            let chip = app.buttons[name]
+            XCTAssertTrue(chip.isHittable, name)
+            XCTAssertEqual(chip.frame.midY, clipboard.frame.midY, accuracy: 1, name)
+        }
+        app.buttons["工作"].click()
+        XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
     }
 
     /// Search/pinyin filtering is covered by PeekViewModelTests; synthesizing
@@ -525,14 +546,16 @@ final class QuickReplyUITests: XCTestCase {
             "favorites filter should hide non-favorite phrases")
     }
 
-    private func keepPeekAppearance(name: String) {
+    @discardableResult
+    private func keepPeekAppearance(name: String) -> CGRect {
         // A nonactivating panel isn't a normal window. The manager also has a search field.
         let panels = app.descendants(matching: .any).containing(.button, identifier: "收藏").allElementsBoundByIndex
-        guard let panel = panels.first(where: { $0.frame.size == CGSize(width: 400, height: 440) }) else {
-            XCTFail("Expected the visible 400 × 440 search panel")
-            return
+        guard let panel = panels.first(where: { $0.frame.width == 400 && (180...440).contains($0.frame.height) }) else {
+            XCTFail("Expected a visible search panel no taller than 440 points")
+            return .zero
         }
         keepAppearance(of: panel, name: name)
+        return panel.frame
     }
 
     private func keepAppearance(of element: XCUIElement, name: String) {
@@ -791,11 +814,37 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testCustomGlobalHotkeyOpensPanel() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": #"["工作"]"#])
+        openSettings()
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let position = settings.popUpButtons.matching(NSPredicate(format: "value == %@", "菜单栏图标下方")).firstMatch
+        XCTAssertTrue(position.waitForExistence(timeout: 3))
+        position.click()
+        app.menuItems["鼠标指针附近"].click()
+        let anchor = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        anchor.click()
         // Seeded through launch arguments, so it cannot clash with production.
         pressVirtualShortcut(.peek)
 
         let search = app.textFields["搜索短语"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), "global hotkey should open the peek panel")
+        XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
+        let panel = keepPeekAppearance(name: "Peek-Pointer")
+        let last = peekEntry("导入样例0").frame
+        let firstFilter = app.buttons["全部"].frame
+        let lastFilter = app.buttons["剪贴板"].frame
+        app.buttons["收藏"].click()
+        XCTAssertTrue(app.staticTexts["1 条"].waitForExistence(timeout: 3))
+        search.click()
+        let filtered = keepPeekAppearance(name: "Peek-Pointer-Favorite")
+        XCTAssertEqual(panel.midX, anchor.screenPoint.x, accuracy: 2)
+        XCTAssertEqual(panel.minY, anchor.screenPoint.y + 10, accuracy: 2)
+        XCTAssertEqual(firstFilter.midY, lastFilter.midY, accuracy: 1)
+        XCTAssertTrue(panel.contains(last))
+        XCTAssertLessThanOrEqual(panel.maxY - last.maxY, 64, "avoid an empty space before the footer")
+        XCTAssertEqual(filtered.minY, panel.minY, accuracy: 1)
+        XCTAssertLessThan(filtered.height, panel.height)
+        XCTAssertTrue(peekEntry("问候开场").isHittable)
     }
 
     // MARK: - Helpers
@@ -1506,6 +1555,8 @@ final class QuickReplyUITests: XCTestCase {
             window.descendants(matching: .any)["screenshotShortcutRecorder"]
                 .waitForExistence(timeout: 3),
             "settings should expose the screenshot shortcut recorder")
+        let defaultReturn = window.descendants(matching: .any)["pressEnterDefaultToggle"]
+        XCTAssertTrue(defaultReturn.isHittable, "the default fill behavior should be reachable without scrolling")
     }
 
     /// A shortcut that is currently registered as a global hotkey must still

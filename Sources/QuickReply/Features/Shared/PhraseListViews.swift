@@ -34,7 +34,7 @@ struct PhraseSearchControls<Field: View>: View {
     }
 }
 
-/// Each list arranges the same labels differently and retains its own selection and gestures.
+/// Keep metadata on the title line so a group name never shortens the preview.
 struct PhraseRowLabels {
     enum Layout { case manager, peek }
 
@@ -44,16 +44,37 @@ struct PhraseRowLabels {
 
     var title: some View {
         Text.highlighted(TextPreview.singleLine(phrase.displayTitle), query: query)
-            .font(layout == .peek ? .headline : .body.weight(.medium))
+            .font(.headline)
             .lineLimit(1)
     }
 
-    @ViewBuilder func summary(lines: Int) -> some View {
+    func details(among groups: [String], lines: Int, showUseCount: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                title
+                favoriteBadge
+                autoReturn
+                if layout == .manager { Spacer(minLength: 0) }
+                if showUseCount && phrase.useCount > 0 {
+                    Text("\(phrase.useCount) 次")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.primary.opacity(0.78))
+                        .lineLimit(1)
+                }
+                group(among: groups)
+                if layout == .peek { Spacer(minLength: 0) }
+            }
+            summary(lines: lines)
+        }
+    }
+
+    @ViewBuilder private func summary(lines: Int) -> some View {
         let content = phrase.displayContent
         if !content.isEmpty && content != phrase.displayTitle {
             Text.highlighted(TextPreview.singleLine(content), query: query)
-                .font(layout == .peek ? .callout : .subheadline)
-                .foregroundStyle(.primary.opacity(0.75))
+                .font(.callout)
+                .foregroundStyle(.primary.opacity(0.78))
                 .lineLimit(lines)
         }
     }
@@ -76,7 +97,7 @@ struct PhraseRowLabels {
         }
     }
 
-    @ViewBuilder var favoriteBadge: some View {
+    @ViewBuilder private var favoriteBadge: some View {
         if phrase.hasAttachments && phrase.isFavorite {
             Image(systemName: "star.fill")
                 .font(.caption)
@@ -85,27 +106,29 @@ struct PhraseRowLabels {
         }
     }
 
-    @ViewBuilder var autoReturn: some View {
+    @ViewBuilder private var autoReturn: some View {
         if phrase.pressEnterAfter {
             Image(systemName: "return")
-                .font(.caption2)
+                .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
                 .help(layout == .peek ? "填入后自动回车；按 ⌘↵ 可跳过" : "填入后自动回车")
                 .accessibilityLabel("填入后自动回车")
         }
     }
 
-    @ViewBuilder func group(among groups: @autoclosure () -> [String]) -> some View {
+    @ViewBuilder private func group(among groups: [String]) -> some View {
         if let group = PhraseStore.normalizedGroup(phrase.group) {
-            Text(PhraseStore.groupTitle(group, among: groups()))
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(.primary.opacity(0.065), in: .capsule)
-                .foregroundStyle(.primary.opacity(0.74))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 72, alignment: .trailing)
+            let name = PhraseStore.groupTitle(group, among: groups)
+            HStack(spacing: 5) {
+                if layout == .peek { Text("·").accessibilityHidden(true) }
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.primary.opacity(0.75))
+            .frame(maxWidth: 72, alignment: layout == .peek ? .leading : .trailing)
+            .help(name)
         }
     }
 }

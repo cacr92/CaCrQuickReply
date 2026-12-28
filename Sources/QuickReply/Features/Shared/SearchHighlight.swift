@@ -23,12 +23,8 @@ enum SearchHighlight {
 }
 
 extension Text {
-    /// Renders `text` with every match of `query` emphasized in `accent`.
-    static func highlighted(
-        _ text: String,
-        query: String,
-        accent: Color = .accentColor
-    ) -> Text {
+    /// A selected list row already uses the accent color as its background.
+    static func highlighted(_ text: String, query: String) -> Text {
         let ranges = SearchHighlight.ranges(of: query, in: text)
         guard !ranges.isEmpty else { return Text(text) }
         var result = Text("")
@@ -36,7 +32,7 @@ extension Text {
         for range in ranges {
             result =
                 result + Text(text[cursor..<range.lowerBound])
-                + Text(text[range]).foregroundStyle(accent).bold()
+                + Text(text[range]).bold().underline()
             cursor = range.upperBound
         }
         return result + Text(text[cursor...])

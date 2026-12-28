@@ -30,6 +30,43 @@ struct ScrollCaptureHUDTests {
         #expect(hud.doneButton?.keyEquivalent.isEmpty == true)
     }
 
+    @Test func hudWarnsAboutUnverifiedSeamsWithoutTakingFocus() throws {
+        _ = NSApplication.shared
+        let screen = NSRect(x: 0, y: 0, width: 1280, height: 800)
+        for theme in [AppTheme.light, .dark] {
+            let hud = ScrollCaptureHUDController()
+            hud.buildPanel(
+                selection: ScreenshotSelection(
+                    rect: NSRect(x: 100, y: 100, width: 320, height: 240), displayID: 0,
+                    scale: 1, screenFrame: screen, screenVisibleFrame: screen))
+            defer { hud.cancel() }
+            let panel = try #require(hud.panel)
+            panel.appearance = theme.appearance
+            let content = try #require(panel.contentView)
+            let field = try #require(
+                content.subviewsRecursively().first {
+                    $0.accessibilityIdentifier() == "scrollCaptureProgress"
+                } as? NSTextField)
+            hud.update(
+                .init(currentHeight: 240, maxHeight: 1000, frameCount: 1, reachedLimit: false, alignment: .searching))
+            #expect(field.stringValue.contains("放慢"))
+            hud.update(
+                .init(currentHeight: 480, maxHeight: 1000, frameCount: 2, reachedLimit: false, alignment: .unverified))
+            content.layoutSubtreeIfNeeded()
+            let frame = try #require(content.superview)
+            frame.layoutSubtreeIfNeeded()
+            let bitmap = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+            frame.cacheDisplay(in: frame.bounds, to: bitmap)
+            Attachment.record(
+                try #require(bitmap.representation(using: .png, properties: [:])), named: "HUD-\(theme.rawValue).png")
+            #expect(field.stringValue.contains("接缝"))
+            hud.update(
+                .init(currentHeight: 480, maxHeight: 480, frameCount: 2, reachedLimit: true, alignment: .unverified))
+            #expect(field.stringValue.contains("上限"))
+            #expect(!panel.isVisible && !panel.isKeyWindow)
+        }
+    }
+
     @Test func hudKeepsDoneDisabledUntilFirstFrame() throws {
         _ = NSApplication.shared
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)

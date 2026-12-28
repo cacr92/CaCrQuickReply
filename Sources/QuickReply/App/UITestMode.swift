@@ -94,11 +94,23 @@ enum UITestMode {
         if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "fail" {
             return { nil }
         }
+        if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "seam" {
+            // Three unrelated frames trigger a single blind append; the final frame is stationary.
+            let frames = [0.9, 0.6, 0.3, 0.1].compactMap { syntheticScrollFrame(width: 320, height: 240, shade: $0) }
+            let stream = AsyncStream<CGImage> { continuation in
+                for frame in frames { continuation.yield(frame) }
+                continuation.finish()
+            }
+            return {
+                for await frame in stream { return frame }
+                return frames.last
+            }
+        }
         let frame = syntheticScrollFrame(width: 320, height: 240)
         return { frame }
     }
 
-    private static func syntheticScrollFrame(width: Int, height: Int) -> CGImage? {
+    private static func syntheticScrollFrame(width: Int, height: Int, shade: CGFloat = 0.95) -> CGImage? {
         guard
             let space = CGColorSpace(name: CGColorSpace.sRGB),
             let context = CGContext(
@@ -111,7 +123,7 @@ enum UITestMode {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             )
         else { return nil }
-        context.setFillColor(CGColor(red: 0.95, green: 0.97, blue: 1, alpha: 1))
+        context.setFillColor(CGColor(red: shade, green: 0.97, blue: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.setFillColor(CGColor(red: 0.2, green: 0.45, blue: 0.8, alpha: 1))
         for row in stride(from: 16, to: height - 8, by: 24) {

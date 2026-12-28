@@ -12,6 +12,7 @@ final class ScrollCaptureHUDController {
     /// exercise cancel/finish without starting ScreenCaptureKit.
     var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void)?
     private var progressLabel: NSTextField?
+    private(set) var hasUnverifiedJoin = false
     private var reachedLimit = false
     private var finished = false
 
@@ -22,6 +23,7 @@ final class ScrollCaptureHUDController {
         self.onComplete = onComplete
         finished = false
         reachedLimit = false
+        hasUnverifiedJoin = false
 
         buildPanel(selection: selection)
         // Never makeKey: the target window must keep receiving scroll events.
@@ -37,6 +39,9 @@ final class ScrollCaptureHUDController {
         // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).
         if let provider = UITestMode.scrollCaptureFrameProvider() {
             controller.captureFrameOverride = provider
+            if ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "seam" {
+                controller.verticalOffsetOverride = { _, _, _ in nil }
+            }
         }
         scrollController = controller
 
@@ -75,6 +80,7 @@ final class ScrollCaptureHUDController {
     ) {
         guard !finished else { return }
         finished = true
+        hasUnverifiedJoin = scrollController?.hasUnverifiedJoin == true
         scrollController = nil
         closePanel()
         // Same as `cancel`: the caller drops its reference from this callback.
@@ -83,12 +89,16 @@ final class ScrollCaptureHUDController {
         callback?(image, failure, false, reachedLimit)
     }
 
-    private func update(_ progress: ScrollCaptureProgress) {
+    func update(_ progress: ScrollCaptureProgress) {
         guard !finished, scrollController?.isFinishing != true else { return }
         doneButton?.isEnabled = true
         if progress.reachedLimit {
             reachedLimit = true
             progressLabel?.stringValue = "已达到高度/像素上限，结果可能不完整"
+        } else if progress.alignment == .searching {
+            progressLabel?.stringValue = "暂时无法对齐，请放慢滚动并回到上一段"
+        } else if progress.alignment == .unverified {
+            progressLabel?.stringValue = "已截取 \(progress.currentHeight) px · 请检查接缝"
         } else {
             progressLabel?.stringValue =
                 "已截取 \(progress.currentHeight) px · \(progress.frameCount) 帧"

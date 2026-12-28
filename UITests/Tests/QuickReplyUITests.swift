@@ -1470,6 +1470,32 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
     }
 
+    func testScrollCaptureKeepsSeamWarningAfterRecovery() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCROLL_CAPTURE": "seam"])
+        let overlay = openScrollingCaptureOverlay()
+        dragSelection(in: overlay)
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
+
+        let progress = app.staticTexts["scrollCaptureProgress"]
+        let warning = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "接缝", "接缝"), object: progress)
+        guard XCTWaiter.wait(for: [warning], timeout: 10) == .completed else {
+            XCTFail("No warning for an unverified seam")
+            return
+        }
+        app.buttons["完成"].click()
+        let alert = app.dialogs.containing(.staticText, identifier: "请检查长图接缝").firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        app.activate()
+        let confirm = alert.buttons["好"]
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        confirm.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.buttons["关闭"].click()
+    }
+
     /// Cancelling must close the HUD and never open the editor.
     func testScrollCaptureCancelDismissesHUDWithoutEditor() {
         let overlay = openScrollingCaptureOverlay()

@@ -484,7 +484,16 @@ struct ScrollStitcherTests {
         frameQueue.replayUntilDone(on: controller)
         controller.verticalOffsetOverride = { _, later, _ in recovers && later === frames.last ? 20 : nil }
 
-        let result = await captureResult(controller)
+        let (progress, updates) = AsyncStream<ScrollCaptureProgress>.makeStream()
+        let result = await captureResult(controller) { updates.yield($0) }
+        updates.finish()
+        var samples: [ScrollCaptureProgress] = []
+        for await sample in progress { samples.append(sample) }
+        #expect(samples.first?.alignment == .aligned)
+        #expect(samples.dropFirst().first?.alignment == .searching)
+        #expect(samples.dropFirst().first?.currentHeight == 100)
+        #expect(samples.last?.alignment == .unverified)
+        #expect(controller.hasUnverifiedJoin)
 
         #expect(result.1 == (recovers ? nil : .alignmentLost))
         #expect(result.2 == false)

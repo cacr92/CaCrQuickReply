@@ -228,6 +228,7 @@ final class ScreenshotCoordinator {
         hud.start(selection: selection) {
             [weak self] image, failure, cancelled, reachedLimit in
             guard let self else { return }
+            let uncertain = self.hud?.hasUnverifiedJoin == true
             self.hud = nil
             guard !cancelled else { return }
             guard let image else {
@@ -239,13 +240,16 @@ final class ScreenshotCoordinator {
                 return
             }
             self.showEditor(image: image, selection: selection)
+            let warning = uncertain ? "部分画面未能确认重叠范围，请检查接缝处是否有重复或遗漏。" : ""
             if let failure {
-                self.presentAlert(title: "长截图未完整", message: failure.message)
+                self.presentAlert(title: "长截图未完整", message: failure.message + warning)
             } else if reachedLimit {
                 self.presentAlert(
                     title: "长图已达上限",
-                    message: "已达到高度或像素上限，后续滚动内容未被截取，结果可能不完整。"
+                    message: "已达到高度或像素上限，后续滚动内容未被截取，结果可能不完整。" + warning
                 )
+            } else if uncertain {
+                self.presentAlert(title: "请检查长图接缝", message: warning)
             }
         }
     }
@@ -299,7 +303,7 @@ final class ScreenshotCoordinator {
 
     private func presentAlert(title: String, message: String) {
         let alert = AppAlert.make(message: title, informative: message, buttons: ["好"])
-        if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "fail" {
+        if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] != nil {
             // Keep the synthetic failure dialog clear of centered system notifications.
             RunLoop.main.perform(inModes: [.modalPanel]) { [weak window = alert.window] in
                 MainActor.assumeIsolated {

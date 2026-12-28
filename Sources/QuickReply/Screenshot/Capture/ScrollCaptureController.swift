@@ -44,6 +44,8 @@ public struct ScrollCaptureProgress: Sendable {
     public let frameCount: Int
     /// True once the capture stopped because it reached the height/pixel cap.
     public let reachedLimit: Bool
+    enum Alignment: Sendable { case aligned, searching, unverified }
+    var alignment: Alignment = .aligned
 }
 
 /// Why a scrolling capture stopped without an image, so the UI can show the
@@ -145,6 +147,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// One blind append per stalled episode; repeating it every three frames
     /// would duplicate a whole screen each time alignment keeps failing.
     private var rebaseSuppressed = false
+    // A later successful measurement cannot verify an earlier blind append.
+    private var appendedWithoutAlignment = false
+    var hasUnverifiedJoin: Bool {
+        cancellationLock.withLock { appendedWithoutAlignment }
+    }
     /// Written only from the single capture loop; timed-out operations no
     /// longer report into it, so it needs no lock.
     private var lastFailure: ScrollCaptureFailure?
@@ -268,13 +275,15 @@ public final class ScrollCaptureController: @unchecked Sendable {
             maxPixels: config.maxPixelCount
         )
 
+        var searching = false
         func reportProgress(reachedLimit: Bool = false) {
             onProgress(
                 ScrollCaptureProgress(
                     currentHeight: stitcher.totalHeight,
                     maxHeight: heightLimit,
                     frameCount: frameCount,
-                    reachedLimit: reachedLimit))
+                    reachedLimit: reachedLimit,
+                    alignment: searching ? .searching : (hasUnverifiedJoin ? .unverified : .aligned)))
         }
         reportProgress()
 
@@ -285,11 +294,25 @@ public final class ScrollCaptureController: @unchecked Sendable {
         var incompleteFailure: ScrollCaptureFailure?
         var unresolvedTail = false
 
+        func clearSearch() {
+            alignmentFailures.recordSuccess()
+            if searching {
+                searching = false
+                reportProgress()
+            }
+        }
+
         func handleStall(_ frame: CGImage, regions: FixedRegions) {
             switch rebaseIfStalled(to: frame, baseline: &shotA, regions: regions, heightLimit: heightLimit) {
             case .waiting:
                 unresolvedTail = true
+                if !searching && alignmentFailures.count >= 2 {
+                    searching = true
+                    reportProgress()
+                }
             case .appended:
+                cancellationLock.withLock { appendedWithoutAlignment = true }
+                searching = false
                 frameCount += 1
                 reportProgress()
             case .limitReached:
@@ -325,7 +348,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             // not an alignment failure, so it must not push the next stray
             // frame into a blind rebase.
             if Self.framesLookIdentical(shotA, shotB) {
-                alignmentFailures.recordSuccess()
+                clearSearch()
                 continue
             }
 
@@ -348,7 +371,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             case .noMovement:
                 // The page did not scroll; keep the baseline and let the next
                 // frame prove real scrolling before any rebase can happen.
-                alignmentFailures.recordSuccess()
+                clearSearch()
                 continue
             case .scrolledTooFast:
                 // Blind appending would silently drop the skipped screens;
@@ -362,7 +385,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 // Keep the last stitched frame as the baseline. Adopting the
                 // reverse frame would make the next downward scroll append
                 // rows already present in the merged image.
-                alignmentFailures.recordSuccess()
+                clearSearch()
                 continue
             }
 
@@ -392,6 +415,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
             if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
                 alignmentFailures.recordSuccess()
+                searching = false
                 rebaseSuppressed = false
                 shotA = shotB
                 frameCount += 1

@@ -108,22 +108,22 @@ final class PasteService {
             return false
         }
 
-        // Discard the old clipboard outright instead of snapshotting it: a
-        // snapshot over 256 MB used to refuse every fill until the user
-        // manually cleared the clipboard.
         guard targetIsCurrent() else { return false }
         if let expectedFocus, let targetPID {
             let version = pasteboard.changeCount
             if let current = focusedElement(targetPID), !CFEqual(current, expectedFocus) { return false }
             guard targetIsCurrent(), pasteboard.changeCount == version else { return false }
         }
-        let writtenVersion = pasteboard.clearContents()
-        guard pasteboard.changeCount == writtenVersion else { return false }
-        guard write(pasteboard, [item]) else {
+        let writtenVersion: Int
+        switch PasteboardTransaction.replace(pasteboard, with: [item], write: write) {
+        case .written(let version):
+            writtenVersion = version
+        case .clipboardChanged:
+            return false
+        case .writeFailed:
             onPasteFailed?(.clipboard)
             return false
         }
-        guard pasteboard.changeCount == writtenVersion else { return false }
         onPasteboardWrite?(writtenVersion)
 
         let key = Self.commandVKeyCode

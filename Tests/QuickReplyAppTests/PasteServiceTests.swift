@@ -90,7 +90,10 @@ struct PasteServiceTests {
     /// A clipboard too large or unreadable to snapshot used to abort every fill;
     /// clearing it directly must let the fill proceed.
     @Test func unreadableClipboardDoesNotBlockFill() {
-        let (service, pasteboard, spy, _) = makeHarness()
+        let (service, pasteboard, spy, _) = makeHarness(write: { board, items in
+            #expect(board.types?.isEmpty ?? true)
+            return board.writeObjects(items)
+        })
         let item = NSPasteboardItem()
         item.setDataProvider(
             UnreadableDataProvider(),
@@ -111,7 +114,7 @@ struct PasteServiceTests {
         let item = NSPasteboardItem()
         item.setDataProvider(
             PrivacyMarkerDataProvider(),
-            forTypes: [.string, PasteboardBackup.concealedType]
+            forTypes: [.string, PasteboardMarkers.concealedType]
         )
         pasteboard.clearContents()
         #expect(pasteboard.writeObjects([item]))
@@ -122,7 +125,7 @@ struct PasteServiceTests {
         #expect(spy.keys == [PasteService.commandVKeyCode])
         scheduler.advance(by: .seconds(1))
         #expect(pasteboard.string(forType: .string) == "新内容")
-        #expect(pasteboard.types?.contains(PasteboardBackup.concealedType) != true)
+        #expect(pasteboard.types?.contains(PasteboardMarkers.concealedType) != true)
     }
 
     @Test func clipboardTemplateStringReadsTheLivePasteboard() {
@@ -512,7 +515,6 @@ private final class UnreadableDataProvider: NSObject, NSPasteboardItemDataProvid
     func pasteboard(
         _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
     ) {
-        // Deliberately supplies nothing, mirroring a pasteboard representation
-        // the old backup path could not read.
+        Issue.record("A normal fill must not request the previous clipboard's data")
     }
 }

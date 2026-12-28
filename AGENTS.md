@@ -156,7 +156,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 ## 工程结构
 
-- `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、截图复制失败时的剪贴板恢复（PasteboardBackup、PasteboardTransaction）。
+- `Sources/QuickReplyCore/` — 纯逻辑，不依赖 AppKit UI，全部可单测：短语模型与存储（PhraseStore）、模板引擎（TemplateEngine）、拼音/子序列搜索（FuzzySearch）、剪贴板直接写入与隐私标记（PasteboardTransaction、PasteboardMarkers）。
 - `Sources/QuickReply/` — 可执行目标，AppKit/SwiftUI 组装层：App（Coordinator/AppDelegate/SettingsStore/HotKeys）、MenuBar（StatusBar/FloatingPanel/PanelController）、Features（Peek/Manager/Settings 的 View + ViewModel）、Services（PasteService/ClipboardHistory）、Screenshot（选区浮层、标注编辑器、长截图 HUD 与流程编排）。
 - `Sources/QuickReply/Screenshot/Capture/` — 项目内截图引擎：区域捕获（ScreenCaptureKit）、选区几何、窗口子区域命中（Accessibility）、长截图拼接（Vision 偏移检测）；`Annotation/` — 标注对象模型与渲染器。改编自 Capso（MIT），文件头保留来源注释，可直接修改。
 - `Tests/QuickReplyCoreTests/` — Core 的 Swift Testing 测试；`Tests/QuickReplyAppTests/` — 可执行目标测试（`@testable import QuickReply`）、内存测试与共享 fixture（`TestSupport`）。
@@ -172,6 +172,7 @@ swift format --in-place --recursive Sources Tests UITests
 4. Bundle ID `com.cacr92.quickreply`，`LSUIElement=true`；数据位于 `~/Library/Application Support/com.cacr92.quickreply/phrases.json`（原子写入，解码失败先将原文件移至带时间戳的 `.corrupt-*` 备份，成功后重建示例数据，读取或备份失败则只读保护）。
 5. 签名固定为自签名证书 `QuickReply Self-Signed`（`Scripts/setup-signing.sh` 创建）：TCC 授权锚定证书而非 cdhash，重建后辅助功能授权保持有效。不要退回 ad-hoc 签名，否则每次重建授权都会失效。
 6. 截图需要**屏幕录制**权限：入口用 `CGPreflightScreenCaptureAccess()` 检查，失败时调用 `CGRequestScreenCaptureAccess()` 并**以它的返回值为准**（已授权时直接返回 true、不弹框；preflight 可能滞后），仍拒绝再引导去系统设置（授权后需重启应用），不得静默失败。
+   - 普通截图和长截图在空闲且权限通过后、打开选区浮层前清空当前剪贴板，取消或只保存文件也不恢复旧内容。复制图片和取字直接写入，保留编码或识别期间新复制的内容，不清空应用内的剪贴板历史。
 7. 长截图固定为手动模式：用户自己滚动，Vision 检测帧偏移拼接；不得改为模拟滚轮（会引入辅助功能权限依赖且不可靠）。
 8. 截图入口：菜单栏右键菜单与应用菜单的「截图…」「长截图…」，以及可自定义的全局热键（默认 ⌃⌥X，`KeyboardShortcuts.Name.screenshot`）。打开框选浮层时立即捕获全屏冻结快照（ScreenCaptureKit 排除浮层窗口自身），选区预览与复制/编辑输出都复用该快照裁剪，窗口后续变化不改变截图内容；框选浮层支持：鼠标悬停自动推荐并高亮**指针下的窗口子区域**（Accessibility 命中测试窗格/列表/控件，最小 24pt；未授权辅助功能或无 AX 树时退化为整个窗口，按住 ⌥ 强制整窗；单击即选中并显示快捷标注栏）、文字标注在点击处**内联输入**（所见即所得，回车提交、Esc 取消，不弹输入框）、Esc **或鼠标右键**取消、选区下方快捷标注栏（矩形/箭头/文字/马赛克/高亮/颜色 + 一键「复制」到剪贴板 + 进入编辑器；屏幕下方无空间时贴在选区底部，可拖动挪开）、选区就绪后按 **L** 进入长截图、**↵ 直接复制**（不自动打开编辑器）。标注编辑器提供「复制」（⌘C，PNG 写入剪贴板）、「保存」（⌘S，PNG 文件）与「关闭」（Esc）。应用主题（跟随系统/浅色/深色）在设置「外观」中调整，作用于主窗口、搜索浮层、设置页与全部截图界面（选区浮层、快捷标注栏、长截图 HUD、标注编辑器）。
 
@@ -232,7 +233,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 短语模型、CRUD、持久化、导入导出、排序 | `PhraseTests`、`PhraseStoreTests` |
 | 分组管理、批量操作、删除撤销、每日备份、损坏恢复 | `PhraseStoreTests`、`ManagerViewModelTests` |
 | 模板变量（格式 / 默认值 / 记忆值）、拼音搜索、Excel 导入 | `TemplateEngineTests`、`FuzzySearchTests`、`ExcelImporterTests` |
-| 剪贴板备份、历史与隐私过滤 | `PasteboardBackupTests`、`ClipboardHistoryTests` |
+| 剪贴板直接替换、历史与隐私过滤 | `PasteboardTransactionTests`、`ClipboardHistoryTests` |
 | 管理界面（搜索/筛选/排序/收藏/复制/删除/保存/批量/富文本） | `ManagerViewModelTests`、`ViewRenderingTests`、`EndToEndTests` |
 | 搜索浮层（筛选/筛选顺序拖拽与持久化/选择/快捷填入/悬停提示/剪贴板条目/新建） | `PeekViewModelTests`、`ViewRenderingTests`、`SettingsStoreTests`、`EndToEndTests`、`UITests` |
 | 填入管线（模板/剪贴板版本/目标校验/⌘V/回车/次数/权限/富文本） | `PasteServiceTests`、`EndToEndTests` |

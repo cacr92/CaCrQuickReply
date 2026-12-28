@@ -461,60 +461,37 @@ struct ScreenshotTests {
         #expect(pasteboard.data(forType: .png) != nil)
     }
 
-    @Test func copyFailureRestoresPreviousClipboard() {
-        let pasteboard = pasteboards.make()
-        pasteboard.clearContents()
-        pasteboard.setString("keep", forType: .string)
-        let image = TestSupport.makeImage()
+    @Test func screenshotReplacesTinyClipboardWithUnavailableFormat() throws {
+        let board = pasteboards.make()
+        let missing = NSPasteboard.PasteboardType("com.cacr92.test.unavailable")
+        board.declareTypes([.string, missing], owner: nil)
+        try #require(board.setString("a", forType: .string))
+        let previous = try #require(board.pasteboardItems?.first)
+        try #require(previous.data(forType: .string)?.count == 1)
+        try #require(previous.types.contains(missing) && previous.data(forType: missing) == nil)
 
-        // The PNG encoded fine; only the clipboard write failed, so the error
-        // must not claim an encoding problem.
+        let data = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        try ScreenshotService.preparePNGCopy(to: board)(data).get()
+
+        #expect(board.data(forType: .png) == data)
+        #expect(board.string(forType: .string) == nil)
+        #expect(board.types?.contains(missing) == false)
+    }
+
+    @Test func copyFailureLeavesClipboardClearedAndReportsWriteError() {
+        let board = pasteboards.make()
+        board.clearContents()
+        board.setString("旧内容", forType: .string)
+        let version = board.changeCount
+
         #expect(throws: ScreenshotError.clipboardWriteFailed) {
-            try ScreenshotService.copyToPasteboard(
-                image,
-                pasteboard: pasteboard,
-                write: { _, _ in false }
-            )
+            try ScreenshotService.copyToPasteboard(TestSupport.makeImage(), pasteboard: board) { board, _ in
+                #expect(board.changeCount != version)
+                #expect(board.types?.isEmpty ?? true)
+                return false
+            }
         }
-        #expect(pasteboard.string(forType: .string) == "keep")
-    }
-
-    /// A failed write whose rollback also fails must not be reported as an
-    /// encoding problem: the clipboard is already gone.
-    @Test func copyFailureWithFailedRollbackReportsTheLostClipboard() {
-        let pasteboard = pasteboards.make()
-        pasteboard.clearContents()
-        pasteboard.setString("keep", forType: .string)
-        let image = TestSupport.makeImage()
-
-        #expect(throws: ScreenshotError.clipboardRestoreFailed) {
-            try ScreenshotService.copyToPasteboard(
-                image,
-                pasteboard: pasteboard,
-                restore: { _, _ in false },
-                write: { _, _ in false }
-            )
-        }
-    }
-
-    /// Refusing is the only safe option: clearing an unbackupable clipboard and
-    /// then failing the write would lose the original for good.
-    @Test func copyRefusesToClearAnUnbackupableClipboard() {
-        let pasteboard = pasteboards.make()
-        pasteboard.clearContents()
-        let payload = Data(repeating: 1, count: 11)
-        pasteboard.setData(payload, forType: .png)
-        let image = TestSupport.makeImage()
-
-        #expect(throws: ScreenshotError.clipboardUnavailable) {
-            try ScreenshotService.copyToPasteboard(
-                image,
-                pasteboard: pasteboard,
-                limit: 10,
-                write: { _, _ in false }
-            )
-        }
-        #expect(pasteboard.data(forType: .png) == payload)
+        #expect(board.types?.isEmpty ?? true)
     }
 
     @Test func screenshotCopyPreservesChangesDuringEncoding() throws {
@@ -531,26 +508,18 @@ struct ScreenshotTests {
         #expect(board.data(forType: .png) == data)
     }
 
-    /// A clipboard that changed after the snapshot belongs to the user (or
-    /// another app); the screenshot copy must not clobber it.
-    @Test func copyAbortsWhenTheClipboardChangedAfterTheSnapshot() {
-        let pasteboard = pasteboards.make()
-        pasteboard.clearContents()
-        pasteboard.setString("原始", forType: .string)
-
+    @Test(arguments: [true, false])
+    func screenshotPreservesAnExternalCopyDuringWrite(success: Bool) {
+        let board = pasteboards.make()
         #expect(throws: ScreenshotError.clipboardChanged) {
-            try ScreenshotService.copyPNGDataToPasteboard(
-                Data([1, 2, 3]),
-                pasteboard: pasteboard,
-                capture: { board, _ in
-                    let backup = PasteboardBackup.capture(from: board)
-                    board.clearContents()
-                    board.setString("外部新内容", forType: .string)
-                    return backup
-                }
-            )
+            try ScreenshotService.copyToPasteboard(TestSupport.makeImage(), pasteboard: board) { board, items in
+                if success { #expect(board.writeObjects(items)) }
+                board.clearContents()
+                board.setString("外部新内容", forType: .string)
+                return success
+            }
         }
-        #expect(pasteboard.string(forType: .string) == "外部新内容")
+        #expect(board.string(forType: .string) == "外部新内容")
     }
 
     @Test func saveWritesPNGFile() throws {
@@ -568,7 +537,7 @@ struct ScreenshotTests {
         #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
         #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
         #expect(ScreenshotError.clipboardChanged.errorDescription?.contains("剪贴板") == true)
-        #expect(ScreenshotError.clipboardWriteFailed.errorDescription?.contains("剪贴板") == true)
+        #expect(ScreenshotError.clipboardWriteFailed.errorDescription == "截图未能写入剪贴板，请重试。")
     }
 
     @Test func captureErrorsClassifyBySystemCodeNotPreflight() {
@@ -590,6 +559,29 @@ struct ScreenshotTests {
     }
 
     // MARK: - Permission
+
+    @Test(arguments: [true, false], [true, false])
+    func onlyAcceptedCaptureClearsClipboard(isBusy: Bool, granted: Bool) throws {
+        let board = pasteboards.make()
+        board.clearContents()
+        try #require(board.setString("原内容", forType: .string))
+        let version = board.changeCount
+        var checked = false
+        let started = ScreenshotCoordinator.beginCapture(on: board, isBusy: isBusy) {
+            checked = true
+            #expect(board.changeCount == version)
+            return granted
+        }
+        #expect(checked == !isBusy)
+        #expect(started == (!isBusy && granted))
+        if started {
+            #expect(board.changeCount != version)
+            #expect(board.types?.isEmpty ?? true)
+        } else {
+            #expect(board.changeCount == version)
+            #expect(board.string(forType: .string) == "原内容")
+        }
+    }
 
     @Test func permissionSettingsURLsDeepLinkToTheRightPanes() {
         #expect(
@@ -912,7 +904,7 @@ struct ScreenshotTests {
         var closed = false
         var reportedFailure = false
         editor.onClose = { closed = true }
-        editor.copyAction = { _ in .failure(ScreenshotError.clipboardUnavailable) }
+        editor.copyAction = { _ in .failure(ScreenshotError.clipboardWriteFailed) }
         editor.onCopyFailure = { reportedFailure = true }
 
         editor.copyToPasteboard()
@@ -921,8 +913,8 @@ struct ScreenshotTests {
         #expect(reportedFailure)
         #expect(!closed, "a failed clipboard write must not close the editor")
         #expect(
-            AnnotationEditorController.copyFailureMessage(for: ScreenshotError.clipboardUnavailable)
-                .contains("清空剪贴板"),
+            AnnotationEditorController.copyFailureMessage(for: ScreenshotError.clipboardWriteFailed)
+                .contains("未能写入剪贴板"),
             "the alert must keep the actionable reason, not a generic retry hint")
         editor.close()
     }
@@ -940,7 +932,7 @@ struct ScreenshotTests {
         }
         editor.copyAction = { _ in
             probe.copiedOnMain = Thread.isMainThread
-            return .failure(ScreenshotError.clipboardUnavailable)
+            return .failure(ScreenshotError.clipboardWriteFailed)
         }
         editor.onCopyFailure = {}
 

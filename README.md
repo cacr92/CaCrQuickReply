@@ -54,6 +54,7 @@ CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址�
 
 ### 截图与标注
 - 菜单栏右键「截图…」或全局热键 **⌃⌥X**（可在设置中修改）框选区域截图
+- **启动截图或长截图时会立即清空当前剪贴板**，取消截图或只保存文件也不会恢复原内容。已记录的剪贴板历史仍会保留
 - 鼠标移到窗口上会自动高亮并推荐指针下的窗格/列表/控件区域（借助辅助功能权限；未授权或无可用 AX 树时推荐整个窗口），按住 **⌥** 强制选择整个窗口；单击即选中并显示快捷标注栏，无需拖动
 - 打开截图浮层时立即冻结屏幕内容：预览、复制与标注编辑都复用同一帧全屏快照（捕获时排除浮层自身窗口），窗口后续变化不会改变选区内容
 - 选区与工具条使用高对比双色边框。在「设置 → 外观与浮层」中切换应用主题（跟随系统 / 浅色 / 深色），主窗口、搜索浮层、设置页与截图界面同步生效
@@ -94,7 +95,7 @@ CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址�
   - UUID 可在导出的 JSON 中找到；填入仍会展开模板变量并需要辅助功能权限
 
 ### 体贴的细节
-- 填入时直接清除原剪贴板并写入短语，原内容不会还原。粘贴前会复核目标应用和剪贴板版本，避免切换应用后误填
+- 填入时先展开模板，再清空当前剪贴板并写入短语，原内容不会还原。粘贴前会复核目标应用和剪贴板版本，避免切换应用后误填
 - 浮层里右键结果即可收藏，或直接跳到管理窗口继续编辑
 - 状态栏右键菜单可直达常用短语、数据文件夹、设置与关于
 - 首次启动引导 + 辅助功能授权检查，未授权时明确提示而不是静默失败
@@ -203,7 +204,7 @@ open dist   # 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”
 Sources/
 ├── QuickReplyCore/            # 纯逻辑，可独立单测
 │   ├── Models/Phrase.swift
-│   └── Services/              # PhraseStore · TemplateEngine · FuzzySearch · PasteboardBackup · ExcelImporter
+│   └── Services/              # PhraseStore · TemplateEngine · FuzzySearch · PasteboardTransaction · ExcelImporter
 ├── QuickReply/                # 可执行目标（AppKit/SwiftUI 组装层）
 │   ├── App/                   # main · AppDelegate · Coordinator · QuickReplyURL · SettingsStore · HotKeys
 │   ├── MenuBar/               # StatusBarController · PanelController · FloatingPanel

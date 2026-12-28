@@ -46,7 +46,6 @@ final class ScreenshotCoordinator {
     }
 
     func captureArea() {
-        guard !isBusy, ensurePermission() else { return }
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
@@ -86,7 +85,6 @@ final class ScreenshotCoordinator {
     }
 
     func captureScrolling() {
-        guard !isBusy, ensurePermission() else { return }
         presentSelection(purpose: .scrollCapture) { [weak self] result in
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
@@ -104,18 +102,26 @@ final class ScreenshotCoordinator {
         switch failure {
         case .clipboardChanged: return "识别期间剪贴板已变化，已保留新内容。"
         case .timedOut: return "文字识别超时，请缩小选区重试。"
-        case .clipboardWriteFailed: return "文字未能写入剪贴板，已恢复原内容。"
-        case .clipboardRestoreFailed: return "文字未能写入剪贴板，原内容也未能恢复。"
-        case .clipboardUnavailable: return "无法安全备份剪贴板，原内容保持不变。"
+        case .clipboardWriteFailed: return "文字未能写入剪贴板，请重试。"
         case .encodingFailed: return "无法处理当前选区，请重新框选。"
         case .missingFrozenImage, .noRecognizedText: return failure.localizedDescription
         }
+    }
+
+    static func beginCapture(on pasteboard: NSPasteboard, isBusy: Bool, ensurePermission: () -> Bool) -> Bool {
+        guard !isBusy, ensurePermission() else { return false }
+        // Starting either capture discards the previous clipboard even if the user cancels or only saves a file.
+        pasteboard.clearContents()
+        return true
     }
 
     private func presentSelection(
         purpose: CaptureOverlayPurpose = .screenshot,
         completion: @escaping (CaptureOverlayResult?) -> Void
     ) {
+        guard Self.beginCapture(on: UITestMode.pasteboard, isBusy: isBusy, ensurePermission: ensurePermission) else {
+            return
+        }
         let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
             self?.settings.updateAnnotationStyle(style)
         }

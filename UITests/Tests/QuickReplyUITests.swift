@@ -755,7 +755,7 @@ final class QuickReplyUITests: XCTestCase {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_RECEIVER": "1"])
         let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
         let board = try XCTUnwrap(testPasteboard)
-        let version = board.changeCount
+        let version = try primePasteboardWithMissingFormat()
         let receiver = app.textViews["isolatedPasteTarget"]
         XCTAssertTrue(receiver.waitForExistence(timeout: 5))
         openPeek()
@@ -785,7 +785,7 @@ final class QuickReplyUITests: XCTestCase {
         let expected = try XCTUnwrap(
             try storedPhrases().first { $0["title"] as? String == "问候开场" }?["content"] as? String)
         let board = try XCTUnwrap(testPasteboard)
-        let version = board.changeCount
+        let version = try primePasteboardWithMissingFormat()
         let receiver = app.textViews["isolatedPasteTarget"]
         XCTAssertTrue(receiver.waitForExistence(timeout: 5))
         XCTAssertEqual(receiver.value as? String, "")
@@ -807,6 +807,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(search.waitForNonExistence(timeout: 3))
         XCTAssertNotEqual(board.changeCount, version)
         XCTAssertEqual(board.string(forType: .string), expected)
+        XCTAssertNil(board.data(forType: .png))
         XCTAssertEqual(receiver.value as? String, expected, "the text view must receive exactly the selected content")
         // The receiver itself is an AX dialog. Only an actual permission guide should fail this check.
         XCTAssertFalse(app.staticTexts["需要“辅助功能”权限"].exists)
@@ -1058,22 +1059,30 @@ final class QuickReplyUITests: XCTestCase {
 
     /// The entry must open the overlay (UI-test mode stubs TCC and capture),
     /// and right-click must cancel it (Esc is not the only way out).
-    func testScreenshotEntryOpensOverlayAndRightClickCancels() {
+    func testScreenshotEntryOpensOverlayAndRightClickCancels() throws {
+        let version = try primePasteboardWithMissingFormat()
         let overlay = openCaptureOverlay()
+        XCTAssertNotEqual(testPasteboard.changeCount, version)
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
 
         overlay.rightClick()
         XCTAssertTrue(
             overlay.waitForNonExistence(timeout: 3), "right click should cancel the capture overlay")
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
     }
 
     private func hasNewPNG(since version: Int) -> Bool {
         testPasteboard.changeCount != version && testPasteboard.data(forType: .png) != nil
     }
 
-    private func primeScreenshotPasteboard() throws -> Int {
+    private func primePasteboardWithMissingFormat() throws -> Int {
         let board = try XCTUnwrap(testPasteboard)
-        board.clearContents()
+        let missing = NSPasteboard.PasteboardType("com.cacr92.test.unavailable")
+        board.declareTypes([.png, missing], owner: nil)
         XCTAssertTrue(board.setData(Data("previous-png".utf8), forType: .png))
+        let previous = try XCTUnwrap(board.pasteboardItems?.first)
+        XCTAssertTrue(previous.types.contains(missing))
+        XCTAssertNil(previous.data(forType: missing))
         let version = board.changeCount
         XCTAssertFalse(hasNewPNG(since: version), "a prior pasteboard item must not count as this copy")
         return version
@@ -1082,9 +1091,18 @@ final class QuickReplyUITests: XCTestCase {
     private func assertScreenshotCopy(since version: Int, screenSize: CGSize, hasBlueRectangle: Bool = false) throws {
         let updated = XCTNSPredicateExpectation(
             predicate: NSPredicate { [weak self] _, _ in self?.hasNewPNG(since: version) == true }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
+        let result = XCTWaiter.wait(for: [updated], timeout: 10)
+        let outcome = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        outcome.name = "ScreenshotCopyResult"
+        outcome.lifetime = .keepAlways
+        add(outcome)
+        XCTAssertEqual(result, .completed)
         let data = try XCTUnwrap(testPasteboard.data(forType: .png))
         XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+        let png = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+        png.name = "CopiedSelection"
+        png.lifetime = .keepAlways
+        add(png)
         let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
         // dragSelection spans 20% of each axis. Endpoint rounding can move either edge by a point.
         XCTAssertEqual(rep.size.width, screenSize.width * 0.2, accuracy: 2)
@@ -1112,7 +1130,7 @@ final class QuickReplyUITests: XCTestCase {
         let copy = app.buttons["copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "quick bar should appear under the selection")
         XCTAssertTrue(app.buttons["text"].exists, "quick bar should offer a text tool")
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         copy.click()
 
         try assertScreenshotCopy(since: version, screenSize: screenSize)
@@ -1124,7 +1142,7 @@ final class QuickReplyUITests: XCTestCase {
         for command in ["copy", "edit"] {
             let overlay = openCaptureOverlay()
             dragSelection(in: overlay)
-            let version = try primeScreenshotPasteboard()
+            let version = try primePasteboardWithMissingFormat()
             app.buttons[command].click()
             XCTAssertTrue(overlay.waitForNonExistence(timeout: 5))
             let alert = app.dialogs.containing(.staticText, identifier: "截图失败").firstMatch
@@ -1150,7 +1168,7 @@ final class QuickReplyUITests: XCTestCase {
             return
         }
         let board = try XCTUnwrap(testPasteboard)
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         extract.click()
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
         let copied = XCTNSPredicateExpectation(
@@ -1166,7 +1184,7 @@ final class QuickReplyUITests: XCTestCase {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "cancel"])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         let extract = app.buttons["extractText"]
         XCTAssertTrue(extract.waitForExistence(timeout: 5))
         extract.click()
@@ -1174,8 +1192,9 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.exists)
         overlay.rightClick()
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
-        let next = openCaptureOverlay()
         XCTAssertEqual(testPasteboard.changeCount, version)
+        let next = openCaptureOverlay()
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
         XCTAssertFalse(app.staticTexts["未能复制文字"].exists)
         next.rightClick()
         XCTAssertTrue(next.waitForNonExistence(timeout: 3))
@@ -1185,7 +1204,7 @@ final class QuickReplyUITests: XCTestCase {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "blank"])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         app.buttons["extractText"].click()
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
         let alert = app.dialogs.containing(.staticText, identifier: "未能复制文字").firstMatch
@@ -1371,7 +1390,7 @@ final class QuickReplyUITests: XCTestCase {
             thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.43)))
         XCTAssertTrue(app.buttons["undo"].isEnabled, "a drawing should be undoable")
 
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         app.buttons["copy"].click()
         try assertScreenshotCopy(since: version, screenSize: screenSize, hasBlueRectangle: true)
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
@@ -1395,7 +1414,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
         center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: -40, dy: 0)))
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         window.buttons["复制"].click()
         try assertScreenshotCopy(since: version, screenSize: screenSize)
         let data = try XCTUnwrap(testPasteboard.data(forType: .png))
@@ -1516,7 +1535,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
         let copy = window.buttons["复制"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "editor toolbar should offer copy")
-        let version = try primeScreenshotPasteboard()
+        let version = try primePasteboardWithMissingFormat()
         copy.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 5), "copy should close the editor")
 
@@ -1526,6 +1545,7 @@ final class QuickReplyUITests: XCTestCase {
     /// Saving must accept the default file name and write a real PNG; the panel
     /// is pinned to the per-run support dir so no user folder is touched.
     func testScreenshotEditorSavesPNGIntoIsolatedFolder() throws {
+        _ = try primePasteboardWithMissingFormat()
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
         let edit = app.buttons["edit"]
@@ -1559,6 +1579,7 @@ final class QuickReplyUITests: XCTestCase {
             at: supportDir, includingPropertiesForKeys: nil
         ).filter { $0.pathExtension.lowercased() == "png" }
         XCTAssertFalse(pngs.isEmpty, "save must write the PNG into the isolated support dir")
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
     }
 
     /// The scrolling HUD must work end to end in UI-test mode: the injected
@@ -1616,8 +1637,10 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     /// Cancelling must close the HUD and never open the editor.
-    func testScrollCaptureCancelDismissesHUDWithoutEditor() {
+    func testScrollCaptureCancelDismissesHUDWithoutEditor() throws {
+        _ = try primePasteboardWithMissingFormat()
         let overlay = openScrollingCaptureOverlay()
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
         dragSelection(in: overlay)
         overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
 
@@ -1625,6 +1648,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), "scrolling capture should show its HUD")
         cancel.click()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 3), "cancel should close the HUD")
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
         XCTAssertTrue(
             app.windows["\(appDisplayName) · 截图标注"].waitForNonExistence(timeout: 3),
             "cancel must not open the editor")
@@ -1656,10 +1680,12 @@ final class QuickReplyUITests: XCTestCase {
     /// background; its quick bar must still take clicks, and its close button
     /// and right click must dismiss the overlay.
     func testScreenshotHotkeyOverlayCancelsFromQuickBarAndRightClick() throws {
+        _ = try primePasteboardWithMissingFormat()
         pressVirtualShortcut(.capture)
 
         let overlay = app.descendants(matching: .any)["captureOverlay"]
         XCTAssertTrue(overlay.waitForExistence(timeout: 10), "the screenshot hotkey should open the overlay")
+        XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
         dragSelection(in: overlay)
         let close = app.buttons["close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "quick bar should appear")

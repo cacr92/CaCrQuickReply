@@ -186,6 +186,21 @@ struct ScreenshotTextTests {
         #expect(!ScreenshotCoordinator.textFailureMessage(error).contains("机密内容"))
     }
 
+    @Test func textCopyIgnoresAnUnavailableRepresentation() throws {
+        let board = pasteboards.make()
+        let missing = NSPasteboard.PasteboardType("com.cacr92.test.unavailable")
+        board.declareTypes([.png, missing], owner: nil)
+        try #require(board.setData(Data([1]), forType: .png))
+        let version = board.changeCount
+
+        let copied = try ScreenshotService.copyRecognizedText("取字", to: board, expectedChangeCount: version)
+        #expect(copied != version)
+        #expect(copied == board.changeCount)
+        #expect(board.string(forType: .string) == "取字")
+        #expect(board.types?.contains(missing) == false)
+        #expect(ScreenshotCoordinator.textFailureMessage(ScreenshotError.clipboardWriteFailed) == "文字未能写入剪贴板，请重试。")
+    }
+
     @Test func textCopyProtectsNewerWritesAndSkipsItsOwnHistoryEntry() throws {
         let board = pasteboards.make()
         let history = ClipboardHistory(pasteboard: board)

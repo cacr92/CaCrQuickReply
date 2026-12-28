@@ -139,14 +139,11 @@ enum ScreenshotService {
     static func copyToPasteboard(
         _ image: CGImage,
         pasteboard: NSPasteboard = UITestMode.pasteboard,
-        limit: Int = PasteboardBackup.maxBytes,
-        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
         let version = pasteboard.changeCount
         guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
-        try copyPNGDataToPasteboard(
-            data, pasteboard: pasteboard, expectedChangeCount: version, limit: limit, restore: restore, write: write)
+        try copyPNGDataToPasteboard(data, pasteboard: pasteboard, expectedChangeCount: version, write: write)
     }
 
     // Pin the version at the user's click, before capture and encoding can suspend.
@@ -159,25 +156,16 @@ enum ScreenshotService {
 
     /// Pasteboard half of `copyToPasteboard`, so callers can encode PNG off the
     /// main thread and only touch the pasteboard here.
-    static func copyPNGDataToPasteboard(
+    private static func copyPNGDataToPasteboard(
         _ data: Data,
-        pasteboard: NSPasteboard = UITestMode.pasteboard,
-        expectedChangeCount: Int? = nil,
-        limit: Int = PasteboardBackup.maxBytes,
-        capture: (NSPasteboard, Int) -> PasteboardBackup? = {
-            PasteboardBackup.capture(from: $0, limit: $1)
-        },
-        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
+        pasteboard: NSPasteboard,
+        expectedChangeCount: Int,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws {
-        if let expectedChangeCount, pasteboard.changeCount != expectedChangeCount {
-            throw ScreenshotError.clipboardChanged
-        }
+        guard pasteboard.changeCount == expectedChangeCount else { throw ScreenshotError.clipboardChanged }
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
-        _ = try replaceItem(
-            item, on: pasteboard, expectedChangeCount: expectedChangeCount, limit: limit,
-            capture: capture, restore: restore, write: write)
+        _ = try replaceItem(item, on: pasteboard, expectedChangeCount: expectedChangeCount, write: write)
     }
 
     static func copyRecognizedText(
@@ -193,29 +181,18 @@ enum ScreenshotService {
     }
 
     private static func replaceItem(
-        _ item: NSPasteboardItem, on pasteboard: NSPasteboard, expectedChangeCount: Int?,
-        limit: Int = PasteboardBackup.maxBytes,
-        capture: (NSPasteboard, Int) -> PasteboardBackup? = { PasteboardBackup.capture(from: $0, limit: $1) },
-        restore: ((PasteboardBackup, NSPasteboard) -> Bool)? = nil,
+        _ item: NSPasteboardItem, on pasteboard: NSPasteboard, expectedChangeCount: Int,
         write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
     ) throws -> Int {
-        // Without a complete snapshot, clearing first could lose the original
-        // clipboard if the write fails, so refuse instead.
-        guard let backup = capture(pasteboard, limit) else {
-            throw ScreenshotError.clipboardUnavailable
-        }
         switch PasteboardTransaction.replace(
-            pasteboard, with: [item], backup: backup, expectedChangeCount: expectedChangeCount, write: write,
-            restore: restore)
+            pasteboard, with: [item], expectedChangeCount: expectedChangeCount, write: write)
         {
         case .written(let count):
             return count
         case .clipboardChanged:
             throw ScreenshotError.clipboardChanged
-        case .writeFailedRolledBack:
+        case .writeFailed:
             throw ScreenshotError.clipboardWriteFailed
-        case .writeFailedAndLostBackup:
-            throw ScreenshotError.clipboardRestoreFailed
         }
     }
 
@@ -257,8 +234,6 @@ enum ScreenshotError: LocalizedError, Equatable {
     case encodingFailed
     case clipboardChanged
     case clipboardWriteFailed
-    case clipboardUnavailable
-    case clipboardRestoreFailed
     case timedOut
     case noRecognizedText
     case missingFrozenImage
@@ -267,12 +242,7 @@ enum ScreenshotError: LocalizedError, Equatable {
         switch self {
         case .encodingFailed: return "无法编码截图。"
         case .clipboardChanged: return "剪贴板刚刚被其他应用修改，本次未复制截图，请重试。"
-        case .clipboardWriteFailed: return "截图未能写入剪贴板（原剪贴板内容已恢复），请重试。"
-        case .clipboardRestoreFailed:
-            return "截图未能写入剪贴板，原剪贴板内容也未能恢复，已被清空；请重新复制需要的内容后重试。"
-        case .clipboardUnavailable:
-            return
-                "当前剪贴板包含暂时无法读取的表示，或总大小超过 \(PasteboardBackup.maxBytes / 1_000_000) MB，无法安全备份。为避免复制失败时丢失原内容，本次未复制截图；请清空剪贴板或重新复制后重试。"
+        case .clipboardWriteFailed: return "截图未能写入剪贴板，请重试。"
         case .timedOut: return "截图超时，请重试。"
         case .noRecognizedText: return "选区内没有识别到清晰的文字，请重新框选。"
         case .missingFrozenImage: return "未能获得框选时的画面，请重新截图。"

@@ -851,8 +851,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         AppAlert.run(message: "保存失败", informative: error.localizedDescription, buttons: ["好"])
     }
 
-    /// The specific reason matters: "清空剪贴板后重试" is actionable, while a
-    /// generic "请重试" leaves the user stuck.
+    /// Keep clipboard changes distinguishable from encoding and write failures.
     static func copyFailureMessage(for error: Error) -> String {
         error.localizedDescription
     }

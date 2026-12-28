@@ -58,6 +58,34 @@ struct ViewRenderingTests {
         return false
     }
 
+    @Test func attachmentLabelsKeepOriginalGroupAndSearchValues() throws {
+        let store = try TestSupport.makeStore()
+        let settings = TestSupport.makeSettings()
+        let raw = "\u{FFFC}\u{FFFC}"
+        let phrase = store.addNew(title: "订单确认", content: "我已收到您的订单。", group: raw)
+        store.addNew(title: "售后咨询", content: "请提供订单编号。", group: "售后\(raw)服务")
+        let manager = ManagerViewModel(store: store, settings: settings)
+        manager.select(id: phrase.id)
+        let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: settings)
+        for theme in [AppTheme.light, .dark] {
+            func capture(_ view: some View, _ size: NSSize, _ name: String) throws {
+                let bitmap = try #require(renderOffscreen(view, size: size, appearance: theme.appearance))
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                Attachment.record(png, named: "\(name)-\(theme.rawValue).png")
+            }
+            peek.searchText = ""
+            try capture(PeekView(viewModel: peek), PeekView.panelSize, "Groups")
+            try capture(ManagerView(viewModel: manager), ManagerView.minimumContentSize, "GroupsManager")
+            peek.searchText = "咨询\(raw)进度"
+            try capture(PeekView(viewModel: peek), PeekView.panelSize, "Search")
+        }
+        var created = ""
+        peek.onCreatePhrase = { created = $0 }
+        peek.createPhraseFromSearch()
+        #expect(created == "咨询\(raw)进度")
+        #expect(peek.filterChips.contains { $0.filter == .group(raw) && $0.title == "附件" })
+    }
+
     @Test func sharedEmptyStateIconRenders() {
         renderOffscreen(EmptyStateIcon(systemName: "tray"), size: NSSize(width: 56, height: 56))
     }

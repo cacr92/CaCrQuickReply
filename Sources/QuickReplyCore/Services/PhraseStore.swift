@@ -365,12 +365,21 @@ public final class PhraseStore: ObservableObject {
     /// Disambiguate imported groups only for display; raw names remain filter and export keys.
     public static func groupTitle(_ group: String?, among groups: @autoclosure () -> [String]) -> String {
         guard let group = normalizedGroup(group) else { return "未分组" }
-        guard reservedGroupNames.contains(group) else { return group }
-        let taken = Set(groups())
-        var title = "\(group)（分组）"
-        var index = 2
-        while taken.contains(title) {
-            title = "\(group)（分组 \(index)）"
+        let label = TextPreview.layoutLabel(group)
+        guard label != group || reservedGroupNames.contains(label) else { return label }
+        let names = groups()
+        let taken = Set(names).union(reservedGroupNames)
+        // Keep literal names first, then assign distinct captions to groups with the same cleaned label.
+        var skip = 0
+        if group != label {
+            skip = names.prefix { $0 != group }.filter { $0 != label && TextPreview.layoutLabel($0) == label }.count
+            if reservedGroupNames.contains(label), names.contains(label) { skip += 1 }
+        }
+        var title = label
+        var index = 1
+        while taken.contains(title) || skip > 0 {
+            if !taken.contains(title) { skip -= 1 }
+            title = index == 1 ? "\(label)（分组）" : "\(label)（分组 \(index)）"
             index += 1
         }
         return title

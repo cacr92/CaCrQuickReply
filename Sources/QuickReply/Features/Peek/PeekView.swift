@@ -230,7 +230,7 @@ struct PeekView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("新建短语「\(viewModel.searchText)」") {
+                Button("新建短语「\(TextPreview.layoutLabel(viewModel.searchText))」") {
                     viewModel.createPhraseFromSearch()
                 }
                 .lineLimit(1)
@@ -273,7 +273,7 @@ struct PeekView: View {
         case .favorites: return "还没有收藏"
         case .recent: return "还没有使用记录"
         case .ungrouped: return "没有未分组短语"
-        case .group(let group): return "「\(group)」为空"
+        case .group(let group): return "「\(TextPreview.layoutLabel(group))」为空"
         case .all: return "还没有短语"
         }
     }

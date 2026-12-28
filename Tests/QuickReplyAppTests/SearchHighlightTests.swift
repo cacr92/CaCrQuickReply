@@ -54,6 +54,20 @@ struct TextPreviewTests {
         #expect(preview.hasSuffix("…"))
     }
 
+    @Test func attachmentPlaceholdersAreRemovedOnlyFromLabels() {
+        let raw = "售后\u{fffc}\u{fffc}服务"
+        #expect(TextPreview.singleLine(raw) == "售后服务")
+        #expect(TextPreview.singleLine("\u{fffc}\u{0301}文字").unicodeScalars.first == "\u{0301}")
+        #expect(PhraseStore.groupTitle(raw, among: [raw]) == "售后服务")
+        #expect(PhraseStore.groupTitle("\u{fffc}", among: []) == "附件")
+        #expect(TextPreview.singleLine("👩‍💻中文") == "👩‍💻中文")
+        #expect(PhraseStore.normalizedGroup(raw) == raw)
+        let groups = ["附件", "\u{fffc}", "\u{fffc}\u{fffc}", "附件（分组）"]
+        #expect(Set(groups.map { PhraseStore.groupTitle($0, among: groups) }).count == groups.count)
+        #expect(PhraseStore.groupTitle(raw, among: [raw, "售后服务"]) == "售后服务（分组）")
+        #expect(PhraseStore.groupTitle("全部\u{fffc}", among: ["全部"]) == "全部（分组 2）")
+    }
+
     @Test func shortTextIsUnchanged() {
         #expect(TextPreview.singleLine("第一行\n第二行") == "第一行 第二行")
         #expect(TextPreview.singleLine(String(repeating: "a", count: 220)).count == 220)

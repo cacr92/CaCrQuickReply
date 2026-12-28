@@ -485,6 +485,18 @@ final class QuickReplyUITests: XCTestCase {
         assertToggleSurvivesRelaunch("allowURLFillToggle")
     }
 
+    func testAttachmentGroupHasReadableLabelAndFiltersOriginalName() throws {
+        let groups = String(decoding: try JSONEncoder().encode(["\u{FFFC}\u{FFFC}"]), as: UTF8.self)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": groups])
+        openPeek()
+        let group = app.buttons["附件"]
+        XCTAssertTrue(group.waitForExistence(timeout: 3))
+        guard group.exists else { return }
+        group.click()
+        XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
+        XCTAssertFalse(peekEntry("问候开场").exists)
+    }
+
     func testManyGroupsLeavePeekResultsReachable() throws {
         let names = (0..<45).map { String(format: "测试分组%02d", $0) }
         let groups = String(decoding: try JSONEncoder().encode(names), as: UTF8.self)
@@ -1617,7 +1629,8 @@ final class QuickReplyUITests: XCTestCase {
         openPeek()
         XCTAssertTrue(app.buttons["收藏"].waitForExistence(timeout: 3))
         keepPeekAppearance(name: "Peek-Dark")
-        statusItem().click()
+        // As in openPeek, avoid XCTest activating Settings and resigning the panel before mouse-up.
+        statusItem().coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         XCTAssertTrue(app.textFields["搜索短语"].waitForNonExistence(timeout: 3))
         let manage = statusMenuItem("manageClicked", name: "manager")
         let menu = app.menus.containing(.menuItem, identifier: "quickPhrases").firstMatch

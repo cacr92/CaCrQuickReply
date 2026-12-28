@@ -102,6 +102,13 @@ final class ScreenshotCoordinator {
         let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
             self?.settings.updateAnnotationStyle(style)
         }
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(),
+                ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_DISPLAY_DISCONNECTED"] == "1"
+            {
+                overlay.currentLayout = { [:] }
+            }
+        #endif
         self.overlay = overlay
         overlay.start(purpose: purpose) { [weak self] result in
             self?.overlay = nil

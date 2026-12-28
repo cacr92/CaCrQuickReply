@@ -195,6 +195,20 @@ struct MemoryTests {
         #expect(weakCoordinator == nil)
     }
 
+    @Test func captureOverlayReleasesScreenObserverEvenWithoutCancel() {
+        _ = NSApplication.shared
+        let center = NotificationCenter()
+        weak var released: CaptureOverlayController?
+        do {
+            let overlay = CaptureOverlayController()
+            overlay.screenNotifications = center
+            overlay.start(presentOnScreen: false) { _ in }
+            released = overlay
+        }
+        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        #expect(released == nil)
+    }
+
     @Test func captureOverlayControllerDeallocatesAfterCancel() {
         _ = NSApplication.shared
         weak var weakOverlay: CaptureOverlayController?

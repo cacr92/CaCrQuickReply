@@ -1104,6 +1104,24 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
+    func testChangedDisplayCancelsSelectionBeforeEditing() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_DISPLAY_DISCONNECTED": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        guard !editor.waitForExistence(timeout: 3) else {
+            XCTFail("A stale display selection opened the editor")
+            return
+        }
+        let next = openCaptureOverlay()
+        next.rightClick()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 3))
+    }
+
     /// The floating quick bar must be movable so it cannot block the region
     /// behind it while the selection is being adjusted.
     func testScreenshotQuickBarCanBeDragged() {

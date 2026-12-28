@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 extension NSScreen {
     var displayID: CGDirectDisplayID? {
@@ -66,7 +67,22 @@ final class CaptureOverlayController {
     /// Sole strong owner of the overlay windows; releasing the array releases
     /// them and AppKit takes them off screen on dealloc.
     private var windows: [CaptureOverlayWindow] = []
-    private var views: [CaptureOverlayView] = []
+    private(set) var views: [CaptureOverlayView] = []
+    struct DisplayGeometry: Equatable {
+        var frame: CGRect
+        var scale: CGFloat
+    }
+    typealias Layout = [CGDirectDisplayID: DisplayGeometry]
+    private var initialLayout = Layout()
+    private var screenObserver: AnyCancellable?
+    var screenNotifications = NotificationCenter.default
+    var currentLayout: () -> Layout = {
+        NSScreen.screens.reduce(into: Layout()) { result, screen in
+            if let id = screen.displayID {
+                result[id] = DisplayGeometry(frame: screen.frame, scale: screen.backingScaleFactor)
+            }
+        }
+    }
     private var completion: ((CaptureOverlayResult?) -> Void)?
     private var finished = false
     /// Test seam: `finish` clears the completion before invoking it, so a
@@ -105,6 +121,7 @@ final class CaptureOverlayController {
         var snapshotSelections: [(CaptureOverlayView, ScreenshotSelection)] = []
         for screen in NSScreen.screens {
             guard let displayID = screen.displayID else { continue }
+            initialLayout[displayID] = DisplayGeometry(frame: screen.frame, scale: screen.backingScaleFactor)
             let window = CaptureOverlayWindow(screen: screen)
             window.setAccessibilityIdentifier("captureOverlay")
             let view = CaptureOverlayView(
@@ -128,19 +145,20 @@ final class CaptureOverlayController {
             }
 
             view.onQuickCopy = { [weak self, weak view] rect, objects in
-                guard let self else { return }
+                guard let self, self.validateLayout() else { return }
                 self.finish(
                     .quickCopy(
                         selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
             view.onEdit = { [weak self, weak view] rect, objects in
-                guard let self else { return }
+                guard let self, self.validateLayout() else { return }
                 self.finish(
                     .edit(
                         selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
             view.onScrollCapture = { [weak self] rect in
-                self?.finish(.scrollCapture(selection(rect)))
+                guard let self, self.validateLayout() else { return }
+                self.finish(.scrollCapture(selection(rect)))
             }
             view.onCancel = { [weak self] in self?.finish(nil) }
 
@@ -154,6 +172,11 @@ final class CaptureOverlayController {
             finish(nil)
             return
         }
+
+        screenObserver = screenNotifications.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in
+                _ = self?.validateLayout(allowTransientEmpty: true)
+            }
 
         // Lifecycle tests only need the offscreen windows, never display or window discovery.
         guard presentOnScreen else { return }
@@ -195,9 +218,19 @@ final class CaptureOverlayController {
         }
     }
 
+    // Dock and menu changes affect visibleFrame only. Frozen pixels depend on the full display geometry.
+    private func validateLayout(allowTransientEmpty: Bool = false) -> Bool {
+        guard !finished else { return false }
+        let layout = currentLayout()
+        if layout == initialLayout || (allowTransientEmpty && layout.isEmpty) { return true }
+        finish(nil)
+        return false
+    }
+
     private var snapshots: [ObjectIdentifier: Task<CGImage?, Never>] = [:]
 
     deinit {
+        screenObserver?.cancel()
         for task in snapshots.values { task.cancel() }
     }
 
@@ -242,6 +275,8 @@ final class CaptureOverlayController {
     }
 
     private func close() {
+        screenObserver = nil
+        initialLayout.removeAll()
         for task in snapshots.values { task.cancel() }
         snapshots.removeAll()
         // Restore any window level lowered for inline text editing; the view is

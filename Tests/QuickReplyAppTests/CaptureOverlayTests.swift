@@ -1265,6 +1265,56 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test(arguments: ["frame", "scale", "id", "added"])
+    func displayChangesCancelOnceAndIgnoreTransientEmptyLayouts(_ change: String) throws {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController()
+        let center = NotificationCenter()
+        overlay.screenNotifications = center
+        var layout = overlay.currentLayout()
+        let id = try #require(layout.keys.first)
+        var completions = 0
+        overlay.start(presentOnScreen: false) { output in
+            #expect(output == nil)
+            completions += 1
+        }
+        func notify() { center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil) }
+        overlay.currentLayout = { [:] }
+        notify()
+        overlay.currentLayout = { layout }
+        notify()
+        #expect(completions == 0)
+        switch change {
+        case "frame": layout[id]?.frame.origin.x -= 640
+        case "scale": layout[id]?.scale += 1
+        case "id": layout[.max] = layout.removeValue(forKey: id)
+        default: layout[.max] = layout[id]
+        }
+        notify()
+        #expect(completions == 1)
+        #expect(overlay.views.isEmpty)
+        notify()
+        overlay.cancel()
+        #expect(completions == 1)
+    }
+
+    @Test(arguments: ["copy", "edit", "scroll"])
+    func displayIsRecheckedBeforeHandingOffSelection(_ action: String) throws {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController()
+        var cancelled = false
+        overlay.start(presentOnScreen: false) { cancelled = $0 == nil }
+        let view = try #require(overlay.views.first)
+        overlay.currentLayout = { [:] }
+        switch action {
+        case "copy": view.onQuickCopy?(view.bounds, [])
+        case "edit": view.onEdit?(view.bounds, [])
+        default: view.onScrollCapture?(view.bounds)
+        }
+        #expect(cancelled)
+        #expect(!overlay.hasPendingCompletion)
+    }
+
     /// The coordinator drops its overlay reference from the completion, which
     /// may release the controller; finish must clear the callback first and
     /// touch nothing afterwards.

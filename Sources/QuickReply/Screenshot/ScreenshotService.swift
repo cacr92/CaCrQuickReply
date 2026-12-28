@@ -122,11 +122,8 @@ enum ScreenshotService {
         // dialog on every unattended UI-test run. A synthetic frame keeps the
         // whole overlay → copy/edit flow testable without TCC.
         if UITestMode.isActive() { return try syntheticImage(size: selection.pixelSize) }
-        return try await ScreenCaptureService.captureArea(
-            rect: selection.rect,
-            displayID: selection.displayID,
-            excludingWindowIDs: excludingWindowIDs
-        )
+        let capture = try await ScreenCaptureService.prepareSnapshots()
+        return try await capture(selection, excludingWindowIDs)
     }
 
     private static func syntheticImage(size: CGSize) throws -> CGImage {

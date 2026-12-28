@@ -90,23 +90,18 @@ final class CaptureOverlayController {
     var hasPendingCompletion: Bool { completion != nil }
     private let style: StrokeStyle
     private let onStyleChanged: ((StrokeStyle) -> Void)?
-    private let snapshotProvider: @Sendable (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
+    private let prepareSnapshots: @Sendable () async throws -> ScreenCaptureService.SnapshotProvider
 
     init(
         style: StrokeStyle = StrokeStyle(),
         onStyleChanged: ((StrokeStyle) -> Void)? = nil,
-        snapshotProvider:
-            @escaping @Sendable (ScreenshotSelection, Set<CGWindowID>)
-            async throws -> CGImage = { selection, ids in
-                // Bound the system request, not the time spent waiting for the UI to display its result.
-                try await ScreenshotCoordinator.captureWithTimeout(15) {
-                    try await ScreenshotService.capture(selection, excludingWindowIDs: ids)
-                }
-            }
+        prepareSnapshots: @escaping @Sendable () async throws -> ScreenCaptureService.SnapshotProvider = {
+            try await ScreenCaptureService.prepareSnapshots()
+        }
     ) {
         self.style = style
         self.onStyleChanged = onStyleChanged
-        self.snapshotProvider = snapshotProvider
+        self.prepareSnapshots = prepareSnapshots
     }
 
     func start(
@@ -201,9 +196,7 @@ final class CaptureOverlayController {
         // whole overlay grey if painted over the live desktop.
         if !UITestMode.isActive() {
             let overlayWindowIDs = Set(windows.map { CGWindowID($0.windowNumber) })
-            for (view, fullSelection) in snapshotSelections {
-                beginSnapshot(for: view, selection: fullSelection, excluding: overlayWindowIDs)
-            }
+            beginSnapshots(snapshotSelections, excluding: overlayWindowIDs)
         }
 
         // Window suggestions arrive asynchronously; the overlay stays usable
@@ -234,14 +227,28 @@ final class CaptureOverlayController {
         for task in snapshots.values { task.cancel() }
     }
 
-    func beginSnapshot(for view: CaptureOverlayView, selection: ScreenshotSelection, excluding ids: Set<CGWindowID>) {
-        let provider = snapshotProvider
-        snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
-            guard !Task.isCancelled else { return nil }
-            let image = try? await provider(selection, ids)
-            guard let image, !Task.isCancelled else { return nil }
-            view?.setFrozenSnapshot(image)
-            return image
+    func beginSnapshots(_ targets: [(CaptureOverlayView, ScreenshotSelection)], excluding ids: Set<CGWindowID>) {
+        guard !targets.isEmpty else { return }
+        // One discovery per overlay. Closing a sibling must not cancel the confirmed display.
+        let discovery = Task { [prepareSnapshots] in try await prepareSnapshots() }
+        for (view, selection) in targets {
+            snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
+                guard !Task.isCancelled else { return nil }
+                let request = Task {
+                    let provider = try await discovery.value
+                    try Task.checkCancellation()
+                    return try await provider(selection, ids)
+                }
+                defer { request.cancel() }
+                let image = try? await withTaskCancellationHandler {
+                    try await ScreenshotCoordinator.captureWithTimeout(15) { try await request.value }
+                } onCancel: {
+                    request.cancel()
+                }
+                guard let image, !Task.isCancelled else { return nil }
+                view?.setFrozenSnapshot(image)
+                return image
+            }
         }
     }
 

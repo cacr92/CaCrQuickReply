@@ -16,17 +16,30 @@ enum ScreenCaptureError: LocalizedError {
 }
 
 enum ScreenCaptureService {
+    typealias SnapshotProvider = @Sendable (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
+
+    static func prepareSnapshots() async throws -> SnapshotProvider {
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        } catch {
+            throw classify(error)
+        }
+        return { selection, ids in
+            try await captureArea(
+                rect: selection.rect, displayID: selection.displayID, excludingWindowIDs: ids, content: content)
+        }
+    }
+
     /// Captures `rect` in the display's local top-left point space — exactly
     /// the space `SCStreamConfiguration.sourceRect` expects.
-    static func captureArea(
+    private static func captureArea(
         rect: CGRect,
         displayID: CGDirectDisplayID,
-        excludingWindowIDs: Set<CGWindowID> = []
+        excludingWindowIDs: Set<CGWindowID>,
+        content: SCShareableContent
     ) async throws -> CGImage {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: false
-            )
             guard let display = content.displays.first(where: { $0.displayID == displayID })
             else {
                 throw ScreenCaptureError.noDisplay

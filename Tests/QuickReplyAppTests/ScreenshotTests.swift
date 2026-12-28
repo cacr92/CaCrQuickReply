@@ -204,13 +204,15 @@ struct ScreenshotTests {
         let succeeds = failure == nil
         let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
         let view = CaptureOverlayView(screenFrame: screen, scale: 2)
-        let overlay = CaptureOverlayController(snapshotProvider: { _, _ in
-            if let failure { throw failure }
-            return TestSupport.makeRowIndexedImage(width: 80, height: 40)
+        let overlay = CaptureOverlayController(prepareSnapshots: {
+            { _, _ in
+                if let failure { throw failure }
+                return TestSupport.makeRowIndexedImage(width: 80, height: 40)
+            }
         })
         var selection = ScreenshotSelection(
             rect: screen, displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
-        overlay.beginSnapshot(for: view, selection: selection, excluding: [])
+        overlay.beginSnapshots([(view, selection)], excluding: [])
         selection = ScreenshotSelection(
             rect: CGRect(x: 4, y: 2, width: 10, height: 5),
             displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
@@ -230,16 +232,96 @@ struct ScreenshotTests {
         #expect(!coordinator.isCaptureUIActive)
     }
 
+    @Test(arguments: [false, true])
+    func displayEnumerationIsSharedOnlyWithinOneFreeze(_ fails: Bool) async throws {
+        actor Counter {
+            var count = 0
+            func record() { count += 1 }
+        }
+        let enumerations = Counter()
+        let captures = Counter()
+        let overlay = CaptureOverlayController(prepareSnapshots: {
+            await enumerations.record()
+            if fails { throw ScreenCaptureError.permissionDenied }
+            return { selection, ids in
+                await captures.record()
+                #expect(ids == [91, 92, 93])
+                if selection.displayID == 2 { throw ScreenCaptureError.noDisplay }
+                return TestSupport.makeRowIndexedImage(width: Int(selection.pixelSize.width), height: 20)
+            }
+        })
+        let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
+        for round in 1...2 {
+            let targets = (1...3).map { index in
+                (
+                    CaptureOverlayView(screenFrame: screen, scale: CGFloat(index)),
+                    ScreenshotSelection(
+                        rect: screen, displayID: UInt32(index), scale: CGFloat(index),
+                        screenFrame: screen, screenVisibleFrame: screen)
+                )
+            }
+            overlay.beginSnapshots(targets, excluding: [91, 92, 93])
+            let tasks = targets.compactMap { view, _ -> Task<CGImage?, Never>? in
+                guard case .pending(let task, _) = overlay.takeSnapshot(from: view, rect: screen) else { return nil }
+                return task
+            }
+            #expect(tasks.count == 3)
+            for (index, task) in tasks.enumerated() {
+                let result = await task.value
+                #expect(result?.width == (fails || index == 1 ? nil : (index + 1) * 40))
+            }
+            #expect(await enumerations.count == round)
+            #expect(await captures.count == (fails ? 0 : 3 * round))
+        }
+        overlay.cancel()
+    }
+
+    @Test func confirmingOneDisplayDuringDiscoveryDiscardsItsSibling() async throws {
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let (events, started) = AsyncStream<Void>.makeStream()
+        let overlay = CaptureOverlayController(prepareSnapshots: {
+            started.finish()
+            for await _ in gate {}
+            return { selection, _ in
+                #expect(selection.displayID == 2)
+                return TestSupport.makeRowIndexedImage(width: 40, height: 20)
+            }
+        })
+        let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
+        let targets = [1, 2].map { id in
+            (
+                CaptureOverlayView(screenFrame: screen, scale: 1),
+                ScreenshotSelection(
+                    rect: screen, displayID: UInt32(id), scale: 1,
+                    screenFrame: screen, screenVisibleFrame: screen)
+            )
+        }
+        overlay.beginSnapshots(targets, excluding: [])
+        for await _ in events {}
+        guard case .pending(let task, _) = overlay.takeSnapshot(from: targets[1].0, rect: screen) else {
+            release.finish()
+            Issue.record("The selected screen must survive dismissal")
+            return
+        }
+        overlay.cancel()
+        release.finish()
+        let selected = await task.value
+        #expect(selected?.width == 40)
+        #expect(targets[0].0.frozenSnapshot == nil)
+    }
+
     @Test func dismissingTheOverlayDiscardsOtherDisplaySnapshots() {
         let screen = CGRect(x: 0, y: 0, width: 20, height: 20)
         let view = CaptureOverlayView(screenFrame: screen, scale: 1)
-        let overlay = CaptureOverlayController(snapshotProvider: { _, _ in
-            Issue.record("Cancelled before capture started")
-            throw ScreenshotError.encodingFailed
+        let overlay = CaptureOverlayController(prepareSnapshots: {
+            { _, _ in
+                Issue.record("Cancelled before capture started")
+                throw ScreenshotError.encodingFailed
+            }
         })
         let selection = ScreenshotSelection(
             rect: screen, displayID: 1, scale: 1, screenFrame: screen, screenVisibleFrame: screen)
-        overlay.beginSnapshot(for: view, selection: selection, excluding: [])
+        overlay.beginSnapshots([(view, selection)], excluding: [])
         overlay.cancel()
         #expect(overlay.takeSnapshot(from: view, rect: screen) == nil)
     }

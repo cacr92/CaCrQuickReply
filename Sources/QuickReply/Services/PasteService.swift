@@ -36,7 +36,7 @@ final class PasteService {
     var clipboardTemplate: (text: String?, markers: Set<NSPasteboard.PasteboardType>)? {
         let version = pasteboard.changeCount
         let text = pasteboard.string(forType: .string)
-        let markers = PasteboardBackup.markerTypes.intersection(pasteboard.types ?? [])
+        let markers = ClipboardPrivacy.templateMarkers(for: pasteboard.types ?? [])
         guard pasteboard.changeCount == version else { return nil }
         return (text, text?.isEmpty == false ? markers : [])
     }

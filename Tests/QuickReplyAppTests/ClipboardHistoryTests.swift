@@ -1,4 +1,5 @@
 import AppKit
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
@@ -45,6 +46,14 @@ struct ClipboardHistoryTests {
         board.setString("HTTP://example.org:8080/", forType: .URL)
         history.refresh()
         #expect(history.items.first == "HTTP://example.org:8080/")
+    }
+
+    @Test func templateMarkersOnlyNormalizeKnownPasswordTypes() {
+        let legacy = NSPasteboard.PasteboardType("com.agilebits.onepassword")
+        #expect(ClipboardPrivacy.templateMarkers(for: [legacy]) == [PasteboardBackup.concealedType])
+        #expect(ClipboardPrivacy.templateMarkers(for: [.string, .init("com.typeit4me.clipping")]).isEmpty)
+        #expect(ClipboardPrivacy.templateMarkers(for: [.init("com.example.private")]).isEmpty)
+        #expect(!PasteboardBackup.markerTypes.contains(legacy))
     }
 
     @Test func webAddressFallbackRejectsPrivateResourcesAndMixedImages() {

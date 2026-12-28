@@ -421,6 +421,42 @@ struct EndToEndTests {
         #expect(harness.pasteboard.types?.contains(marker) == true)
     }
 
+    @Test(arguments: ["com.agilebits.onepassword", "net.antelle.keeweb"])
+    func templateNormalizesLegacyPasswordMarkers(_ raw: String) throws {
+        let h = try Harness()
+        h.store.addNew(content: "前缀 {clipboard}")
+        let marker = NSPasteboard.PasteboardType(raw)
+        let first = NSPasteboardItem()
+        first.setString("第一行", forType: .string)
+        first.setData(Data(), forType: PasteboardBackup.transientType)
+        let second = NSPasteboardItem()
+        second.setString("第二行", forType: .string)
+        second.setData(Data([42]), forType: marker)
+        #expect(h.pasteboard.writeObjects([first, second]))
+        h.coordinator.peekVM.confirmSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(h.pasteboard.string(forType: .string) == "前缀 第一行\n第二行")
+        let types = try #require(h.pasteboard.types)
+        #expect(types.contains(PasteboardBackup.concealedType))
+        #expect(types.contains(PasteboardBackup.transientType))
+        #expect(!types.contains(marker))
+        #expect(h.pasteboard.data(forType: PasteboardBackup.concealedType)?.isEmpty == true)
+    }
+
+    @Test(arguments: ["", "私密内容"])
+    func unusedLegacyMarkersStayOffTheOutput(_ text: String) throws {
+        let h = try Harness()
+        h.store.addNew(content: text.isEmpty ? "前缀{clipboard}" : "{{clipboard}}")
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: .init("net.antelle.keeweb"))
+        #expect(h.pasteboard.writeObjects([item]))
+        h.coordinator.peekVM.confirmSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(h.pasteboard.string(forType: .string) == (text.isEmpty ? "前缀" : "{clipboard}"))
+        #expect(h.pasteboard.types?.contains(PasteboardBackup.concealedType) == false)
+    }
+
     @Test func literalClipboardTemplateDoesNotInheritUnrelatedPrivacyMarkers() throws {
         let harness = try Harness()
         harness.store.addNew(content: "{{clipboard}}")

@@ -20,6 +20,80 @@ struct ScreenshotTextTests {
         #expect(ScreenshotText.languages(supported: []) == [])
     }
 
+    @Test func emptyLargeImageRetriesInReadingOrderWithoutRepeatingOverlappingText() async throws {
+        let image = TestSupport.makeImage(width: 2200, height: 2200)
+        var calls = 0
+        func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ confidence: Float = 1) -> ScreenshotText.Line {
+            .init(text: text, confidence: confidence, rect: CGRect(x: x, y: y, width: 64, height: 20))
+        }
+        let result = try await ScreenshotText.recognize(image) { tile in
+            calls += 1
+            if calls == 1 { return [line("低", 10, 10, 0.49), line("   ", 20, 50)] }
+            #expect(tile.width == 1164 && tile.height == 1164)
+            switch calls {
+            case 2: return [line(" 订单  ", 1060, 100), line("订单", 1060, 200), line("切断", 1100, 400)]
+            case 3: return [line("订单", 25, 101), line("Reply", 500, 99), line("订单", 800, 100)]
+            case 4: return [line("尾行", 20, 50)]
+            default: return [line("?", 70, 80, 0.1)]
+            }
+        }
+        #expect(calls == 5)
+        #expect(result == "订单\nReply\n订单\n订单\n尾行")
+    }
+
+    @Test(arguments: ["small", "success", "empty", "cancel", "error"])
+    func recognitionRetryIsBoundedAndHonorsCancellation(_ scenario: String) async throws {
+        let image = TestSupport.makeImage(width: 160, height: scenario == "small" ? 2000 : 2001)
+        let line = ScreenshotText.Line(text: "原始结果", confidence: 0.5, rect: CGRect(x: 0, y: 1, width: 100, height: 31))
+        var calls = 0
+        let task = Task {
+            try await ScreenshotText.recognize(image) { tile in
+                calls += 1
+                if scenario == "success" { return [line] }
+                if calls > 1 {
+                    #expect(tile.width == 160 && tile.height <= 1065)
+                    if scenario == "error" { throw ScreenshotError.encodingFailed }
+                    if scenario == "cancel" {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return [line]
+                    }
+                }
+                return []
+            }
+        }
+        switch scenario {
+        case "success": #expect(try await task.value == "原始结果")
+        case "error": await #expect(throws: ScreenshotError.encodingFailed) { _ = try await task.value }
+        case "cancel": await #expect(throws: CancellationError.self) { _ = try await task.value }
+        default: await #expect(throws: ScreenshotError.noRecognizedText) { _ = try await task.value }
+        }
+        #expect(calls == (scenario == "empty" ? 3 : (["cancel", "error"].contains(scenario) ? 2 : 1)))
+    }
+
+    @Test func realVisionReadsOnlyTheMaskedTilesAfterAnEmptyWholePass() async throws {
+        let base = TestSupport.makeImage(width: 2401, height: 220, color: .white)
+        let label = TextObject(
+            text: "订单 Reply 5827", origin: CGPoint(x: 1360, y: 46), fontSize: 72,
+            style: StrokeStyle(color: .black))
+        let cover = PixelateObject(rect: CGRect(x: 40, y: 40, width: 200, height: 120), blockSize: 12) { _, _ in
+            TestSupport.makeImage(width: 1, height: 1, color: .black)
+        }
+        let image = try #require(ScreenshotCoordinator.flatten(base, [label]))
+        let text = try await ScreenshotText.extract(.ready(image), rect: .zero, objects: [cover]) { masked in
+            try await ScreenshotText.recognize(masked) { part in
+                if part.width == 2401 { return [] }
+                let pixel = try #require(TestSupport.color(of: part, x: 100, y: 100))
+                if part.width == 1264 {
+                    #expect(pixel.redComponent < 0.1)
+                    return []
+                }
+                #expect(part.width == 1265)
+                return try await ScreenshotText.readLines(part)
+            }
+        }
+        #expect(text.contains("5827") && text.contains("订单"))
+    }
+
     @Test func recognizesTextOnSyntheticPixelsUsingVision() async throws {
         let blank = TestSupport.makeImage(width: 960, height: 196, color: .white)
         let label = TextObject(

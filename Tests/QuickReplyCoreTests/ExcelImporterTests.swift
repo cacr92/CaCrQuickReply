@@ -452,6 +452,28 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].group == "常用")
     }
 
+    @Test(arguments: [false, true])
+    func bodyWhitespaceSurvivesImportAndDeduplication(rich: Bool) throws {
+        let body =
+            rich
+            ? #"<r><t xml:space="preserve"> 正</t></r><r><t xml:space="preserve">文 </t></r>"#
+            : #"<t xml:space="preserve"> 正文 </t>"#
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" t="inlineStr"><is>\(body)</is></c></row>
+            <row r="2"><c r="C2" t="inlineStr"><is><t>正文</t></is></c></row>
+            <row r="3"><c r="C3" t="inlineStr"><is><t xml:space="preserve">   </t></is></c></row>
+            </sheetData></worksheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet))
+        #expect(result.skippedRows == 1)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 2)
+        #expect(store.importUnique(result.phrases).skipped == 2)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        #expect(restored.phrases.map(\.content) == [" 正文 ", "正文"])
+    }
+
     /// Inline strings can be split into formatting runs; the cell must read
     /// as the concatenation instead of an empty string.
     @Test func inlineRichTextRunsAreJoinedInsteadOfDropped() throws {

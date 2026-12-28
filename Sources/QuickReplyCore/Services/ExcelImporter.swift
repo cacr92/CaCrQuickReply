@@ -267,8 +267,7 @@ public enum ExcelImporter {
                 rawContent = cells["C"] ?? ""
             }
 
-            let content = rawContent.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !content.isEmpty else {
+            guard !rawContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 skippedRows += 1
                 continue
             }
@@ -277,7 +276,7 @@ public enum ExcelImporter {
             phrases.append(
                 Phrase(
                     title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                    content: content,
+                    content: rawContent,
                     group: trimmedGroup.isEmpty ? nil : trimmedGroup
                 )
             )

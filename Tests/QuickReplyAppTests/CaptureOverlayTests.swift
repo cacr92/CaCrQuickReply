@@ -420,11 +420,57 @@ struct CaptureOverlayTests {
 
     // MARK: - Long-screenshot entry
 
+    @Test(arguments: CaptureQuickBarModel.Tool.allCases.filter(\.isDrawingTool))
+    func scrollingNeverDropsCompletedAnnotations(_ tool: CaptureQuickBarModel.Tool) {
+        let (window, view) = makeOverlay()
+        defer { window.contentView = nil }
+        var calls = 0
+        view.onScrollCapture = { _ in calls += 1 }
+        drag(view)
+        view.quickBarModel.select(tool)
+        let start = CGPoint(x: 165, y: 170)
+        if tool == .text {
+            view.beginTextEditing(at: start)
+            view.setTextEditingValue("保留")
+            view.commitTextEditing()
+        } else {
+            drag(view, from: start, to: CGPoint(x: 285, y: 220))
+        }
+        view.keyDown(with: keyEvent(37))
+        #expect(calls == 0 && view.annotations.count == 1)
+        #expect(window.accessibilityTitle()?.contains("撤销全部标注后可长截图") == true)
+        #expect(view.performKeyEquivalent(with: commandZ(shift: false)))
+        view.keyDown(with: keyEvent(37))
+        #expect(calls == 1 && view.annotations.isEmpty)
+        #expect(window.accessibilityTitle()?.contains("L 长截图") == true)
+        #expect(view.performKeyEquivalent(with: commandZ(shift: true)))
+        view.keyDown(with: keyEvent(37))
+        #expect(calls == 1 && view.annotations.count == 1)
+    }
+
+    @Test func movingSelectionBlocksScrollingUntilMouseUp() {
+        let (window, view) = makeOverlay()
+        defer { window.contentView = nil }
+        var calls = 0
+        view.onScrollCapture = { _ in calls += 1 }
+        drag(view)
+        let point = CGPoint(x: 150, y: 150)
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: view))
+        view.keyDown(with: keyEvent(37))
+        #expect(calls == 0)
+        view.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: view))
+        view.keyDown(with: keyEvent(37))
+        #expect(calls == 1)
+    }
+
     @Test func infoHintMatchesOverlayPurpose() {
         let screenshot = CaptureOverlayView.infoText(
             pixelSize: "10 × 20", purpose: .screenshot)
         #expect(screenshot.contains("↵ 复制"))
         #expect(screenshot.contains("L 长截图"))
+        let protected = CaptureOverlayView.infoText(pixelSize: "10 × 20", purpose: .screenshot, hasAnnotations: true)
+        #expect(protected.contains("撤销全部标注后可长截图"))
+        #expect(!protected.contains("L 长截图"))
 
         let scrolling = CaptureOverlayView.infoText(
             pixelSize: "10 × 20", purpose: .scrollCapture)

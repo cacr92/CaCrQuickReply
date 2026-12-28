@@ -1300,9 +1300,11 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "quick bar should offer undo")
         XCTAssertTrue(undo.isEnabled, "drawing a rectangle should enable undo")
         XCTAssertFalse(redo.isEnabled, "redo stays disabled until something is undone")
+        XCTAssertTrue(overlay.title.contains("撤销全部标注后可长截图"), overlay.debugDescription)
 
         undo.click()
         XCTAssertTrue(redo.isEnabled, "undo should enable redo")
+        XCTAssertTrue(overlay.title.contains("L 长截图"))
         rectangle.click()
         let center = overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.38))
         center.click()
@@ -1310,6 +1312,7 @@ final class QuickReplyUITests: XCTestCase {
         redo.click()
         XCTAssertTrue(undo.isEnabled, "a click without a drag must leave the annotation redoable")
         XCTAssertFalse(redo.isEnabled, "redo should be consumed")
+        XCTAssertTrue(overlay.title.contains("撤销全部标注后可长截图"))
 
         overlay.rightClick()
     }

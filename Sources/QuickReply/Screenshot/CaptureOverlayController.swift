@@ -729,21 +729,25 @@ final class CaptureOverlayView: NSView {
 
     /// Scroll-capture mode reuses the overlay but Return starts stitching
     /// instead of copying, so the hint must not promise a copy.
-    static func infoText(pixelSize: String, purpose: CaptureOverlayPurpose) -> String {
+    static func infoText(pixelSize: String, purpose: CaptureOverlayPurpose, hasAnnotations: Bool = false) -> String {
         switch purpose {
         case .scrollCapture:
             return "\(pixelSize) · ↵ 或 L 开始长截图 · esc 取消"
         case .screenshot:
-            return "\(pixelSize) · ↵ 复制 · L 长截图 · esc 取消"
+            let hint = hasAnnotations ? "撤销全部标注后可长截图" : "L 长截图"
+            return "\(pixelSize) · ↵ 复制 · \(hint) · esc 取消"
         }
+    }
+
+    private var selectionHint: String {
+        let pixelSize =
+            "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
+        return Self.infoText(pixelSize: pixelSize, purpose: purpose, hasAnnotations: !annotations.isEmpty)
     }
 
     private func infoLabel() -> InfoLabel {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
-        let pixelSize =
-            "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
-        let text =
-            (extractingText ? "正在提取文字 · esc 取消" : Self.infoText(pixelSize: pixelSize, purpose: purpose)) as NSString
+        let text = (extractingText ? "正在提取文字 · esc 取消" : selectionHint) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,
@@ -754,9 +758,7 @@ final class CaptureOverlayView: NSView {
         if origin.y < bounds.minY {
             origin.y = selection.minY + 4
         }
-        if origin.x + textSize.width + 12 > bounds.maxX {
-            origin.x = bounds.maxX - textSize.width - 12
-        }
+        origin.x = max(bounds.minX + 6, min(origin.x, bounds.maxX - textSize.width - 6))
         let background = CGRect(
             x: origin.x - 6,
             y: origin.y - 3,
@@ -1027,7 +1029,7 @@ final class CaptureOverlayView: NSView {
             selection.contains(point)
         {
             if purpose == .scrollCapture {
-                onScrollCapture?(selection)
+                startScrollingIfReady()
                 return
             }
             openEditor()
@@ -1230,21 +1232,28 @@ final class CaptureOverlayView: NSView {
         case .confirm:
             guard selection.width >= 8, selection.height >= 8 else { return }
             if purpose == .scrollCapture {
-                onScrollCapture?(selection)
+                startScrollingIfReady()
                 return
             }
             // Return copies straight away, matching the label; the editor only
             // opens from the bar's explicit edit button (or a double click).
             copyWithAnnotations()
         case .scrollCapture:
-            guard selection.width >= 8, selection.height >= 8 else { return }
-            onScrollCapture?(selection)
+            startScrollingIfReady()
         case nil:
             super.keyDown(with: event)
         }
     }
 
     // MARK: - Quick bar
+
+    private func startScrollingIfReady() {
+        // Scrolling takes new frames and cannot carry the overlay’s redactions forward.
+        guard annotations.isEmpty, dragMode == nil, !isEditingText, !extractingText,
+            selection.width >= 8, selection.height >= 8
+        else { return }
+        onScrollCapture?(selection)
+    }
 
     private func layoutQuickBar() {
         // Once dragged, the bar stays where the user put it so it cannot cover
@@ -1260,6 +1269,7 @@ final class CaptureOverlayView: NSView {
     }
 
     private func syncUndoState() {
+        window?.setAccessibilityTitle(selection.isEmpty ? nil : selectionHint)
         quickBarModel.canUndo = !annotations.isEmpty
         quickBarModel.canRedo = !redoAnnotations.isEmpty
         quickBar.refresh()

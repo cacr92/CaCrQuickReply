@@ -144,16 +144,18 @@ final class PasteService {
     /// current V key, and tests read the same value the fill path posts.
     static var commandVKeyCode: CGKeyCode { keyCode(for: "v") ?? 9 }
 
-    /// Virtual key codes are layout-dependent: code 9 is only V on a US
-    /// layout. Resolve the character through the active keyboard layout, with
-    /// the ANSI code as a last-resort fallback.
-    static func keyCode(for character: Character) -> CGKeyCode? {
+    /// Dvorak–QWERTY ⌘ changes its key map when Command is held.
+    static func keyCode(
+        for character: Character,
+        source: TISInputSource? = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
+    ) -> CGKeyCode? {
         guard
-            let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+            let source,
             let layoutPointer = TISGetInputSourceProperty(
                 source, kTISPropertyUnicodeKeyLayoutData)
         else { return nil }
-        let layoutData = unsafeBitCast(layoutPointer, to: CFData.self)
+        defer { withExtendedLifetime(source) {} }
+        let layoutData = Unmanaged<CFData>.fromOpaque(layoutPointer).takeUnretainedValue()
         guard let bytes = CFDataGetBytePtr(layoutData) else { return nil }
         let layout = UnsafePointer<UCKeyboardLayout>(OpaquePointer(bytes))
         let target = String(character).lowercased()
@@ -165,10 +167,10 @@ final class PasteService {
             let status = UCKeyTranslate(
                 layout,
                 UInt16(code),
-                UInt16(kUCKeyActionDisplay),
-                0,
+                UInt16(kUCKeyActionDown),
+                UInt32(cmdKey >> 8),
                 UInt32(LMGetKbdType()),
-                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                OptionBits(kUCKeyTranslateNoDeadKeysMask),
                 &deadKeyState,
                 characters.count,
                 &length,

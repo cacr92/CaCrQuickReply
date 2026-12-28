@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CombineSchedulers
 import QuickReplyCore
 import Testing
@@ -294,7 +295,15 @@ struct PasteServiceTests {
         #expect(spy.events.isEmpty)
     }
 
-    /// The preflight can lag behind the grant; a granted request must paste.
+    @Test(arguments: [("ABC", 9), ("Dvorak", 47), ("DVORAK-QWERTYCMD", 9)])
+    func pasteUsesCommandLayout(id: String, expected: Int) throws {
+        // Read installed layout data without selecting an input source or posting events.
+        let filter = [kTISPropertyInputSourceID: "com.apple.keylayout.\(id)"] as CFDictionary
+        let layouts = TISCreateInputSourceList(filter, true).takeRetainedValue() as NSArray
+        let source = try #require((layouts as? [TISInputSource])?.first)
+        #expect(PasteService.keyCode(for: "v", source: source) == CGKeyCode(expected))
+    }
+
     @Test func pasteKeyCodeComesFromTheActiveKeyboardLayout() {
         let code = PasteService.keyCode(for: "v")
         #expect(code != nil)

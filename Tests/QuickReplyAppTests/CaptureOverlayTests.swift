@@ -907,6 +907,80 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func arrowNudgesMoveOnlyTheReadySelectionAndKeepTheMosaicAnchored() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 820, height: 410)
+        let window = KeyRecordingWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let overlay = CaptureOverlayView(
+            screenFrame: frame, scale: 2, regionProvider: RegionProviderStub(result: .noElement))
+        window.contentView = overlay
+        defer { window.contentView = nil }
+        overlay.setFrozenSnapshot(TestSupport.makeRowIndexedImage(width: 1640, height: 820))
+        drag(overlay, from: CGPoint(x: 240, y: 100), to: CGPoint(x: 540, y: 300))
+        overlay.quickBarModel.select(.pixelate)
+        drag(overlay, from: CGPoint(x: 300, y: 140), to: CGPoint(x: 380, y: 240))
+        let mask = try #require(overlay.annotations.first as? PixelateObject)
+        let originalMask = mask.rect
+        func arrow(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
+            let characters: [UInt16: String] = [123: "\u{f702}", 124: "\u{f703}", 125: "\u{f701}", 126: "\u{f700}"]
+            overlay.keyDown(
+                with: TestSupport.keyEvent(code, characters: characters[code], modifiers: modifiers, window: window))
+        }
+        arrow(123)
+        #expect(mask.rect == originalMask)
+        overlay.quickBarModel.select(.pixelate)
+        for flags in [NSEvent.ModifierFlags.option, .command, .control] { arrow(124, flags) }
+        #expect(mask.rect == originalMask)
+        let bar = try #require(findView("captureQuickBar", in: overlay))
+        let oldBar = bar.frame
+        arrow(124, [.shift, .numericPad, .function])
+        arrow(125)
+        #expect(mask.rect == originalMask.offsetBy(dx: -20, dy: -2))
+        #expect(bar.frame == oldBar.offsetBy(dx: 10, dy: 1))
+        try recordOverlay(overlay, name: "Nudge")
+        arrow(123)
+        arrow(126, .shift)
+        var copied: CGRect?
+        overlay.onQuickCopy = { rect, _ in copied = rect }
+        arrow(36)
+        #expect(copied == CGRect(x: 249, y: 91, width: 300, height: 200))
+        #expect(mask.rect == originalMask.offsetBy(dx: -18, dy: 18))
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
+    @Test func edgeAndDragNudgesDoNotInvalidateRedo() throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        drag(overlay, from: .zero, to: CGPoint(x: 400, y: 300))
+        overlay.quickBarModel.select(.rectangle)
+        drag(overlay, from: CGPoint(x: 80, y: 80), to: CGPoint(x: 220, y: 140))
+        overlay.quickBarModel.select(.rectangle)
+        TestSupport.click(try #require(findButton("undo", in: overlay)))
+        let redo = try #require(findButton("redo", in: overlay))
+        overlay.keyDown(with: keyEvent(123))
+        overlay.keyDown(with: keyEvent(126))
+        #expect(redo.isEnabled)
+        let point = CGPoint(x: 200, y: 150)
+        overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: overlay))
+        overlay.keyDown(with: keyEvent(124))
+        overlay.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: overlay))
+        #expect(redo.isEnabled)
+        overlay.keyDown(with: keyEvent(124))
+        #expect(!redo.isEnabled)
+    }
+
+    @Test func arrowNudgeChangesTheConfirmedScrollingRegion() {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        overlay.purpose = .scrollCapture
+        var rect: CGRect?
+        overlay.onScrollCapture = { rect = $0 }
+        drag(overlay)
+        overlay.keyDown(with: keyEvent(125))
+        overlay.keyDown(with: keyEvent(36))
+        #expect(rect == CGRect(x: 100, y: 101, width: 300, height: 200))
+    }
+
     @Test(arguments: [true, false]) func clickPreservesRedoUntilGeometryChanges(resize: Bool) throws {
         let (window, overlay) = makeOverlay()
         defer { window.contentView = nil }

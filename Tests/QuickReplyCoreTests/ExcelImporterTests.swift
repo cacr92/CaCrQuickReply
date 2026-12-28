@@ -297,6 +297,40 @@ struct ExcelImporterTests {
         #expect(result.phrases.map(\.content) == [expected, "1e99"])
     }
 
+    @Test(arguments: [
+        ("0.00%;-0%;0.0%", 0.1234, 2, false),
+        ("0.00%;-0%;0.0%", -0.126, 0, false),
+        ("0.00%;-0%;0.0%", 0.0, 1, false),
+        ("0.00%;-0%", -0.126, 0, false),
+        ("¥0.00;-¥0;¥0.0", 1.234, 2, true),
+        ("¥0.00;-¥0;¥0.0", -12.56, 0, true),
+        ("0.00%;-¥0.00", -12.56, 2, true),
+        (#"0.00%\;;-¥0.00"#, -12.56, 2, true),
+    ])
+    func plainFormatSectionsRespectSignAndUnit(code: String, value: Double, digits: Int, currency: Bool) throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" s="1"><v>\(value)</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="\(code)"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs></styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: styles))
+        let expected = NumberFormatter()
+        expected.locale = .current
+        expected.numberStyle = currency ? .currency : .percent
+        if currency { expected.currencySymbol = "¥" }
+        expected.minimumFractionDigits = digits
+        expected.maximumFractionDigits = digits
+        #expect(result.phrases.first?.content == expected.string(from: NSNumber(value: value)))
+    }
+
     @Test func elapsedFormatSectionsDoNotLeakAcrossSigns() throws {
         let sheet = """
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>

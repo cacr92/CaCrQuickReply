@@ -620,7 +620,7 @@ public enum ExcelImporter {
 
     /// Excel separates positive, negative and zero formats with unquoted semicolons.
     private static func numericSection(_ code: String, for raw: String) -> String {
-        guard code.contains("["), code.contains(";"), let value = Double(raw),
+        guard code.contains(";"), let value = Double(raw),
             let tokens = try? NSRegularExpression(pattern: #""[^"]*"|\\.|;"#)
         else { return code }
         let separators = tokens.matches(in: code, range: NSRange(code.startIndex..., in: code))

@@ -46,6 +46,8 @@ public enum PasteboardTransaction {
             case .failed: return .writeFailedAndLostBackup
             }
         }
-        return .written(changeCount: pasteboard.changeCount)
+        // Clipboard history may suppress only the version actually owned by this transaction.
+        guard pasteboard.changeCount == ownedVersion else { return .clipboardChanged }
+        return .written(changeCount: ownedVersion)
     }
 }

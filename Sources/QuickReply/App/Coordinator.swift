@@ -254,6 +254,7 @@ final class Coordinator: NSObject {
         paste.onPasteboardWrite = { [weak self] changeCount in
             self?.history.ignore(changeCount: changeCount)
         }
+        screenshot.onTextCopied = paste.onPasteboardWrite
         // Flows are connected, so commands that arrived during a cold launch
         // can run now instead of being dropped.
         if installSystemIntegrations { statusBar.install() }

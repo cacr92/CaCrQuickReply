@@ -195,6 +195,26 @@ struct MemoryTests {
         #expect(weakCoordinator == nil)
     }
 
+    @Test func extractingOverlayIsReleasedDuringCancellation() throws {
+        _ = NSApplication.shared
+        weak var released: CaptureOverlayController?
+        do {
+            let overlay = CaptureOverlayController()
+            overlay.clipboardVersion = { 10 }
+            overlay.recognize = { _ in
+                Issue.record("Cancelled recognition should not start")
+                return ""
+            }
+            overlay.start(presentOnScreen: false) { result in #expect(result == nil) }
+            let view = try #require(overlay.views.first)
+            view.onExtractText?(CGRect(x: 2, y: 2, width: 24, height: 24), [])
+            #expect(overlay.extractionTask != nil)
+            released = overlay
+            overlay.cancel()
+        }
+        #expect(released == nil)
+    }
+
     @Test func captureOverlayReleasesScreenObserverEvenWithoutCancel() {
         _ = NSApplication.shared
         let center = NotificationCenter()

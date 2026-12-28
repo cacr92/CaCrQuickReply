@@ -13,6 +13,7 @@ final class CaptureQuickBarModel {
         case highlighter
         case undo
         case redo
+        case extractText
         case copy
         case edit
         case close
@@ -23,6 +24,7 @@ final class CaptureQuickBarModel {
                 annotationTool?.symbolName ?? ""
             case .undo: "arrow.uturn.backward"
             case .redo: "arrow.uturn.forward"
+            case .extractText: "text.viewfinder"
             case .copy: "doc.on.doc"
             case .edit: "pencil.tip.crop.circle"
             case .close: "xmark"
@@ -35,6 +37,7 @@ final class CaptureQuickBarModel {
                 annotationTool?.displayName ?? ""
             case .undo: "撤销"
             case .redo: "重做"
+            case .extractText: "提取文字并复制"
             case .copy: "复制"
             case .edit: "标注"
             case .close: "取消"
@@ -44,7 +47,7 @@ final class CaptureQuickBarModel {
         var isDrawingTool: Bool {
             switch self {
             case .rectangle, .arrow, .text, .pixelate, .highlighter: true
-            case .undo, .redo, .copy, .edit, .close: false
+            case .undo, .redo, .extractText, .copy, .edit, .close: false
             }
         }
 
@@ -56,7 +59,7 @@ final class CaptureQuickBarModel {
             case .text: .text
             case .pixelate: .pixelate
             case .highlighter: .highlighter
-            case .undo, .redo, .copy, .edit, .close: nil
+            case .undo, .redo, .extractText, .copy, .edit, .close: nil
             }
         }
     }

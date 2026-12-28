@@ -11,12 +11,22 @@ extension NSScreen {
 enum FrozenRegion {
     case ready(CGImage)
     case pending(Task<CGImage?, Never>, displayWidth: CGFloat)
+
+    func image(in rect: CGRect) async -> CGImage? {
+        switch self {
+        case .ready(let image): return image
+        case .pending(let task, let width):
+            guard width > 0, let snapshot = await task.value, !Task.isCancelled else { return nil }
+            return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: CGFloat(snapshot.width) / width)
+        }
+    }
 }
 
 /// What the overlay hands back to `ScreenshotCoordinator`.
 enum CaptureOverlayResult {
     /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
     case quickCopy(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
+    case extractedText(Result<String, Error>, expectedVersion: Int)
     /// Same as quickCopy, but hands the flattened image to the full editor.
     case edit(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
     /// The same region goes through manual scroll stitching.
@@ -85,6 +95,10 @@ final class CaptureOverlayController {
         var scale: CGFloat
     }
     typealias Layout = [CGDirectDisplayID: DisplayGeometry]
+    var scheduleDeadline = ScreenshotCoordinator.scheduleDeadline
+    var clipboardVersion: () -> Int = { UITestMode.pasteboard.changeCount }
+    var recognize: ScreenshotText.Recognizer = { try await ScreenshotText.recognize($0) }
+    private(set) var extractionTask: Task<Void, Never>?
     private var initialLayout = Layout()
     private var screenObserver: AnyCancellable?
     var screenNotifications = NotificationCenter.default
@@ -157,6 +171,10 @@ final class CaptureOverlayController {
                 self.finish(
                     .quickCopy(
                         selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
+            }
+            view.onExtractText = { [weak self, weak view] rect, objects in
+                guard let self, let view, self.validateLayout(), self.extractionTask == nil else { return }
+                self.extractText(from: view, rect: rect, objects: objects)
             }
             view.onEdit = { [weak self, weak view] rect, objects in
                 guard let self, self.validateLayout() else { return }
@@ -236,6 +254,7 @@ final class CaptureOverlayController {
     private var snapshots: [ObjectIdentifier: Task<CGImage?, Never>] = [:]
 
     deinit {
+        extractionTask?.cancel()
         screenObserver?.cancel()
         for task in snapshots.values { task.cancel() }
     }
@@ -243,6 +262,7 @@ final class CaptureOverlayController {
     func beginSnapshots(_ targets: [(CaptureOverlayView, ScreenshotSelection)], excluding ids: Set<CGWindowID>) {
         guard !targets.isEmpty else { return }
         // One discovery per overlay. Closing a sibling must not cancel the confirmed display.
+        let schedule = scheduleDeadline
         let discovery = Task { [prepareSnapshots] in try await prepareSnapshots() }
         for (view, selection) in targets {
             snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
@@ -254,7 +274,9 @@ final class CaptureOverlayController {
                 }
                 defer { request.cancel() }
                 let image = try? await withTaskCancellationHandler {
-                    try await ScreenshotCoordinator.captureWithTimeout(15) { try await request.value }
+                    try await ScreenshotCoordinator.captureWithTimeout(15, scheduleTimeout: schedule) {
+                        try await request.value
+                    }
                 } onCancel: {
                     request.cancel()
                 }
@@ -265,16 +287,52 @@ final class CaptureOverlayController {
         }
     }
 
-    func takeSnapshot(from view: CaptureOverlayView?, rect: CGRect) -> FrozenRegion? {
+    func takeSnapshot(from view: CaptureOverlayView?, rect: CGRect, keepUntilClose: Bool = false) -> FrozenRegion? {
         guard let view, view.bounds.width > 0 else { return nil }
         let width = view.bounds.width
-        // Only the confirmed display's task survives closing the overlay.
-        let task = snapshots.removeValue(forKey: ObjectIdentifier(view))
+        // Copy/edit outlive the overlay. OCR stays in it, so closing must still cancel its pending frame.
+        let key = ObjectIdentifier(view)
+        let task = keepUntilClose ? snapshots[key] : snapshots.removeValue(forKey: key)
         if let snapshot = view.frozenSnapshot {
             let scale = CGFloat(snapshot.width) / width
             return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: scale).map(FrozenRegion.ready)
         }
         return task.map { .pending($0, displayWidth: width) }
+    }
+
+    private func extractText(from view: CaptureOverlayView, rect: CGRect, objects: [any AnnotationObject]) {
+        let version = clipboardVersion()
+        var region = takeSnapshot(from: view, rect: rect, keepUntilClose: true)
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(), region == nil {
+                region = UITestMode.textSample().map(FrozenRegion.ready)
+            }
+        #endif
+        let frozen = region
+        let annotations = objects.map { $0.copy() }
+        for overlay in views { overlay.showExtractionProgress() }
+        extractionTask = Task { @MainActor [weak self, recognize, scheduleDeadline] in
+            guard !Task.isCancelled else { return }
+            let work = Task.detached(priority: .userInitiated) {
+                try await ScreenshotText.extract(frozen, rect: rect, objects: annotations, recognize: recognize)
+            }
+            defer { work.cancel() }
+            let result: Result<String, Error>
+            do {
+                let text = try await withTaskCancellationHandler {
+                    try await ScreenshotCoordinator.captureWithTimeout(45, scheduleTimeout: scheduleDeadline) {
+                        try await work.value
+                    }
+                } onCancel: {
+                    work.cancel()
+                }
+                result = .success(text)
+            } catch {
+                result = .failure(error)
+            }
+            guard !Task.isCancelled, let self, self.validateLayout() else { return }
+            self.finish(.extractedText(result, expectedVersion: version))
+        }
     }
 
     /// Escape path shared with the overlay view; safe to call at any time.
@@ -295,6 +353,8 @@ final class CaptureOverlayController {
     }
 
     private func close() {
+        extractionTask?.cancel()
+        extractionTask = nil
         screenObserver = nil
         initialLayout.removeAll()
         for task in snapshots.values { task.cancel() }
@@ -348,6 +408,8 @@ final class CaptureOverlayWindow: NSPanel {
 @MainActor
 final class CaptureOverlayView: NSView {
     var hoverContext: (() -> (views: [CaptureOverlayView], pointer: CGPoint))?
+    var onExtractText: ((CGRect, [any AnnotationObject]) -> Void)?
+    private var extractingText = false
     var onQuickCopy: ((CGRect, [any AnnotationObject]) -> Void)?
     var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
     var onScrollCapture: ((CGRect) -> Void)?
@@ -471,6 +533,13 @@ final class CaptureOverlayView: NSView {
         setAccessibilityIdentifier("captureOverlay")
         addSubview(quickBar)
         quickBar.isHidden = true
+        quickBar.onExtractText = { [weak self] in
+            guard let self, !self.extractingText, self.dragMode == nil, self.purpose == .screenshot,
+                self.selection.width >= 8, self.selection.height >= 8
+            else { return }
+            self.commitTextEditing()
+            self.onExtractText?(self.selection, self.annotations)
+        }
         quickBar.onCopy = { [weak self] in
             self?.commitTextEditing()
             self?.copyWithAnnotations()
@@ -669,7 +738,8 @@ final class CaptureOverlayView: NSView {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
         let pixelSize =
             "\(Int((selection.width * scale).rounded())) × \(Int((selection.height * scale).rounded()))"
-        let text = Self.infoText(pixelSize: pixelSize, purpose: purpose) as NSString
+        let text =
+            (extractingText ? "正在提取文字 · esc 取消" : Self.infoText(pixelSize: pixelSize, purpose: purpose)) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,
@@ -734,7 +804,7 @@ final class CaptureOverlayView: NSView {
     // MARK: - Hover
 
     private func updateHover(at point: CGPoint, forceWindow: Bool) {
-        guard dragMode == nil, selection.isEmpty, !detectedWindows.isEmpty else {
+        guard !extractingText, dragMode == nil, selection.isEmpty, !detectedWindows.isEmpty else {
             clearHover()
             return
         }
@@ -926,7 +996,15 @@ final class CaptureOverlayView: NSView {
             forceWindow: event.modifierFlags.contains(.option))
     }
 
+    func showExtractionProgress() {
+        extractingText = true
+        clearHover()
+        quickBar.isHidden = true
+        repaintSelection()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        guard !extractingText else { return }
         // Every display has its own overlay window but only the one under the
         // pointer is key; otherwise Return/Esc and inline typing keep going to
         // the first display.
@@ -1008,7 +1086,7 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let dragMode, let dragStart else { return }
+        guard !extractingText, let dragMode, let dragStart else { return }
         let current = convert(event.locationInWindow, from: nil)
 
         switch dragMode {
@@ -1068,6 +1146,7 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard !extractingText else { return }
         defer {
             dragMode = nil
             dragStart = nil
@@ -1117,6 +1196,10 @@ final class CaptureOverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if extractingText {
+            if event.keyCode == 53 { onCancel?() }
+            return
+        }
         // The inline field owns Return/Esc while the user is typing.
         guard !isEditingText else { return super.keyDown(with: event) }
         // A drawing drag only commits the draft on mouse-up; acting on Return,
@@ -1182,7 +1265,7 @@ final class CaptureOverlayView: NSView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isEditingText else { return super.performKeyEquivalent(with: event) }
         // Swallow ⌘Z/⇧⌘Z while the draft is still being drawn.
-        guard !isAnnotating else { return true }
+        guard !extractingText, !isAnnotating else { return true }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.contains(.command),
             event.charactersIgnoringModifiers?.lowercased() == "z"

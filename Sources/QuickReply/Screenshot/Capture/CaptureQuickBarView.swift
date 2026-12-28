@@ -6,6 +6,7 @@ import AppKit
 /// of the region they are adjusting.
 @MainActor
 final class CaptureQuickBarView: NSView {
+    var onExtractText: (() -> Void)?
     var onCopy: (() -> Void)?
     var onClose: (() -> Void)?
     var onEdit: (() -> Void)?
@@ -63,7 +64,7 @@ final class CaptureQuickBarView: NSView {
         let stack = NSStackView()
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 6
+        stack.spacing = 4
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -335,6 +336,8 @@ final class CaptureQuickBarView: NSView {
             let tool = CaptureQuickBarModel.Tool(rawValue: raw)
         else { return }
         switch tool {
+        case .extractText:
+            onExtractText?()
         case .copy:
             onCopy?()
         case .close:

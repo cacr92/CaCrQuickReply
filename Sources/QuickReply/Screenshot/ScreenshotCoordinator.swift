@@ -8,6 +8,7 @@ final class ScreenshotCoordinator {
     /// Called when screen-recording permission is missing, so the app layer can
     /// show its own guide and open System Settings.
     var onPermissionDenied: (() -> Void)?
+    var onTextCopied: ((Int) -> Void)?
 
     private var overlay: CaptureOverlayController?
     private var editor: AnnotationEditorController?
@@ -55,6 +56,14 @@ final class ScreenshotCoordinator {
         presentSelection { [weak self] result in
             guard let self, let result else { return }
             switch result {
+            case .extractedText(let result, let version):
+                do {
+                    let count = try ScreenshotService.copyRecognizedText(
+                        result.get(), to: UITestMode.pasteboard, expectedChangeCount: version)
+                    self.onTextCopied?(count)
+                } catch {
+                    self.presentAlert(title: "未能复制文字", message: Self.textFailureMessage(error))
+                }
             case .quickCopy(let selection, let objects, let frozen):
                 let copy = ScreenshotService.preparePNGCopy()
                 self.capture(selection, frozen: frozen) { [weak self] image in
@@ -88,10 +97,24 @@ final class ScreenshotCoordinator {
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
+            case .extractedText: return
             case .scrollCapture(let selection),
                 .quickCopy(let selection, _, _), .edit(let selection, _, _):
                 self.startScrolling(selection: selection)
             }
+        }
+    }
+
+    static func textFailureMessage(_ error: Error) -> String {
+        guard let failure = error as? ScreenshotError else { return "本机文字识别失败，请重新框选清晰的文字。" }
+        switch failure {
+        case .clipboardChanged: return "识别期间剪贴板已变化，已保留新内容。"
+        case .timedOut: return "文字识别超时，请缩小选区重试。"
+        case .clipboardWriteFailed: return "文字未能写入剪贴板，已恢复原内容。"
+        case .clipboardRestoreFailed: return "文字未能写入剪贴板，原内容也未能恢复。"
+        case .clipboardUnavailable: return "无法安全备份剪贴板，原内容保持不变。"
+        case .encodingFailed: return "无法处理当前选区，请重新框选。"
+        case .missingFrozenImage, .noRecognizedText: return failure.localizedDescription
         }
     }
 
@@ -107,6 +130,14 @@ final class ScreenshotCoordinator {
                 ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_DISPLAY_DISCONNECTED"] == "1"
             {
                 overlay.currentLayout = { [:] }
+            }
+            if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_OCR"] == "cancel" {
+                overlay.recognize = { _ in
+                    let (gate, release) = AsyncStream<Void>.makeStream()
+                    defer { release.finish() }
+                    for await _ in gate {}
+                    throw CancellationError()
+                }
             }
         #endif
         self.overlay = overlay
@@ -132,11 +163,7 @@ final class ScreenshotCoordinator {
         let timeout = captureTimeout
         Task { @MainActor in
             defer { isCapturing = false }
-            if case .pending(let task, let width) = frozen,
-                let snapshot = await task.value,
-                let image = ScreenshotGeometry.cropSnapshot(
-                    snapshot, to: selection.rect, scale: CGFloat(snapshot.width) / width)
-            {
+            if let image = await frozen?.image(in: selection.rect) {
                 handle(image)
                 return
             }
@@ -151,22 +178,24 @@ final class ScreenshotCoordinator {
         }
     }
 
+    nonisolated static let scheduleDeadline: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = {
+        delay, action in
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
+    }
+
     /// ScreenCaptureKit can hang without returning; a bounded wait keeps the
     /// UI responsive and releases `isCapturing`. The aborted task is left to
     /// finish on its own because the system API offers no cancellation.
-    nonisolated static func captureWithTimeout(
+    nonisolated static func captureWithTimeout<Value: Sendable>(
         _ seconds: TimeInterval,
-        scheduleTimeout: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = {
-            delay, action in
-            DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
-        },
-        operation: @escaping @Sendable () async throws -> CGImage
-    ) async throws -> CGImage {
+        scheduleTimeout: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = scheduleDeadline,
+        operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
             // The operation and the timeout race; the flag keeps resume single
             // without capturing a shared mutable var in @Sendable closures.
             let once = OneShotFlag()
-            let finish: @Sendable (Result<CGImage, Error>) -> Void = { result in
+            let finish: @Sendable (Result<Value, Error>) -> Void = { result in
                 guard once.claim() else { return }
                 continuation.resume(with: result)
             }
@@ -310,7 +339,10 @@ final class ScreenshotCoordinator {
 
     private func presentAlert(title: String, message: String) {
         let alert = AppAlert.make(message: title, informative: message, buttons: ["好"])
-        if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] != nil {
+        if UITestMode.isActive(),
+            ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] != nil
+                || ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_OCR"] != nil
+        {
             // Keep the synthetic failure dialog clear of centered system notifications.
             RunLoop.main.perform(inModes: [.modalPanel]) { [weak window = alert.window] in
                 MainActor.assumeIsolated {

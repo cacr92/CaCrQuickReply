@@ -1,0 +1,216 @@
+import AppKit
+import QuickReplyCore
+import Testing
+
+@testable import QuickReply
+
+@MainActor
+struct ScreenshotTextTests {
+    private let pasteboards = TestPasteboards()
+
+    @Test func preservesMixedLinesAndSkipsLowConfidenceOrEmptyObservations() {
+        #expect(
+            ScreenshotText.cleaned([
+                ("  订单 AB-42  ", 0.98), ("不可靠", 0.1), ("   ", 1),
+                ("支持  Reply ２７", 0.9), ("5827", 0.8),
+            ]) == "订单 AB-42\n支持  Reply ２７\n5827")
+        #expect(ScreenshotText.cleaned([("", 1), ("?", 0), ("?", .nan)]).isEmpty)
+        #expect(ScreenshotText.languages(supported: ["en-US", "zh-Hans", "fr-FR"]) == ["zh-Hans", "en-US"])
+        #expect(ScreenshotText.languages(supported: ["en-US"]) == ["en-US"])
+        #expect(ScreenshotText.languages(supported: []) == [])
+    }
+
+    @Test func recognizesTextOnSyntheticPixelsUsingVision() async throws {
+        let blank = TestSupport.makeImage(width: 960, height: 196, color: .white)
+        let label = TextObject(
+            text: "订单 Reply 5827", origin: CGPoint(x: 32, y: 44), fontSize: 74,
+            style: StrokeStyle(color: .black))
+        let image = try #require(ScreenshotCoordinator.flatten(blank, [label]))
+        let text = try await ScreenshotText.recognize(image)
+        #expect(text.contains("5827"))
+        #expect(text.localizedCaseInsensitiveContains("reply"))
+        #expect(text.contains("订单"))
+        await #expect(throws: ScreenshotError.noRecognizedText) {
+            _ = try await ScreenshotText.recognize(blank)
+        }
+    }
+
+    @Test func extractsOnlyFlattenedPixelsAndNeverRecapturesMissingFrames() async throws {
+        let source = TestSupport.makeRowIndexedImage(width: 140, height: 80)
+        let mask = PixelateObject(rect: CGRect(x: 12, y: 10, width: 48, height: 46))
+        let masked = try #require(ScreenshotCoordinator.flatten(source, [mask]))
+        let expected = try #require(ScreenshotService.pngData(from: masked))
+        #expect(expected != ScreenshotService.pngData(from: source))
+        let text = try await ScreenshotText.extract(.ready(source), rect: .zero, objects: [mask]) { image in
+            #expect(ScreenshotService.pngData(from: image) == expected)
+            return "订单"
+        }
+        #expect(text == "订单")
+        for region: FrozenRegion? in [nil, .pending(Task { nil }, displayWidth: 70)] {
+            await #expect(throws: ScreenshotError.missingFrozenImage) {
+                _ = try await ScreenshotText.extract(
+                    region, rect: CGRect(x: 0, y: 0, width: 10, height: 10), objects: []
+                ) { _ in
+                    Issue.record("Unavailable frozen pixels must not reach recognition")
+                    return ""
+                }
+            }
+        }
+        let pending = FrozenRegion.pending(Task { source }, displayWidth: 70)
+        _ = try await ScreenshotText.extract(pending, rect: CGRect(x: 3, y: 5, width: 20, height: 10), objects: []) {
+            image in
+            #expect(image.width == 40 && image.height == 20)
+            return "裁剪"
+        }
+    }
+
+    @Test(arguments: ["success", "escape", "rightClick", "layout"])
+    func extractingTextHonorsCancellationAndClickTimeVersion(_ scenario: String) async throws {
+        _ = NSApplication.shared
+        let controller = CaptureOverlayController()
+        let (entered, signal) = AsyncStream<Void>.makeStream()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        controller.scheduleDeadline = TestSupport.captureTimeout(after: 45).schedule
+        controller.recognize = { _ in
+            signal.finish()
+            for await _ in gate {}
+            return "5827"
+        }
+        var version = 3
+        controller.clipboardVersion = { version }
+        var completions = 0
+        var result: CaptureOverlayResult?
+        controller.start(presentOnScreen: false) { output in
+            result = output
+            completions += 1
+        }
+        let view = try #require(controller.views.first)
+        let side = Int(view.bounds.width)
+        view.setFrozenSnapshot(TestSupport.makeRowIndexedImage(width: side, height: 100))
+        view.onExtractText?(CGRect(x: 5, y: 5, width: 60, height: 48), [])
+        let task = try #require(controller.extractionTask)
+        for await _ in entered {}
+        #expect(!view.isQuickBarVisible)
+        version += 1
+        view.keyDown(with: TestSupport.keyEvent(36))
+        #expect(completions == 0)
+        switch scenario {
+        case "escape": view.keyDown(with: TestSupport.keyEvent(53))
+        case "rightClick":
+            view.rightMouseDown(with: TestSupport.mouseEvent(.rightMouseDown, location: .zero, window: view.window))
+        case "layout": controller.currentLayout = { [:] }
+        default: break
+        }
+        release.finish()
+        await task.value
+        #expect(completions == 1)
+        #expect(!controller.hasPendingCompletion && controller.extractionTask == nil)
+        if scenario == "success" {
+            guard case .extractedText(let value, let clickVersion) = result else {
+                Issue.record("No text result")
+                return
+            }
+            #expect(try value.get() == "5827")
+            #expect(clickVersion == 3)
+        } else {
+            #expect(result == nil)
+        }
+    }
+
+    @Test func frozenSourceDeadlineRejectsALateFrame() async throws {
+        _ = NSApplication.shared
+        let timeout = TestSupport.captureTimeout(after: 15)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let controller = CaptureOverlayController(prepareSnapshots: {
+            { _, _ in
+                for await _ in gate {}
+                return TestSupport.makeRowIndexedImage(width: 40, height: 20)
+            }
+        })
+        controller.scheduleDeadline = timeout.schedule
+        let bounds = CGRect(x: 0, y: 0, width: 40, height: 20)
+        let view = CaptureOverlayView(screenFrame: bounds, scale: 1)
+        let selection = ScreenshotSelection(
+            rect: bounds, displayID: 1, scale: 1,
+            screenFrame: bounds, screenVisibleFrame: bounds)
+        controller.beginSnapshots([(view, selection)], excluding: [])
+        let snapshot = try #require(controller.takeSnapshot(from: view, rect: bounds))
+        await timeout.advance()
+        let result = await snapshot.image(in: bounds)
+        release.finish()
+        #expect(result == nil)
+        #expect(view.frozenSnapshot == nil)
+    }
+
+    @Test func pendingRecognitionFrameIsCancelledWithTheOverlay() throws {
+        _ = NSApplication.shared
+        let controller = CaptureOverlayController(prepareSnapshots: {
+            { _, _ in
+                Issue.record("A dismissed selection cannot start image capture")
+                throw CancellationError()
+            }
+        })
+        controller.clipboardVersion = { 1 }
+        controller.start(presentOnScreen: false) { result in #expect(result == nil) }
+        let view = try #require(controller.views.first)
+        let rect = CGRect(x: 1, y: 1, width: 32, height: 24)
+        let selection = ScreenshotSelection(
+            rect: rect, displayID: 1, scale: 1,
+            screenFrame: view.bounds, screenVisibleFrame: view.bounds)
+        controller.beginSnapshots([(view, selection)], excluding: [])
+        guard case .pending(let task, _) = controller.takeSnapshot(from: view, rect: rect, keepUntilClose: true) else {
+            Issue.record("Expected a pending image")
+            return
+        }
+        view.onExtractText?(rect, [])
+        controller.cancel()
+        #expect(task.isCancelled)
+    }
+
+    @Test func extractionTimeoutDoesNotReturnALateCandidateOrExposeErrors() async {
+        let timeout = TestSupport.captureTimeout(after: 45)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let attempt = Task {
+            try await ScreenshotCoordinator.captureWithTimeout(45, scheduleTimeout: timeout.schedule) {
+                for await _ in gate {}
+                return "迟到内容"
+            }
+        }
+        await timeout.advance()
+        await #expect(throws: ScreenshotError.timedOut) { _ = try await attempt.value }
+        release.finish()
+        #expect(ScreenshotCoordinator.textFailureMessage(ScreenshotError.timedOut).contains("超时"))
+        #expect(ScreenshotCoordinator.textFailureMessage(ScreenshotError.clipboardChanged).contains("保留"))
+        let error = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "机密内容"])
+        #expect(!ScreenshotCoordinator.textFailureMessage(error).contains("机密内容"))
+    }
+
+    @Test func textCopyProtectsNewerWritesAndSkipsItsOwnHistoryEntry() throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        board.clearContents()
+        board.setString("原始", forType: .string)
+        let version = board.changeCount
+        #expect(throws: ScreenshotError.noRecognizedText) {
+            try ScreenshotService.copyRecognizedText(" \n", to: board, expectedChangeCount: version)
+        }
+        #expect(board.string(forType: .string) == "原始")
+        board.clearContents()
+        board.setString("新的复制", forType: .string)
+        #expect(throws: ScreenshotError.clipboardChanged) {
+            try ScreenshotService.copyRecognizedText("旧识别", to: board, expectedChangeCount: version)
+        }
+        #expect(board.string(forType: .string) == "新的复制")
+        let own = try ScreenshotService.copyRecognizedText(
+            "订单\n5827", to: board, expectedChangeCount: board.changeCount)
+        history.ignore(changeCount: own)
+        history.refresh()
+        #expect(history.items.isEmpty)
+        #expect(board.string(forType: .string) == "订单\n5827")
+        #expect(board.data(forType: .png) == nil)
+        board.clearContents()
+        board.setString("下一次", forType: .string)
+        history.refresh()
+        #expect(history.items == ["下一次"])
+    }
+}

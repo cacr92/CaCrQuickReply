@@ -212,6 +212,7 @@ struct ScreenshotTests {
         })
         var selection = ScreenshotSelection(
             rect: screen, displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+        overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
         overlay.beginSnapshots([(view, selection)], excluding: [])
         selection = ScreenshotSelection(
             rect: CGRect(x: 4, y: 2, width: 10, height: 5),
@@ -260,6 +261,7 @@ struct ScreenshotTests {
                         screenFrame: screen, screenVisibleFrame: screen)
                 )
             }
+            overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
             overlay.beginSnapshots(targets, excluding: [91, 92, 93])
             let tasks = targets.compactMap { view, _ -> Task<CGImage?, Never>? in
                 guard case .pending(let task, _) = overlay.takeSnapshot(from: view, rect: screen) else { return nil }
@@ -296,6 +298,7 @@ struct ScreenshotTests {
                     screenFrame: screen, screenVisibleFrame: screen)
             )
         }
+        overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
         overlay.beginSnapshots(targets, excluding: [])
         for await _ in events {}
         guard case .pending(let task, _) = overlay.takeSnapshot(from: targets[1].0, rect: screen) else {
@@ -321,6 +324,7 @@ struct ScreenshotTests {
         })
         let selection = ScreenshotSelection(
             rect: screen, displayID: 1, scale: 1, screenFrame: screen, screenVisibleFrame: screen)
+        overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
         overlay.beginSnapshots([(view, selection)], excluding: [])
         overlay.cancel()
         #expect(overlay.takeSnapshot(from: view, rect: screen) == nil)

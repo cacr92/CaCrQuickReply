@@ -110,6 +110,18 @@ enum UITestMode {
         return { frame }
     }
 
+    #if QUICKREPLY_UI_TEST
+        static func textSample() -> CGImage? {
+            guard let image = try? ScreenshotService.syntheticImage(size: CGSize(width: 860, height: 260)) else {
+                return nil
+            }
+            guard ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_OCR"] == "sample" else { return image }
+            let label = TextObject(
+                text: "Reply 5827", origin: CGPoint(x: 44, y: 34), fontSize: 80, style: StrokeStyle(color: .black))
+            return AnnotationRenderer.render(sourceImage: image, objects: [label])
+        }
+    #endif
+
     private static func syntheticScrollFrame(width: Int, height: Int, shade: CGFloat = 0.95) -> CGImage? {
         guard
             let space = CGColorSpace(name: CGColorSpace.sRGB),

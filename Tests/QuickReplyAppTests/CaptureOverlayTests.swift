@@ -604,6 +604,59 @@ struct CaptureOverlayTests {
         #expect(initial == bar.fittingSize)
     }
 
+    @Test func extractingTextCommitsInlineLabelsAndLocksTheSelectionUntilCancellation() throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        drag(overlay)
+        overlay.beginTextEditing(at: CGPoint(x: 120, y: 140))
+        overlay.setTextEditingValue("取字")
+        var inputs: [String] = []
+        var cancelled = 0
+        overlay.onCancel = { cancelled += 1 }
+        overlay.onQuickCopy = { _, _ in Issue.record("Return must not export a pending OCR selection") }
+        overlay.onExtractText = { [weak overlay] rect, objects in
+            #expect(rect == CGRect(x: 100, y: 100, width: 300, height: 200))
+            inputs = objects.compactMap { ($0 as? TextObject)?.text }
+            overlay?.showExtractionProgress()
+        }
+        TestSupport.click(try #require(findButton("extractText", in: overlay)))
+        #expect(!overlay.isEditingText && !overlay.isQuickBarVisible)
+        #expect(inputs == ["取字"])
+        overlay.keyDown(with: keyEvent(36))
+        drag(overlay)
+        #expect(!overlay.isQuickBarVisible)
+        overlay.keyDown(with: keyEvent(53))
+        #expect(cancelled == 1)
+    }
+
+    @Test func textExtractionButtonIsVisibleAtBothBarWidths() throws {
+        _ = NSApplication.shared
+        for width: CGFloat in [704, 960] {
+            let frame = NSRect(x: 0, y: 0, width: width, height: 90)
+            let window = KeyRecordingWindow(
+                contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            let host = NSView(frame: frame)
+            window.contentView = host
+            defer { window.contentView = nil }
+            let bar = CaptureQuickBarView(model: CaptureQuickBarModel())
+            host.addSubview(bar)
+            bar.layoutSubtreeIfNeeded()
+            let size = bar.fittingSize
+            bar.frame = CGRect(x: floor((width - size.width) / 2), y: 20, width: size.width, height: size.height)
+            try recordOverlay(host, name: "Bar\(Int(width))")
+            #expect(size.width <= width - 8)
+            let button = findButton("extractText", in: bar)
+            #expect(button?.toolTip == "提取文字并复制")
+            #expect(button?.image != nil)
+            let stack = try #require(bar.subviews.first { $0 is NSStackView } as? NSStackView)
+            for item in stack.arrangedSubviews.compactMap({ $0 as? NSButton }) {
+                #expect(
+                    !item.isHidden && !item.frame.isEmpty && host.bounds.contains(item.convert(item.bounds, to: host)))
+            }
+            #expect(!window.isVisible && !window.isKeyWindow)
+        }
+    }
+
     @Test func quickBarRendersOffscreenAndFitsItsButtons() throws {
         _ = NSApplication.shared
         let model = CaptureQuickBarModel()

@@ -197,6 +197,23 @@ final class PasteboardBackupTests {
         #expect(pasteboard.data(forType: .png)?.count == 10)
     }
 
+    @Test func successfulWriteDoesNotClaimASubsequentUserCopy() throws {
+        let board = privateBoard
+        board.clearContents()
+        board.setString("原始", forType: .string)
+        let backup = try #require(PasteboardBackup.capture(from: board))
+        let item = NSPasteboardItem()
+        item.setString("识别结果", forType: .string)
+        let outcome = PasteboardTransaction.replace(board, with: [item], backup: backup) { board, items in
+            let success = board.writeObjects(items)
+            board.clearContents()
+            board.setString("另一次复制", forType: .string)
+            return success
+        }
+        #expect(outcome == .clipboardChanged)
+        #expect(board.string(forType: .string) == "另一次复制")
+    }
+
     @Test func transactionWritesAndReportsItsChangeCount() throws {
         let pasteboard = privateBoard
         pasteboard.clearContents()

@@ -1119,6 +1119,68 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
+    func testScreenshotExtractsTextIntoPrivateClipboard() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "sample"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let extract = app.buttons["extractText"]
+        guard extract.waitForExistence(timeout: 4) else {
+            XCTFail("Missing text extraction button")
+            return
+        }
+        let board = try XCTUnwrap(testPasteboard)
+        let version = try primeScreenshotPasteboard()
+        extract.click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
+        let copied = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                board.changeCount != version && board.string(forType: .string)?.contains("5827") == true
+            }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 5), .completed)
+        XCTAssertNil(board.data(forType: .png))
+        XCTAssertFalse(app.windows["\(appDisplayName) · 截图标注"].exists)
+    }
+
+    func testScreenshotRecognitionCanBeCancelledWithoutWriting() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "cancel"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let version = try primeScreenshotPasteboard()
+        let extract = app.buttons["extractText"]
+        XCTAssertTrue(extract.waitForExistence(timeout: 5))
+        extract.click()
+        XCTAssertTrue(extract.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(overlay.exists)
+        overlay.rightClick()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+        let next = openCaptureOverlay()
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertFalse(app.staticTexts["未能复制文字"].exists)
+        next.rightClick()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 3))
+    }
+
+    func testScreenshotEmptyRecognitionKeepsClipboard() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "blank"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let version = try primeScreenshotPasteboard()
+        app.buttons["extractText"].click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
+        let alert = app.dialogs.containing(.staticText, identifier: "未能复制文字").firstMatch
+        guard alert.waitForExistence(timeout: 5) else {
+            XCTFail("Expected recognition feedback for a blank selection")
+            return
+        }
+        XCTAssertTrue(alert.staticTexts["选区内没有识别到清晰的文字，请重新框选。"].exists)
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        app.activate()
+        let confirm = alert.buttons["好"]
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        confirm.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+    }
+
     func testChangedDisplayCancelsSelectionBeforeEditing() {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_DISPLAY_DISCONNECTED": "1"])
         let overlay = openCaptureOverlay()

@@ -31,6 +31,23 @@ public struct ScrollCaptureConfig: Sendable {
         "com.apple.dock", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.Spotlight",
     ]
 
+    func contentForCapture<Content>(
+        discover: (Bool) async throws -> Content,
+        containsWindow: (Content, CGWindowID) -> Bool
+    ) async throws -> Content {
+        let visible = try await discover(true)
+        try Task.checkCancellation()
+        guard let hudWindowID, !containsWindow(visible, hudWindowID) else { return visible }
+
+        // WindowServer can assign an ID before ScreenCaptureKit lists the new panel.
+        let all = try await discover(false)
+        try Task.checkCancellation()
+        guard containsWindow(all, hudWindowID) else {
+            throw ScrollCaptureFailure.failed("未能排除长截图控制窗，请重试。")
+        }
+        return all
+    }
+
     func excludes(windowID: CGWindowID, bundleID: String?) -> Bool {
         if windowID == hudWindowID { return true }
         guard let bundleID else { return false }
@@ -116,6 +133,16 @@ private struct CaptureSession {
 private final class CaptureSessionStore: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: CaptureSession?
+    private var cancelled = false
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
+
+    func cancel() {
+        lock.withLock {
+            cancelled = true
+            cached = nil
+        }
+    }
 
     func cachedSession() -> CaptureSession? {
         lock.lock()
@@ -123,10 +150,11 @@ private final class CaptureSessionStore: @unchecked Sendable {
         return cached
     }
 
-    func store(_ session: CaptureSession) {
-        lock.lock()
-        cached = session
-        lock.unlock()
+    func store(_ session: CaptureSession) throws {
+        try lock.withLock {
+            guard !cancelled, !Task.isCancelled else { throw CancellationError() }
+            cached = session
+        }
     }
 }
 
@@ -135,7 +163,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private let stitcher = ScrollStitcher()
     private let cancellationLock = NSLock()
     private let sessionStore = CaptureSessionStore()
-    private var cancelled = false
     private var finishRequested = false
     private var fixedRegions: FixedRegions?
     /// One-shot detection can mistake static content for a sticky band; check
@@ -240,18 +267,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
     }
 
     public func stop() {
-        cancellationLock.lock()
-        cancelled = true
-        cancellationLock.unlock()
+        sessionStore.cancel()
     }
 
-    /// `stop()` runs on the main actor while the capture loop runs detached,
-    /// so the flag needs a lock rather than a plain Bool.
-    var isCancelled: Bool {
-        cancellationLock.lock()
-        defer { cancellationLock.unlock() }
-        return cancelled
-    }
+    var isCancelled: Bool { sessionStore.isCancelled }
 
     // MARK: - Capture Loop
 
@@ -570,6 +589,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         store: CaptureSessionStore
     ) async throws -> CGImage {
         let session = try await captureSession(for: config, store: store)
+        guard !Task.isCancelled, !store.isCancelled else { throw CancellationError() }
         do {
             return try await SCScreenshotManager.captureImage(
                 contentFilter: session.filter,
@@ -588,8 +608,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
         let session: CaptureSession
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: true
+            let content = try await config.contentForCapture(
+                discover: { visibleOnly in
+                    guard !store.isCancelled else { throw CancellationError() }
+                    return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: visibleOnly)
+                },
+                containsWindow: { content, id in content.windows.contains { $0.windowID == id } }
             )
             guard
                 let selectedID = displayID(
@@ -611,7 +635,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         } catch {
             throw ScrollCaptureFailure(ScreenCaptureService.classify(error))
         }
-        store.store(session)
+        try store.store(session)
         return session
     }
 

@@ -80,6 +80,49 @@ struct ScrollStitcherTests {
         #expect(!config.excludes(windowID: 13, bundleID: "other.app"))
     }
 
+    @Test(arguments: ["visible", "late", "missing", "noHUD", "denied", "cancel"])
+    func scrollingRequiresTheHUDInTheChosenWindowList(_ scenario: String) async throws {
+        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: scenario == "noHUD" ? nil : 10)
+        var queries: [Bool] = []
+        func discover(_ visibleOnly: Bool) async throws -> [CGWindowID] {
+            queries.append(visibleOnly)
+            if scenario == "denied" { throw ScreenCaptureError.permissionDenied }
+            if scenario == "cancel" { throw CancellationError() }
+            if scenario == "visible" { return [10, 11] }
+            if scenario == "late" && !visibleOnly { return [10, 12] }
+            return [11]
+        }
+        do {
+            let ids = try await config.contentForCapture(discover: discover, containsWindow: { $0.contains($1) })
+            #expect(scenario != "missing" && scenario != "denied" && scenario != "cancel")
+            if scenario == "late" { #expect(ids == [10, 12]) }
+            if scenario == "visible" { #expect(ids == [10, 11]) }
+        } catch let failure as ScrollCaptureFailure {
+            #expect(scenario == "missing")
+            #expect(failure.message.contains("控制窗"))
+        } catch ScreenCaptureError.permissionDenied {
+            #expect(scenario == "denied")
+        } catch is CancellationError {
+            #expect(scenario == "cancel")
+        }
+        #expect(queries == (["missing", "late"].contains(scenario) ? [true, false] : [true]))
+    }
+
+    @Test func cancelledDiscoveryCannotRetryOrAcceptLateWindowList() async {
+        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: 10)
+        await #expect(throws: CancellationError.self) {
+            _ = try await Task {
+                try await config.contentForCapture(
+                    discover: { visibleOnly -> [CGWindowID] in
+                        #expect(visibleOnly)
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return [11]
+                    },
+                    containsWindow: { $0.contains($1) })
+            }.value
+        }
+    }
+
     @Test func stopFlipsTheCancellationFlag() {
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(

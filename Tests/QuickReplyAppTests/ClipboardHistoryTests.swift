@@ -109,6 +109,55 @@ struct ClipboardHistoryTests {
         #expect(history.items == ["用户复制"])
     }
 
+    @Test func recordsDelayedContentFromTheSameOwnerOnce() throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        let version = board.clearContents()
+        history.refresh()
+        history.refresh()
+        try #require(board.setString("稍后写入", forType: .string))
+        try #require(board.changeCount == version)
+        history.refresh()
+        #expect(history.items == ["稍后写入"])
+        history.refresh { _ in
+            Issue.record("Already collected")
+            return nil
+        }
+    }
+
+    @Test(arguments: ["expired", "clear", "pause", "own", "private", "nontext", "replaced"])
+    func emptyPollsRespectHistoryBoundaries(_ reason: String) throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        let version = board.clearContents()
+        history.refresh { _ in
+            Issue.record("No types yet")
+            return nil
+        }
+        switch reason {
+        case "expired":
+            history.refresh()
+            history.refresh()
+        case "clear": history.clear()
+        case "pause":
+            history.isPaused = true
+            history.isPaused = false
+        case "own": history.ignore(changeCount: version)
+        case "private": board.setData(Data(), forType: ClipboardHistory.transientType)
+        case "nontext":
+            board.setData(Data([1]), forType: .png)
+            history.refresh()
+        default: board.clearContents()
+        }
+        try #require(board.setString("已写入", forType: .string))
+        history.refresh()
+        #expect(history.items == (reason == "replaced" ? ["已写入"] : []))
+        board.clearContents()
+        board.setString("下一次", forType: .string)
+        history.refresh()
+        #expect(history.items.first == "下一次")
+    }
+
     @Test func ignoresEmptyStrings() {
         let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)

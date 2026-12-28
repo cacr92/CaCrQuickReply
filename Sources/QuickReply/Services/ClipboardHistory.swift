@@ -37,12 +37,14 @@ final class ClipboardHistory: ObservableObject {
 
     private func discardPendingChanges() {
         lastChangeCount = pasteboard.changeCount
+        emptyPolls = 0
         ignoredChangeCounts.removeAll()
     }
 
     private let pasteboard: NSPasteboard
     private var timer: Timer?
     private var lastChangeCount: Int
+    private var emptyPolls = 0
     /// Change counts of our own pasteboard writes, which must not be recorded.
     private var ignoredChangeCounts: Set<Int> = []
     private let maxItems = 50
@@ -98,13 +100,20 @@ final class ClipboardHistory: ObservableObject {
     /// without a run loop.
     func refresh(readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }) {
         let changeCount = pasteboard.changeCount
-        guard changeCount != lastChangeCount else { return }
+        guard changeCount != lastChangeCount || emptyPolls > 0 else { return }
+        let previousEmptyPolls = changeCount == lastChangeCount ? emptyPolls : 0
+        emptyPolls = 0
         lastChangeCount = changeCount
         let isOwnWrite = ignoredChangeCounts.contains(changeCount)
         // Counts at or below the current one can never match again.
         ignoredChangeCounts = ignoredChangeCounts.filter { $0 > changeCount }
         guard !isOwnWrite, !isPaused, permitsRead(pasteboard) else { return }
-        guard let types = pasteboard.types, Self.excludedTypes.isDisjoint(with: types) else { return }
+        // Filling an emptied board need not change ownership. Reuse at most two subsequent timer ticks.
+        guard let types = pasteboard.types, !types.isEmpty else {
+            if previousEmptyPolls < 2 { emptyPolls = previousEmptyPolls + 1 }
+            return
+        }
+        guard Self.excludedTypes.isDisjoint(with: types), types.contains(.string) else { return }
         guard let string = readString(pasteboard), pasteboard.changeCount == changeCount, !isPaused,
             !string.isEmpty,
             string.utf8.count <= Self.maxItemBytes,

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import QuickReplyCore
+import UniformTypeIdentifiers
 
 final class ClipboardHistory: ObservableObject {
     @Published private(set) var items: [String] = []
@@ -96,6 +97,20 @@ final class ClipboardHistory: ObservableObject {
         items.removeAll()
     }
 
+    private func webAddress(types: [NSPasteboard.PasteboardType]) -> String? {
+        guard types.contains(.URL), !types.contains(.fileURL),
+            !types.contains(where: { UTType($0.rawValue)?.conforms(to: .image) == true }),
+            let raw = pasteboard.string(forType: .URL), raw.utf8.count <= Self.maxItemBytes,
+            !raw.contains(where: { $0.isWhitespace }), raw.rangeOfCharacter(from: .controlCharacters) == nil,
+            let url = URLComponents(string: raw), let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty,
+            !host.contains(where: { $0.isWhitespace }), host.rangeOfCharacter(from: .controlCharacters) == nil,
+            url.user == nil, url.password == nil, url.url != nil,
+            url.port.map({ (1...65535).contains($0) }) ?? true
+        else { return nil }
+        return raw
+    }
+
     /// Polls the pasteboard for new content. Internal so tests can drive it
     /// without a run loop.
     func refresh(readString: (NSPasteboard) -> String? = { $0.string(forType: .string) }) {
@@ -113,8 +128,9 @@ final class ClipboardHistory: ObservableObject {
             if previousEmptyPolls < 2 { emptyPolls = previousEmptyPolls + 1 }
             return
         }
-        guard Self.excludedTypes.isDisjoint(with: types), types.contains(.string) else { return }
-        guard let string = readString(pasteboard), pasteboard.changeCount == changeCount, !isPaused,
+        guard Self.excludedTypes.isDisjoint(with: types), pasteboard.changeCount == changeCount else { return }
+        let candidate = types.contains(.string) ? readString(pasteboard) : webAddress(types: types)
+        guard let string = candidate, pasteboard.changeCount == changeCount, !isPaused,
             !string.isEmpty,
             string.utf8.count <= Self.maxItemBytes,
             string != items.first

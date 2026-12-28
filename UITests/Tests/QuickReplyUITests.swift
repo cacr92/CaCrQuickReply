@@ -706,6 +706,21 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(title.value as? String, "带日期")
     }
 
+    func testClipboardURLWithoutPlainTextAppearsInHistory() throws {
+        let board = try XCTUnwrap(testPasteboard)
+        let address = "https://example.org/only-url"
+        board.clearContents()
+        XCTAssertTrue(board.setString(address, forType: .URL))
+        XCTAssertFalse(board.types?.contains(.string) == true)
+        openPeek()
+        let clipboardChip = app.buttons["剪贴板"]
+        XCTAssertTrue(clipboardChip.waitForExistence(timeout: 3))
+        clipboardChip.click()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "only-url")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertEqual(board.string(forType: .URL), address)
+    }
+
     func testClipboardEntrySavesAsPhrase() throws {
         let pasteboard = try XCTUnwrap(testPasteboard)
         pasteboard.clearContents()

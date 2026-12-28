@@ -146,6 +146,24 @@ struct ScrollStitcherTests {
         #expect(!ScrollCaptureController.framesLookIdentical(first, taller))
     }
 
+    @Test func scrollingAWholeListRowCannotHideBetweenSamples() async throws {
+        let rows = (0..<640).map { row -> UInt8 in
+            let line = row % 40
+            return line == 0 || line == 39 ? 255 : UInt8(row / 40)
+        }
+        let frames = [0, 40].map { TestSupport.makeRowImage(rowValues: Array(rows[$0..<($0 + 600)])) }
+        #expect(!ScrollCaptureController.framesLookIdentical(frames[0], frames[1]))
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 600), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        setOffsets(on: controller, frames: frames, positions: [0, 40])
+        let result = await captureResult(controller)
+        let image = try #require(result.0)
+        #expect(result.1 == nil)
+        try #require(image.height == 640)
+        #expect(abs(red(image, row: 620) * 255 - 15) < 0.5)
+    }
+
     @Test func singleRowFramesCompareWithoutSampling() {
         let first = TestSupport.makeRowIndexedImage(width: 8, height: 1, firstRow: 0)
         let same = TestSupport.makeRowIndexedImage(width: 8, height: 1, firstRow: 0)

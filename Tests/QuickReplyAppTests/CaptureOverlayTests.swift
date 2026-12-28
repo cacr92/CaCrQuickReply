@@ -1395,6 +1395,60 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func stationaryOptionFollowsThePointerAcrossDisplays() async throws {
+        let top = WindowDetector.primaryMaxY
+        let secondaryFrame = CGRect(x: -510, y: top - 410, width: 510, height: 310)
+        let windowRect = CGRect(x: -460, y: 130, width: 410, height: 240)
+        let part = CGRect(x: -350, y: 190, width: 160, height: 95)
+        let pointer = CGPoint(x: -270, y: top - 230)
+        let (window, primary) = makeOverlay()
+        let secondary = CaptureOverlayView(
+            screenFrame: secondaryFrame, scale: 1, regionProvider: RegionProviderStub(result: .region(part)))
+        let other = KeyRecordingWindow(
+            contentRect: secondaryFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+        other.contentView = secondary
+        defer {
+            window.contentView = nil
+            other.contentView = nil
+        }
+        primary.hoverContext = { [weak primary, weak secondary] in
+            ([primary, secondary].compactMap { $0 }, pointer)
+        }
+        secondary.setFrozenSnapshot(TestSupport.makeRowIndexedImage(width: 510, height: 310))
+        primary.detectedWindows = [DetectedWindow(id: 1, frame: primary.bounds, title: nil, appName: nil, ownerPID: 7)]
+        secondary.detectedWindows = [DetectedWindow(id: 2, frame: windowRect, title: nil, appName: nil, ownerPID: 8)]
+        primary.mouseMoved(
+            with: mouseEvent(.mouseMoved, at: CGPoint(x: 120, y: 160), in: primary, modifierFlags: .option))
+        secondary.mouseMoved(with: mouseEvent(.mouseMoved, at: CGPoint(x: 240, y: 130), in: secondary))
+        await secondary.waitForHoverLookup()
+        let subregion = CGRect(x: 160, y: 90, width: 160, height: 95)
+        #expect(secondary.hoverRect == subregion)
+        primary.flagsChanged(with: flagsEvent(modifierFlags: .option, in: primary))
+        #expect(secondary.hoverRect == CGRect(x: 50, y: 30, width: 410, height: 240))
+        #expect(primary.hoverRect == nil)
+        try recordOverlay(secondary, name: "Option")
+        primary.flagsChanged(with: flagsEvent(modifierFlags: [], in: primary))
+        await secondary.waitForHoverLookup()
+        #expect(secondary.hoverRect == subregion)
+        let start = CGPoint(x: 80, y: 110)
+        primary.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: primary))
+        primary.flagsChanged(with: flagsEvent(modifierFlags: .option, in: primary))
+        #expect(secondary.hoverRect == subregion)
+        primary.mouseUp(with: mouseEvent(.leftMouseUp, at: start, in: primary))
+        #expect(!window.isKeyWindow && !other.isKeyWindow && !window.isVisible && !other.isVisible)
+    }
+
+    private func recordOverlay(_ view: NSView, name: String) throws {
+        for theme in [AppTheme.light, .dark] {
+            view.appearance = theme.appearance
+            view.layoutSubtreeIfNeeded()
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            Attachment.record(
+                try #require(rep.representation(using: .png, properties: [:])), named: "\(name)-\(theme.rawValue).png")
+        }
+    }
+
     @Test func releasingOptionReturnsToTheSubregion() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let subregion = CGRect(x: 100, y: 100, width: 300, height: 220)

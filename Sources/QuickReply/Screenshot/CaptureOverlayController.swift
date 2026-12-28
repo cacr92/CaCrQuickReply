@@ -125,6 +125,7 @@ final class CaptureOverlayController {
                 style: style
             )
             view.purpose = purpose
+            view.hoverContext = { [weak self] in (self?.views ?? [], NSEvent.mouseLocation) }
             view.onStyleChanged = { [weak self] style in
                 self?.onStyleChanged?(style)
             }
@@ -334,6 +335,7 @@ final class CaptureOverlayWindow: NSPanel {
 
 @MainActor
 final class CaptureOverlayView: NSView {
+    var hoverContext: (() -> (views: [CaptureOverlayView], pointer: CGPoint))?
     var onQuickCopy: ((CGRect, [any AnnotationObject]) -> Void)?
     var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
     var onScrollCapture: ((CGRect) -> Void)?
@@ -346,6 +348,10 @@ final class CaptureOverlayView: NSView {
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
         didSet {
+            if let context = hoverContext?() {
+                refreshHover(at: context.pointer, forceWindow: NSEvent.modifierFlags.contains(.option))
+                return
+            }
             updateHover(
                 at: lastPointerPoint ?? localPointerPoint(),
                 forceWindow: NSEvent.modifierFlags.contains(.option))
@@ -808,6 +814,18 @@ final class CaptureOverlayView: NSView {
         repaintHover()
     }
 
+    private func refreshHover(at global: CGPoint, forceWindow: Bool) {
+        guard screenFrame.contains(global) else {
+            lastPointerPoint = nil
+            clearHover()
+            return
+        }
+        // The frozen overlay covers exactly one screen and has a flipped local coordinate system.
+        let local = CGPoint(x: global.x - screenFrame.minX, y: screenFrame.maxY - global.y)
+        lastPointerPoint = local
+        updateHover(at: local, forceWindow: forceWindow)
+    }
+
     private func globalPoint(for viewPoint: CGPoint) -> CGPoint {
         CGPoint(x: screenFrame.minX + viewPoint.x, y: screenFrame.maxY - viewPoint.y)
     }
@@ -828,10 +846,15 @@ final class CaptureOverlayView: NSView {
         addTrackingArea(
             NSTrackingArea(
                 rect: bounds,
-                options: [.mouseMoved, .activeAlways, .inVisibleRect],
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                 owner: self,
                 userInfo: nil
             ))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        lastPointerPoint = nil
+        if dragMode == nil && selection.isEmpty { clearHover() }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -876,6 +899,16 @@ final class CaptureOverlayView: NSView {
     /// Toggling Option while the pointer rests must switch between the window
     /// and its sub-region without waiting for another mouse move.
     override func flagsChanged(with event: NSEvent) {
+        // AppKit sends flags to the key panel even when the pointer has crossed to another display.
+        if let context = hoverContext?() {
+            guard context.views.allSatisfy({ $0.dragMode == nil && $0.selection.isEmpty && !$0.isEditingText }) else {
+                return
+            }
+            for view in context.views {
+                view.refreshHover(at: context.pointer, forceWindow: event.modifierFlags.contains(.option))
+            }
+            return
+        }
         updateHover(
             at: lastPointerPoint ?? localPointerPoint(),
             forceWindow: event.modifierFlags.contains(.option))

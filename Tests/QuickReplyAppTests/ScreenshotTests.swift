@@ -201,7 +201,6 @@ struct ScreenshotTests {
 
     @Test(arguments: [nil, ScreenshotError.encodingFailed, .timedOut])
     func immediateConfirmationWaitsForTheOriginalSnapshot(failure: ScreenshotError?) async {
-        let succeeds = failure == nil
         let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
         let view = CaptureOverlayView(screenFrame: screen, scale: 2)
         let overlay = CaptureOverlayController(prepareSnapshots: {
@@ -220,17 +219,38 @@ struct ScreenshotTests {
         let region = overlay.takeSnapshot(from: view, rect: selection.rect)
         overlay.cancel()
         let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
-        coordinator.captureImage = { _ in
-            if succeeds { Issue.record("The frozen frame should have been cropped") }
-            return TestSupport.makeRowIndexedImage(width: 3, height: 2)
-        }
-        let image: CGImage = await withCheckedContinuation { continuation in
-            coordinator.capture(selection, frozen: region) { continuation.resume(returning: $0) }
+        let result: Result<CGImage, Error> = await withCheckedContinuation { continuation in
+            coordinator.capture(selection, frozen: region, onFailure: { continuation.resume(returning: .failure($0)) })
+            {
+                continuation.resume(returning: .success($0))
+            }
             #expect(coordinator.isCaptureUIActive)
         }
-        #expect(image.width == (succeeds ? 20 : 3))
-        #expect(image.height == (succeeds ? 10 : 2))
+        switch result {
+        case .success(let image):
+            #expect(failure == nil)
+            #expect(image.width == 20 && image.height == 10)
+        case .failure(let error):
+            #expect(failure != nil && error as? ScreenshotError == failure)
+        }
         #expect(!coordinator.isCaptureUIActive)
+    }
+
+    @Test func absentOrUncroppableFreezeNeverReachesExport() async {
+        let image = TestSupport.makeRowIndexedImage(width: 10, height: 10)
+        let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
+        let selection = ScreenshotSelection(
+            rect: CGRect(x: 40, y: 20, width: 10, height: 10), displayID: 1,
+            scale: 1, screenFrame: .zero, screenVisibleFrame: .zero)
+        for region: FrozenRegion? in [nil, .pending(Task { image }, displayWidth: 10)] {
+            let error: Error? = await withCheckedContinuation { continuation in
+                coordinator.capture(selection, frozen: region, onFailure: { continuation.resume(returning: $0) }) {
+                    _ in continuation.resume(returning: nil)
+                }
+            }
+            #expect(error as? ScreenshotError == .missingFrozenImage)
+            #expect(!coordinator.isCaptureUIActive)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -263,14 +283,21 @@ struct ScreenshotTests {
             }
             overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
             overlay.beginSnapshots(targets, excluding: [91, 92, 93])
-            let tasks = targets.compactMap { view, _ -> Task<CGImage?, Never>? in
+            let tasks = targets.compactMap { view, _ -> Task<CGImage, Error>? in
                 guard case .pending(let task, _) = overlay.takeSnapshot(from: view, rect: screen) else { return nil }
                 return task
             }
             #expect(tasks.count == 3)
             for (index, task) in tasks.enumerated() {
-                let result = await task.value
-                #expect(result?.width == (fails || index == 1 ? nil : (index + 1) * 40))
+                do {
+                    let image = try await task.value
+                    #expect(!fails && index != 1)
+                    #expect(image.width == (index + 1) * 40)
+                } catch ScreenCaptureError.permissionDenied {
+                    #expect(fails)
+                } catch ScreenCaptureError.noDisplay {
+                    #expect(!fails && index == 1)
+                }
             }
             #expect(await enumerations.count == round)
             #expect(await captures.count == (fails ? 0 : 3 * round))
@@ -308,8 +335,8 @@ struct ScreenshotTests {
         }
         overlay.cancel()
         release.finish()
-        let selected = await task.value
-        #expect(selected?.width == 40)
+        let selected = try await task.value
+        #expect(selected.width == 40)
         #expect(targets[0].0.frozenSnapshot == nil)
     }
 
@@ -332,10 +359,6 @@ struct ScreenshotTests {
 
     @Test func frozenSelectionSkipsASecondCapture() async {
         let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
-        coordinator.captureImage = { _ in
-            Issue.record("a frozen overlay snapshot must be reused as-is")
-            return TestSupport.makeRowIndexedImage(height: 1)
-        }
         let frozen = TestSupport.makeRowIndexedImage(width: 20, height: 10)
         let selection = ScreenshotSelection(
             rect: CGRect(x: 0, y: 0, width: 10, height: 5),

@@ -23,12 +23,6 @@ final class ScreenshotCoordinator {
         self.settings = settings
     }
 
-    /// Test seams: replace the capture and timeout to exercise the bounded wait.
-    var captureImage: @Sendable (ScreenshotSelection) async throws -> CGImage = {
-        try await ScreenshotService.capture($0)
-    }
-    var captureTimeout: TimeInterval = 15
-
     /// A second menu/hotkey press must not replace the active overlay, editor
     /// or scrolling session and leak the one already on screen.
     private var isBusy: Bool {
@@ -150,6 +144,7 @@ final class ScreenshotCoordinator {
     func capture(
         _ selection: ScreenshotSelection,
         frozen: FrozenRegion?,
+        onFailure: ((Error) -> Void)? = nil,
         then handle: @escaping (CGImage) -> Void
     ) {
         // Reuse the overlay's frozen frame so what was selected is exactly what
@@ -159,21 +154,23 @@ final class ScreenshotCoordinator {
             return
         }
         isCapturing = true
-        let operation = captureImage
-        let timeout = captureTimeout
         Task { @MainActor in
             defer { isCapturing = false }
-            if let image = await frozen?.image(in: selection.rect) {
-                handle(image)
-                return
-            }
             do {
-                let image = try await Self.captureWithTimeout(timeout) {
-                    try await operation(selection)
-                }
-                handle(image)
+                #if QUICKREPLY_UI_TEST
+                    if UITestMode.isActive(), frozen == nil,
+                        ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_MISSING_FREEZE"] != "1"
+                    {
+                        handle(try ScreenshotService.syntheticImage(size: selection.pixelSize))
+                        return
+                    }
+                #endif
+                guard let frozen else { throw ScreenshotError.missingFrozenImage }
+                handle(try await frozen.image(in: selection.rect))
+            } catch is CancellationError {
+                return
             } catch {
-                presentCaptureError(error)
+                if let onFailure { onFailure(error) } else { presentCaptureError(error) }
             }
         }
     }
@@ -342,6 +339,7 @@ final class ScreenshotCoordinator {
         if UITestMode.isActive(),
             ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] != nil
                 || ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_OCR"] != nil
+                || ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_MISSING_FREEZE"] != nil
         {
             // Keep the synthetic failure dialog clear of centered system notifications.
             RunLoop.main.perform(inModes: [.modalPanel]) { [weak window = alert.window] in

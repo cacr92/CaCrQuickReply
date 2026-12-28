@@ -46,7 +46,9 @@ struct ScreenshotTextTests {
             return "订单"
         }
         #expect(text == "订单")
-        for region: FrozenRegion? in [nil, .pending(Task { nil }, displayWidth: 70)] {
+        for region: FrozenRegion? in [
+            nil, .pending(Task { throw ScreenshotError.missingFrozenImage }, displayWidth: 70),
+        ] {
             await #expect(throws: ScreenshotError.missingFrozenImage) {
                 _ = try await ScreenshotText.extract(
                     region, rect: CGRect(x: 0, y: 0, width: 10, height: 10), objects: []
@@ -136,9 +138,8 @@ struct ScreenshotTextTests {
         controller.beginSnapshots([(view, selection)], excluding: [])
         let snapshot = try #require(controller.takeSnapshot(from: view, rect: bounds))
         await timeout.advance()
-        let result = await snapshot.image(in: bounds)
+        await #expect(throws: ScreenshotError.timedOut) { _ = try await snapshot.image(in: bounds) }
         release.finish()
-        #expect(result == nil)
         #expect(view.frozenSnapshot == nil)
     }
 

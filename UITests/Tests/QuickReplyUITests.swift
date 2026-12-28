@@ -1119,6 +1119,27 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
+    func testFailedFreezePreservesClipboardAndClosesSelection() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_MISSING_FREEZE": "1"])
+        for command in ["copy", "edit"] {
+            let overlay = openCaptureOverlay()
+            dragSelection(in: overlay)
+            let version = try primeScreenshotPasteboard()
+            app.buttons[command].click()
+            XCTAssertTrue(overlay.waitForNonExistence(timeout: 5))
+            let alert = app.dialogs.containing(.staticText, identifier: "截图失败").firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.staticTexts["未能获得框选时的画面，请重新截图。"].exists)
+            XCTAssertEqual(testPasteboard.changeCount, version)
+            XCTAssertFalse(app.windows["\(appDisplayName) · 截图标注"].exists)
+            app.activate()
+            let ok = alert.buttons["好"]
+            XCTAssertTrue(ok.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            ok.click()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        }
+    }
+
     func testScreenshotExtractsTextIntoPrivateClipboard() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "sample"])
         let overlay = openCaptureOverlay()

@@ -44,7 +44,7 @@ enum ScreenshotText {
         recognize: @escaping Recognizer
     ) async throws -> String {
         // Never substitute a later live capture: it may contain different private content.
-        guard let source = await region?.image(in: rect) else { throw ScreenshotError.missingFrozenImage }
+        guard let source = try await region?.image(in: rect) else { throw ScreenshotError.missingFrozenImage }
         try Task.checkCancellation()
         guard let rendered = ScreenshotCoordinator.flatten(source, objects) else {
             throw ScreenshotError.encodingFailed

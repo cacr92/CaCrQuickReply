@@ -10,14 +10,18 @@ extension NSScreen {
 
 enum FrozenRegion {
     case ready(CGImage)
-    case pending(Task<CGImage?, Never>, displayWidth: CGFloat)
+    case pending(Task<CGImage, Error>, displayWidth: CGFloat)
 
-    func image(in rect: CGRect) async -> CGImage? {
+    func image(in rect: CGRect) async throws -> CGImage {
         switch self {
         case .ready(let image): return image
         case .pending(let task, let width):
-            guard width > 0, let snapshot = await task.value, !Task.isCancelled else { return nil }
-            return ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: CGFloat(snapshot.width) / width)
+            let snapshot = try await task.value
+            try Task.checkCancellation()
+            guard width > 0,
+                let image = ScreenshotGeometry.cropSnapshot(snapshot, to: rect, scale: CGFloat(snapshot.width) / width)
+            else { throw ScreenshotError.missingFrozenImage }
+            return image
         }
     }
 }
@@ -251,7 +255,7 @@ final class CaptureOverlayController {
         return false
     }
 
-    private var snapshots: [ObjectIdentifier: Task<CGImage?, Never>] = [:]
+    private var snapshots: [ObjectIdentifier: Task<CGImage, Error>] = [:]
 
     deinit {
         extractionTask?.cancel()
@@ -266,21 +270,21 @@ final class CaptureOverlayController {
         let discovery = Task { [prepareSnapshots] in try await prepareSnapshots() }
         for (view, selection) in targets {
             snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
-                guard !Task.isCancelled else { return nil }
+                try Task.checkCancellation()
                 let request = Task {
                     let provider = try await discovery.value
                     try Task.checkCancellation()
                     return try await provider(selection, ids)
                 }
                 defer { request.cancel() }
-                let image = try? await withTaskCancellationHandler {
+                let image = try await withTaskCancellationHandler {
                     try await ScreenshotCoordinator.captureWithTimeout(15, scheduleTimeout: schedule) {
                         try await request.value
                     }
                 } onCancel: {
                     request.cancel()
                 }
-                guard let image, !Task.isCancelled else { return nil }
+                try Task.checkCancellation()
                 view?.setFrozenSnapshot(image)
                 return image
             }

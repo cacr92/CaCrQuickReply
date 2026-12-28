@@ -114,18 +114,6 @@ enum ScreenshotService {
         return CGRequestScreenCaptureAccess()
     }
 
-    static func capture(
-        _ selection: ScreenshotSelection,
-        excludingWindowIDs: Set<CGWindowID> = []
-    ) async throws -> CGImage {
-        // ScreenCaptureKit would raise the system screen-recording consent
-        // dialog on every unattended UI-test run. A synthetic frame keeps the
-        // whole overlay → copy/edit flow testable without TCC.
-        if UITestMode.isActive() { return try syntheticImage(size: selection.pixelSize) }
-        let capture = try await ScreenCaptureService.prepareSnapshots()
-        return try await capture(selection, excludingWindowIDs)
-    }
-
     static func syntheticImage(size: CGSize) throws -> CGImage {
         let width = max(1, Int(size.width.rounded()))
         let height = max(1, Int(size.height.rounded()))

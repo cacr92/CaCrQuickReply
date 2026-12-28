@@ -53,6 +53,18 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].content == "第二条内容")
     }
 
+    @Test(arguments: ["内容", "Content", "text"])
+    func positionalBodyLabelKeepsFollowingColumns(_ label: String) throws {
+        let data = try workbook(rows: [
+            ["常用", "甲", "正文一"], [nil, nil, label], ["常用", "乙", "正文二"],
+        ])
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.skippedRows == 0)
+        #expect(result.phrases.map(\.content) == ["正文一", label, "正文二"])
+        #expect(result.phrases.map(\.title) == ["甲", "", "乙"])
+        #expect(result.phrases.map(\.group) == ["常用", nil, "常用"])
+    }
+
     @Test func duplicateHeaderLabelsUseTheLeftmostColumn() throws {
         let data = try workbook(rows: [
             ["分类", "标题", "Name", "内容", "Content"],

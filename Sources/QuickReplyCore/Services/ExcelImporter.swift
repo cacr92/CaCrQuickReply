@@ -208,8 +208,16 @@ public enum ExcelImporter {
         var headerIndex: Int?
         var headerMapping: [Column: String]?
         var bestLabelCount = 0
+        var hasPositionalContent = false
         for (index, row) in rows.prefix(5).enumerated() {
-            guard let candidate = headerCandidate(cells: cells(for: row))
+            let values = cells(for: row)
+            // Once column C holds data, a lone label is insufficient evidence to remap the table.
+            let afterData = hasPositionalContent
+            if let body = values["C"], !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hasPositionalContent = true
+            }
+            guard let candidate = headerCandidate(cells: values),
+                !afterData || candidate.labelCount > 1
             else { continue }
             if candidate.labelCount > bestLabelCount {
                 bestLabelCount = candidate.labelCount

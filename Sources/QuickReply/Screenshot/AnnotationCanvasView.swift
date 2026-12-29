@@ -43,7 +43,13 @@ final class AnnotationCanvasView: NSView {
         }
     }
     // Object-only properties such as a highlighter’s opacity must not become drawing defaults.
-    var drawingStyle: StrokeStyle
+    var drawingStyle: StrokeStyle {
+        didSet {
+            if drawingStyle.color != oldValue.color || drawingStyle.opacity != oldValue.opacity {
+                inlineText.field?.updateColor(drawingStyle.inlineTextColor)
+            }
+        }
+    }
     private var previousToolSelection: ObjectID?
     var styleSelection: (any AnnotationObject)? {
         document.selectedObjectID == previousToolSelection ? nil : document.selectedObject
@@ -77,7 +83,9 @@ final class AnnotationCanvasView: NSView {
     /// Test seam: the inline field, so tests can type and commit without events.
     var textEditorField: AnnotationInlineTextView? { inlineText.field }
     /// Point size used for new text and the text-size toolbar control.
-    var textPointSize: CGFloat = 28
+    var textPointSize: CGFloat = 28 {
+        didSet { inlineText.updatePointSize(textPointSize, within: imageRect, displayScale: displayScale) }
+    }
 
     var imageSize: CGSize {
         CGSize(width: sourceImage.width, height: sourceImage.height)
@@ -593,7 +601,7 @@ final class AnnotationCanvasView: NSView {
             at: origin,
             within: rect,
             pointSize: textPointSize,
-            textColor: drawingStyle.color.nsColor.withAlphaComponent(drawingStyle.opacity),
+            textColor: drawingStyle.inlineTextColor,
             onCommit: { [weak self] in self?.commitTextEditing() },
             onCancel: { [weak self] in self?.cancelTextEditing() }
         )
@@ -607,12 +615,6 @@ final class AnnotationCanvasView: NSView {
         )
         inlineText.begin(field: field, origin: clampedPoint)
         window?.makeFirstResponder(field)
-        #if QUICKREPLY_UI_TEST
-            // The VM can edit prefilled labels without injecting keyboard input.
-            if let text = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_EDITOR_TEXT"] {
-                setTextEditingValue(text)
-            }
-        #endif
     }
 
     /// Commits the inline text as an annotation; empty input is discarded.

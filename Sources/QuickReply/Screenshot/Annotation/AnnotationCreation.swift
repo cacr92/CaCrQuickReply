@@ -43,6 +43,10 @@ enum AnnotationObjectFactory {
     }
 }
 
+extension StrokeStyle {
+    var inlineTextColor: NSColor { color.nsColor.withAlphaComponent(opacity) }
+}
+
 /// Inline text is placed and committed identically by the capture overlay and
 /// the editor canvas; only the window-level handling differs at the call site.
 @MainActor
@@ -57,6 +61,16 @@ enum AnnotationInlineText {
         onCancel: @escaping () -> Void
     ) -> AnnotationInlineTextView {
         let font = NSFont.systemFont(ofSize: pointSize, weight: .medium)
+        let frame = fieldFrame(at: point, within: bounds, font: font)
+        let field = AnnotationInlineTextView.make(frame: frame, font: font, textColor: textColor)
+        field.maxHeight = max(1, bounds.maxY - frame.minY)
+        field.onCommit = onCommit
+        field.onCancel = onCancel
+        field.setAccessibilityIdentifier("annotationTextEditor")
+        return field
+    }
+
+    fileprivate static func fieldFrame(at point: CGPoint, within bounds: CGRect, font: NSFont) -> CGRect {
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         // Near the right/bottom edge the field would otherwise extend past the
         // selection and commit text at a position the user cannot see.
@@ -68,16 +82,7 @@ enum AnnotationInlineText {
         )
         let remainingHeight = max(1, bounds.maxY - y)
         let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
-        let field = AnnotationInlineTextView.make(
-            frame: CGRect(x: x, y: y, width: width, height: height),
-            font: font,
-            textColor: textColor
-        )
-        field.maxHeight = remainingHeight
-        field.onCommit = onCommit
-        field.onCancel = onCancel
-        field.setAccessibilityIdentifier("annotationTextEditor")
-        return field
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     /// Creates the annotation for committed text, or nil when it is empty.
@@ -122,6 +127,23 @@ final class InlineTextEditingSession {
     func begin(field: AnnotationInlineTextView, origin: CGPoint) {
         self.field = field
         self.origin = origin
+        #if QUICKREPLY_UI_TEST
+            // The VM can edit prefilled labels without injecting keyboard input.
+            if let text = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_EDITOR_TEXT"] {
+                setText(text)
+            }
+        #endif
+    }
+
+    func updatePointSize(_ size: CGFloat, within bounds: CGRect, displayScale: CGFloat) {
+        guard let field, displayScale > 0, !bounds.isEmpty, field.font?.pointSize != size else { return }
+        let font = NSFont.systemFont(ofSize: size, weight: .medium)
+        let point = field.frame.origin
+        let frame = AnnotationInlineText.fieldFrame(at: point, within: bounds, font: font)
+        // A larger first line may move the field up. Keep the committed pixel origin aligned.
+        origin.x += (frame.minX - point.x) / displayScale
+        origin.y += (frame.minY - point.y) / displayScale
+        field.updateFont(font, frame: frame, within: bounds)
     }
 
     /// Ends the edit once, returning trimmed text and the field width so the

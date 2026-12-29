@@ -419,6 +419,59 @@ struct AnnotationEditorTests {
         #expect(reported.last?.arrowHead == .tapered)
     }
 
+    @Test func inlineEditorReflectsLiveStyleWithoutCommittingOrLosingSelection() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        let canvas = editor.canvas
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 80, y: 60))
+        canvas.setTextEditingValue("第一行\n第二行\n第三行")
+        let field = try #require(canvas.textEditorField)
+        let range = NSRange(location: 1, length: 2)
+        field.setSelectedRange(range)
+        let oldHeight = field.frame.height
+        editor.applyColor(.blue)
+        editor.applyTextSize(44)
+        #expect(field.textColor == AnnotationColor.blue.nsColor)
+        #expect(field.insertionPointColor == field.textColor)
+        #expect(field.font?.pointSize == 44)
+        #expect((field.typingAttributes[.font] as? NSFont)?.pointSize == 44)
+        #expect(field.typingAttributes[.foregroundColor] as? NSColor == AnnotationColor.blue.nsColor)
+        #expect(field.frame.height > oldHeight)
+        #expect(canvas.imageRect.contains(field.frame))
+        #expect(field.selectedRange() == range)
+        #expect(canvas.document.objects.isEmpty)
+        #expect(!canvas.document.canUndo)
+        canvas.commitTextEditing()
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(text.text == "第一行\n第二行\n第三行")
+        #expect(text.style.color == .blue)
+        #expect(abs(text.fontSize * canvas.displayScale - 44) < 0.001)
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
+    @Test func largerInlineFontClampsFirstLineAndCommitsAtVisibleOrigin() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))
+        defer { editor.close() }
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        let canvas = editor.canvas
+        canvas.tool = .text
+        canvas.beginTextEditing(at: CGPoint(x: 25, y: 798))
+        let field = try #require(canvas.textEditorField)
+        let initial = field.frame.minY
+        editor.applyTextSize(60)
+        #expect(field.frame.minY < initial)
+        #expect(canvas.imageRect.contains(field.frame))
+        canvas.setTextEditingValue("字")
+        let point = field.frame.origin
+        canvas.commitTextEditing()
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(abs(text.origin.y * canvas.displayScale + canvas.imageRect.minY - point.y) < 0.001)
+    }
+
     @Test func inlineTextEditingClearsSelectionBeforeToolbarRestyling() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

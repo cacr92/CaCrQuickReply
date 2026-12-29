@@ -18,8 +18,7 @@ final class AnnotationInlineTextView: NSTextView {
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.font = font
-        view.textColor = textColor
-        view.insertionPointColor = textColor
+        view.updateColor(textColor)
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
         view.textContainer?.widthTracksTextView = true
@@ -28,6 +27,19 @@ final class AnnotationInlineTextView: NSTextView {
         view.minHeight = frame.height
         view.maxHeight = frame.height
         return view
+    }
+
+    func updateColor(_ color: NSColor) {
+        textColor = color
+        insertionPointColor = color
+    }
+
+    func updateFont(_ font: NSFont, frame: CGRect, within bounds: CGRect) {
+        self.font = font
+        minHeight = frame.height
+        maxHeight = max(1, bounds.maxY - frame.minY)
+        self.frame = frame
+        resizeToFit()
     }
 
     override func keyDown(with event: NSEvent) {

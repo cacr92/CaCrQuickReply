@@ -1408,7 +1408,11 @@ final class QuickReplyUITests: XCTestCase {
 
     /// The text tool types directly on the image at the click point; the old
     /// modal alert could not be clicked above the screen-level overlay.
-    func testScreenshotTextToolShowsInlineEditor() {
+    func testScreenshotTextToolShowsInlineEditor() throws {
+        // The transparent field must not count wallpaper pixels as annotation ink.
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_EDITOR_TEXT": "文字", "QUICKREPLY_UITEST_SCALED_FREEZE": "1",
+        ])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
 
@@ -1426,6 +1430,22 @@ final class QuickReplyUITests: XCTestCase {
             "the text tool should place an inline editor at the click point")
         XCTAssertFalse(
             app.staticTexts["需要“屏幕录制”权限"].exists, "text input must not open a modal dialog")
+        let field = inlineTextView.exists ? inlineTextView : inlineEditor
+        let before = try XCTUnwrap(NSBitmapImageRep(data: field.screenshot().pngRepresentation))
+        XCTAssertGreaterThan(annotationInk(in: before).width, 10)
+        app.buttons["color:blue"].click()
+        XCTAssertTrue(field.exists)
+        // The insertion point animates to the new color after the glyphs have changed.
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { [weak self] _, _ in
+                guard let self, field.exists,
+                    let image = NSBitmapImageRep(data: field.screenshot().pngRepresentation)
+                else { return false }
+                return self.annotationInk(in: image, blue: true).width > 10 && self.annotationInk(in: image).isNull
+            }, object: nil)
+        let result = XCTWaiter.wait(for: [changed], timeout: 5)
+        if result != .completed, field.exists { add(XCTAttachment(screenshot: field.screenshot())) }
+        XCTAssertEqual(result, .completed)
 
         overlay.rightClick()
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
@@ -1563,6 +1583,50 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(rightmost), image.pixelsWide / 2 - 8)
     }
 
+    private func annotationInk(in image: NSBitmapImageRep, blue: Bool = false) -> CGRect {
+        var ink = CGRect.null
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                    (color.redComponent - color.blueComponent) * (blue ? -1 : 1) > 0.3
+                {
+                    ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        return ink
+    }
+
+    func testEditorResizesTextWhileTyping() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "文字"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -110, dy: -55)).click()
+        let field = window.descendants(matching: .any)["annotationTextEditor"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let before = try XCTUnwrap(NSBitmapImageRep(data: field.screenshot().pngRepresentation))
+        let initialHeight = annotationInk(in: before).height
+        XCTAssertGreaterThan(initialHeight, 10)
+        window.buttons["annotationProperties"].click()
+        let size = app.sliders["annotationTextSize"]
+        XCTAssertTrue(size.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let original = String(describing: try XCTUnwrap(size.value))
+        size.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).click()
+        XCTAssertNotEqual(String(describing: try XCTUnwrap(size.value)), original)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+        XCTAssertTrue(size.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(field.exists)
+        let after = try XCTUnwrap(NSBitmapImageRep(data: field.screenshot().pngRepresentation))
+        XCTAssertGreaterThan(annotationInk(in: after).height, initialHeight * 1.3)
+        XCTAssertFalse(window.buttons["撤销"].isEnabled)
+    }
+
     func testNarrowingAnnotationTextWrapsTheExportedLabel() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "安全检查验收编号"])
         let overlay = openCaptureOverlay()
@@ -1584,16 +1648,7 @@ final class QuickReplyUITests: XCTestCase {
         window.buttons["复制"].click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 5))
         let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(testPasteboard.data(forType: .png))))
-        var ink = CGRect.null
-        for y in 0..<image.pixelsHigh {
-            for x in 0..<image.pixelsWide {
-                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                    color.redComponent - color.blueComponent > 0.3
-                {
-                    ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
-                }
-            }
-        }
+        let ink = annotationInk(in: image)
         XCTAssertFalse(ink.isNull)
         XCTAssertGreaterThan(ink.height, ink.width * 0.8, "narrow text must span three rows in the PNG")
     }

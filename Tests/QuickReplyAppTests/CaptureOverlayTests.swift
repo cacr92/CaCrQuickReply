@@ -559,6 +559,28 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func inlineOverlayReflectsColorBeforeCommit() throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        drag(overlay)
+        overlay.quickBarModel.select(.text)
+        overlay.beginTextEditing(at: CGPoint(x: 200, y: 150))
+        overlay.setTextEditingValue("文字")
+        let field = try #require(overlay.textEditorField)
+        let level = window.level
+        overlay.quickBarModel.selectColor(.blue)
+        #expect(field.textColor == AnnotationColor.blue.nsColor)
+        #expect(field.insertionPointColor == AnnotationColor.blue.nsColor)
+        #expect(field.font?.pointSize == 28)
+        #expect(overlay.isEditingText && overlay.annotations.isEmpty)
+        #expect(window.level == level)
+        overlay.commitTextEditing()
+        let text = try #require(overlay.annotations.first as? TextObject)
+        #expect(text.style.color == .blue)
+        #expect(text.fontSize == 56)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func inlineTextFieldIsClampedToTheSelection() throws {
         let (window, overlay) = makeOverlay()
         drag(overlay)

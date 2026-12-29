@@ -544,6 +544,7 @@ final class CaptureOverlayView: NSView {
         super.init(frame: NSRect(origin: .zero, size: screenFrame.size))
         quickBarModel.style = style
         quickBarModel.onStyleChanged = { [weak self] style in
+            self?.inlineText.field?.updateColor(style.inlineTextColor)
             self?.onStyleChanged?(style)
         }
         setAccessibilityIdentifier("captureOverlay")
@@ -1381,8 +1382,7 @@ final class CaptureOverlayView: NSView {
             at: point,
             within: selection,
             pointSize: 28,
-            textColor: quickBarModel.style.color.nsColor
-                .withAlphaComponent(quickBarModel.style.opacity),
+            textColor: quickBarModel.style.inlineTextColor,
             onCommit: { [weak self] in self?.commitTextEditing() },
             onCancel: { [weak self] in self?.cancelTextEditing() }
         )

@@ -256,8 +256,16 @@ final class QuickReplyUITests: XCTestCase {
         save.click()
 
         // Creating a draft already changes the count. Only a completed save shows this feedback.
-        XCTAssertTrue(window.staticTexts["已保存"].waitForExistence(timeout: 5))
+        let saved = window.staticTexts["已保存"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(try storedPhrases().count, before + 1)
+
+        let toggle = window.switches["pressEnterToggle"]
+        XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        let initial = isOn(toggle)
+        toggle.click()
+        XCTAssertEqual(isOn(toggle), !initial)
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 3), "A new edit invalidates the previous save feedback")
     }
 
     func testManagerRowClickSelectsPhrase() throws {

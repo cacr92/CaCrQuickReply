@@ -53,6 +53,8 @@ final class ManagerViewModel: ObservableObject {
         // Edits persist immediately, so closing the window can never lose a draft.
         didSet { persistDraftIfNeeded() }
     }
+    private enum SaveFeedback { case saving, saved, failed }
+    private var saveFeedback: SaveFeedback?
     @Published private(set) var statusMessage = ""
     /// Drives the footer color; sniffing the message for "失败" left read-only
     /// save errors and other failures styled as plain info.
@@ -129,6 +131,7 @@ final class ManagerViewModel: ObservableObject {
                 // A successful save clears the transient error; the data
                 // recovery notice stays until the user dismisses it.
                 self.dataWarning = error ?? self.recoveryNotice
+                self.updateSaveFeedback(error)
             }
             .store(in: &cancellables)
         // Async loading may finish after this view model is constructed, so the
@@ -305,12 +308,13 @@ final class ManagerViewModel: ObservableObject {
     /// A failure explains why the data is not safe yet; switching rows must not
     /// wipe it before the user reads it.
     private func clearTransientStatus() {
-        if !statusIsError { statusMessage = "" }
+        if !statusIsError { showStatus("") }
     }
 
     /// View-originated feedback (e.g. a rejected shortcut) goes through here so
     /// the footer color always matches how the message was raised.
     func showStatus(_ message: String, isError: Bool = false) {
+        saveFeedback = nil
         statusMessage = message
         statusIsError = isError
     }
@@ -325,25 +329,22 @@ final class ManagerViewModel: ObservableObject {
     /// An immediate store save cancels the debounced draft write and includes its changes.
     func save() {
         persistDraftIfNeeded()
-        guard store.save() else {
-            showStatus(store.saveError ?? "保存失败", isError: true)
-            return
-        }
-        // In background mode `save()` only queues the write, so claiming success
-        // here would hide a later disk failure.
-        guard store.savesInBackground else {
+        if store.savesInBackground { showStatus("正在保存…") }
+        saveFeedback = .saving
+        store.save()
+    }
+
+    // The store publishes even synchronous results and discards superseded writes.
+    private func updateSaveFeedback(_ error: String?) {
+        if let error {
+            guard saveFeedback != nil || statusMessage.isEmpty else { return }
+            showStatus(error, isError: true)
+            saveFeedback = .failed
+        } else if saveFeedback == .saving {
             showStatus("已保存")
-            return
-        }
-        showStatus("正在保存…")
-        Task { @MainActor [weak self, store] in
-            await store.waitForPendingWrites()
-            guard let self else { return }
-            if let error = store.saveError {
-                self.showStatus(error, isError: true)
-            } else {
-                self.showStatus("已保存")
-            }
+            saveFeedback = .saved
+        } else if saveFeedback == .failed {
+            showStatus("")
         }
     }
 
@@ -778,6 +779,7 @@ final class ManagerViewModel: ObservableObject {
                 || draft.pressEnterAfter != stored.pressEnterAfter
         else { return }
 
+        if saveFeedback == .saving || saveFeedback == .saved { showStatus("") }
         var merged = stored
         merged.title = draft.title
         merged.content = draft.content

@@ -477,6 +477,55 @@ struct ManagerViewModelTests {
         #expect(reloaded.phrases.count == store.phrases.count)
     }
 
+    @Test func earlierSaveCannotReplaceGroupFeedbackOrNewerDraft() async throws {
+        let (vm, store) = try makeViewModel()
+        let phrase = store.addNew(content: "原文", group: "工作")
+        vm.select(id: phrase.id)
+        store.savesInBackground = true
+        vm.save()
+        vm.renameGroup("工作", to: "收藏")
+        await store.waitForPendingWrites()
+        #expect(vm.statusIsError)
+        #expect(vm.statusMessage.contains("内置筛选"))
+        #expect(store.phrase(id: phrase.id)?.group == "工作")
+        vm.save()
+        vm.contentBinding.wrappedValue = "新草稿"
+        #expect(vm.statusMessage.isEmpty)
+        await store.waitForPendingWrites()
+        #expect(vm.statusMessage.isEmpty)
+        vm.commitDraft()
+        await store.waitForPendingWrites()
+        #expect(PhraseStore(fileURL: store.fileURL).phrase(id: phrase.id)?.content == "新草稿")
+    }
+
+    @Test func failedDraftFlushReplacesSavedFooterAndRecovers() async throws {
+        let (vm, store) = try makeViewModel()
+        let phrase = store.addNew(content: "原文")
+        vm.select(id: phrase.id)
+        vm.save()
+        try #require(vm.statusMessage == "已保存")
+        let directory = store.fileURL.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+        vm.contentBinding.wrappedValue = "修订"
+        #expect(vm.statusMessage.isEmpty)
+        vm.commitDraft()
+        await store.waitForPendingWrites()
+        let error = try #require(store.saveError)
+        #expect(vm.dataWarning == error)
+        #expect(vm.statusMessage == error && vm.statusIsError)
+        #expect(PhraseStore(fileURL: store.fileURL).phrase(id: phrase.id)?.content == "原文")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        vm.contentBinding.wrappedValue = "修订完成"
+        vm.commitDraft()
+        await store.waitForPendingWrites()
+        #expect(vm.dataWarning == nil)
+        #expect(vm.statusMessage.isEmpty && !vm.statusIsError)
+        #expect(PhraseStore(fileURL: store.fileURL).phrase(id: phrase.id)?.content == "修订完成")
+        vm.save()
+        #expect(vm.statusMessage == "已保存" && !vm.statusIsError)
+    }
+
     @Test func saveWritesTheDraftToDisk() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()
@@ -510,11 +559,7 @@ struct ManagerViewModelTests {
         viewModel.save()
         #expect(viewModel.statusMessage == "正在保存…")
         await store.waitForPendingWrites()
-        // The view model's completion runs after the store write; wait for its
-        // publish instead of polling with yields.
-        for await message in viewModel.$statusMessage.values where message != "正在保存…" {
-            break
-        }
+        #expect(viewModel.statusIsError)
         #expect(viewModel.statusMessage.contains("保存失败"))
         #expect(store.saveError != nil)
     }

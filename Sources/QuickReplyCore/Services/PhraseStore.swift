@@ -750,14 +750,8 @@ public final class PhraseStore: ObservableObject {
         writeGeneration += 1
         let snapshot = phrases
         let failure = writeQueue.sync { Self.write(snapshot, to: fileURL) }
-        if let failure {
-            saveError = "保存失败：\(failure)"
-            NSLog("PhraseStore save failed: \(failure)")
-            return false
-        }
-        saveError = nil
-        createDailyBackupIfNeeded()
-        return true
+        applyWriteResult(failure)
+        return failure == nil
     }
 
     /// Awaits every queued write and the main-queue completion it posts, so

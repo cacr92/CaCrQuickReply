@@ -650,6 +650,45 @@ struct PhraseStoreTests {
         #expect(store.sortedPhrases().map(\.id) == [a.id, b.id])
     }
 
+    @MainActor
+    @Test(arguments: [false, true])
+    func saveFailureAndRecoveryShareFeedbackAndBackup(background: Bool) async throws {
+        let fm = FileManager.default
+        let root = try TestSupport.makeTempDirectory()
+        let folder = root.appendingPathComponent("library")
+        let moved = root.appendingPathComponent("moved")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("phrases.json")
+        var row = Phrase(content: "原内容")
+        try PhraseStore.encodeJSON([row]).write(to: file)
+        let store = PhraseStore(fileURL: file)
+        store.savesInBackground = background
+        var failures: [Bool] = []
+        let feedback = store.$saveError.dropFirst().sink { failures.append($0 != nil) }
+        defer { feedback.cancel() }
+
+        try fm.moveItem(at: folder, to: moved)
+        row.content = "重试后保存"
+        store.update(row, persist: false)
+        #expect(store.save() == background)
+        await store.waitForPendingWrites()
+        #expect(store.saveError?.hasPrefix("保存失败") == true)
+        #expect(!fm.fileExists(atPath: folder.path))
+
+        try fm.moveItem(at: moved, to: folder)
+        #expect(store.save())
+        await store.waitForPendingWrites()
+        // The main-queue completion may have enqueued a second write for the backup.
+        await store.waitForPendingWrites()
+        #expect(failures == [true, false])
+        #expect(store.saveError == nil)
+        #expect(PhraseStore(fileURL: file).phrase(id: row.id)?.content == row.content)
+        let backups = try fm.contentsOfDirectory(
+            at: folder.appendingPathComponent("Backups"), includingPropertiesForKeys: nil)
+        try #require(backups.count == 1)
+        #expect(try Data(contentsOf: backups[0]) == Data(contentsOf: file))
+    }
+
     @Test func saveFailureIsReported() throws {
         let directory = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

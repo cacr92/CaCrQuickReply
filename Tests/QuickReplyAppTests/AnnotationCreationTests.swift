@@ -10,6 +10,22 @@ import Testing
 struct AnnotationCreationTests {
     private let style = StrokeStyle(color: .red, lineWidth: 3)
 
+    @Test func freehandDraftKeepsDistinctSamplesAndBothEndpoints() throws {
+        let start = CGPoint(x: 6, y: 80)
+        let end = CGPoint(x: 106, y: 80)
+        let stroke = try #require(
+            AnnotationObjectFactory.make(tool: .freehand, from: start, to: start, style: style) as? FreehandObject)
+        #expect(stroke.points == [start])
+        stroke.addPoint(start)
+        stroke.addPoint(end)
+        stroke.addPoint(end)
+        stroke.addPoint(start)
+        #expect(stroke.points == [start, end, start])
+        let segment = try #require(
+            AnnotationObjectFactory.make(tool: .freehand, from: start, to: end, style: style) as? FreehandObject)
+        #expect(segment.points == [start, end])
+    }
+
     @Test func factoryMapsEveryDrawingTool() {
         let start = CGPoint.zero
         let end = CGPoint(x: 10, y: 8)

@@ -1598,6 +1598,33 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(rightmost), image.pixelsWide / 2 - 8)
     }
 
+    func testFreehandFastStrokeKeepsTheOriginalLeftMargin() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        let width = (overlay.frame.width * 0.2).rounded()
+        dragSelection(in: overlay)
+        app.buttons["lineWidth:3"].click()
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).click()
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let start = center.withOffset(CGVector(dx: 6 - width / 2, dy: 0))
+        start.click(
+            forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 100, dy: 0)),
+            withVelocity: XCUIGestureVelocity(rawValue: 12_000), thenHoldForDuration: 0)
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        window.buttons["复制"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(testPasteboard.data(forType: .png))))
+        let ink = annotationInk(in: image)
+        XCTAssertEqual(CGFloat(image.pixelsWide), width, accuracy: 1)
+        XCTAssertEqual(ink.minX, 4, accuracy: 1)
+        XCTAssertEqual(ink.maxX, 108, accuracy: 2)
+        XCTAssertLessThanOrEqual(ink.height, 5)
+    }
+
     func testThickArrowMovesFromThePaintedWing() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
         let overlay = openCaptureOverlay()

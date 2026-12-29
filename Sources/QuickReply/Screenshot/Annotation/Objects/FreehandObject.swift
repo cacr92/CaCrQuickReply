@@ -18,7 +18,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
     }
 
     /// Raw point extent, without `bounds`' stroke padding: a click leaves only
-    /// the initial duplicate point and must not become a dot.
+    /// the initial point and must not become a dot.
     public var isMeaningful: Bool {
         guard let first = points.first else { return false }
         var minX = first.x
@@ -35,6 +35,8 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func addPoint(_ point: CGPoint) {
+        // A zero-length segment makes the smoothed curve overshoot the adjacent samples.
+        guard points.last != point else { return }
         points.append(point)
         if let path = _draftPath {
             path.addLine(to: point)

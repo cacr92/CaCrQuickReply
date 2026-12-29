@@ -826,6 +826,41 @@ struct AnnotationEditorTests {
         #expect(!window.isVisible && !window.isKeyWindow)
     }
 
+    @Test func freehandFirstDragDoesNotExtendBehindItsStart() throws {
+        _ = NSApplication.shared
+        let source = TestSupport.makeImage(width: 320, height: 160, color: .white)
+        let canvas = AnnotationCanvasView(sourceImage: source)
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: canvas.imageSize),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        canvas.tool = .freehand
+        canvas.drawingStyle = StrokeStyle(color: .red, lineWidth: 3)
+        let start = CGPoint(x: 6, y: 80)
+        let end = CGPoint(x: 106, y: 80)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: start, in: canvas))
+        #expect(canvas.document.objects.isEmpty)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: canvas))
+        let stroke = try #require(canvas.document.objects.first as? FreehandObject)
+        #expect(stroke.points == [start, end])
+        #expect(!stroke.hitTest(point: CGPoint(x: 1, y: 80), threshold: 0))
+        let preview = try #require(AnnotationRenderer.render(sourceImage: source, objects: [stroke]))
+        let margin = try #require(TestSupport.color(of: preview, x: 1, y: 80))
+        let ink = try #require(TestSupport.color(of: preview, x: 60, y: 80))
+        #expect(margin.greenComponent > 0.9)
+        #expect(ink.greenComponent < 0.5)
+        let exported = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [stroke], expandsCanvas: true))
+        #expect(exported.width == source.width)
+        #expect(exported.height == source.height)
+        #expect(canvas.document.undoDepth == 1)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func canvasResizeGripDragsTheSelectedObject() {
         _ = NSApplication.shared
         let window = NSWindow(

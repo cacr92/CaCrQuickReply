@@ -25,7 +25,7 @@ enum AnnotationObjectFactory {
         case .line:
             return LineObject(start: start, end: end, style: style)
         case .freehand:
-            return FreehandObject(points: [start, end], style: style)
+            return FreehandObject(points: start == end ? [start] : [start, end], style: style)
         case .pixelate:
             return PixelateObject(rect: rect, blockSize: 12)
         case .spotlight:

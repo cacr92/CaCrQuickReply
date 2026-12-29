@@ -247,7 +247,7 @@ enum HotKeys {
         conflict owner: String?
     ) -> KeyboardShortcuts.ValidationResult {
         guard let owner else { return .allow }
-        return .disallow(reason: "该组合键已被\(owner)使用，请换一个。")
+        return .disallow(reason: "此快捷键已用于“\(owner)”，请选择其他组合键。")
     }
 
     /// Names the other action already using `shortcut`, or nil when it is free.
@@ -264,7 +264,7 @@ enum HotKeys {
         if name.rawValue != KeyboardShortcuts.Name.togglePeek.rawValue,
             getShortcut(.togglePeek) == shortcut
         {
-            return "唤起搜索浮层"
+            return "打开搜索浮层"
         }
         if name.rawValue != KeyboardShortcuts.Name.screenshot.rawValue,
             getShortcut(.screenshot) == shortcut

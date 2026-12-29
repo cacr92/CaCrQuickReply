@@ -94,9 +94,9 @@ final class ScrollCaptureHUDController {
         doneButton?.isEnabled = true
         if progress.reachedLimit {
             reachedLimit = true
-            progressLabel?.stringValue = "已达到高度/像素上限，结果可能不完整"
+            progressLabel?.stringValue = "长图已达尺寸上限，后续内容未截取"
         } else if progress.alignment == .searching {
-            progressLabel?.stringValue = "暂时无法对齐，请放慢滚动并回到上一段"
+            progressLabel?.stringValue = "未能对齐，请回到上一段并放慢滚动"
         } else if progress.alignment == .unverified {
             progressLabel?.stringValue = "已截取 \(progress.currentHeight) px · 请检查接缝"
         } else {
@@ -127,24 +127,31 @@ final class ScrollCaptureHUDController {
         let content = NSStackView()
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = 6
-        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        content.spacing = 8
+        content.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
 
-        let title = NSTextField(labelWithString: "滚动页面，\(AppInfo.displayName) 会自动拼接长图")
-        title.font = .systemFont(ofSize: 13, weight: .medium)
+        let title = NSTextField(labelWithString: "在目标窗口中缓慢向下滚动")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
         content.addArrangedSubview(title)
 
-        let hint = NSTextField(labelWithString: "在目标窗口中向下滚动，完成后点击“完成”。")
-        hint.font = .systemFont(ofSize: 11)
+        let hint = NSTextField(labelWithString: "画面会自动拼接。点击“完成”后可检查并标注长图。")
+        hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
         content.addArrangedSubview(hint)
 
         let progress = NSTextField(labelWithString: "准备中…")
-        progress.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        progress.textColor = .secondaryLabelColor
+        progress.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        progress.textColor = .labelColor
         progress.setAccessibilityIdentifier("scrollCaptureProgress")
         progressLabel = progress
-        content.addArrangedSubview(progress)
+        let statusIcon = NSImageView()
+        statusIcon.image = NSImage(systemSymbolName: "arrow.up.and.down", accessibilityDescription: nil)
+        statusIcon.contentTintColor = .controlAccentColor
+        statusIcon.setAccessibilityElement(false)
+        let status = NSStackView(views: [statusIcon, progress])
+        status.alignment = .centerY
+        status.spacing = 6
+        content.addArrangedSubview(status)
 
         let buttons = NSStackView()
         buttons.orientation = .horizontal
@@ -182,8 +189,7 @@ final class ScrollCaptureHUDController {
     }
 
     @objc private func doneTapped() {
-        progressLabel?.stringValue =
-            reachedLimit ? "已达到高度/像素上限，结果可能不完整" : "正在生成…"
+        if !reachedLimit { progressLabel?.stringValue = "正在生成长图…" }
         doneButton?.isEnabled = false
         scrollController?.finish()
     }

@@ -90,6 +90,26 @@ struct ViewRenderingTests {
         renderOffscreen(EmptyStateIcon(systemName: "tray"), size: NSSize(width: 56, height: 56))
     }
 
+    @Test func clipboardHistoryGuidanceTracksRecordingAndDoesNotReplaceSearchFeedback() throws {
+        let settings = TestSupport.makeSettings()
+        let peek = PeekViewModel(
+            store: try TestSupport.makeStore(), history: pasteboards.makeHistory(), settings: settings)
+        peek.filter = .clipboard
+        func snapshot() throws -> Data {
+            let bitmap = try #require(renderOffscreen(PeekView(viewModel: peek), size: PeekView.panelSize))
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        let recording = try snapshot()
+        settings.clipboardHistoryPaused = true
+        let paused = try snapshot()
+        #expect(recording != paused)
+        peek.searchText = "报价"
+        let search = try snapshot()
+        #expect(search != paused)
+        settings.clipboardHistoryPaused = false
+        #expect(try snapshot() == search)
+    }
+
     @Test func windowRootsFollowTheHostAppearance() throws {
         let settings = TestSupport.makeSettings()
         let store = try TestSupport.makeStore()
@@ -115,8 +135,22 @@ struct ViewRenderingTests {
         try check(PeekView(viewModel: peek), "Peek", PeekView.panelSize)
         peek.filter = .favorites
         try check(PeekView(viewModel: peek), "Peek-Favorite", PeekView.panelSize)
+        peek.filter = .clipboard
+        try check(PeekView(viewModel: peek), "Clipboard", PeekView.panelSize)
+        settings.clipboardHistoryPaused = true
+        try check(PeekView(viewModel: peek), "Paused", PeekView.panelSize)
+        settings.clipboardHistoryPaused = false
         peek.filter = .all
         try check(ManagerView(viewModel: manager), "Manager", ManagerView.minimumContentSize)
+        manager.isBatchMode = true
+        manager.selectAllVisible()
+        try check(ManagerView(viewModel: manager), "Batch", ManagerView.minimumContentSize)
+        manager.isBatchMode = false
+        manager.searchText = "没有这条短语"
+        manager.switchFilter(.all)
+        try check(ManagerView(viewModel: manager), "Empty", ManagerView.minimumContentSize)
+        manager.newPhrase()
+        try check(ManagerView(viewModel: manager), "New", NSSize(width: 920, height: 600))
         store.importUnique((0..<10).map { Phrase(title: "样例\($0)", content: "感谢您的耐心等待", group: "客服") })
         try check(PeekView(viewModel: peek), "Peek-Seven", PeekView.panelSize)
         store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
@@ -124,6 +158,10 @@ struct ViewRenderingTests {
         try check(SettingsView(settings: settings, loginStatus: { nil }), "Settings", NSSize(width: 480, height: 620))
         try check(
             OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: true, onFinish: {}), "Welcome",
+            NSSize(width: 520, height: 440))
+        try check(
+            OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: false, onFinish: {}),
+            "Welcome-First",
             NSSize(width: 520, height: 440))
     }
 

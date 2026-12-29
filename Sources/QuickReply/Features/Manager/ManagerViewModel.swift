@@ -162,7 +162,11 @@ final class ManagerViewModel: ObservableObject {
     var canCreateFromEmptyState: Bool { filter == .all && !isSearching }
 
     var canUndoDelete: Bool { deleted != nil }
-    var undoDeleteTitle: String { deleted?.phrase.displayTitle ?? "" }
+    var undoDeleteTitle: String { deleted.map { Self.deletionTitle(for: $0.phrase) } ?? "" }
+
+    static func deletionTitle(for phrase: Phrase) -> String {
+        TextPreview.singleLine(phrase.displayTitle, limit: 40)
+    }
 
     var visiblePhrases: [Phrase] {
         if let visibleCache { return visibleCache }
@@ -247,17 +251,17 @@ final class ManagerViewModel: ObservableObject {
         case .all: return "还没有短语"
         case .favorites: return "还没有收藏"
         case .ungrouped: return "没有未分组短语"
-        case .group(let group): return "「\(group)」为空"
+        case .group(let group): return "「\(PhraseStore.groupTitle(group, among: groups))」为空"
         }
     }
 
     var emptyListHint: String {
-        if isSearching { return "换个关键词，或检查左侧筛选条件" }
+        if isSearching { return "换个关键词，或切换左侧筛选条件" }
         switch filter {
         case .all: return "新建一条常用回复，之后可在这里管理"
-        case .favorites: return "在编辑器中点亮星标，常用短语会集中到这里"
-        case .ungrouped: return "所有短语都已分组；在编辑器中清空分组即可归到这里"
-        case .group(let group): return "在编辑器中把短语分组设为「\(group)」"
+        case .favorites: return "在“全部”中选择短语，点击星标即可收藏"
+        case .ungrouped: return "在编辑器中将分组改为“未分组”"
+        case .group: return "在“全部”中选择短语，将它移入此分组"
         }
     }
 
@@ -537,7 +541,7 @@ final class ManagerViewModel: ObservableObject {
             editing = nil
             selectedId = nil
         }
-        showStatus("已删除「\(phrase.displayTitle)」")
+        showStatus("已删除「\(undoDeleteTitle)」")
     }
 
     private func restoreShortcut(_ saved: KeyboardShortcuts.Shortcut?, for id: UUID) -> Bool {
@@ -638,7 +642,7 @@ final class ManagerViewModel: ObservableObject {
         guard !ids.isEmpty else { return }
         store.setGroup(ids: ids, group: group)
         if let id = editing?.id { editing = store.phrase(id: id) }
-        showStatus(group.map { "已移动到「\($0)」" } ?? "已移到未分组")
+        showStatus(group.map { "已移动到「\(PhraseStore.groupTitle($0, among: groups))」" } ?? "已移到未分组")
     }
 
     func toggleFavorite(_ id: UUID) {
@@ -685,15 +689,17 @@ final class ManagerViewModel: ObservableObject {
             showStatus("「\(target)」是内置筛选名称，请换一个名称", isError: true)
             return
         }
+        let oldTitle = PhraseStore.groupTitle(group, among: groups)
         store.renameGroup(group, to: target)
         if case .group(let current) = filter, current == group {
             filter = target.isEmpty ? .ungrouped : .group(target)
         }
         if let id = editing?.id { editing = store.phrase(id: id) }
-        showStatus(target.isEmpty ? "已移除分组「\(group)」" : "已重命名为「\(target)」")
+        showStatus(target.isEmpty ? "已移除分组「\(oldTitle)」" : "已重命名为「\(PhraseStore.groupTitle(target, among: groups))」")
     }
 
     func deleteGroup(_ group: String) {
+        let title = PhraseStore.groupTitle(group, among: groups)
         store.deleteGroup(group)
         if case .group(let current) = filter, current == group {
             filter = .ungrouped
@@ -701,7 +707,7 @@ final class ManagerViewModel: ObservableObject {
         // The draft still holds the old group; without this refresh the next
         // keystroke would write it back and resurrect the deleted group.
         if let id = editing?.id { editing = store.phrase(id: id) }
-        showStatus("已移除分组「\(group)」，短语已移到未分组")
+        showStatus("已移除分组「\(title)」，短语已移到未分组")
     }
 
     func mergeGroups(_ groups: [String], into target: String) {
@@ -714,7 +720,7 @@ final class ManagerViewModel: ObservableObject {
             filter = .group(target)
         }
         if let id = editing?.id { editing = store.phrase(id: id) }
-        showStatus("已合并到「\(target)」")
+        showStatus("已合并到「\(PhraseStore.groupTitle(target, among: self.groups))」")
     }
 
     func dismissDataWarning() {

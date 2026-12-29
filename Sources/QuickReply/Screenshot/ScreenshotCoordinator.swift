@@ -335,12 +335,6 @@ final class ScreenshotCoordinator {
         switch error {
         case ScreenCaptureError.permissionDenied:
             message = "未获得“屏幕录制”权限。请在系统设置 → 隐私与安全性 → 屏幕录制中允许 \(AppInfo.displayName)，然后重新启动应用。"
-        case ScreenCaptureError.noDisplay:
-            message = "没有找到可截图的显示器。"
-        case ScreenCaptureError.failed(let reason):
-            message = "系统截图失败：\(reason)"
-        case ScreenshotError.encodingFailed:
-            message = "截图编码失败，请重试。"
         default:
             message = error.localizedDescription
         }

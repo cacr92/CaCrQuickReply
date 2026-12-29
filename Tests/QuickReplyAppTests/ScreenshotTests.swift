@@ -598,8 +598,8 @@ struct ScreenshotTests {
         #expect(ScreenCaptureError.noDisplay.errorDescription == "没有找到可截图的显示器。")
         #expect(ScreenCaptureError.permissionDenied.errorDescription == "未获得“屏幕录制”权限。")
         #expect(ScreenCaptureError.failed("boom").errorDescription == "系统截图失败：boom")
-        #expect(ScreenshotError.encodingFailed.errorDescription == "无法编码截图。")
-        #expect(ScreenshotError.clipboardChanged.errorDescription?.contains("剪贴板") == true)
+        #expect(ScreenshotError.encodingFailed.localizedDescription.contains("缩小选区"))
+        #expect(ScreenshotError.clipboardChanged.localizedDescription.contains("保留新内容"))
         #expect(ScreenshotError.clipboardWriteFailed.errorDescription == "截图未能写入剪贴板，请重试。")
     }
 

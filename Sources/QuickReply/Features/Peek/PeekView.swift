@@ -43,14 +43,23 @@ struct PeekView: View {
 
     // MARK: - Search & filters
 
+    private var isClipboard: Bool { viewModel.filter == .clipboard }
+
     private var searchBar: some View {
         HStack(spacing: 9) {
             PhraseSearchControls(
-                text: $viewModel.searchText, iconFont: .title2.weight(.medium), clearFont: .title3, onClear: focusSearch
+                text: $viewModel.searchText, iconFont: .title2.weight(.medium), clearFont: .title3,
+                searchLabel: isClipboard ? "搜索剪贴板历史" : "搜索短语", onClear: focusSearch
             ) {
-                TextField("搜索短语、拼音或首字母", text: $0)
+                TextField(isClipboard ? "搜索剪贴板历史" : "搜索短语、拼音或首字母", text: $0)
                     .font(.title2)
                     .focused($searchFocused)
+            }
+            if isClipboard && viewModel.settings.clipboardHistoryPaused && !viewModel.history.items.isEmpty {
+                Image(systemName: "pause.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("已暂停记录剪贴板历史")
+                    .help("已暂停记录剪贴板历史，仍可使用已有内容")
             }
             Text("\(viewModel.entries.count) 条")
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
@@ -62,7 +71,7 @@ struct PeekView: View {
                 .fixedSize()
                 .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: viewModel.entries.count)
-            if viewModel.searchText.isEmpty && viewModel.filter == .clipboard && !viewModel.history.items.isEmpty {
+            if viewModel.searchText.isEmpty && isClipboard && !viewModel.history.items.isEmpty {
                 Button {
                     viewModel.clearClipboardHistory()
                     focusSearch()
@@ -143,17 +152,21 @@ struct PeekView: View {
                 if selected {
                     Capsule()
                         .fill(Color.accentColor.opacity(0.18))
-                        .overlay { Capsule().strokeBorder(opaque ? Color.primary : .clear, lineWidth: 1.5) }
+                        .overlay {
+                            Capsule().strokeBorder(
+                                opaque ? Color.primary : Color.accentColor.opacity(0.4),
+                                lineWidth: opaque ? 1.5 : 1)
+                        }
                         .matchedGeometryEffect(id: "selection", in: filterSelection)
                 } else {
-                    Capsule().fill(.primary.opacity(0.05))
+                    Capsule().fill(.primary.opacity(0.035))
                 }
             }
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help("拖动可调整筛选顺序；右键可向左/向右移动")
+        .help("\(item.title)\n拖动或右键点击可调整顺序")
     }
 
     // MARK: - Results
@@ -227,10 +240,10 @@ struct PeekView: View {
                 .truncationMode(.middle)
             Text(emptyHint)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(0.75))
                 .multilineTextAlignment(.center)
-            if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("新建短语「\(TextPreview.layoutLabel(viewModel.searchText))」") {
+            if viewModel.escapeAction == .clearSearch {
+                Button("新建短语「\(TextPreview.singleLine(viewModel.searchText, limit: 40))」") {
                     viewModel.createPhraseFromSearch()
                 }
                 .lineLimit(1)
@@ -238,7 +251,7 @@ struct PeekView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .padding(.top, 2)
-            } else if viewModel.filter != .clipboard {
+            } else if !isClipboard {
                 Button("打开短语管理") { viewModel.onOpenManager?() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -251,11 +264,11 @@ struct PeekView: View {
     }
 
     private var emptyIcon: String {
-        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if viewModel.escapeAction == .clearSearch {
             return "magnifyingglass"
         }
         switch viewModel.filter {
-        case .clipboard: return "doc.on.clipboard"
+        case .clipboard: return viewModel.settings.clipboardHistoryPaused ? "pause.circle" : "doc.on.clipboard"
         case .favorites: return "star"
         case .recent: return "clock"
         case .ungrouped: return "tray"
@@ -265,29 +278,31 @@ struct PeekView: View {
     }
 
     private var emptyTitle: String {
-        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "没有匹配结果"
+        if viewModel.escapeAction == .clearSearch {
+            return isClipboard ? "没有匹配的剪贴板记录" : "没有匹配的短语"
         }
         switch viewModel.filter {
-        case .clipboard: return "剪贴板历史为空"
+        case .clipboard: return viewModel.settings.clipboardHistoryPaused ? "已暂停记录剪贴板历史" : "暂无剪贴板记录"
         case .favorites: return "还没有收藏"
         case .recent: return "还没有使用记录"
         case .ungrouped: return "没有未分组短语"
-        case .group(let group): return "「\(TextPreview.layoutLabel(group))」为空"
+        case .group(let group): return "「\(PhraseStore.groupTitle(group, among: viewModel.groups))」为空"
         case .all: return "还没有短语"
         }
     }
 
     private var emptyHint: String {
-        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "换个关键词，或检查当前筛选分组"
+        if viewModel.escapeAction == .clearSearch {
+            return isClipboard ? "试试记录中的其他文字" : "换个关键词，或切换上方筛选条件"
         }
         switch viewModel.filter {
-        case .clipboard: return "复制一段文字后会自动出现在这里"
-        case .favorites: return "在管理中点亮星标，常用短语就会排在最前"
+        case .clipboard:
+            return viewModel.settings.clipboardHistoryPaused
+                ? "打开“设置”，关闭“暂停记录剪贴板历史”" : "复制的文字和网页链接会显示在这里"
+        case .favorites: return "右键点击短语，选择“收藏”"
         case .recent: return "填入过的短语会出现在这里"
-        case .ungrouped: return "在管理中清空分组即可归到这里"
-        case .group: return "在管理中为短语设置这个分组"
+        case .ungrouped: return "在短语管理中将分组改为“未分组”"
+        case .group: return "在短语管理中把短语移入此分组"
         case .all: return "在短语管理中添加常用回复"
         }
     }
@@ -316,7 +331,11 @@ struct PeekView: View {
             let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
             if selected {
                 shape.fill(Color.accentColor.opacity(0.15))
-                    .overlay { shape.strokeBorder(opaque ? Color.primary : .clear, lineWidth: 1.5) }
+                    .overlay {
+                        shape.strokeBorder(
+                            opaque ? Color.primary : Color.accentColor.opacity(0.26),
+                            lineWidth: opaque ? 1.5 : 1)
+                    }
             } else if hovered {
                 shape.fill(.primary.opacity(0.065))
             }
@@ -403,17 +422,23 @@ struct PeekView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             if !viewModel.entries.isEmpty {
-                hint("↑↓", "选择")
-                Spacer(minLength: 0)
-                hint("↵", "填入")
-                Spacer(minLength: 0)
-                hint("⌘↵", "不回车")
-                Spacer(minLength: 0)
-                let count = min(9, viewModel.entries.count)
-                hint(count == 1 ? "⌘1" : "⌘1–\(count)", "直接填入")
+                if viewModel.entries.count > 1 {
+                    hint("↑↓", "选择")
+                    Spacer(minLength: 0)
+                }
+                if viewModel.selectionPressesReturn {
+                    hint("↵", "填入并回车")
+                    Spacer(minLength: 0)
+                    hint("⌘↵", "仅填入")
+                } else {
+                    hint("↵", "填入")
+                    Spacer(minLength: 0)
+                    let count = min(9, viewModel.entries.count)
+                    hint(count == 1 ? "⌘1" : "⌘1–\(count)", "直接填入")
+                }
             }
             Spacer(minLength: 0)
-            hint("esc", escapeHintLabel)
+            hint("Esc", escapeHintLabel)
         }
         .padding(.horizontal, 16)
         .frame(height: 42)

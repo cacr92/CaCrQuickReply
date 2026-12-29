@@ -489,13 +489,17 @@ struct CaptureOverlayTests {
             pixelSize: "10 × 20", purpose: .screenshot)
         #expect(screenshot.contains("↵ 复制"))
         #expect(screenshot.contains("L 长截图"))
+        #expect(screenshot.contains("Esc 取消"))
+
         let protected = CaptureOverlayView.infoText(pixelSize: "10 × 20", purpose: .screenshot, hasAnnotations: true)
         #expect(protected.contains("撤销全部标注后可长截图"))
         #expect(!protected.contains("L 长截图"))
+        #expect(protected.contains("Esc 取消"))
 
         let scrolling = CaptureOverlayView.infoText(
             pixelSize: "10 × 20", purpose: .scrollCapture)
         #expect(scrolling.contains("开始长截图"))
+        #expect(scrolling.contains("Esc 取消"))
         #expect(!scrolling.contains("复制"))
     }
 
@@ -799,9 +803,15 @@ struct CaptureOverlayTests {
         #expect(blue.toolTip == "蓝色")
         #expect(blue.accessibilityLabel() == "蓝色")
         #expect(blue.accessibilityValue() as? String == nil)
-        model.style.color = .blue
-        bar.refresh()
-        #expect(blue.accessibilityValue() as? String == "已选择")
+        for color in AnnotationColor.allCases {
+            model.style.color = color
+            bar.refresh()
+            let chosen = try button("color:\(color.rawValue)")
+            #expect(chosen.accessibilityValue() as? String == "已选择")
+            #expect(chosen.image != nil, "The selected swatch needs a mark independent of tint")
+            let marked = buttons.filter { $0.identifier?.rawValue.hasPrefix("color:") == true && $0.image != nil }
+            #expect(marked == [chosen])
+        }
         #expect(try button("color:red").accessibilityValue() as? String == nil)
 
         let thick = try button("lineWidth:6")

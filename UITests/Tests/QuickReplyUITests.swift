@@ -133,6 +133,9 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(dialog.buttons["填入"].isHittable)
         let cancel = dialog.buttons["取消"]
         XCTAssertTrue(cancel.isHittable)
+        keepAppearance(of: dialog, name: "Variables")
+        XCTAssertTrue(dialog.staticTexts["短语将填入原输入框。下次使用时会沿用这些值。"].exists)
+        XCTAssertTrue(dialog.textFields["field1"].isHittable)
         cancel.click()
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
         XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
@@ -170,6 +173,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             alert.waitForExistence(timeout: 5), "quick fill should surface the permission guide")
         XCTAssertTrue(alert.staticTexts["需要“辅助功能”权限"].exists)
+        keepAppearance(of: alert, name: "Permission")
         XCTAssertFalse(
             app.textFields["搜索短语"].exists, "quick fill must not open the peek panel")
         // Reacquire the test app after menu dismissal before resolving the dialog button.
@@ -311,6 +315,7 @@ final class QuickReplyUITests: XCTestCase {
             window.staticTexts["还没有收藏"].waitForExistence(timeout: 3),
             "empty favorites list should name the active filter")
         XCTAssertFalse(app.buttons["新建短语"].exists)
+        keepAppearance(of: window, name: "Manager-Empty")
     }
 
     /// Typing the name is covered by ManagerViewModelTests; synthesized text
@@ -332,14 +337,15 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(app.menuItems["工作"].exists, "unused group must not appear")
         add.click()
 
-        XCTAssertTrue(
-            app.textFields["例如：售后"].waitForExistence(timeout: 3),
-            "new-group prompt should offer a name field")
+        let name = app.dialogs.firstMatch.textFields["分组名称"]
+        XCTAssertTrue(name.waitForExistence(timeout: 3), "new-group prompt should offer a name field")
+        XCTAssertEqual(name.placeholderValue, "例如：售后")
         let cancel = app.buttons["取消"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 2))
+        keepAppearance(of: app.dialogs.firstMatch, name: "Group")
         cancel.click()
 
-        XCTAssertTrue(app.textFields["例如：售后"].waitForNonExistence(timeout: 2), "cancel should close the prompt")
+        XCTAssertTrue(name.waitForNonExistence(timeout: 2), "cancel should close the prompt")
         let groups = Set(try storedPhrases().compactMap { $0["group"] as? String })
         XCTAssertEqual(groups, ["常用"], "cancelling must not create a group")
     }
@@ -425,6 +431,8 @@ final class QuickReplyUITests: XCTestCase {
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3), "group delete must ask for confirmation")
         XCTAssertTrue(alert.staticTexts["删除分组「常用」？"].exists)
+        keepAppearance(of: alert, name: "Delete-Group")
+        XCTAssertTrue(alert.staticTexts["3 条短语将移至“未分组”。"].exists)
         alert.buttons["删除分组"].click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
@@ -445,8 +453,9 @@ final class QuickReplyUITests: XCTestCase {
 
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3), "delete must ask for confirmation")
-        XCTAssertTrue(alert.staticTexts["删除这条短语？"].exists)
-        // Click the default button; typeKey would trip the IME consent dialog.
+        keepAppearance(of: alert, name: "Delete-Phrase")
+        XCTAssertTrue(alert.staticTexts["删除短语「稍后回复」？"].exists)
+        XCTAssertTrue(alert.staticTexts["可在列表底部撤销本次删除。"].exists)
         alert.buttons["删除"].click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
@@ -479,6 +488,39 @@ final class QuickReplyUITests: XCTestCase {
 
     func testSettingsClipboardPauseToggleSurvivesRelaunch() {
         assertToggleSurvivesRelaunch("clipboardHistoryPausedToggle")
+    }
+
+    func testPausedHistoryExplainsWhyCopiesAreMissing() {
+        openSettings()
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let pause = settings.switches["clipboardHistoryPausedToggle"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        pause.click()
+        XCTAssertTrue(isOn(pause))
+        keepAppearance(of: settings, name: "Settings-Data")
+        relaunch()
+        openPeek()
+        app.buttons["剪贴板"].click()
+        XCTAssertTrue(app.staticTexts["0 条"].waitForExistence(timeout: 3))
+        keepPeekAppearance(name: "Peek-Paused")
+        XCTAssertTrue(app.staticTexts["已暂停记录剪贴板历史"].exists)
+        XCTAssertTrue(app.textFields["搜索剪贴板历史"].isHittable)
+        app.buttons["全部"].click()
+        XCTAssertTrue(app.textFields["搜索短语"].waitForExistence(timeout: 3))
+    }
+
+    func testSettingsClearHistoryCanBeCancelled() {
+        openSettings()
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let clear = settings.buttons["清空剪贴板历史"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.click()
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        keepAppearance(of: alert, name: "Clear-History")
+        XCTAssertTrue(alert.staticTexts["清空剪贴板历史？"].exists)
+        alert.buttons["取消"].click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
     }
 
     func testAllowURLFillToggleSurvivesRelaunch() {
@@ -671,6 +713,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(checkboxes.element(boundBy: 1).waitForExistence(timeout: 3))
         checkboxes.element(boundBy: 1).click()  // 稍后回复
         XCTAssertTrue(window.staticTexts["已选 1 条"].waitForExistence(timeout: 3))
+        keepAppearance(of: window, name: "Manager-Batch")
 
         app.buttons["收藏所选"].click()
         let rows = try storedPhrases()
@@ -680,6 +723,7 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["删除所选"].click()
         let alert = app.dialogs.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        keepAppearance(of: alert, name: "Delete-Batch")
         alert.buttons["删除"].click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
 
@@ -738,6 +782,7 @@ final class QuickReplyUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@", "剪贴板转短语测试")
         ).firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "clipboard history should pick up the text")
+        XCTAssertTrue(app.textFields["搜索剪贴板历史"].exists)
         entry.rightClick()
 
         let saveItem = app.menuItems["保存为短语…"]
@@ -1484,6 +1529,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             pattern.waitForExistence(timeout: 5),
             "the properties popover should expose the pattern control")
+        keepAppearance(of: window, name: "Editor")
+        XCTAssertEqual(app.sliders["annotationTextSize"].label, "字号")
         // Click the title bar instead of typeKey: synthesized keys make macOS
         // ask to enable the user's input method, which blocks unattended runs.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
@@ -1631,6 +1678,11 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter.wait(for: [firstFrame], timeout: 10), .completed,
             "the HUD should report the first captured frame")
+        // The nonactivating panel is exposed by its controls, not as a titled XCUI window.
+        let hud = app.descendants(matching: .any).containing(.staticText, identifier: "scrollCaptureProgress")
+            .firstMatch
+        XCTAssertTrue(hud.staticTexts["在目标窗口中缓慢向下滚动"].exists)
+        keepAppearance(of: hud, name: "Scrolling")
         done.click()
 
         let editor = app.windows["\(appDisplayName) · 截图标注"]
@@ -1753,6 +1805,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             window.buttons["accessibilityPermissionButton"].waitForExistence(timeout: 3),
             "settings should expose one accessibility permission action")
+        XCTAssertTrue(window.buttons["accessibilityPermissionButton"].isHittable)
+        XCTAssertTrue(window.buttons["打开系统设置"].isHittable)
         XCTAssertFalse(window.buttons["请求权限"].exists)
         XCTAssertFalse(window.buttons["重新检测"].exists)
     }
@@ -1794,7 +1848,7 @@ final class QuickReplyUITests: XCTestCase {
             conflictSheet.waitForExistence(timeout: 3),
             "recording a registered hotkey should present the conflict sheet")
         XCTAssertTrue(
-            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(
+            conflictSheet.staticTexts["此快捷键已用于“打开搜索浮层”，请选择其他组合键。"].waitForExistence(
                 timeout: 3),
             "recording a registered hotkey should reach the recorder and report the conflict")
         XCTAssertTrue(
@@ -1868,6 +1922,7 @@ final class QuickReplyUITests: XCTestCase {
 
         let panel = app.dialogs.firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(itemTitle) must open its file panel")
+        XCTAssertTrue(panel.buttons[menuID == "importMenu" ? "导入" : "导出"].exists)
         let cancel = panel.buttons.matching(
             NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
         ).firstMatch
@@ -1963,7 +2018,7 @@ final class QuickReplyUITests: XCTestCase {
         let conflictSheet = app.sheets.firstMatch
         XCTAssertTrue(conflictSheet.waitForExistence(timeout: 3))
         XCTAssertTrue(
-            conflictSheet.staticTexts["该组合键已被唤起搜索浮层使用，请换一个。"].waitForExistence(timeout: 3))
+            conflictSheet.staticTexts["此快捷键已用于“打开搜索浮层”，请选择其他组合键。"].waitForExistence(timeout: 3))
     }
 
     func testManagerPhraseRecorderTakesFocusWithoutTyping() {

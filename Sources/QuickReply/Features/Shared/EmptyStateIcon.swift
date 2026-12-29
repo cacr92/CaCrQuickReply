@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Accent-tinted tile above empty-state copy, shared by the peek overlay and
-/// the manager's editor pane.
+/// the manager's phrase list.
 struct EmptyStateIcon: View {
     let systemName: String
 
@@ -23,5 +23,6 @@ struct EmptyStateIcon: View {
                     .strokeBorder(Color.accentColor.opacity(0.15), lineWidth: 0.5)
             )
             .padding(.bottom, 2)
+            .accessibilityHidden(true)
     }
 }

@@ -7,6 +7,40 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
+    @Test func styleControlsNameTheirPurposeAndAlignInBothAppearances() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let controls: [(NSControl?, String)] = [
+            (editor.patternPopUp, "线型"), (editor.arrowHeadPopUp, "箭头"), (editor.textSizeSlider, "字号"),
+            (editor.cornerRadiusSlider, "圆角"), (editor.pixelateBlockSlider, "马赛克"),
+            (editor.spotlightDimSlider, "聚光强度"), (editor.spotlightRadiusSlider, "聚光圆角"),
+        ]
+        let stack = try #require(editor.patternPopUp?.superview?.superview as? NSStackView)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: stack.fittingSize),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = stack
+        defer { window.contentView = nil }
+        for theme in [AppTheme.light, .dark] {
+            window.appearance = theme.appearance
+            stack.layoutSubtreeIfNeeded()
+            let bitmap = try #require(stack.bitmapImageRepForCachingDisplay(in: stack.bounds))
+            stack.cacheDisplay(in: stack.bounds, to: bitmap)
+            Attachment.record(
+                try #require(bitmap.representation(using: .png, properties: [:])),
+                named: "Properties-\(theme.rawValue).png")
+            for (item, title) in controls {
+                let control = try #require(item)
+                #expect(control.accessibilityLabel() == title)
+                #expect(stack.bounds.contains(control.convert(control.bounds, to: stack)))
+            }
+        }
+        #expect(editor.colorWell?.accessibilityLabel() == "标注颜色")
+        #expect(editor.lineWidthSlider?.accessibilityLabel() == "线宽")
+        #expect(!window.isVisible && !editor.window.isVisible)
+    }
+
     @Test func editorContentSizeUsesTheCapturedDisplayScale() {
         let retina = AnnotationEditorController.editorContentSize(
             imageWidth: 1_600, imageHeight: 900, scale: 2)

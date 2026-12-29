@@ -18,63 +18,72 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 6) {
-                ReplyMark(size: 56)
-                Text("欢迎使用 \(AppInfo.displayName)")
-                    .font(.title.weight(.semibold))
-                Text("从菜单栏选取常用短语，直接填入当前输入框。")
-                    .font(.callout)
-                    .foregroundStyle(.primary.opacity(0.7))
+        VStack(spacing: 18) {
+            HStack(spacing: 14) {
+                ReplyMark(size: 48)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("欢迎使用 \(AppInfo.displayName)")
+                        .font(.title.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("无需切换应用，就能把常用回复填入当前输入框。")
+                        .foregroundStyle(.primary.opacity(0.78))
+                }
+                Spacer(minLength: 0)
             }
-            .padding(.bottom, 6)
 
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
                 step(
                     icon: "magnifyingglass", color: .blue,
                     title: hotKeyDescription,
-                    detail: "点击菜单栏图标打开搜索，输入关键词后按回车填入。"
+                    detail: "点击菜单栏图标，输入关键词或拼音搜索短语。"
                 ) {
-                    EmptyView()
+                    HStack(spacing: 6) {
+                        KeyCap("↑↓")
+                        Text("选择短语")
+                        KeyCap("↵").padding(.leading, 8)
+                        Text("填入")
+                        KeyCap("Esc").padding(.leading, 8)
+                        Text("返回或关闭")
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("用上下方向键选择短语，回车填入，按 Esc 返回或关闭")
                 }
+                Divider().padding(.leading, 42)
+                step(
+                    icon: "folder.fill", color: .teal,
+                    title: "管理短语与模板",
+                    detail: "右键点击菜单栏图标，选择“管理短语”来分组、导入 Excel 或编辑模板。"
+                ) { EmptyView() }
+                Divider().padding(.leading, 42)
                 step(
                     icon: "hand.raised.fill", color: .indigo,
-                    title: "辅助功能权限",
+                    title: accessibilityGranted ? "已允许填入短语" : "允许填入短语",
                     detail: accessibilityGranted
-                        ? "可以直接把短语填入其他应用。"
-                        : "填入需要模拟 ⌘V。请在系统设置中允许 \(AppInfo.displayName) 使用辅助功能。"
+                        ? "辅助功能已授权，可以向其他应用粘贴短语。"
+                        : "在系统设置的“辅助功能”中允许 \(AppInfo.displayName) 粘贴短语，也可以稍后设置。"
                 ) {
-                    HStack(spacing: 8) {
-                        if !accessibilityGranted {
+                    if !accessibilityGranted {
+                        HStack(spacing: 8) {
                             Button("打开系统设置") {
                                 AccessibilityPermission.openSettings()
                             }
-                            .controlSize(.small)
-                            Button("重新检测") {
+                            Button("检查权限") {
                                 accessibilityGranted = AccessibilityPermission.ensure(
                                     hasAccess: { AccessibilityPermission.hasAccess() },
                                     requestAccess: { AccessibilityPermission.requestIfNeeded() }
                                 )
                             }
-                            .controlSize(.small)
-                        } else {
-                            Label("已授权", systemImage: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.green)
                         }
+                        .controlSize(.small)
+                        .padding(.top, 3)
                     }
                 }
-                step(
-                    icon: "folder.fill", color: .teal,
-                    title: "管理短语与模板",
-                    detail: "右键点击菜单栏图标，管理分组、导入 Excel 或编辑 {date} 等模板。"
-                ) {
-                    EmptyView()
-                }
             }
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer(minLength: 0)
+            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.09)) }
 
             Button("开始使用") { onFinish() }
                 .buttonStyle(.borderedProminent)
@@ -82,8 +91,8 @@ struct OnboardingView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 38)
-        .padding(.vertical, 22)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
         .frame(width: 520, height: 440)
         .background { ReplyLight() }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -102,9 +111,10 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Text(detail)
                     .font(.callout)
-                    .foregroundStyle(.primary.opacity(0.7))
+                    .foregroundStyle(.primary.opacity(0.78))
                     .fixedSize(horizontal: false, vertical: true)
                 accessory()
             }

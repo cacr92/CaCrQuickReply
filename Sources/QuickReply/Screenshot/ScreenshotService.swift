@@ -257,8 +257,8 @@ enum ScreenshotError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .encodingFailed: return "无法编码截图。"
-        case .clipboardChanged: return "剪贴板刚刚被其他应用修改，本次未复制截图，请重试。"
+        case .encodingFailed: return "无法生成图片，请缩小选区后重试。"
+        case .clipboardChanged: return "剪贴板内容已更改。已保留新内容，请重新复制截图。"
         case .clipboardWriteFailed: return "截图未能写入剪贴板，请重试。"
         case .timedOut: return "截图超时，请重试。"
         case .noRecognizedText: return "选区内没有识别到清晰的文字，请重新框选。"

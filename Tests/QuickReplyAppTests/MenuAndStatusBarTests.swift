@@ -25,9 +25,33 @@ struct MenuAndStatusBarTests {
         let first = try #require(long.fields.first?.1)
         let last = try #require(long.fields.last?.1)
         #expect(first.stringValue == "上次")
+        #expect(first.accessibilityLabel() == "field1")
+        #expect(last.accessibilityLabel() == "field30")
         #expect(first.visibleRect.height > 0)
         last.scrollToVisible(last.bounds)
         #expect(last.visibleRect.height > 0)
+    }
+
+    @Test func cancelDismissesEditableAlertsWithoutConfirming() throws {
+        _ = NSApplication.shared
+        let prompt = AppAlert.make(message: "新增分组", buttons: ["创建", "取消"])
+        #expect(prompt.buttons.last?.keyEquivalent == "\u{1b}")
+        #expect(prompt.buttons.first?.keyEquivalent == "\r")
+        #expect(prompt.window.isVisible == false)
+    }
+
+    @Test func destructiveAlertsDoNotDeleteOnReturn() throws {
+        _ = NSApplication.shared
+        let alert = AppAlert.make(message: "清空剪贴板历史？", buttons: ["清空", "取消"], destructive: true)
+        alert.layout()
+        let clear = try #require(alert.buttons.first)
+        #expect(clear.hasDestructiveAction)
+        #expect(clear.keyEquivalent.isEmpty)
+        #expect(alert.window.defaultButtonCell !== clear.cell)
+        #expect(alert.buttons.last?.keyEquivalent == "\u{1b}")
+        #expect(!alert.window.isVisible)
+        let notice = AppAlert.make(message: "提示", buttons: ["好"])
+        #expect(notice.buttons.first?.keyEquivalent == "\r")
     }
 
     @Test func appInfoVersionIsNeverEmpty() {

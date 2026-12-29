@@ -47,7 +47,7 @@ struct SettingsView: View {
                         Text(theme.label).tag(theme)
                     }
                 } label: {
-                    SettingsLabel("应用主题", detail: "适用于全部窗口、浮层和截图界面")
+                    SettingsLabel("应用主题", detail: "应用于所有窗口、浮层和截图工具")
                 }
                 .accessibilityIdentifier("appThemePicker")
 
@@ -56,20 +56,20 @@ struct SettingsView: View {
                         Text(position.label).tag(position)
                     }
                 } label: {
-                    SettingsLabel("打开位置", detail: "多屏使用时，可让浮层跟随鼠标")
+                    SettingsLabel("浮层位置", detail: "使用多台显示器时，可选择跟随鼠标")
                 }
             } header: {
-                Label("外观与浮层", systemImage: "circle.lefthalf.filled")
+                SettingsHeading("外观与浮层", icon: "circle.lefthalf.filled")
             }
 
             Section {
-                Picker("唤起方式", selection: $settings.hotKeyTrigger) {
+                Picker("打开搜索浮层", selection: $settings.hotKeyTrigger) {
                     Text("快捷键").tag(HotKeyTrigger.shortcut)
                     Text("双击修饰键").tag(HotKeyTrigger.doubleTapModifier)
                 }
                 if settings.hotKeyTrigger == .shortcut {
                     KeyboardShortcuts.Recorder(for: .togglePeek) {
-                        SettingsLabel("搜索浮层", detail: "从任意应用呼出，清空快捷键可停用")
+                        SettingsLabel("搜索快捷键", detail: "清除后仍可点击菜单栏图标打开")
                     }
                     .shortcutValidation { shortcut in
                         validationResult(for: shortcut, name: .togglePeek)
@@ -80,86 +80,63 @@ struct SettingsView: View {
                             Text("\(modifier.symbol) \(modifier.displayName)").tag(modifier)
                         }
                     } label: {
-                        SettingsLabel("双击修饰键", detail: "快速连按两次唤出浮层，需要辅助功能权限")
+                        SettingsLabel("双击修饰键", detail: "快速连按两次，需要辅助功能权限")
                     }
                 }
 
                 KeyboardShortcuts.Recorder(for: .screenshot) {
-                    SettingsLabel("区域截图", detail: "按下后拖动框选，清空快捷键可停用")
+                    SettingsLabel("截图快捷键", detail: "拖动框选区域，按回车复制截图")
                 }
                 .shortcutValidation { shortcut in
                     validationResult(for: shortcut, name: .screenshot)
                 }
                 .accessibilityIdentifier("screenshotShortcutRecorder")
             } header: {
-                Label("全局快捷键", systemImage: "keyboard")
+                SettingsHeading("全局快捷键", icon: "keyboard")
             }
 
             Section {
                 Toggle(isOn: $settings.pressEnterByDefault) {
-                    SettingsLabel("新建短语默认在填入后按回车", detail: "在聊天应用中可能会直接发送消息")
+                    SettingsLabel("新短语默认在填入后按回车", detail: "在聊天应用中可能会直接发送消息")
                 }
                 .accessibilityIdentifier("pressEnterDefaultToggle")
                 Toggle(isOn: $settings.allowURLFill) {
                     SettingsLabel(
                         "允许通过 URL 填入短语",
-                        detail: "关闭时仅打开浮层，开启后任何应用都可向当前输入框填入短语")
+                        detail: "开启后，其他应用或网页可通过链接向当前输入框填入短语")
                 }
                 .accessibilityIdentifier("allowURLFillToggle")
             } header: {
-                Label("填入行为", systemImage: "arrow.turn.down.left")
+                SettingsHeading("填入行为", icon: "arrow.turn.down.left")
             } footer: {
-                Text("填入时会替换剪贴板内容，原内容不会自动恢复。")
+                Text("填入会替换剪贴板内容，原内容不会自动恢复。")
+            }
+
+            Section {
+                Toggle("暂停记录剪贴板历史", isOn: $settings.clipboardHistoryPaused)
+                    .accessibilityIdentifier("clipboardHistoryPausedToggle")
+                Button("清空剪贴板历史", role: .destructive) {
+                    confirmClearClipboardHistory()
+                }
+            } header: {
+                SettingsHeading("剪贴板历史", icon: "doc.on.clipboard")
+            } footer: {
+                Text("历史记录仅保存在内存中，退出时清空。标记为私密的内容不会被记录。")
             }
 
             Section {
                 Toggle("登录时自动启动", isOn: Binding(get: { login.enabled }, set: setLaunchAtLogin))
                     .accessibilityIdentifier("launchAtLoginToggle")
                 if let error = login.error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Button("打开数据文件夹", action: onOpenDataFolder)
             } header: {
-                Label("启动", systemImage: "power")
-            }
-
-            Section {
-                HStack(spacing: 8) {
-                    Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(permissionGranted ? Color.green : Color.orange)
-                    Text(permissionGranted ? "辅助功能权限：已授权" : "辅助功能权限：未授权")
-                    Spacer()
-                    Button("检查权限") { refreshPermission() }
-                        .accessibilityIdentifier("accessibilityPermissionButton")
-                    Button("打开系统设置") {
-                        AccessibilityPermission.openSettings()
-                    }
-                }
-                Text("填入时需要辅助功能权限来模拟 ⌘V。授权后请点“检查权限”。")
-                    .font(.caption)
-                    .foregroundStyle(.primary.opacity(0.7))
-            } header: {
-                Label("权限", systemImage: "hand.raised")
-            }
-
-            Section {
-                Toggle("暂停记录剪贴板历史", isOn: $settings.clipboardHistoryPaused)
-                    .accessibilityIdentifier("clipboardHistoryPausedToggle")
-                HStack {
-                    Button("打开数据文件夹") {
-                        onOpenDataFolder()
-                    }
-                    Spacer()
-                    Button("清空剪贴板历史", role: .destructive) {
-                        confirmClearClipboardHistory()
-                    }
-                }
-                Text("短语保存在本地 phrases.json，每天备份，保留最近 7 份。剪贴板历史仅保存在内存中，退出时清空。密码管理器标记的隐藏内容不会被记录。")
-                    .font(.caption)
-                    .foregroundStyle(.primary.opacity(0.7))
-            } header: {
-                Label("数据", systemImage: "externaldrive")
+                SettingsHeading("启动与本地数据", icon: "externaldrive")
+            } footer: {
+                Text("短语保存在本机的 phrases.json 文件中。每天最多备份一次，保留最近 7 份。")
             }
 
             Section {
@@ -169,11 +146,8 @@ struct SettingsView: View {
                         "github.com/cacr92/CaCrQuickReply",
                         destination: URL(string: "https://github.com/cacr92/CaCrQuickReply")!)
                 }
-                Text("\(AppInfo.displayName) — 快捷短语，一点即填")
-                    .font(.caption)
-                    .foregroundStyle(.primary.opacity(0.7))
             } header: {
-                Label("关于", systemImage: "info.circle")
+                SettingsHeading("关于", icon: "info.circle")
             }
         }
         .formStyle(.grouped)
@@ -206,7 +180,7 @@ struct SettingsView: View {
             login.refresh(loginStatus())
         } catch {
             login.refresh(loginStatus())
-            login.error = "设置失败：\(error.localizedDescription)"
+            login.error = "无法更改登录启动设置。\(error.localizedDescription)"
         }
     }
 
@@ -241,28 +215,31 @@ struct SettingsView: View {
 
     private var appHeader: some View {
         Section {
-            HStack(spacing: 12) {
-                ReplyMark(size: 40)
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                ReplyMark(size: 38)
+                VStack(alignment: .leading, spacing: 4) {
                     Text(AppInfo.displayName)
-                        .font(.title2.weight(.semibold))
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     HStack(spacing: 5) {
                         Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                             .foregroundStyle(permissionGranted ? Color.green : Color.orange)
                             .accessibilityHidden(true)
-                        Text(permissionGranted ? "辅助功能已授权，可直接填入短语" : "填入短语需要辅助功能权限")
+                        Text(permissionGranted ? "辅助功能已授权，可直接填入" : "填入短语需要辅助功能权限")
                             .foregroundStyle(.primary.opacity(0.78))
                     }
                     .font(.callout)
                 }
-                Spacer()
-                Text("v\(AppInfo.version)")
-                    .font(.caption.weight(.medium))
-                    .monospacedDigit()
-                    .padding(.horizontal, 9)
-                    .frame(minHeight: 23)
-                    .background(.primary.opacity(0.065), in: .capsule)
-                    .fixedSize()
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button("打开系统设置") { AccessibilityPermission.openSettings() }
+                        .help("打开“隐私与安全性”中的“辅助功能”")
+                    Button("检查权限") { refreshPermission() }
+                        .accessibilityIdentifier("accessibilityPermissionButton")
+                        .help("检查是否已允许填入短语")
+                }
+                .controlSize(.small)
+                .fixedSize()
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -276,10 +253,30 @@ struct SettingsView: View {
 
     private func confirmClearClipboardHistory() {
         if AppAlert.run(
-            message: "清空剪贴板历史？", informative: "已记录的剪贴板内容将从浮层中移除，无法恢复。",
-            buttons: ["清空", "取消"]) == .alertFirstButtonReturn
+            message: "清空剪贴板历史？", informative: "此操作无法撤销。当前剪贴板内容和已保存的短语会保留。",
+            buttons: ["清空", "取消"], destructive: true) == .alertFirstButtonReturn
         {
             onClearClipboardHistory()
+        }
+    }
+}
+
+private struct SettingsHeading: View {
+    let title: LocalizedStringKey
+    let icon: String
+
+    init(_ title: LocalizedStringKey, icon: String) {
+        self.title = title
+        self.icon = icon
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 18)
         }
     }
 }

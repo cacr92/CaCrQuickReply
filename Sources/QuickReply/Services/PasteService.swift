@@ -13,9 +13,11 @@ final class PasteService {
     // Installed only by the production delegate. Tests never inspect external applications.
     var focusedElement: (pid_t) -> CFTypeRef? = { _ in nil }
     enum Failure: String {
-        case clipboard = "无法把要填入的内容写入剪贴板，剪贴板可能正被其他应用占用，请重试。"
-        case pasteKey = "无法生成粘贴按键，内容已写入剪贴板，请手动粘贴。"
-        case returnKey = "已发送粘贴按键，但无法生成回车按键，请先检查输入框。"
+        case clipboard = "无法写入剪贴板。请稍后重新填入。"
+        case pasteKey = "内容已复制到剪贴板。请回到原输入框，按 ⌘V 粘贴。"
+        case returnKey = "已发送粘贴指令。请先检查输入框中的内容，再决定是否按回车。"
+
+        var title: String { self == .returnKey ? "未能自动按回车" : "填入失败" }
     }
 
     var onPasteFailed: ((Failure) -> Void)?

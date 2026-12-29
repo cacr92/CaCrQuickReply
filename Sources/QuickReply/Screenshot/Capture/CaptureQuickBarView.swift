@@ -26,6 +26,8 @@ final class CaptureQuickBarView: NSView {
     /// Preset swatches instead of NSColorWell: its shared panel sits at the
     /// normal level and would open behind the screen-saver-level overlay.
     private var colorButtons: [AnnotationColor: NSButton] = [:]
+    private static let colorCheckmark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 11, weight: .bold))
     private var widthButtons: [CGFloat: NSButton] = [:]
     private var widthIcons: [CGFloat: (normal: NSImage, selected: NSImage)] = [:]
     private var separatorViews: [NSView] = []
@@ -143,6 +145,8 @@ final class CaptureQuickBarView: NSView {
         button.identifier = NSUserInterfaceItemIdentifier("color:\(color.rawValue)")
         // Unbordered so the swatch layer colour is what the user sees.
         button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.contentTintColor = color == .black || color == .purple ? .white : .black
         button.toolTip = color.displayName
         button.setAccessibilityLabel(color.displayName)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -238,9 +242,8 @@ final class CaptureQuickBarView: NSView {
         }
         for (color, button) in colorButtons {
             let selected = model.style.color == color
-            button.layer?.borderWidth = selected ? 2.5 : 1.5
-            button.layer?.borderColor =
-                (selected ? NSColor.controlAccentColor : palette.swatchBorder).cgColor
+            button.image = selected ? Self.colorCheckmark : nil
+            button.layer?.borderColor = palette.swatchBorder.cgColor
             button.setAccessibilityValue(selected ? "已选择" : nil)
         }
         for (width, button) in widthButtons {

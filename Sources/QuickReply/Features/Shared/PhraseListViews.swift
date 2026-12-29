@@ -6,6 +6,7 @@ struct PhraseSearchControls<Field: View>: View {
     @Binding var text: String
     let iconFont: Font
     let clearFont: Font
+    var searchLabel: LocalizedStringKey = "搜索短语"
     var onClear: () -> Void = {}
     @ViewBuilder var field: (Binding<String>) -> Field
 
@@ -13,9 +14,10 @@ struct PhraseSearchControls<Field: View>: View {
         Image(systemName: "magnifyingglass")
             .font(iconFont)
             .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
         field($text)
             .textFieldStyle(.plain)
-            .accessibilityLabel("搜索短语")
+            .accessibilityLabel(searchLabel)
         if !text.isEmpty {
             Button {
                 text = ""
@@ -54,7 +56,7 @@ struct PhraseRowLabels {
                 title
                 favoriteBadge
                 autoReturn
-                if layout == .manager { Spacer(minLength: 0) }
+                Spacer(minLength: 0)
                 if showUseCount && phrase.useCount > 0 {
                     Text("\(phrase.useCount) 次")
                         .font(.caption)
@@ -63,7 +65,6 @@ struct PhraseRowLabels {
                         .lineLimit(1)
                 }
                 group(among: groups)
-                if layout == .peek { Spacer(minLength: 0) }
             }
             summary(lines: lines)
         }
@@ -119,16 +120,13 @@ struct PhraseRowLabels {
     @ViewBuilder private func group(among groups: [String]) -> some View {
         if let group = PhraseStore.normalizedGroup(phrase.group) {
             let name = PhraseStore.groupTitle(group, among: groups)
-            HStack(spacing: 5) {
-                if layout == .peek { Text("·").accessibilityHidden(true) }
-                Text(name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.primary.opacity(0.75))
-            .frame(maxWidth: 72, alignment: layout == .peek ? .leading : .trailing)
-            .help(name)
+            Text(name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary.opacity(0.72))
+                .frame(maxWidth: 72, alignment: .trailing)
+                .help(name)
         }
     }
 }

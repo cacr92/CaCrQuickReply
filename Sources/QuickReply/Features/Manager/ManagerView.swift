@@ -43,6 +43,7 @@ struct ManagerView: View {
                 ReplyMark(size: 28)
                 Text("短语库")
                     .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
             }
             .padding(.horizontal, 17)
@@ -78,8 +79,11 @@ struct ManagerView: View {
         }
         .padding(.bottom, 10)
         .frame(width: 180)
-        .background { ReplyLight().clipShape(.rect(cornerRadius: 20)) }
-        .modifier(ReplySurface(cornerRadius: 20, opaque: opaque))
+        .background {
+            // Keep the glass backdrop from changing the list's foreground appearance.
+            Color.clear.modifier(ReplySurface(cornerRadius: 20, opaque: opaque))
+            ReplyLight().clipShape(.rect(cornerRadius: 20))
+        }
         .padding(.vertical, 10)
         .padding(.leading, 10)
     }
@@ -95,9 +99,12 @@ struct ManagerView: View {
                     .symbolVariant(selected ? .fill : .none)
                     .frame(width: 18)
                     .foregroundStyle(filter == .favorites ? Color.orange : Color.accentColor)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.body.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer(minLength: 4)
                 Text("\(viewModel.count(for: filter))")
                     .font(.caption)
@@ -117,6 +124,7 @@ struct ManagerView: View {
             .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: selected)
         }
         .buttonStyle(.plain)
+        .help(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .listRowInsets(EdgeInsets(top: 1, leading: 5, bottom: 1, trailing: 5))
     }
@@ -158,11 +166,13 @@ struct ManagerView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text(warning)
-                .font(.caption)
-                .lineLimit(2)
-            Spacer()
+                .font(.callout)
+                .lineLimit(3)
+                .help(warning)
+            Spacer(minLength: 0)
             Button("知道了") { viewModel.dismissDataWarning() }
                 .controlSize(.small)
+                .fixedSize()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -172,11 +182,12 @@ struct ManagerView: View {
     private var undoBar: some View {
         HStack(spacing: 8) {
             Text("已删除「\(viewModel.undoDeleteTitle)」")
-                .font(.caption)
+                .font(.callout)
                 .lineLimit(1)
-            Spacer()
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
             Button("撤销") { viewModel.undoDelete() }
-                .controlSize(.small)
+                .fixedSize()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -185,13 +196,14 @@ struct ManagerView: View {
 
     private var batchBar: some View {
         let selected = viewModel.visibleBatchSelection
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Text("已选 \(selected.count) 条")
-                .font(.caption)
+                .font(.callout.weight(.medium))
                 .monospacedDigit()
+                .lineLimit(1)
             Button("全选") { viewModel.selectAllVisible() }
                 .controlSize(.small)
-            Spacer()
+            Spacer(minLength: 0)
             Button {
                 viewModel.batchSetFavorite(true)
             } label: {
@@ -229,9 +241,11 @@ struct ManagerView: View {
             Button("完成") { viewModel.isBatchMode = false }
                 .controlSize(.small)
                 .accessibilityLabel("退出批量选择")
+                .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .overlay(alignment: .top) { Divider() }
         .background(.bar)
     }
 
@@ -241,6 +255,9 @@ struct ManagerView: View {
                 Text(filterTitle)
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(filterTitle)
+                    .accessibilityAddTraits(.isHeader)
                 Text("\(viewModel.visiblePhrases.count)")
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .monospacedDigit()
@@ -259,8 +276,8 @@ struct ManagerView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(viewModel.isBatchMode ? Color.accentColor : Color.secondary)
-                .help("批量选择")
-                .accessibilityLabel("批量选择")
+                .help(viewModel.isBatchMode ? "退出批量选择" : "批量选择")
+                .accessibilityLabel(viewModel.isBatchMode ? "退出批量选择" : "批量选择")
                 .accessibilityIdentifier("batchModeButton")
 
                 Menu {
@@ -311,11 +328,13 @@ struct ManagerView: View {
                 Button {
                     viewModel.newPhrase()
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.headline)
-                        .frame(width: 18, height: 22)
+                    Label("新建", systemImage: "plus")
+                        .font(.body.weight(.medium))
+                        .frame(minHeight: 22)
                 }
-                .modifier(ReplyPrimaryAction())
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .fixedSize()
                 .keyboardShortcut("n", modifiers: .command)
                 .help("新增短语（⌘N）")
                 .accessibilityLabel("新增短语")
@@ -435,16 +454,20 @@ struct ManagerView: View {
             labels.details(among: viewModel.groups, lines: 1, showUseCount: viewModel.sort == .mostUsed)
         }
         .padding(.vertical, 8)
+        .help(TextPreview.singleLine(phrase.displayTitle))
     }
 
     private var emptyListState: some View {
         VStack(spacing: 8) {
             EmptyStateIcon(systemName: viewModel.emptyListIcon)
             Text(viewModel.emptyListTitle)
-                .font(.body.weight(.medium))
+                .font(.headline)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .multilineTextAlignment(.center)
             Text(viewModel.emptyListHint)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(.primary.opacity(0.75))
                 .multilineTextAlignment(.center)
             if viewModel.canCreateFromEmptyState {
                 Button("新建短语") { viewModel.newPhrase() }
@@ -452,6 +475,7 @@ struct ManagerView: View {
                     .controlSize(.small)
             }
         }
+        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -504,7 +528,7 @@ struct ManagerView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityIdentifier("groupMenuButton")
                                 .accessibilityLabel("分组")
-                                .help("选择分组")
+                                .help("选择分组，当前为\(groupTitle(phrase.group))")
                             }
                             .frame(width: 124, alignment: .leading)
                         }
@@ -520,7 +544,7 @@ struct ManagerView: View {
                             }
                             if phrase.hasAttachments {
                                 Label {
-                                    Text(phrase.imageData != nil ? "编辑内容会移除图片" : "编辑内容会移除原有格式")
+                                    Text(phrase.imageData != nil ? "修改正文会移除图片" : "修改正文会清除原有格式")
                                 } icon: {
                                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                                 }
@@ -597,6 +621,7 @@ struct ManagerView: View {
         HStack(spacing: 8) {
             Text("编辑短语")
                 .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             HStack(spacing: 8) {
                 Button {
@@ -637,7 +662,9 @@ struct ManagerView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 34)
-            .modifier(ReplySurface(cornerRadius: 17, opaque: opaque))
+            .background {
+                Color.clear.modifier(ReplySurface(cornerRadius: 17, opaque: opaque))
+            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 12)
@@ -660,6 +687,7 @@ struct ManagerView: View {
         VStack(spacing: 0) {
             TextEditor(text: viewModel.contentBinding)
                 .font(.body)
+                .accessibilityLabel("短语内容")
                 .scrollContentBackground(.hidden)
                 .padding(9)
                 .lineSpacing(3)
@@ -672,25 +700,15 @@ struct ManagerView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
             Divider()
             Group {
                 if phrase.hasAttachments {
-                    Text("保留图片或格式时，模板变量不会展开。")
+                    Text("保留图片或格式时，变量会按原文填入。")
                 } else {
-                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
-                        GridRow(alignment: .firstTextBaseline) {
-                            Text("内置变量")
-                            Text("{date} {time:HH:mm} {datetime} {clipboard}")
-                                .monospaced()
-                        }
-                        GridRow(alignment: .firstTextBaseline) {
-                            Text("自定义变量")
-                            Text("{姓名} {称呼=朋友}")
-                                .monospaced()
-                        }
-                    }
+                    TemplateExamples()
                 }
             }
             .font(.caption)
@@ -720,23 +738,23 @@ struct ManagerView: View {
         HStack(spacing: 10) {
             if viewModel.statusMessage.isEmpty {
                 Label("自动保存", systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(.primary.opacity(0.74))
             } else {
-                Text(viewModel.statusMessage)
-                    .foregroundStyle(statusColor)
+                ManagerFeedback(message: viewModel.statusMessage, isError: viewModel.statusIsError)
                     .lineLimit(2)
-                    .help(viewModel.statusMessage)
             }
-            Spacer()
-            if let useCount = viewModel.editing?.useCount, useCount > 0 {
+            Spacer(minLength: 0)
+            if viewModel.statusMessage.isEmpty, let useCount = viewModel.editing?.useCount, useCount > 0 {
                 Label("已填入 \(useCount) 次", systemImage: "arrowshape.turn.up.left")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(.primary.opacity(0.74))
             }
             Button("保存") {
                 viewModel.save()
             }
             .modifier(ReplyPrimaryAction())
+            .fixedSize()
             .keyboardShortcut("s", modifiers: .command)
             .help("保存当前短语（⌘S）")
         }
@@ -744,24 +762,31 @@ struct ManagerView: View {
         .padding(.vertical, 10)
     }
 
-    private var statusColor: Color {
-        viewModel.statusIsError ? .red : .secondary
-    }
-
     private var emptyEditorState: some View {
-        VStack(spacing: 10) {
-            EmptyStateIcon(systemName: "square.and.pencil")
-            Text("未选择短语")
-                .font(.body.weight(.medium))
-            Text("从中间选择一条，或按 ⌘N 新建")
-                .font(.subheadline)
+        VStack(spacing: 12) {
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 30))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("未选择短语").font(.headline)
+            HStack(spacing: 5) {
+                if !viewModel.visiblePhrases.isEmpty { Text("从列表中选择短语，或") }
+                Text("按")
+                KeyCap("⌘N")
+                Text("新建短语")
+            }
+            .font(.callout)
+            .foregroundStyle(.primary.opacity(0.75))
+            .accessibilityElement(children: .combine)
             if !viewModel.statusMessage.isEmpty {
-                Text(viewModel.statusMessage)
-                    .font(.callout)
-                    .foregroundStyle(statusColor)
-                    .multilineTextAlignment(.center)
+                ManagerFeedback(message: viewModel.statusMessage, isError: viewModel.statusIsError)
+                    .lineLimit(4)
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(
+                        viewModel.statusIsError ? Color.orange.opacity(0.12) : .primary.opacity(0.05),
+                        in: .rect(cornerRadius: 9)
+                    )
                     .accessibilityIdentifier("emptyEditorStatus")
             }
         }
@@ -771,10 +796,12 @@ struct ManagerView: View {
     // MARK: - Dialogs (UI belongs in the view; the view model stays testable)
 
     private func confirmDelete(id: UUID) {
+        guard let phrase = viewModel.store.phrase(id: id) else { return }
+        let title = ManagerViewModel.deletionTitle(for: phrase)
         guard
             AppAlert.run(
-                message: "删除这条短语？", informative: "删除后可在底部提示条中撤销。",
-                buttons: ["删除", "取消"]) == .alertFirstButtonReturn
+                message: "删除短语「\(title)」？", informative: "可在列表底部撤销本次删除。",
+                buttons: ["删除", "取消"], destructive: true) == .alertFirstButtonReturn
         else { return }
         viewModel.delete(id: id)
     }
@@ -783,9 +810,10 @@ struct ManagerView: View {
         let creating = group == nil
         let alert = AppAlert.make(
             message: creating ? "新增分组" : "重命名分组",
-            informative: creating ? "输入分组名称，创建后会用于当前短语。" : "留空并确认会移除分组，短语移到未分组。",
+            informative: creating ? "当前短语将移入这个分组。" : "留空会移除该分组，组内的短语将移至“未分组”。",
             buttons: [creating ? "创建" : "重命名", "取消"])
         let field = NSTextField(string: group ?? "")
+        field.setAccessibilityLabel("分组名称")
         if creating { field.placeholderString = "例如：售后" }
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = field
@@ -802,8 +830,9 @@ struct ManagerView: View {
     private func confirmDeleteGroup(_ group: String) {
         guard
             AppAlert.run(
-                message: "删除分组「\(group)」？", informative: "分组内的短语会移到未分组，不会被删除。",
-                buttons: ["删除分组", "取消"]) == .alertFirstButtonReturn
+                message: "删除分组「\(TextPreview.singleLine(groupTitle(group), limit: 40))」？",
+                informative: "\(viewModel.count(for: .group(group))) 条短语将移至“未分组”。",
+                buttons: ["删除分组", "取消"], destructive: true) == .alertFirstButtonReturn
         else { return }
         viewModel.deleteGroup(group)
     }
@@ -814,14 +843,17 @@ struct ManagerView: View {
         guard count > 0 else { return }
         guard
             AppAlert.run(
-                message: "删除所选的 \(count) 条短语？", informative: "批量删除无法撤销。",
-                buttons: ["删除", "取消"]) == .alertFirstButtonReturn
+                message: "删除所选的 \(count) 条短语？", informative: "批量删除后无法撤销。",
+                buttons: ["删除", "取消"], destructive: true) == .alertFirstButtonReturn
         else { return }
         viewModel.batchDelete(confirmedIDs: ids)
     }
 
     private func chooseImportFile() {
         let panel = NSOpenPanel()
+        panel.title = "导入短语"
+        panel.message = "选择 JSON、纯文本或 Excel（.xlsx）文件。"
+        panel.prompt = "导入"
         panel.allowedContentTypes = [
             .json,
             .plainText,
@@ -834,10 +866,49 @@ struct ManagerView: View {
 
     private func chooseExportFile(phrases: [Phrase]?) {
         let panel = NSSavePanel()
+        panel.title = "导出短语"
+        panel.message = "将 \(phrases?.count ?? viewModel.store.phrases.count) 条短语保存为 JSON 文件。"
+        panel.prompt = "导出"
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue =
             phrases == nil ? "\(AppInfo.displayName) 短语.json" : "\(AppInfo.displayName) 筛选短语.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { @MainActor in await viewModel.exportFile(to: url, phrases: phrases) }
+    }
+}
+
+private struct ManagerFeedback: View {
+    let message: String
+    let isError: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle")
+                .foregroundStyle(isError ? Color.orange : Color.secondary)
+                .accessibilityHidden(true)
+            Text(message)
+                .help(message)
+        }
+        .font(.callout)
+    }
+}
+
+private struct TemplateExamples: View {
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            GridRow(alignment: .firstTextBaseline) {
+                Text("自动替换")
+                    .fontWeight(.medium)
+                Text("{date} {time:HH:mm} {datetime} {clipboard}")
+                    .monospaced()
+            }
+            GridRow(alignment: .firstTextBaseline) {
+                Text("填入时询问")
+                    .fontWeight(.medium)
+                Text("{姓名}  {称呼=朋友}")
+                    .monospaced()
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

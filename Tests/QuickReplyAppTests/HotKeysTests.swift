@@ -137,11 +137,11 @@ struct HotKeysTests {
         #expect(
             HotKeys.shortcutConflict(
                 for: taken, excluding: .phrase(first), phraseIDs: [first, second],
-                getShortcut: getShortcut) == "唤起搜索浮层")
+                getShortcut: getShortcut) == "打开搜索浮层")
         #expect(
             HotKeys.shortcutConflict(
                 for: taken, excluding: .screenshot, phraseIDs: [first, second],
-                getShortcut: getShortcut) == "唤起搜索浮层")
+                getShortcut: getShortcut) == "打开搜索浮层")
         // The recorded name itself is never reported as its own conflict.
         stored = [KeyboardShortcuts.Name.phrase(first).rawValue: taken]
         #expect(
@@ -160,11 +160,11 @@ struct HotKeysTests {
     @Test func conflictValidationDisallowsBeforeStoring() {
         #expect(HotKeys.validationResult(conflict: nil) == .allow)
         #expect(
-            HotKeys.validationResult(conflict: "唤起搜索浮层")
-                == .disallow(reason: "该组合键已被唤起搜索浮层使用，请换一个。"))
+            HotKeys.validationResult(conflict: "打开搜索浮层")
+                == .disallow(reason: "此快捷键已用于“打开搜索浮层”，请选择其他组合键。"))
         #expect(
             HotKeys.validationResult(conflict: "另一条短语")
-                == .disallow(reason: "该组合键已被另一条短语使用，请换一个。"))
+                == .disallow(reason: "此快捷键已用于“另一条短语”，请选择其他组合键。"))
     }
 
     /// Undo re-registers the deleted phrase; its stored shortcut must be

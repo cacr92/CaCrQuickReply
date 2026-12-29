@@ -10,6 +10,19 @@ import Testing
 struct PeekViewModelTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func returnHintReflectsOnlyTheSelectedPhrase() throws {
+        let store = try TestSupport.makeStore()
+        let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        #expect(!peek.selectionPressesReturn)
+        store.addNew(content: "确认发送", pressEnterAfter: true)
+        store.addNew(content: "仅填入")
+        #expect(peek.selectionPressesReturn)
+        peek.moveSelection(1)
+        #expect(!peek.selectionPressesReturn)
+        peek.filter = .clipboard
+        #expect(!peek.selectionPressesReturn)
+    }
+
     @Test func importedReservedGroupsStayDistinctAndKeepTheirIdentities() throws {
         let store = try TestSupport.makeStore()
         let imported = Phrase(content: "导入内容", group: "未分组")

@@ -529,23 +529,25 @@ final class Coordinator: NSObject {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 4, left: 5, bottom: 5, right: 5)
 
         var fields: [(String, NSTextField)] = []
         for name in names {
             let label = NSTextField(labelWithString: name)
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = .secondaryLabelColor
-            label.lineBreakMode = .byTruncatingTail
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+            label.lineBreakMode = .byTruncatingMiddle
             label.toolTip = name
             label.widthAnchor.constraint(equalToConstant: 240).isActive = true
             let field = NSTextField()
-            field.placeholderString = defaults[name] ?? name
+            field.setAccessibilityLabel(name)
+            field.placeholderString = defaults[name] ?? "输入\(name)"
             field.stringValue = previous[name] ?? defaults[name] ?? ""
             field.translatesAutoresizingMaskIntoConstraints = false
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
             stack.addArrangedSubview(label)
             stack.addArrangedSubview(field)
+            stack.setCustomSpacing(10, after: field)
             fields.append((name, field))
         }
         let height = max(ceil(stack.fittingSize.height), CGFloat(names.count) * 52)
@@ -569,7 +571,7 @@ final class Coordinator: NSObject {
     ) -> [String: String]? {
         let alert = AppAlert.make(
             message: "填写短语变量",
-            informative: "这条短语包含自定义变量，填写后将填入当前输入框。",
+            informative: "短语将填入原输入框。下次使用时会沿用这些值。",
             buttons: ["填入", "取消"])
 
         let (accessory, fields) = Self.variableAccessory(
@@ -788,8 +790,7 @@ final class Coordinator: NSObject {
         let alert = AppAlert.make(
             message: title,
             informative: informative,
-            buttons: ["打开系统设置", "稍后"],
-            escapeCancels: true)
+            buttons: ["打开系统设置", "稍后"])
         var response: NSApplication.ModalResponse = .abort
         ModalAlertPresenter.present(
             alert,
@@ -807,14 +808,14 @@ final class Coordinator: NSObject {
         presentPermissionGuide(
             title: "需要“辅助功能”权限",
             informative:
-                "\(AppInfo.displayName) 需要辅助功能权限，才能把短语粘贴到其他应用的输入框。\n\n请在“系统设置 → 隐私与安全性 → 辅助功能”中勾选“\(AppInfo.displayName)”，然后重试（无需重启应用）。",
+                "将短语粘贴到其他应用需要此权限。\n\n在“系统设置 → 隐私与安全性 → 辅助功能”中允许“\(AppInfo.displayName)”，然后重新填入短语。无需重启应用。",
             settingsURL: AccessibilityPermission.settingsURL)
     }
 
     private func showPasteFailureGuide(_ failure: PasteService.Failure) {
         ModalAlertPresenter.present(
             AppAlert.make(
-                message: "填入失败",
+                message: failure.title,
                 informative: failure.rawValue,
                 buttons: ["好"]))
     }
@@ -823,7 +824,7 @@ final class Coordinator: NSObject {
         presentPermissionGuide(
             title: "需要“屏幕录制”权限",
             informative:
-                "\(AppInfo.displayName) 需要屏幕录制权限才能截图。\n\n请在“系统设置 → 隐私与安全性 → 屏幕录制”中勾选“\(AppInfo.displayName)”，然后重新启动应用。",
+                "截取屏幕内容需要此权限。\n\n在“系统设置 → 隐私与安全性 → 屏幕录制”中允许“\(AppInfo.displayName)”，然后重新启动应用。",
             settingsURL: ScreenshotPermission.settingsURL)
     }
 }

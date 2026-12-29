@@ -60,6 +60,9 @@ struct ScrollCaptureHUDTests {
             Attachment.record(
                 try #require(bitmap.representation(using: .png, properties: [:])), named: "HUD-\(theme.rawValue).png")
             #expect(field.stringValue.contains("接缝"))
+            #expect(field.textColor == .labelColor)
+            #expect(field.frame.width >= field.intrinsicContentSize.width)
+            #expect(field.font?.pointSize ?? 0 >= 12)
             hud.update(
                 .init(currentHeight: 480, maxHeight: 480, frameCount: 2, reachedLimit: true, alignment: .unverified))
             #expect(field.stringValue.contains("上限"))

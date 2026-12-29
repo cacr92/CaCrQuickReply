@@ -1054,9 +1054,27 @@ struct ManagerViewModelTests {
         #expect(viewModel.emptyListTitle == "「工作」为空")
         #expect(viewModel.emptyListIcon == "folder")
 
+        viewModel.filter = .group("未分组")
+        #expect(viewModel.emptyListTitle == "「未分组（分组）」为空")
+        viewModel.filter = .group("\u{FFFC}")
+        #expect(viewModel.emptyListTitle == "「附件」为空")
+        #expect(!viewModel.emptyListHint.contains("\u{FFFC}"))
+
         viewModel.searchText = "x"
         #expect(viewModel.emptyListTitle == "没有匹配结果")
         #expect(viewModel.emptyListIcon == "magnifyingglass")
+    }
+
+    @Test func deletionFeedbackBoundsImportedTitlesWithoutChangingTheRestoredPhrase() throws {
+        let (model, store) = try makeViewModel()
+        let title = "订单\n编号\u{FFFC}" + String(repeating: "零", count: 500)
+        let phrase = store.addNew(title: title, content: "已收到")
+        model.delete(id: phrase.id)
+        #expect(model.undoDeleteTitle.hasPrefix("订单 编号零"))
+        #expect(model.undoDeleteTitle.count <= 41)
+        #expect(model.statusMessage == "已删除「\(model.undoDeleteTitle)」")
+        model.undoDelete()
+        #expect(store.phrase(id: phrase.id)?.title == title)
     }
 
     @Test func whitespaceOnlySearchKeepsTheEmptyStateUntouched() throws {

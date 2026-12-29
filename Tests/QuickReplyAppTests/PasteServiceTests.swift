@@ -13,6 +13,13 @@ import Testing
 struct PasteServiceTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func pasteGuidanceDistinguishesFailedReturnFromFailedPaste() {
+        #expect(PasteService.Failure.clipboard.title == "填入失败")
+        #expect(PasteService.Failure.pasteKey.rawValue.contains("⌘V"))
+        #expect(PasteService.Failure.returnKey.title == "未能自动按回车")
+        #expect(PasteService.Failure.returnKey.rawValue.contains("先检查输入框"))
+    }
+
     private func makeHarness(
         access: Bool = true,
         onRequestAccess: @escaping () -> Bool = { false },

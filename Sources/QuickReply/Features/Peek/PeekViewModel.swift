@@ -215,6 +215,12 @@ final class PeekViewModel: ObservableObject {
         return entries
     }
 
+    var selectionPressesReturn: Bool {
+        let visible = entries
+        guard visible.indices.contains(selectionIndex) else { return false }
+        return visible[selectionIndex].phraseValue?.pressEnterAfter == true
+    }
+
     /// Clipboard entries can be arbitrarily large, so both the row/tooltip and
     /// the search scan are bounded; see `FuzzySearch.maximumSearchLength`.
     static func clipboardPreview(_ text: String, limit: Int = 220) -> String {

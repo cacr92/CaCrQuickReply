@@ -748,10 +748,10 @@ final class CaptureOverlayView: NSView {
     static func infoText(pixelSize: String, purpose: CaptureOverlayPurpose, hasAnnotations: Bool = false) -> String {
         switch purpose {
         case .scrollCapture:
-            return "\(pixelSize) · ↵ 或 L 开始长截图 · esc 取消"
+            return "\(pixelSize) · ↵ 或 L 开始长截图 · Esc 取消"
         case .screenshot:
             let hint = hasAnnotations ? "撤销全部标注后可长截图" : "L 长截图"
-            return "\(pixelSize) · ↵ 复制 · \(hint) · esc 取消"
+            return "\(pixelSize) · ↵ 复制 · \(hint) · Esc 取消"
         }
     }
 
@@ -766,7 +766,7 @@ final class CaptureOverlayView: NSView {
 
     private func infoLabel() -> InfoLabel {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
-        let text = (extractingText ? "正在提取文字 · esc 取消" : selectionHint) as NSString
+        let text = (extractingText ? "正在提取文字 · Esc 取消" : selectionHint) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,

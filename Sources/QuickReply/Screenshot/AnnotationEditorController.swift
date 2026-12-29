@@ -449,6 +449,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         )
         tools.segmentStyle = .texturedRounded
         tools.selectedSegment = 0
+        tools.setAccessibilityLabel("标注工具")
         tools.setAccessibilityIdentifier("annotationToolPicker")
         for (index, tool) in Self.tools.enumerated() {
             tools.setToolTip(tool.name, forSegment: index)
@@ -468,6 +469,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         colorWell.widthAnchor.constraint(equalToConstant: 36).isActive = true
         colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
         colorWell.toolTip = "标注颜色"
+        colorWell.setAccessibilityLabel("标注颜色")
         colorWell.setAccessibilityIdentifier("annotationColorWell")
         toolbar.addArrangedSubview(colorWell)
         self.colorWell = colorWell
@@ -483,6 +485,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         lineWidth.translatesAutoresizingMaskIntoConstraints = false
         lineWidth.widthAnchor.constraint(equalToConstant: 90).isActive = true
         lineWidth.toolTip = "线宽"
+        lineWidth.setAccessibilityLabel("线宽")
         lineWidth.setAccessibilityIdentifier("annotationLineWidth")
         toolbar.addArrangedSubview(lineWidth)
         lineWidthSlider = lineWidth
@@ -526,9 +529,18 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-        stack.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        stack.widthAnchor.constraint(equalToConstant: 240).isActive = true
+
+        let title = NSTextField(labelWithString: "标注属性")
+        title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        stack.addArrangedSubview(title)
+        let hint = NSTextField(labelWithString: "选择工具或标注后，可调整对应属性。")
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        stack.setCustomSpacing(3, after: title)
+        stack.addArrangedSubview(hint)
 
         let pattern = NSPopUpButton()
         pattern.addItems(withTitles: ["实线", "虚线", "点线"])
@@ -576,10 +588,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     private func row(_ title: String, _ control: NSView) -> NSView {
         let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
+        label.font = .systemFont(ofSize: 12)
         label.translatesAutoresizingMaskIntoConstraints = false
         label.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        control.setAccessibilityLabel(title)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        control.widthAnchor.constraint(equalToConstant: 136).isActive = true
         let row = NSStackView(views: [label, control])
         row.orientation = .horizontal
         row.alignment = .centerY
@@ -595,8 +609,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             value: value, minValue: minValue, maxValue: maxValue, target: self, action: action)
         // One undo step per gesture, consistent with the toolbar controls.
         slider.isContinuous = false
-        slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.widthAnchor.constraint(equalToConstant: 120).isActive = true
         slider.setAccessibilityIdentifier(identifier)
         return slider
     }
@@ -617,6 +629,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let button = NSButton(image: image, target: self, action: action)
         button.bezelStyle = .rounded
         button.toolTip = name
+        button.setAccessibilityLabel(name)
         return button
     }
 
@@ -848,7 +861,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private func presentSaveError(_ error: Error) {
-        AppAlert.run(message: "保存失败", informative: error.localizedDescription, buttons: ["好"])
+        AppAlert.run(message: "无法保存截图", informative: error.localizedDescription, buttons: ["好"])
     }
 
     /// Keep clipboard changes distinguishable from encoding and write failures.
@@ -863,7 +876,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     private func presentRenderError() {
         AppAlert.run(
-            message: "无法生成图片", informative: "标注渲染失败，请尝试减少标注数量或重新截图。",
+            message: "无法生成标注图片", informative: "请减少标注数量或重新截图，然后重试。",
             buttons: ["好"])
     }
 

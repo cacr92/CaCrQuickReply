@@ -177,6 +177,31 @@ struct UITestIsolationTests {
         if expected != 0 { #expect(log.contains("testExample") || build != 0) }
     }
 
+    @Test(arguments: [([], []), (["first"], []), (["both"], ["both", "last"])])
+    func retryRetainsWarningsButCountsOnlyTheFinalCases(first: [String], last: [String]) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
+        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        for (file, outcome, issues) in [
+            ("attempt-1.json", "Failed", first), ("attempt-2.json", "Passed", last), ("tests.json", "Passed", last),
+        ] {
+            let test: [String: Any] = [
+                "nodeType": "Test Case", "name": "testExample()", "result": outcome,
+                "children": issues.map { ["nodeType": "Runtime Warning", "name": $0] },
+            ]
+            try JSONSerialization.data(withJSONObject: ["testNodes": [test]])
+                .write(to: home.appendingPathComponent(file))
+        }
+        let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code == (first.isEmpty ? 0 : 1), Comment(rawValue: log))
+        let data = try Data(contentsOf: home.appendingPathComponent("summary.json"))
+        let result = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(result["passed"] as? [String] == [name])
+        let warnings = try #require(result["warnings"] as? [String: [String]])
+        #expect(warnings[name, default: []] == first + last.filter { !first.contains($0) })
+    }
+
     @Test func runtimeWarningsFailEvenWhenXcodeMarksTheCasePassed() throws {
         let home = try TestSupport.makeTempDirectory()
         let name = "QuickReplyUITests/QuickReplyUITests/testExample"

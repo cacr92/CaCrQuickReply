@@ -20,12 +20,8 @@ def command_output(section):
         yield from command_output(child)
 
 
-def report(directory, status):
-    expected = json.loads((directory / "expected.json").read_text())
-    source = directory / "tests.json"
-    tree = json.loads(source.read_text()) if source.is_file() else {}
-    cases = {}
-    warnings = {}
+def test_cases(source):
+    tree = json.loads(source.read_text())
     for node in walk(tree.get("testNodes", [])):
         if node.get("nodeType") != "Test Case":
             continue
@@ -35,17 +31,31 @@ def report(directory, status):
             name = "QuickReplyUITests/" + name
         if name.count("/") == 1:
             name = "QuickReplyUITests/" + name
-        reason = [child["name"] for child in walk(node.get("children", []))
-                  if child["nodeType"] in ("Failure Message", "Skip Message")]
-        issues = [child["name"] for child in walk(node.get("children", []))
-                  if child["nodeType"].endswith("Warning")]
-        if issues:
-            warnings[name] = issues
-            print("Xcode 警告", name, *issues)
-        if name in cases:
-            cases[name] = ("重复", [])
-        else:
-            cases[name] = (node.get("result", "unknown"), reason)
+        yield name, node
+
+
+def report(directory, status):
+    expected = json.loads((directory / "expected.json").read_text())
+    source = directory / "tests.json"
+    cases = {}
+    warnings = {}
+    # A launch retry replaces the verdict, but diagnostics from every attempt still matter.
+    for path in [*sorted(directory.glob("attempt-*.json")), source]:
+        if not path.is_file():
+            continue
+        for name, node in test_cases(path):
+            for child in walk(node.get("children", [])):
+                if child["nodeType"].endswith("Warning") and child["name"] not in warnings.get(name, ()):
+                    warnings.setdefault(name, []).append(child["name"])
+                    print("Xcode 警告", path.name, name, child["name"])
+            if path != source:
+                continue
+            reason = [child["name"] for child in walk(node.get("children", []))
+                      if child["nodeType"] in ("Failure Message", "Skip Message")]
+            if name in cases:
+                cases[name] = ("重复", [])
+            else:
+                cases[name] = (node.get("result", "unknown"), reason)
 
     # The test tree groups runtime issues and omits warnings from build-for-testing.
     build = directory / "build.json"

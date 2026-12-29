@@ -467,6 +467,7 @@ final class AnnotationCanvasView: NSView {
             onSave?()
             return true
         case "]", "}":
+            guard styleSelection != nil else { return true }
             if event.modifierFlags.contains(.shift) {
                 document.bringSelectedToFront()
             } else {
@@ -476,6 +477,7 @@ final class AnnotationCanvasView: NSView {
             needsDisplay = true
             return true
         case "[", "{":
+            guard styleSelection != nil else { return true }
             if event.modifierFlags.contains(.shift) {
                 document.sendSelectedToBack()
             } else {
@@ -492,7 +494,7 @@ final class AnnotationCanvasView: NSView {
     override func keyDown(with event: NSEvent) {
         guard !isLocked, !isInteractionInProgress else { return }
         // Arrow keys nudge the selection by pixels (Shift = 10 px).
-        if let selected = document.selectedObject,
+        if let selected = styleSelection,
             event.modifierFlags.intersection([.command, .option, .control]).isEmpty
         {
             let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
@@ -520,6 +522,7 @@ final class AnnotationCanvasView: NSView {
 
         switch event.keyCode {
         case 51, 117:  // Delete / forward delete
+            guard styleSelection != nil else { return }
             document.removeSelected()
             onDocumentChanged?()
             needsDisplay = true

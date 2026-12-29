@@ -732,6 +732,42 @@ struct AnnotationEditorTests {
         window.contentView = nil
     }
 
+    @Test func changingToolsProtectsThePreviousRedactionFromObjectKeys() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 320, height: 240))
+        defer { editor.close() }
+        let canvas = editor.canvas
+        let doc = canvas.document
+        let rect = CGRect(x: 20, y: 20, width: 60, height: 30)
+        doc.addObject(RectangleObject(rect: rect))
+        canvas.tool = .pixelate
+        let mask = PixelateObject(rect: rect)
+        doc.addObject(mask)
+        canvas.tool = .rectangle
+        try #require(canvas.styleSelection == nil)
+        let original = doc.objects.map(\.id)
+        let depth = doc.undoDepth
+        canvas.keyDown(with: keyEvent(124, modifiers: .shift))
+        #expect(mask.rect == rect)
+        for (code, text, shift) in [(33, "[", false), (30, "]", false), (33, "{", true), (30, "}", true)] {
+            _ = canvas.performKeyEquivalent(
+                with: keyEvent(UInt16(code), characters: text, modifiers: shift ? [.command, .shift] : .command))
+            #expect(doc.objects.map(\.id) == original)
+        }
+        for code: UInt16 in [51, 117] { canvas.keyDown(with: keyEvent(code)) }
+        #expect(doc.objects.map(\.id) == original)
+        #expect(doc.undoDepth == depth)
+        canvas.tool = .select
+        #expect(canvas.styleSelection?.id == mask.id)
+        canvas.keyDown(with: keyEvent(51))
+        #expect(doc.objects.count == 1)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(6, characters: "z", modifiers: .command)))
+        try #require(doc.objects.count == 2)
+        #expect(doc.objects[0] is RectangleObject)
+        #expect((doc.objects[1] as? PixelateObject)?.rect == rect)
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
     @Test func canvasNudgesAndReordersTheSelectedObject() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

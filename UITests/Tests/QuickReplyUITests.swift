@@ -1581,6 +1581,15 @@ final class QuickReplyUITests: XCTestCase {
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
         start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        let block = app.descendants(matching: .any)["annotationBlock"]
+        for (segment, active) in [(0.15, false), (0.05, true)] {
+            tools.coordinate(withNormalizedOffset: CGVector(dx: segment, dy: 0.5)).click()
+            window.buttons["annotationProperties"].click()
+            XCTAssertTrue(block.waitForExistence(timeout: 5))
+            XCTAssertEqual(block.isEnabled, active)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+            XCTAssertTrue(block.waitForNonExistence(timeout: 3))
+        }
         let save = window.buttons["保存"]
         XCTAssertTrue(save.waitForExistence(timeout: 5), "editor toolbar should offer save")
         save.click()

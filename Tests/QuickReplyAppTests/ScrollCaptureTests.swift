@@ -608,7 +608,7 @@ struct ScrollStitcherTests {
         let frames = try positions.map { y in
             try #require(source.cropping(to: CGRect(x: 0, y: y, width: 512, height: 601)))
         }
-        let detected = ScrollCaptureController.FixedRegions.detect(frame1: frames[0], frame2: frames[1])
+        let detected = ScrollFixedRegions.detect(frame1: frames[0], frame2: frames[1])
         #expect((atBottom ? detected.footer : detected.header) == 10)
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
@@ -838,6 +838,40 @@ struct ScrollStitcherTests {
         #expect(abs(red(merged, row: 119) - 149.0 / 255.0) < 0.01)
     }
 
+    @Test(arguments: [0, 1, 20])
+    func headerLimitsAreIndependentOfTheFooter(footer: Int) throws {
+        let frame = TestSupport.makeRowIndexedImage(height: 100)
+        let regions = ScrollFixedRegions(header: 20, footer: footer)
+        let height = 80 - footer
+        #expect(regions.scrollingArea(in: frame)?.height == CGFloat(height))
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(frame)
+        stitcher.setFixedHeights(header: 20, footer: footer)
+        for offset in [height, 90] {
+            #expect(
+                ScrollCaptureController.alignmentDecision(
+                    offset: offset, frameHeight: 100, header: 20, footer: footer) == .scrolledTooFast)
+            if case .alignmentFailed = stitcher.stitch(newFrame: frame, detectedOffset: offset) {
+                #expect(stitcher.totalHeight == 100)
+            } else {
+                Issue.record("Accepted offset \(offset) with only \(height) scrolling rows")
+            }
+        }
+        #expect(stitcher.mergedImage?.height == 100)
+        guard case .stitched(let delta) = stitcher.stitch(newFrame: frame, detectedOffset: height - 1) else {
+            Issue.record("The last offset with one row of overlap must fit")
+            return
+        }
+        #expect(delta == height - 1)
+        let image = try #require(stitcher.mergedImage)
+        #expect(image.height == 100 + delta)
+        #expect(abs(red(image, row: 100 - footer) - 21.0 / 255.0) < 0.01)
+        stitcher.setInitialFrame(frame)
+        #expect(stitcher.mergedImage?.height == 100)
+        if case .stitched = stitcher.stitch(newFrame: frame, detectedOffset: 90) { return }
+        Issue.record("A new capture must forget the previous fixed regions")
+    }
+
     /// A sticky header sits above the scrolling area. A jump so large that
     /// the "new rows" crop would start inside the header must be rejected;
     /// stitching them would put the header into the page body.
@@ -1024,11 +1058,11 @@ struct HeaderDetectorTests {
 
     @Test func scrollingAreaExcludesFixedRows() {
         let frame = TestSupport.makeRowIndexedImage(height: 100)
-        let regions = ScrollCaptureController.FixedRegions(header: 10, footer: 20)
+        let regions = ScrollFixedRegions(header: 10, footer: 20)
         #expect(
             regions.scrollingArea(in: frame) == CGRect(x: 0, y: 10, width: 32, height: 70))
         #expect(
-            ScrollCaptureController.FixedRegions(header: 60, footer: 50)
+            ScrollFixedRegions(header: 60, footer: 50)
                 .scrollingArea(in: frame) == nil)
     }
 

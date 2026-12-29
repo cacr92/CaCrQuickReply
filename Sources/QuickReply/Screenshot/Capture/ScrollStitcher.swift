@@ -25,9 +25,8 @@ public final class ScrollStitcher: @unchecked Sendable {
     /// its new rows.
     private var segments: [CGImage] = []
     private var lastFrame: CGImage?
-    private var headerHeight = 0
-    private var footerHeight = 0
-    private var appliedFooterHeight: Int?
+    private var fixedRegions: ScrollFixedRegions?
+    private var footerHeight: Int { fixedRegions?.footer ?? 0 }
     private var bodyHeight = 0
     private(set) var totalHeight: Int = 0
 
@@ -52,9 +51,7 @@ public final class ScrollStitcher: @unchecked Sendable {
     public func setInitialFrame(_ frame: CGImage) {
         segments = [frame]
         lastFrame = frame
-        headerHeight = 0
-        footerHeight = 0
-        appliedFooterHeight = nil
+        fixedRegions = nil
         bodyHeight = frame.height
         totalHeight = frame.height
     }
@@ -64,21 +61,18 @@ public final class ScrollStitcher: @unchecked Sendable {
     /// once, right after the initial frame and before any stitch; kept
     /// idempotent because a rebase may re-detect the fixed regions.
     func setFixedHeights(header: Int = 0, footer: Int) {
-        guard appliedFooterHeight == nil, footer > 0, footer < bodyHeight,
-            let first = segments.first,
-            let trimmed = first.cropping(
-                to: CGRect(x: 0, y: 0, width: first.width, height: first.height - footer))
-        else { return }
-        headerHeight = min(max(0, header), bodyHeight - footer)
-        footerHeight = footer
-        appliedFooterHeight = footer
-        segments[0] = trimmed
-        bodyHeight -= footer
-        totalHeight = bodyHeight + footerHeight
+        guard fixedRegions == nil, let first = segments.first, footer >= 0, footer < first.height else { return }
+        if footer > 0 {
+            let body = CGRect(x: 0, y: 0, width: first.width, height: first.height - footer)
+            guard let trimmed = first.cropping(to: body) else { return }
+            segments[0] = trimmed
+            bodyHeight -= footer
+        }
+        fixedRegions = ScrollFixedRegions(header: max(0, header), footer: footer)
     }
 
     func setFooterHeight(_ height: Int) {
-        setFixedHeights(header: headerHeight, footer: height)
+        setFixedHeights(footer: height)
     }
 
     /// Append a whole scrolling area after alignment failed. The overlap with
@@ -109,14 +103,11 @@ public final class ScrollStitcher: @unchecked Sendable {
         }
         guard detectedOffset > 0 else { return detectedOffset < 0 ? .reversedScroll : .noChange }
 
-        let contentBottom = newFrame.height - footerHeight
-        // A sticky header reduces the rows a scroll can produce; an offset that
-        // only fits by starting the crop inside the header must not stitch.
-        let scrollingHeight = contentBottom - headerHeight
-        guard scrollingHeight > 0, detectedOffset < scrollingHeight,
+        let regions = fixedRegions ?? ScrollFixedRegions()
+        guard let rows = regions.scrollingRows(in: newFrame.height), detectedOffset < rows.count,
             let newRows = newFrame.cropping(
                 to: CGRect(
-                    x: 0, y: contentBottom - detectedOffset,
+                    x: 0, y: rows.upperBound - detectedOffset,
                     width: newFrame.width, height: detectedOffset
                 )),
             let segment = Self.snapshot(newRows)

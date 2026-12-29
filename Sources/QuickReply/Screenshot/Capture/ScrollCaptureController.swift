@@ -164,7 +164,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private let cancellationLock = NSLock()
     private let sessionStore = CaptureSessionStore()
     private var finishRequested = false
-    private var fixedRegions: FixedRegions?
+    private var fixedRegions: ScrollFixedRegions?
     /// One-shot detection can mistake static content for a sticky band; check
     /// the next few frame pairs before trusting the accepted regions.
     private var fixedRegionChecksRemaining = 0
@@ -209,11 +209,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
         // A changed frame with no scroll is local animation, not a stalled
         // baseline; rebasing would append a duplicate screen.
         guard offset > 0 else { return .noMovement }
-        // A sticky header shrinks the scrolling area, so its height must be
-        // subtracted too; otherwise a jump crops rows out of the header.
-        let scrollingHeight = frameHeight - header - footer
-        guard scrollingHeight > 0 else { return .stalled }
-        guard offset < scrollingHeight else { return .scrolledTooFast }
+        let regions = ScrollFixedRegions(header: header, footer: footer)
+        guard let rows = regions.scrollingRows(in: frameHeight) else { return .stalled }
+        guard offset < rows.count else { return .scrolledTooFast }
         return .stitch(offset)
     }
 
@@ -225,7 +223,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// Test seam for the system image call inside the production path.
     var captureImageOverride: (@Sendable () async throws -> CGImage)?
     /// Test seam; production measures the offset with Vision.
-    var verticalOffsetOverride: (@Sendable (CGImage, CGImage, FixedRegions) -> Int?)?
+    var verticalOffsetOverride: (@Sendable (CGImage, CGImage, ScrollFixedRegions) -> Int?)?
     /// Test seam; the loop's frame pacing can be skipped instead of slept.
     var sleepBeforeFrame: @Sendable (Duration) async -> Void = { duration in
         try? await Task.sleep(for: duration)
@@ -321,7 +319,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
         }
 
-        func handleStall(_ frame: CGImage, regions: FixedRegions) {
+        func handleStall(_ frame: CGImage, regions: ScrollFixedRegions) {
             switch rebaseIfStalled(to: frame, baseline: &shotA, regions: regions, heightLimit: heightLimit) {
             case .waiting:
                 unresolvedTail = true
@@ -371,7 +369,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
-            let regions = fixedRegions ?? FixedRegions.detect(frame1: shotA, frame2: shotB)
+            let regions = fixedRegions ?? ScrollFixedRegions.detect(frame1: shotA, frame2: shotB)
             let detectedOffset: Int?
             if let verticalOffsetOverride {
                 detectedOffset = verticalOffsetOverride(shotA, shotB, regions)
@@ -412,7 +410,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             if fixedRegions == nil {
                 setInitialFixedRegions(regions.excludingMovingBands(from: shotA, to: shotB, offset: offset))
             } else if fixedRegionChecksRemaining > 0 {
-                let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
+                let rechecked = ScrollFixedRegions.detect(frame1: shotA, frame2: shotB)
                     .excludingMovingBands(from: shotA, to: shotB, offset: offset)
                 fixedRegionChecksRemaining -= 1
                 guard rechecked == fixedRegions else {
@@ -457,7 +455,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         return (merged, failure, reachedLimit)
     }
 
-    private func setInitialFixedRegions(_ regions: FixedRegions) {
+    private func setInitialFixedRegions(_ regions: ScrollFixedRegions) {
         guard fixedRegions == nil else { return }
         fixedRegions = regions
         fixedRegionChecksRemaining = 2
@@ -475,7 +473,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private func rebaseIfStalled(
         to frame: CGImage,
         baseline: inout CGImage,
-        regions: FixedRegions,
+        regions: ScrollFixedRegions,
         heightLimit: Int
     ) -> RebaseOutcome {
         guard !rebaseSuppressed else { return .waiting }
@@ -642,59 +640,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
 
     // MARK: - Vision Offset Detection
 
-    /// Rows that stay put while the page scrolls.
-    struct FixedRegions: Equatable {
-        var header = 0
-        var footer = 0
-
-        static func detect(frame1: CGImage, frame2: CGImage) -> FixedRegions {
-            FixedRegions(
-                header: HeaderDetector.detectHeaderHeight(frame1: frame1, frame2: frame2),
-                footer: HeaderDetector.detectFooterHeight(frame1: frame1, frame2: frame2)
-            )
-        }
-
-        // A repeated gap can look fixed. Require both the band and textured adjacent
-        // rows to follow the measured translation before discarding a candidate.
-        func excludingMovingBands(from earlier: CGImage, to later: CGImage, offset: Int) -> FixedRegions {
-            guard header > 0 || footer > 0, earlier.width == later.width, earlier.height == later.height,
-                offset > 0, offset < earlier.height
-            else { return self }
-
-            func moves(_ rows: Int, atBottom: Bool) -> Bool {
-                let context = 8
-                let count = rows + context
-                guard rows > 0, count <= earlier.height - offset else { return false }
-                let start = atBottom ? earlier.height - offset - count : 0
-                let area = CGRect(x: 0, y: start, width: earlier.width, height: count)
-                let texture = CGRect(
-                    x: 0, y: atBottom ? start : start + rows,
-                    width: earlier.width, height: context - 1)
-                guard let a = earlier.cropping(to: area.offsetBy(dx: 0, dy: CGFloat(offset))),
-                    let b = later.cropping(to: area),
-                    ScrollCaptureController.framesLookIdentical(a, b),
-                    let first = later.cropping(to: texture),
-                    let next = later.cropping(to: texture.offsetBy(dx: 0, dy: 1))
-                else { return false }
-                return !ScrollCaptureController.framesLookIdentical(first, next)
-            }
-            return FixedRegions(
-                header: moves(header, atBottom: false) ? 0 : header,
-                footer: moves(footer, atBottom: true) ? 0 : footer)
-        }
-
-        func scrollingArea(in frame: CGImage) -> CGRect? {
-            // CGRect.height is non-negative even when constructed with a
-            // negative size, so validate the raw difference instead.
-            let height = frame.height - header - footer
-            guard height > 0 else { return nil }
-            return CGRect(x: 0, y: header, width: frame.width, height: height)
-        }
-    }
-
     /// How many pixel rows `later` is scrolled down relative to `earlier`
     /// (negative when scrolled up), measured only inside the scrolling area.
-    static func verticalOffset(from earlier: CGImage, to later: CGImage, ignoring fixed: FixedRegions) -> Int? {
+    static func verticalOffset(from earlier: CGImage, to later: CGImage, ignoring fixed: ScrollFixedRegions) -> Int? {
         guard let area = fixed.scrollingArea(in: earlier),
             let a = earlier.cropping(to: area),
             let b = later.cropping(to: area)
@@ -710,5 +658,57 @@ public final class ScrollCaptureController: @unchecked Sendable {
             return nil
         }
         return Int(observation.alignmentTransform.ty.rounded())
+    }
+}
+
+/// Rows that stay put while the page scrolls.
+struct ScrollFixedRegions: Equatable {
+    var header = 0
+    var footer = 0
+
+    static func detect(frame1: CGImage, frame2: CGImage) -> ScrollFixedRegions {
+        ScrollFixedRegions(
+            header: HeaderDetector.detectHeaderHeight(frame1: frame1, frame2: frame2),
+            footer: HeaderDetector.detectFooterHeight(frame1: frame1, frame2: frame2)
+        )
+    }
+
+    // A repeated gap can look fixed. Require both the band and textured adjacent
+    // rows to follow the measured translation before discarding a candidate.
+    func excludingMovingBands(from earlier: CGImage, to later: CGImage, offset: Int) -> ScrollFixedRegions {
+        guard header > 0 || footer > 0, earlier.width == later.width, earlier.height == later.height,
+            offset > 0, offset < earlier.height
+        else { return self }
+
+        func moves(_ rows: Int, atBottom: Bool) -> Bool {
+            let context = 8
+            let count = rows + context
+            guard rows > 0, count <= earlier.height - offset else { return false }
+            let start = atBottom ? earlier.height - offset - count : 0
+            let area = CGRect(x: 0, y: start, width: earlier.width, height: count)
+            let texture = CGRect(
+                x: 0, y: atBottom ? start : start + rows,
+                width: earlier.width, height: context - 1)
+            guard let a = earlier.cropping(to: area.offsetBy(dx: 0, dy: CGFloat(offset))),
+                let b = later.cropping(to: area),
+                ScrollCaptureController.framesLookIdentical(a, b),
+                let first = later.cropping(to: texture),
+                let next = later.cropping(to: texture.offsetBy(dx: 0, dy: 1))
+            else { return false }
+            return !ScrollCaptureController.framesLookIdentical(first, next)
+        }
+        return ScrollFixedRegions(
+            header: moves(header, atBottom: false) ? 0 : header,
+            footer: moves(footer, atBottom: true) ? 0 : footer)
+    }
+
+    func scrollingRows(in height: Int) -> Range<Int>? {
+        guard header >= 0, footer >= 0, footer < height, header < height - footer else { return nil }
+        return header..<(height - footer)
+    }
+
+    func scrollingArea(in frame: CGImage) -> CGRect? {
+        guard let rows = scrollingRows(in: frame.height) else { return nil }
+        return CGRect(x: 0, y: rows.lowerBound, width: frame.width, height: rows.count)
     }
 }

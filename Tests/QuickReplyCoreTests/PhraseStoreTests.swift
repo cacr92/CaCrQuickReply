@@ -5,6 +5,21 @@ import Testing
 @testable import QuickReplyCore
 
 struct PhraseStoreTests {
+    @Test func cleanedGroupSuffixesAreReservedBeforeNumbering() {
+        let suffix = "收藏（分组）\u{FFFC}"
+        let numbered = "\u{FFFC}收藏（分组 2）"
+        let groups = ["收藏", suffix, numbered, "收藏\u{FFFC}", "收藏（分组）\u{FFFC}\u{FFFC}"]
+        let titles = groups.map { PhraseStore.groupTitle($0, among: groups) }
+        #expect(titles[0] == "收藏（分组 3）")
+        #expect(titles[1] == "收藏（分组）")
+        #expect(titles[2] == "收藏（分组 2）")
+        #expect(Set(titles).count == groups.count)
+        #expect(Set(titles).isDisjoint(with: PhraseStore.reservedGroupNames))
+        let literal = groups + ["收藏（分组）"]
+        #expect(Set(literal.map { PhraseStore.groupTitle($0, among: literal) }).count == literal.count)
+        #expect(PhraseStore.groupTitle("收藏（分组）", among: literal) == "收藏（分组）")
+    }
+
     @Test func groupQueriesShareOneSnapshotUntilPhrasesChange() throws {
         let store = try TestSupport.makeStore()
         let row = store.addNew(content: "首条", group: " 工作 ")

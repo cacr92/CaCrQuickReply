@@ -368,12 +368,17 @@ public final class PhraseStore: ObservableObject {
         let label = TextPreview.layoutLabel(group)
         guard label != group || reservedGroupNames.contains(label) else { return label }
         let names = groups()
-        let taken = Set(names).union(reservedGroupNames)
+        // Reserve other groups' visible labels, including ones that look like generated suffixes.
+        var taken = Set(names.lazy.map(TextPreview.layoutLabel)).union(reservedGroupNames)
         // Keep literal names first, then assign distinct captions to groups with the same cleaned label.
         var skip = 0
         if group != label {
             skip = names.prefix { $0 != group }.filter { $0 != label && TextPreview.layoutLabel($0) == label }.count
-            if reservedGroupNames.contains(label), names.contains(label) { skip += 1 }
+            if reservedGroupNames.contains(label) {
+                if names.contains(label) { skip += 1 }
+            } else if !names.contains(label) {
+                taken.remove(label)
+            }
         }
         var title = label
         var index = 1

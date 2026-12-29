@@ -588,6 +588,21 @@ final class QuickReplyUITests: XCTestCase {
         assertToggleSurvivesRelaunch("allowURLFillToggle")
     }
 
+    func testImportedGroupSuffixFiltersTheOriginalRows() throws {
+        let groups = String(decoding: try JSONEncoder().encode(["收藏", "收藏（分组）\u{FFFC}"]), as: UTF8.self)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": groups])
+        openPeek()
+        let reserved = app.buttons["收藏（分组 2）"]
+        XCTAssertTrue(reserved.waitForExistence(timeout: 3))
+        guard reserved.exists else { return }
+        reserved.click()
+        XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
+        XCTAssertFalse(peekEntry("导入样例1").exists)
+        app.buttons["收藏（分组）"].click()
+        XCTAssertTrue(peekEntry("导入样例1").waitForExistence(timeout: 3))
+        XCTAssertFalse(peekEntry("导入样例0").exists)
+    }
+
     func testAttachmentGroupHasReadableLabelAndFiltersOriginalName() throws {
         let groups = String(decoding: try JSONEncoder().encode(["\u{FFFC}\u{FFFC}"]), as: UTF8.self)
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_GROUPS": groups])

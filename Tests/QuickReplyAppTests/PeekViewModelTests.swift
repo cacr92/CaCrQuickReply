@@ -23,6 +23,28 @@ struct PeekViewModelTests {
         #expect(!peek.selectionPressesReturn)
     }
 
+    @Test func importedGroupSuffixesMatchAcrossChipsMenuAndManager() throws {
+        let source = try TestSupport.makeStore()
+        let names = ["收藏", "收藏（分组）\u{FFFC}"]
+        let rows = names.enumerated().map { Phrase(content: "样例\($0.offset)", group: $0.element) }
+        #expect(source.importUnique(rows).added == 2)
+        let store = PhraseStore(fileURL: source.fileURL)
+        let settings = TestSupport.makeSettings()
+        let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: settings)
+        let manager = ManagerViewModel(store: store, settings: settings)
+        TestSupport.isolateShortcuts(manager)
+        let menu = Coordinator.quickGroups(for: store.phrases)
+        for (index, title) in ["收藏（分组 2）", "收藏（分组）"].enumerated() {
+            let name = names[index]
+            #expect(peek.filterChips.first { $0.key == "group:\(name)" }?.title == title)
+            #expect(menu.first { $0.title == title }?.phrases.map(\.id) == [rows[index].id])
+            manager.switchFilter(.group(name))
+            #expect(manager.emptyListTitle == "「\(title)」为空")
+            #expect(manager.visiblePhrases.map(\.id) == [rows[index].id])
+            #expect(store.phrase(id: rows[index].id)?.group == name)
+        }
+    }
+
     @Test func importedReservedGroupsStayDistinctAndKeepTheirIdentities() throws {
         let store = try TestSupport.makeStore()
         let imported = Phrase(content: "导入内容", group: "未分组")

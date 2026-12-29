@@ -1598,6 +1598,34 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(rightmost), image.pixelsWide / 2 - 8)
     }
 
+    func testThickArrowMovesFromThePaintedWing() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["lineWidth:12"].click()
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).click()
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let tip = center.withOffset(CGVector(dx: 60, dy: 0))
+        center.withOffset(CGVector(dx: -90, dy: 0)).click(forDuration: 0.1, thenDragTo: tip)
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        center.withOffset(CGVector(dx: -90, dy: 65)).click()
+        // At 1:1 this point is on the 12 px arrowhead, outside the shaft's selection radius.
+        let wing = tip.withOffset(CGVector(dx: -31, dy: 18))
+        wing.click(forDuration: 0.1, thenDragTo: wing.withOffset(CGVector(dx: -65, dy: 0)))
+        window.buttons["复制"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(testPasteboard.data(forType: .png))))
+        let ink = annotationInk(in: image)
+        XCTAssertGreaterThan(ink.width, 140)
+        XCTAssertGreaterThan(ink.height, 38)
+        XCTAssertLessThan(ink.maxX, CGFloat(image.pixelsWide) / 2 + 30)
+    }
+
     private func annotationInk(in image: NSBitmapImageRep, blue: Bool = false) -> CGRect {
         var ink = CGRect.null
         for y in 0..<image.pixelsHigh {

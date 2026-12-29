@@ -61,29 +61,20 @@ public final class ArrowObject: TwoPointAnnotation, @unchecked Sendable {
         ctx.setLineWidth(style.lineWidth)
         ctx.setAlpha(style.opacity)
         let hl = headSize(effectiveHeadLength)
-        let endAngle = AnnotationGeometry.curveEndAngle(start: start, control: controlPoint, end: end)
-
         switch style.arrowHead {
         case .standard:
             strokeShaft(in: ctx, cap: .round)
-            ctx.setLineDash(phase: 0, lengths: [])
-            let (p1, p2) = headCorners(tip: end, angle: endAngle, length: hl, spread: headSpread)
-            ctx.move(to: end)
-            ctx.addLine(to: p1)
-            ctx.move(to: end)
-            ctx.addLine(to: p2)
-            ctx.strokePath()
         case .filled, .double:
             let trim = hl * 0.8
             strokeShaft(in: ctx, cap: .butt, trimStart: style.arrowHead == .double ? trim : 0, trimEnd: trim)
-            fillHead(in: ctx, tip: end, angle: endAngle, length: hl)
-            if style.arrowHead == .double {
-                let startAngle = AnnotationGeometry.curveEndAngle(start: end, control: controlPoint, end: start)
-                fillHead(in: ctx, tip: start, angle: startAngle, length: hl)
-            }
         case .tapered:
             fillTaperedShaft(in: ctx, headLength: hl)
-            fillHead(in: ctx, tip: end, angle: endAngle, length: hl)
+        }
+        ctx.addPath(headPath(tip: end, tail: start, length: hl))
+        ctx.drawPath(using: style.arrowHead == .standard ? .stroke : .fill)
+        if style.arrowHead == .double {
+            ctx.addPath(headPath(tip: start, tail: end, length: hl))
+            ctx.fillPath()
         }
         ctx.restoreGState()
     }
@@ -134,13 +125,30 @@ public final class ArrowObject: TwoPointAnnotation, @unchecked Sendable {
         )
     }
 
-    private func fillHead(in ctx: CGContext, tip: CGPoint, angle: CGFloat, length: CGFloat) {
+    private func headPath(tip: CGPoint, tail: CGPoint, length: CGFloat) -> CGPath {
+        let angle = AnnotationGeometry.curveEndAngle(start: tail, control: controlPoint, end: tip)
         let (p1, p2) = headCorners(tip: tip, angle: angle, length: length, spread: headSpread)
-        ctx.move(to: tip)
-        ctx.addLine(to: p1)
-        ctx.addLine(to: p2)
-        ctx.closePath()
-        ctx.fillPath()
+        let path = CGMutablePath()
+        path.move(to: tip)
+        path.addLine(to: p1)
+        if style.arrowHead == .standard { path.move(to: tip) }
+        path.addLine(to: p2)
+        if style.arrowHead != .standard { path.closeSubpath() }
+        return path
+    }
+
+    public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
+        if hitsShaft(point: point, threshold: threshold) { return true }
+        var headStyle = style
+        headStyle.filled = style.arrowHead != .standard
+        let length = headSize(effectiveHeadLength)
+        func hitsHead(tip: CGPoint, tail: CGPoint) -> Bool {
+            let padding = max(0, threshold) + (headStyle.filled ? 0 : style.lineWidth / 2)
+            guard hypot(point.x - tip.x, point.y - tip.y) <= length + padding else { return false }
+            let path = headPath(tip: tip, tail: tail, length: length)
+            return AnnotationGeometry.hits(path, at: point, threshold: threshold, style: headStyle)
+        }
+        return hitsHead(tip: end, tail: start) || (style.arrowHead == .double && hitsHead(tip: start, tail: end))
     }
 
     /// A filled outline that is thin at the tail and as wide as the stroke near the head.

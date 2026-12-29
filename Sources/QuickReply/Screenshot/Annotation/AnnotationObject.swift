@@ -255,6 +255,10 @@ extension TwoPointAnnotation {
     }
 
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
+        hitsShaft(point: point, threshold: threshold)
+    }
+
+    func hitsShaft(point: CGPoint, threshold: CGFloat) -> Bool {
         if let controlPoint {
             return AnnotationGeometry.distanceToQuadraticCurve(
                 point: point,

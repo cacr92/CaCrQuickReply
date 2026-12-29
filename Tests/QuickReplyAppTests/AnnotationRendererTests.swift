@@ -17,6 +17,29 @@ struct AnnotationRendererTests {
         #expect(ImagePixelBudget.allows(width: 8000, height: 6000, limit: ImagePixelBudget.defaultLimit))
     }
 
+    @MainActor
+    @Test(arguments: [
+        (ArrowHeadStyle.standard, 169, 114), (.filled, 161, 113), (.double, 161, 113),
+        (.double, 87, 113), (.tapered, 158, 115),
+    ])
+    func paintedArrowheadsAreSelectable(style: ArrowHeadStyle, x: Int, y: Int) throws {
+        let source = TestSupport.makeImage(width: 320, height: 240, color: .white)
+        let arrow = ArrowObject(
+            start: CGPoint(x: 50, y: 96), end: CGPoint(x: 200, y: 96),
+            style: StrokeStyle(lineWidth: 12, arrowHead: style))
+        let document = AnnotationDocument(imageSize: CGSize(width: 320, height: 240))
+        document.addObject(arrow)
+        document.clearSelection()
+        let image = try #require(AnnotationRenderer.render(sourceImage: source, objects: document.objects))
+        let pixel = try #require(TestSupport.color(of: image, x: x, y: y))
+        try #require(pixel.redComponent - pixel.blueComponent > 0.3)
+        let point = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
+        #expect(document.objectAt(point: point)?.id == arrow.id)
+        #expect(document.objectAt(point: point, threshold: 0)?.id == arrow.id)
+        #expect(document.objectAt(point: CGPoint(x: x, y: 96))?.id == arrow.id)
+        #expect(document.objectAt(point: CGPoint(x: 125, y: 119)) == nil)
+    }
+
     @Test func expandedCanvasIncludesShortThickArrowCaps() throws {
         let arrow = ArrowObject(
             start: CGPoint(x: 4, y: 4), end: CGPoint(x: 8, y: 4),

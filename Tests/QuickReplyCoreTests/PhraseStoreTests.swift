@@ -742,6 +742,37 @@ struct PhraseStoreTests {
         #expect(!PhraseStore.createDailyBackup(at: subfolder, now: day, keep: 1))
     }
 
+    @MainActor
+    @Test func terminationBacksUpUneditedLibraryAfterLoading() async throws {
+        let root = try TestSupport.makeTempDirectory()
+        let file = root.appendingPathComponent("phrases.json")
+        let original = try PhraseStore.encodeJSON([Phrase(content: "未编辑")]) + Data("\n".utf8)
+        try original.write(to: file)
+        let store = PhraseStore(fileURL: file, loadsAsynchronously: true)
+        store.savesInBackground = true
+        #expect(await store.saveBeforeTermination())
+        #expect(store.phrases.first?.content == "未编辑")
+        #expect(store.writeGeneration == 0)
+        #expect(try Data(contentsOf: file) == original)
+        let backups = root.appendingPathComponent("Backups")
+        let fm = FileManager.default
+        try #require(fm.fileExists(atPath: backups.path))
+        let files = try fm.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil)
+        try #require(files.count == 1)
+        #expect(try Data(contentsOf: files[0]) == original)
+    }
+
+    @MainActor
+    @Test func terminationSkipsBackupForProtectedLibrary() async throws {
+        let root = try TestSupport.makeTempDirectory()
+        let file = root.appendingPathComponent("phrases.json")
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let store = PhraseStore(fileURL: file, loadsAsynchronously: true)
+        #expect(await store.saveBeforeTermination())
+        #expect(store.isReadOnly)
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Backups").path))
+    }
+
     @Test func dailyBackupFailureCanBeRetried() throws {
         let directory = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

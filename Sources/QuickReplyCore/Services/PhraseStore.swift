@@ -775,6 +775,9 @@ public final class PhraseStore: ObservableObject {
             flushPendingSave(waitForCompletion: false)
             let generation = writeGeneration
             await waitForPendingWrites()
+            guard generation == writeGeneration, pendingSave == nil else { continue }
+            // An unchanged library has no write completion to start today's backup.
+            if saveError == nil { createDailyBackupIfNeeded() }
             if backupInFlight { await waitForPendingWrites() }
             if generation == writeGeneration && pendingSave == nil { return saveError == nil }
         }

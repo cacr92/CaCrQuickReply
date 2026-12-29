@@ -409,8 +409,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             // Only forward motion distinguishes sticky bands from stationary content.
-            if fixedRegions != nil, fixedRegionChecksRemaining > 0 {
+            if fixedRegions == nil {
+                setInitialFixedRegions(regions.excludingMovingBands(from: shotA, to: shotB, offset: offset))
+            } else if fixedRegionChecksRemaining > 0 {
                 let rechecked = FixedRegions.detect(frame1: shotA, frame2: shotB)
+                    .excludingMovingBands(from: shotA, to: shotB, offset: offset)
                 fixedRegionChecksRemaining -= 1
                 guard rechecked == fixedRegions else {
                     // Once the stitcher trims a band, a changed band cannot be
@@ -419,8 +422,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     break captureLoop
                 }
             }
-
-            setInitialFixedRegions(regions)
 
             // Stop before a full frame would push the merged image past the
             // pixel budget; a partial crop would silently drop content.
@@ -651,6 +652,35 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 header: HeaderDetector.detectHeaderHeight(frame1: frame1, frame2: frame2),
                 footer: HeaderDetector.detectFooterHeight(frame1: frame1, frame2: frame2)
             )
+        }
+
+        // A repeated gap can look fixed. Require both the band and textured adjacent
+        // rows to follow the measured translation before discarding a candidate.
+        func excludingMovingBands(from earlier: CGImage, to later: CGImage, offset: Int) -> FixedRegions {
+            guard header > 0 || footer > 0, earlier.width == later.width, earlier.height == later.height,
+                offset > 0, offset < earlier.height
+            else { return self }
+
+            func moves(_ rows: Int, atBottom: Bool) -> Bool {
+                let context = 8
+                let count = rows + context
+                guard rows > 0, count <= earlier.height - offset else { return false }
+                let start = atBottom ? earlier.height - offset - count : 0
+                let area = CGRect(x: 0, y: start, width: earlier.width, height: count)
+                let texture = CGRect(
+                    x: 0, y: atBottom ? start : start + rows,
+                    width: earlier.width, height: context - 1)
+                guard let a = earlier.cropping(to: area.offsetBy(dx: 0, dy: CGFloat(offset))),
+                    let b = later.cropping(to: area),
+                    ScrollCaptureController.framesLookIdentical(a, b),
+                    let first = later.cropping(to: texture),
+                    let next = later.cropping(to: texture.offsetBy(dx: 0, dy: 1))
+                else { return false }
+                return !ScrollCaptureController.framesLookIdentical(first, next)
+            }
+            return FixedRegions(
+                header: moves(header, atBottom: false) ? 0 : header,
+                footer: moves(footer, atBottom: true) ? 0 : footer)
         }
 
         func scrollingArea(in frame: CGImage) -> CGRect? {

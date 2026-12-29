@@ -586,6 +586,66 @@ struct ScrollStitcherTests {
         #expect(result.0 != nil)
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func scrollingWhiteGapsDoNotBecomeFixedBars(atBottom: Bool, useVision: Bool) async throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 512, height: 641, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for row in 0..<641 {
+            let index = atBottom ? 620 - row : row
+            let white = (0..<10).contains(index) || (20..<30).contains(index)
+            for x in stride(from: 0, to: 512, by: 16) {
+                let tone = ((row * 79 + x * 43) ^ (row * x / 3)) % 211
+                let value = white ? 1 : CGFloat(tone) / 255
+                context.setFillColor(red: value, green: value, blue: value, alpha: 1)
+                context.fill(CGRect(x: x, y: 640 - row, width: 16, height: 1))
+            }
+        }
+        let source = try #require(context.makeImage())
+        let positions = [0, 20, 40]
+        let frames = try positions.map { y in
+            try #require(source.cropping(to: CGRect(x: 0, y: y, width: 512, height: 601)))
+        }
+        let detected = ScrollCaptureController.FixedRegions.detect(frame1: frames[0], frame2: frames[1])
+        #expect((atBottom ? detected.footer : detected.header) == 10)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 512, height: 601), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        if !useVision { setOffsets(on: controller, frames: frames, positions: positions) }
+        let result = await captureResult(controller)
+        #expect(result.1 == nil)
+        let merged = try #require(result.0)
+        try #require(merged.height == source.height)
+        for y in [0, 20, 40, 590, 610, 620, 630, 640] {
+            #expect(abs(red(merged, row: y) - red(source, row: y)) < 0.01)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func realBlankBarsRemainFixedWhenBodyMovesByTwentyRows(changes: Bool) async throws {
+        let positions = [0, 20, 40]
+        let band = Array(repeating: UInt8(255), count: 10)
+        let frames = positions.map { start in
+            let body = (start..<(start + 80)).map { UInt8($0) }
+            let footer = changes && start == 40 ? Array(repeating: UInt8(180), count: 10) : band
+            return TestSupport.makeRowImage(rowValues: band + body + footer)
+        }
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        setOffsets(on: controller, frames: frames, positions: positions)
+        let result = await captureResult(controller)
+        #expect(result.1 == (changes ? .fixedRegionsChanged : nil))
+        let image = try #require(result.0)
+        try #require(image.height == (changes ? 120 : 140))
+        #expect(abs(red(image, row: image.height - 11) * 255 - CGFloat(image.height - 21)) < 0.5)
+        #expect(red(image, row: image.height - 1) > 0.99)
+    }
+
     @Test func stationaryAnimationDoesNotChangeFixedRegions() async {
         var paused = (20..<120).map { UInt8($0) }
         paused[46] = 222

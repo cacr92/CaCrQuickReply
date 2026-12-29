@@ -398,7 +398,7 @@ final class ManagerViewModel: ObservableObject {
     static let maxClipboardImageBytes = 192 * 1024 * 1024
 
     static func acceptedImageAttachment(_ data: Data?) -> Data? {
-        guard let data, data.count <= maxImageAttachmentBytes else { return nil }
+        guard let data, !data.isEmpty, data.count <= maxImageAttachmentBytes else { return nil }
         return data
     }
 
@@ -432,7 +432,7 @@ final class ManagerViewModel: ObservableObject {
     static let maxRTFAttachmentBytes = 8 * 1024 * 1024
 
     static func acceptedRTFAttachment(_ data: Data?) -> Data? {
-        guard let data, data.count <= maxRTFAttachmentBytes else { return nil }
+        guard let data, !data.isEmpty, data.count <= maxRTFAttachmentBytes else { return nil }
         return data
     }
 
@@ -456,7 +456,7 @@ final class ManagerViewModel: ObservableObject {
         let text = readString(pasteboard) ?? ""
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
-        let rtfRejected = rawRTF != nil && rtf == nil
+        let rtfRejected = rawRTF?.isEmpty == false && rtf == nil
         var image: Data?
         var imageFailure: String?
         // Read a fallback representation only when needed and from the same pasteboard version.
@@ -466,12 +466,12 @@ final class ManagerViewModel: ObservableObject {
                 showStatus("读取期间剪贴板已变化，请重试", isError: true)
                 return nil
             }
-            guard let raw else { continue }
+            guard let raw, !raw.isEmpty else { continue }
             guard raw.count <= Self.maxClipboardImageBytes else {
                 imageFailure = "剪贴板图片超过 \(Self.maxClipboardImageBytes / 1024 / 1024) MB 解码上限"
                 continue
             }
-            guard let encoded = await encodeImage(raw) else {
+            guard let encoded = await encodeImage(raw), !encoded.isEmpty else {
                 imageFailure = "无法转换剪贴板图片"
                 continue
             }

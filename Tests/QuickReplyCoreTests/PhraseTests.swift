@@ -26,6 +26,18 @@ struct PhraseTests {
         #expect(Phrase().displayTitle == "（空短语）")
     }
 
+    @Test func emptyAttachmentsDoNotChangePreviewsOrSurviveEditing() {
+        var phrase = Phrase(rtfData: Data(), imageData: Data())
+        #expect(!phrase.hasAttachments)
+        #expect(phrase.displayTitle == "（空短语）")
+        #expect(phrase.displayContent.isEmpty)
+        phrase.rtfData = Data([1])
+        phrase.imageData = Data()
+        #expect(phrase.displayContent == "（富文本）")
+        phrase.rtfData = Data()
+        #expect(!phrase.hasAttachments)
+    }
+
     @Test func newFieldsRoundtripThroughJSON() throws {
         let phrase = Phrase(
             title: "格式",

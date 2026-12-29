@@ -1174,6 +1174,29 @@ struct ManagerViewModelTests {
         #expect(store.phrase(id: created)?.group == "原组")
     }
 
+    @Test(arguments: [false, true])
+    func emptyPasteboardPayloadsAreAbsent(withText: Bool) async throws {
+        let board = pasteboards.make()
+        let item = NSPasteboardItem()
+        item.setData(Data(), forType: .rtf)
+        item.setData(Data(), forType: .png)
+        if withText { item.setString("{clipboard}", forType: .string) }
+        board.clearContents()
+        try #require(board.writeObjects([item]))
+        try #require(board.data(forType: .rtf)?.isEmpty == true)
+        let (vm, store) = try makeViewModel()
+        let id = await vm.createPhraseFromPasteboard(board)
+        #expect((id != nil) == withText)
+        #expect(store.phrases.count == (withText ? 1 : 0))
+        #expect(vm.statusMessage == (withText ? "已从剪贴板新建短语" : ""))
+        if withText {
+            #expect(store.phrases.first?.hasAttachments == false)
+            #expect(store.phrases.first?.content == "{clipboard}")
+        }
+        #expect(ManagerViewModel.acceptedImageAttachment(Data()) == nil)
+        #expect(ManagerViewModel.acceptedRTFAttachment(Data()) == nil)
+    }
+
     @Test func createPhraseFromPasteboardKeepsRichText() async throws {
         let pasteboard = pasteboards.make()
         let item = NSPasteboardItem()

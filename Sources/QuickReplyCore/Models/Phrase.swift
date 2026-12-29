@@ -15,8 +15,12 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var lastVariables: [String: String]?
     /// Optional formatted payloads captured from the pasteboard. Plain `content`
     /// stays the editable fallback.
-    public var rtfData: Data?
-    public var imageData: Data?
+    public var rtfData: Data? {
+        didSet { if rtfData?.isEmpty == true { rtfData = nil } }
+    }
+    public var imageData: Data? {
+        didSet { if imageData?.isEmpty == true { imageData = nil } }
+    }
 
     public init(
         id: UUID = UUID(),
@@ -44,8 +48,28 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.lastUsedAt = lastUsedAt
         self.useCount = useCount
         self.lastVariables = lastVariables
-        self.rtfData = rtfData
-        self.imageData = imageData
+        self.rtfData = rtfData?.isEmpty == false ? rtfData : nil
+        self.imageData = imageData?.isEmpty == false ? imageData : nil
+    }
+
+    // Decoding stored fields directly bypasses property observers on legacy empty payloads.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: values.decode(UUID.self, forKey: .id),
+            title: values.decode(String.self, forKey: .title),
+            content: values.decode(String.self, forKey: .content),
+            group: values.decodeIfPresent(String.self, forKey: .group),
+            isFavorite: values.decode(Bool.self, forKey: .isFavorite),
+            pressEnterAfter: values.decode(Bool.self, forKey: .pressEnterAfter),
+            sortOrder: values.decode(Int.self, forKey: .sortOrder),
+            createdAt: values.decode(Date.self, forKey: .createdAt),
+            lastUsedAt: values.decodeIfPresent(Date.self, forKey: .lastUsedAt),
+            useCount: values.decode(Int.self, forKey: .useCount),
+            lastVariables: values.decodeIfPresent([String: String].self, forKey: .lastVariables),
+            rtfData: values.decodeIfPresent(Data.self, forKey: .rtfData),
+            imageData: values.decodeIfPresent(Data.self, forKey: .imageData)
+        )
     }
 
     /// An untitled phrase uses a short preview without an ellipsis.

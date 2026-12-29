@@ -668,6 +668,24 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == nil)
     }
 
+    @Test(arguments: ["rtfData", "imageData"])
+    func importedEmptyPayloadKeepsClipboardTemplates(field: String) throws {
+        let h = try Harness()
+        let phrase = Phrase(content: "前缀 {clipboard}")
+        let data = try PhraseStore.encodeJSON([phrase])
+        var rows = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        rows[0][field] = ""
+        let imported = try h.store.importJSON(JSONSerialization.data(withJSONObject: rows))
+        #expect(imported == 1)
+        let loaded = PhraseStore(fileURL: h.store.fileURL)
+        #expect(loaded.phrase(id: phrase.id)?.hasAttachments == false)
+        h.setClipboard("测试")
+        h.coordinator.peekVM.confirmSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(h.pasteboard.string(forType: .string) == "前缀 测试")
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+    }
+
     @Test func clipboardEntryPastesWithoutTouchingPhraseUsage() throws {
         let harness = try Harness()
         let phrase = harness.store.addNew(title: "短语", content: "短语内容")

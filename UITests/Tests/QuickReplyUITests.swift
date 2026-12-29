@@ -978,7 +978,11 @@ final class QuickReplyUITests: XCTestCase {
     /// Opens the capture overlay from the status menu; UI-test mode stubs the
     /// capture and permission gate, so no TCC dialog can block this.
     private func openCaptureOverlay() -> XCUIElement {
-        statusMenuItem("captureAreaClicked", name: "screenshot").click()
+        let item = statusMenuItem("captureAreaClicked", name: "screenshot")
+        // A menu-item click can stop at hover while the new agent settles.
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5), "the screenshot menu must close")
         let overlay = app.descendants(matching: .any)["captureOverlay"]
         XCTAssertTrue(overlay.waitForExistence(timeout: 10), "screenshot overlay should open")
         return overlay

@@ -223,7 +223,33 @@ struct ScreenshotTests {
     }
 
     // MARK: - Flow reentrancy
-    // MARK: - Flow reentrancy
+
+    @Test(arguments: [ScreenCaptureError.permissionDenied, .noDisplay])
+    func failedDiscoveryKeepsItsCauseAndAllowsANewFrozenFrame(_ cause: ScreenCaptureError) async throws {
+        let screen = CGRect(x: 0, y: 0, width: 40, height: 20)
+        let selection = ScreenshotSelection(
+            rect: screen, displayID: 1, scale: 2,
+            screenFrame: screen, screenVisibleFrame: screen)
+        let view = CaptureOverlayView(screenFrame: screen, scale: 2)
+        let overlay = CaptureOverlayController(prepareSnapshots: { throw cause })
+        overlay.scheduleDeadline = TestSupport.captureTimeout(after: 15).schedule
+        overlay.beginSnapshots([(view, selection)], excluding: [])
+        let region = try #require(overlay.takeSnapshot(from: view, rect: screen))
+        overlay.cancel()
+        let coordinator = ScreenshotCoordinator(settings: TestSupport.makeSettings())
+        let failure: Error? = await withCheckedContinuation { continuation in
+            coordinator.capture(selection, frozen: region, onFailure: { continuation.resume(returning: $0) }) {
+                _ in continuation.resume(returning: nil)
+            }
+        }
+        #expect((failure as? ScreenCaptureError)?.errorDescription == cause.errorDescription)
+        #expect(!coordinator.isCaptureUIActive)
+        let retry = TestSupport.makeRowIndexedImage(width: 80, height: 40)
+        var received: CGImage?
+        coordinator.capture(selection, frozen: .ready(retry)) { received = $0 }
+        #expect(received === retry)
+        #expect(!coordinator.isCaptureUIActive)
+    }
 
     @Test(arguments: [nil, ScreenshotError.encodingFailed, .timedOut])
     func immediateConfirmationWaitsForTheOriginalSnapshot(failure: ScreenshotError?) async {

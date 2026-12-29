@@ -452,6 +452,10 @@ final class QuickReplyUITests: XCTestCase {
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
+        let initial = try XCTUnwrap(try waitForStoredGroup(of: "问候开场", toEqual: "常用", timeout: 0))
+        XCTAssertEqual(initial["group"] as? String, "常用")
+        // Reading the old row before the click must not count as a completed ungrouping.
+        XCTAssertNil(try waitForStoredGroup(of: "问候开场", toEqual: nil, timeout: 0))
         // The editor shows the first seeded phrase (group "常用").
         let groupMenu = app.descendants(matching: .any)["groupMenuButton"]
         XCTAssertTrue(groupMenu.waitForExistence(timeout: 3))
@@ -1144,12 +1148,18 @@ final class QuickReplyUITests: XCTestCase {
         of title: String, toEqual expected: String?, timeout: TimeInterval = 3
     ) throws -> [String: Any]? {
         let deadline = Date().addingTimeInterval(timeout)
-        var row = try storedPhrases().first { ($0["title"] as? String) == title }
-        while Date() < deadline, (row?["group"] as? String) != expected {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-            row = try storedPhrases().first { ($0["title"] as? String) == title }
+        while true {
+            let row = try storedPhrases().first { ($0["title"] as? String) == title }
+            if let row, expected == nil ? row["group"] == nil : row["group"] as? String == expected {
+                return row
+            }
+            guard Date() < deadline else {
+                let actual = row.map { String(describing: $0["group"]) } ?? "missing row"
+                print("Stored group for \(title) expected \(String(describing: expected)), found \(actual)")
+                return nil
+            }
+            RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.1)))
         }
-        return row
     }
 
     private func statusItem() -> XCUIElement {

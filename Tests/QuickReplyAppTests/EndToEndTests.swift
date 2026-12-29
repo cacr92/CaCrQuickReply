@@ -71,6 +71,30 @@ struct EndToEndTests {
         }
     }
 
+    @Test func hiddenPeekIgnoresQueuedAndNewSelectionRestoresUntilReopened() throws {
+        let h = try Harness()
+        let peek = h.coordinator.peekVM
+        h.store.addNew(content: "退款订单一")
+        h.coordinator.handleReopen()
+        peek.searchText = "tuikuan"
+        peek.hoveredIndex = 0
+        #expect(peek.entries.count == 1)
+        h.store.addNew(content: "退款订单二")
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: h.coordinator.panel.panel)
+        try #require(!h.coordinator.panel.isVisible)
+        peek.onFill = nil
+        peek.confirmSelection()
+        #expect(peek.hoveredIndex == 0)
+        h.store.addNew(content: "退款订单三")
+        peek.confirmSelection()
+        #expect(peek.hoveredIndex == 0)
+        h.coordinator.handleReopen()
+        #expect(peek.searchText.isEmpty)
+        #expect(peek.hoveredIndex == nil)
+        #expect(peek.entries.count == 3)
+        #expect(!h.coordinator.panel.panel.isVisible)
+    }
+
     @Test func wiringFlowsDoesNotInstallSystemIntegrations() throws {
         let harness = try Harness(wire: false)
         var registrations = 0

@@ -84,6 +84,7 @@ final class Coordinator: NSObject {
             rootView: PeekView(viewModel: peekViewModel), presentation: presentation
         )
         super.init()
+        peekViewModel.isPresented = { [weak panel] in panel?.isVisible == true }
         store.$saveError
             .removeDuplicates()
             .compactMap { $0 }

@@ -68,6 +68,7 @@ final class PeekViewModel: ObservableObject {
     /// stale index would highlight an unrelated row.
     @Published var hoveredIndex: Int?
 
+    var isPresented: () -> Bool = { true }
     private var pendingSelection: (key: PeekEntry.SelectionKey?, index: Int)?
 
     enum EscapeAction: Equatable {
@@ -110,9 +111,23 @@ final class PeekViewModel: ObservableObject {
         self.store = store
         self.history = history
         self.settings = settings
-        store.objectWillChange.merge(with: history.objectWillChange)
-            .sink { [weak self] _ in
+        store.objectWillChange.map { false }
+            .merge(with: history.objectWillChange.map { true })
+            .sink { [weak self] historyChanged in
                 guard let self else { return }
+                guard self.isPresented() else {
+                    self.entriesCache = nil
+                    self.pendingSelection = nil
+                    return
+                }
+                guard historyChanged == (self.filter == .clipboard) else {
+                    if let cache = self.entriesCache, historyChanged == (cache.filter == .clipboard) {
+                        self.entriesCache = nil
+                    }
+                    // Store changes can still add or remove group chips on the clipboard tab.
+                    if !historyChanged { self.objectWillChange.send() }
+                    return
+                }
                 // A burst of changes has a single pre-mutation selection. A later user choice supersedes it.
                 if self.pendingSelection == nil {
                     let index = self.selectionIndex
@@ -125,7 +140,11 @@ final class PeekViewModel: ObservableObject {
             .store(in: &cancellables)
         settings.objectWillChange
             .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.objectWillChange.send() }
+                guard self?.isPresented() == true else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isPresented() else { return }
+                    self.objectWillChange.send()
+                }
             }
             .store(in: &cancellables)
     }
@@ -345,6 +364,10 @@ final class PeekViewModel: ObservableObject {
 
     private func restorePendingSelection() {
         guard let pendingSelection else { return }
+        guard isPresented() else {
+            self.pendingSelection = nil
+            return
+        }
         let items = entries
         if let key = pendingSelection.key, let index = items.firstIndex(where: { $0.selectionKey == key }) {
             selectionIndex = index

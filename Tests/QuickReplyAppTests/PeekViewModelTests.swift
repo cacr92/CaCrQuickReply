@@ -339,6 +339,36 @@ struct PeekViewModelTests {
         viewModel.confirmSelection()
     }
 
+    @Test func refreshingHistorySkipsPhraseSearchAndStillTracksClipboardSelection() throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        let store = try TestSupport.makeStore()
+        store.addNew(content: "退款")
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: history, settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        vm.searchText = "tuikuan"
+        vm.hoveredIndex = 0
+        #expect(vm.entries.count == 1)
+        for value in ["A", "B"] {
+            board.clearContents()
+            board.setString(value, forType: .string)
+            history.refresh()
+            scheduler.advance()
+            #expect(vm.hoveredIndex == 0)
+        }
+        vm.filter = .clipboard
+        vm.searchText = ""
+        let key = try #require(vm.entries.first?.selectionKey)
+        board.clearContents()
+        board.setString("C", forType: .string)
+        history.refresh()
+        scheduler.advance()
+        #expect(vm.selectionIndex == 1)
+        #expect(vm.entries[vm.selectionIndex].selectionKey == key)
+    }
+
     @Test func clipboardItemsCanBeRemovedAndCleared() throws {
         let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)

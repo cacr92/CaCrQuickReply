@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CombineSchedulers
 import CoreGraphics
 import Foundation
@@ -967,6 +968,57 @@ struct EndToEndTests {
         #expect(!window.isVisible && !window.isKeyWindow)
         #expect(window.contentView != nil)
         window.close()
+    }
+
+    @Test(arguments: ["manager", "search", "history", "service"])
+    func plainTextCreationSelectsAndEditsTheNewRowOnce(entry: String) throws {
+        let h = try Harness()
+        defer { h.coordinator.managerWindow?.close() }
+        let manager = h.coordinator.managerVM
+        let peek = h.coordinator.peekVM
+        h.settings.pressEnterByDefault = true
+        manager.switchFilter(.favorites)
+        manager.searchText = "不匹配"
+        var selections: [UUID?] = []
+        var edits: [UUID?] = []
+        let selection = manager.$selectedId.dropFirst().sink { selections.append($0) }
+        let edit = manager.$editing.dropFirst().sink { edits.append($0?.id) }
+        defer {
+            selection.cancel()
+            edit.cancel()
+        }
+
+        switch entry {
+        case "manager":
+            manager.newPhrase()
+        case "search":
+            peek.searchText = " 新回复 "
+            peek.createPhraseFromSearch()
+        case "history":
+            h.setClipboard("新回复")
+            h.history.refresh()
+            peek.saveClipboardAsPhrase(try #require(h.history.items.first))
+        case "service":
+            h.setClipboard("新回复")
+            var error: NSString = ""
+            h.coordinator.saveToQuickReply(h.pasteboard, userData: "", error: &error)
+            #expect(error.length == 0)
+        default:
+            Issue.record("Unexpected entry")
+        }
+
+        #expect(h.store.phrases.count == 1)
+        let created = try #require(h.store.phrases.first)
+        #expect(created.content == (entry == "manager" ? "" : "新回复"))
+        #expect(created.pressEnterAfter)
+        #expect(manager.visiblePhrases.map(\.id) == [created.id])
+        #expect(selections == [created.id])
+        #expect(edits == [created.id])
+        if entry != "manager" {
+            let window = try #require(h.coordinator.managerWindow)
+            #expect(h.presented.contains(window))
+            #expect(!window.isVisible && !window.isKeyWindow)
+        }
     }
 
     @Test func peekCreateEntryAddsPhraseAndOpensManager() throws {

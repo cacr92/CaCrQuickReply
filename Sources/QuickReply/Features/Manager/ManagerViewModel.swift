@@ -355,19 +355,10 @@ final class ManagerViewModel: ObservableObject {
     }
 
     func newPhrase() {
-        guard canWriteLibrary() else { return }
-        persistDraftIfNeeded()
-        let phrase = store.addNew(
-            group: currentGroupName,
-            pressEnterAfter: settings.pressEnterByDefault
-        )
-        // A favorites/recent/search filter would hide the new row; `select`
-        // clears them so the editor and list agree.
-        select(id: phrase.id)
-        showStatus("")
+        createPhrase(content: "")
     }
 
-    /// Creates a phrase from outside the editor (clipboard entry or search term).
+    /// Select through the same path for blank drafts, clipboard history, searches and Services.
     @discardableResult
     func createPhrase(content: String, title: String = "") -> UUID? {
         guard canWriteLibrary() else { return nil }
@@ -378,8 +369,7 @@ final class ManagerViewModel: ObservableObject {
             group: currentGroupName,
             pressEnterAfter: settings.pressEnterByDefault
         )
-        selectedId = phrase.id
-        editing = phrase
+        select(id: phrase.id)
         showStatus("")
         return phrase.id
     }

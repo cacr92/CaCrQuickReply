@@ -709,11 +709,11 @@ final class Coordinator: NSObject {
     }
 
     private func saveServiceText(_ text: String) {
-        guard let id = managerVM.createPhrase(content: text) else {
+        guard managerVM.createPhrase(content: text) != nil else {
             showSaveError(managerVM.statusMessage)
             return
         }
-        openManager(selecting: id)
+        openManager()
     }
 
     /// `quickreply://fill?id=<uuid>` and `quickreply://search?q=...`

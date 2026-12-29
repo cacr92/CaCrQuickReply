@@ -90,11 +90,23 @@ enum WindowDetector {
     ) -> CGRect? {
         let clipped = localRect(cgRect: cgRect, screenFrame: screenFrame)
             .intersection(bounds)
-        guard !clipped.isNull, clipped.width >= 2, clipped.height >= 2 else { return nil }
+        guard CaptureSelectionGeometry.isSelectable(clipped) else { return nil }
         return clipped
     }
 
     static func windows() async -> [DetectedWindow] {
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_EDGE_WINDOWS"] == "1" {
+                return [
+                    DetectedWindow(
+                        id: 1, frame: CGRect(x: -96, y: 100, width: 100, height: 200), title: nil, appName: nil,
+                        ownerPID: nil),
+                    DetectedWindow(
+                        id: 2, frame: CGRect(x: -92, y: 350, width: 100, height: 200), title: nil, appName: nil,
+                        ownerPID: nil),
+                ]
+            }
+        #endif
         // SCShareableContent raises the system screen-recording prompt when the
         // grant is missing; UI tests run without TCC, so they skip suggestions.
         guard !UITestMode.isActive() else { return [] }

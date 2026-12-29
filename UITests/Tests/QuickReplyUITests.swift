@@ -1267,6 +1267,38 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3), "copying should dismiss the overlay")
     }
 
+    func testClippedWindowHoverMatchesTheSmallestSelectableWidth() throws {
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_SCALED_FREEZE": "1", "QUICKREPLY_UITEST_EDGE_WINDOWS": "1",
+        ])
+        let overlay = openCaptureOverlay()
+        let origin = overlay.coordinate(withNormalizedOffset: .zero)
+        let thin = origin.withOffset(CGVector(dx: 2, dy: 200))
+        let usable = origin.withOffset(CGVector(dx: 4, dy: 450))
+        func rimContrast(at y: CGFloat) throws -> CGFloat {
+            let image = try XCTUnwrap(decodePNG(overlay.screenshot().pngRepresentation))
+            let scale = CGFloat(image.pixelsWide) / overlay.frame.width
+            func red(_ x: CGFloat) throws -> CGFloat {
+                try XCTUnwrap(image.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)).redComponent
+            }
+            return try abs(red(1) - red(32))
+        }
+        usable.hover()
+        XCTAssertGreaterThan(try rimContrast(at: 440), 0.1)
+        thin.hover()
+        XCTAssertLessThan(try rimContrast(at: 190), 0.03)
+        thin.click()
+        XCTAssertFalse(app.buttons["copy"].exists)
+        usable.hover()
+        usable.click()
+        XCTAssertTrue(app.buttons["copy"].waitForExistence(timeout: 3))
+        app.buttons["copy"].click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(decodePNG(try XCTUnwrap(testPasteboard.data(forType: .png))))
+        XCTAssertEqual(image.pixelsWide, 8)
+        XCTAssertEqual(image.pixelsHigh, 250)
+    }
+
     func testScreenshotUsesBothFrozenPixelScales() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
         let overlay = openCaptureOverlay()

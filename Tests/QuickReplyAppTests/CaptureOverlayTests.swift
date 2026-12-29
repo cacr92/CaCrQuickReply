@@ -91,7 +91,7 @@ struct CaptureOverlayTests {
                 bounds: bounds
             ) == nil)
 
-        // A sliver thinner than two points is treated as no hover.
+        // A sliver below the minimum capture size is not selectable.
         #expect(
             WindowDetector.clippedLocalRect(
                 cgRect: CGRect(x: -1, y: 100, width: 300, height: 400),
@@ -1401,6 +1401,26 @@ struct CaptureOverlayTests {
         let rect = CGRect(x: 100, y: 100, width: 100, height: 80)
         _ = lookup.record(.region(rect), at: CGPoint(x: 199, y: 120), in: window)
         #expect(lookup.cachedRegion(at: CGPoint(x: 201, y: 120), in: window, forceWindow: false) == nil)
+    }
+
+    @Test(arguments: [4, 7, 8, 9])
+    func clippedWindowMustBeLargeEnoughForClickAndReturn(width: Int) {
+        let (window, view) = makeOverlay()
+        defer { window.contentView = nil }
+        let frame = CGRect(x: width - 100, y: 100, width: 100, height: 200)
+        view.detectedWindows = [DetectedWindow(id: 1, frame: frame, title: nil, appName: nil, ownerPID: nil)]
+        let point = CGPoint(x: 2, y: 200)
+        let expected = width < 8 ? nil : CGRect(x: 0, y: 100, width: width, height: 200)
+        view.mouseMoved(with: mouseEvent(.mouseMoved, at: point, in: view, modifierFlags: [.option]))
+        #expect(view.hoverRect == expected)
+        var copied: CGRect?
+        view.onQuickCopy = { rect, _ in copied = rect }
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: point, in: view, modifierFlags: [.option]))
+        view.mouseUp(with: mouseEvent(.leftMouseUp, at: point, in: view, modifierFlags: [.option]))
+        #expect(view.isQuickBarVisible == (expected != nil))
+        view.keyDown(with: keyEvent(36))
+        #expect(copied == expected)
+        #expect(!window.isVisible && !window.isKeyWindow)
     }
 
     @Test func optionSupersedesInFlightAndQueuedHover() async throws {

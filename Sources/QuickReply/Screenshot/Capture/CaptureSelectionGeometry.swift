@@ -18,6 +18,12 @@ public enum CaptureSelectionHitTarget: Sendable, Equatable {
 }
 
 public enum CaptureSelectionGeometry {
+    static let minimumSize = CGSize(width: 8, height: 8)
+
+    static func isSelectable(_ rect: CGRect) -> Bool {
+        !rect.isNull && rect.width >= minimumSize.width && rect.height >= minimumSize.height
+    }
+
     /// The aspect ratio to apply while creating or resizing a selection.
     /// Holding Shift locks the selection to a 1:1 square, overriding any active
     /// preset ratio; otherwise the preset ratio (if any) is used.

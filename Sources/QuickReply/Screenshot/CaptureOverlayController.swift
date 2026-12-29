@@ -434,6 +434,8 @@ final class CaptureOverlayView: NSView {
     var isQuickBarVisible: Bool { !quickBar.isHidden }
     var onStyleChanged: ((StrokeStyle) -> Void)?
 
+    private var hasUsableSelection: Bool { CaptureSelectionGeometry.isSelectable(selection) }
+
     /// Windows under the pointer, in CG global space, front to back.
     var detectedWindows: [DetectedWindow] = [] {
         didSet {
@@ -552,7 +554,7 @@ final class CaptureOverlayView: NSView {
         quickBar.isHidden = true
         quickBar.onExtractText = { [weak self] in
             guard let self, !self.extractingText, self.dragMode == nil, self.purpose == .screenshot,
-                self.selection.width >= 8, self.selection.height >= 8
+                self.hasUsableSelection
             else { return }
             self.commitTextEditing()
             self.onExtractText?(self.selection, self.annotations)
@@ -983,7 +985,7 @@ final class CaptureOverlayView: NSView {
         selection: CGRect,
         hasDrawingTool: Bool
     ) -> NSCursor {
-        guard selection.width >= 8, selection.height >= 8 else { return .crosshair }
+        guard CaptureSelectionGeometry.isSelectable(selection) else { return .crosshair }
         if hasDrawingTool, selection.contains(point) { return .crosshair }
         guard
             let target = CaptureSelectionGeometry.hitTarget(
@@ -1045,7 +1047,7 @@ final class CaptureOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
 
         // Double-click inside an existing selection confirms it.
-        if event.clickCount >= 2, selection.width >= 8, selection.height >= 8,
+        if event.clickCount >= 2, hasUsableSelection,
             selection.contains(point)
         {
             if purpose == .scrollCapture {
@@ -1058,7 +1060,7 @@ final class CaptureOverlayView: NSView {
 
         // A drawing tool turns drags inside the selection into annotations.
         if let tool = quickBarModel.activeTool?.annotationTool,
-            selection.width >= 8, selection.height >= 8, selection.contains(point)
+            hasUsableSelection, selection.contains(point)
         {
             if tool == .text {
                 beginTextEditing(at: point)
@@ -1089,7 +1091,7 @@ final class CaptureOverlayView: NSView {
             return
         }
 
-        if selection.width >= 8, selection.height >= 8,
+        if hasUsableSelection,
             let target = CaptureSelectionGeometry.hitTarget(
                 at: point, selectionRect: selection, hitSlop: 6)
         {
@@ -1157,7 +1159,7 @@ final class CaptureOverlayView: NSView {
                 handle: handle,
                 to: current,
                 in: bounds,
-                minSize: CGSize(width: 8, height: 8)
+                minSize: CaptureSelectionGeometry.minimumSize
             )
             moveAnnotations(from: selection, to: resized)
             selection = resized
@@ -1165,7 +1167,7 @@ final class CaptureOverlayView: NSView {
             draft = quickBarModel.makeObject(from: pixelPoint(dragStart), to: pixelPoint(current))
         }
         // Keep the bar glued to the selection while it moves or resizes.
-        if !quickBar.isHidden, selection.width >= 8, selection.height >= 8 {
+        if !quickBar.isHidden, hasUsableSelection {
             layoutQuickBar()
         }
         repaintSelection()
@@ -1189,7 +1191,7 @@ final class CaptureOverlayView: NSView {
             return
         }
 
-        guard selection.width >= 8, selection.height >= 8 else {
+        guard hasUsableSelection else {
             quickBar.isHidden = true
             // A stray click or tiny drag must not leave a phantom selection
             // behind: it would suppress the window suggestion until the next
@@ -1233,7 +1235,7 @@ final class CaptureOverlayView: NSView {
         guard !isAnnotating else { return }
         if let delta = CaptureOverlayKey.nudge(forKeyCode: event.keyCode, modifiers: event.modifierFlags) {
             guard dragMode == nil, quickBarModel.activeTool == nil,
-                selection.width >= 8, selection.height >= 8
+                hasUsableSelection
             else { return }
             let moved = CaptureSelectionGeometry.move(selection, by: delta, in: bounds)
             guard moved != selection else { return }
@@ -1250,7 +1252,7 @@ final class CaptureOverlayView: NSView {
         case .cancel:
             onCancel?()
         case .confirm:
-            guard selection.width >= 8, selection.height >= 8 else { return }
+            guard hasUsableSelection else { return }
             if purpose == .scrollCapture {
                 startScrollingIfReady()
                 return
@@ -1270,7 +1272,7 @@ final class CaptureOverlayView: NSView {
     private func startScrollingIfReady() {
         // Scrolling takes new frames and cannot carry the overlay’s redactions forward.
         guard annotations.isEmpty, dragMode == nil, !isEditingText, !extractingText,
-            selection.width >= 8, selection.height >= 8
+            hasUsableSelection
         else { return }
         onScrollCapture?(selection)
     }
@@ -1329,12 +1331,12 @@ final class CaptureOverlayView: NSView {
     }
 
     private func copyWithAnnotations() {
-        guard selection.width >= 8, selection.height >= 8 else { return }
+        guard hasUsableSelection else { return }
         onQuickCopy?(selection, annotations)
     }
 
     private func openEditor() {
-        guard selection.width >= 8, selection.height >= 8 else { return }
+        guard hasUsableSelection else { return }
         onEdit?(selection, annotations)
     }
 
@@ -1368,7 +1370,7 @@ final class CaptureOverlayView: NSView {
     /// sat under the screen-saver overlay and ignored mouse clicks.
     func beginTextEditing(at point: CGPoint) {
         commitTextEditing()
-        guard selection.width >= 8, selection.height >= 8 else { return }
+        guard hasUsableSelection else { return }
         // .statusBar (25) is below the IME candidate window (~101) but still
         // above the Dock (20) and menu bar (24), so the overlay keeps covering them.
         if let window, levelBeforeTextEditing == nil {
@@ -1399,7 +1401,7 @@ final class CaptureOverlayView: NSView {
         restoreWindowLevelAfterTextEditing()
 
         let text = finished.text
-        guard !text.isEmpty, selection.width >= 8, selection.height >= 8 else { return }
+        guard !text.isEmpty, hasUsableSelection else { return }
         guard
             let object = AnnotationInlineText.makeTextObject(
                 text: text,

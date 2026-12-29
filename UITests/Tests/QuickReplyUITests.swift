@@ -1713,6 +1713,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(window.descendants(matching: .any)["annotationColorWell"].isEnabled)
+        XCTAssertFalse(window.descendants(matching: .any)["annotationLineWidth"].isEnabled)
         let left = origin.withOffset(CGVector(dx: 0, dy: 19))
         left.click(forDuration: 0.1, thenDragTo: left.withOffset(CGVector(dx: 120, dy: 0)))
         window.buttons["复制"].click()
@@ -1721,6 +1723,45 @@ final class QuickReplyUITests: XCTestCase {
         let ink = annotationInk(in: image)
         XCTAssertFalse(ink.isNull)
         XCTAssertGreaterThan(ink.height, ink.width * 0.8, "narrow text must span three rows in the PNG")
+    }
+
+    func testEditorDisablesPropertiesUnusedByTheSelection() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        let color = window.descendants(matching: .any)["annotationColorWell"]
+        let width = window.descendants(matching: .any)["annotationLineWidth"]
+        let pattern = app.descendants(matching: .any)["annotationPattern"]
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        for index in [7, 8, 9] {
+            tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(index) + 0.5) / 10, dy: 0.5)).click()
+            start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
+            XCTAssertTrue(window.buttons["撤销"].isEnabled)
+            XCTAssertEqual(color.isEnabled, index == 9)
+            XCTAssertFalse(width.isEnabled)
+            window.buttons["annotationProperties"].click()
+            XCTAssertTrue(pattern.waitForExistence(timeout: 5))
+            XCTAssertFalse(pattern.isEnabled)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+            XCTAssertTrue(pattern.waitForNonExistence(timeout: 3))
+            window.buttons["撤销"].click()
+            XCTAssertFalse(window.buttons["撤销"].isEnabled)
+            window.buttons["重做"].click()
+            // Restoring a snapshot clears the selection. Select the restored object explicitly.
+            tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+            start.withOffset(CGVector(dx: 30, dy: 20)).click()
+            XCTAssertEqual(color.isEnabled, index == 9)
+            XCTAssertFalse(width.isEnabled)
+            window.buttons["撤销"].click()
+        }
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        XCTAssertTrue(color.isEnabled && width.isEnabled)
+        window.buttons["关闭"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3))
     }
 
     func testScreenshotEditorExposesToolStyleControls() throws {

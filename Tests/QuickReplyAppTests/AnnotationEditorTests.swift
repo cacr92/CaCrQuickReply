@@ -349,6 +349,74 @@ struct AnnotationEditorTests {
         #expect(highlight.style.filled)
     }
 
+    @Test(arguments: [
+        AnnotationTool.rectangle, .ellipse, .line, .arrow, .freehand, .text, .pixelate, .spotlight, .highlighter,
+    ])
+    func selectedStyleControlsOnlyEditVisibleProperties(tool: AnnotationTool) throws {
+        _ = NSApplication.shared
+        var reported: [StrokeStyle] = []
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(), onStyleChange: { reported.append($0) })
+        defer { editor.close() }
+        let canvas = editor.canvas
+        let initial = canvas.drawingStyle
+        let object: any AnnotationObject
+        if tool == .text {
+            object = TextObject(text: "文字", origin: .zero)
+        } else {
+            object = try #require(
+                AnnotationObjectFactory.make(tool: tool, from: .zero, to: CGPoint(x: 36, y: 28), style: initial))
+        }
+        canvas.document.addObject(object)
+        editor.refreshStyleControls()
+        let style = object.style
+        let color = try #require(editor.colorWell)
+        let width = try #require(editor.lineWidthSlider)
+        let pattern = try #require(editor.patternPopUp)
+        let usesColor = tool != .pixelate && tool != .spotlight
+        let usesStroke = usesColor && tool != .text && tool != .highlighter
+        #expect(color.isEnabled == usesColor)
+        #expect(width.isEnabled == usesStroke)
+        #expect(pattern.isEnabled == usesStroke)
+        // Deliver a delayed action even if the control has since become disabled.
+        if !usesColor {
+            color.color = .blue
+            #expect(NSApp.sendAction(try #require(color.action), to: color.target, from: color))
+        }
+        if !usesStroke {
+            width.doubleValue = 8
+            #expect(NSApp.sendAction(try #require(width.action), to: width.target, from: width))
+            pattern.selectItem(at: try #require(StrokePattern.allCases.firstIndex(of: .dashed)))
+            #expect(NSApp.sendAction(try #require(pattern.action), to: pattern.target, from: pattern))
+        }
+        #expect(object.style == style)
+        #expect(canvas.document.undoDepth == 1)
+        #expect(reported.isEmpty)
+        canvas.tool = .rectangle
+        editor.refreshStyleControls()
+        #expect(color.isEnabled && width.isEnabled && pattern.isEnabled)
+        #expect(canvas.makeObject(from: .zero, to: CGPoint(x: 30, y: 20))?.style == initial)
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
+    @Test func failedExportRestoresOnlyApplicableStyleControls() async {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let mask = PixelateObject(rect: CGRect(x: 1, y: 1, width: 30, height: 30), blockSize: 8)
+        editor.canvas.document.addObject(mask)
+        editor.refreshStyleControls()
+        var failed = false
+        editor.copyAction = { _ in .failure(CocoaError(.fileWriteUnknown)) }
+        editor.onCopyFailure = { failed = true }
+        editor.copyToPasteboard()
+        await editor.exportTask?.value
+        #expect(failed && !editor.canvas.isLocked)
+        #expect(editor.canvas.document.selectedObject === mask)
+        #expect(editor.colorWell?.isEnabled == false)
+        #expect(editor.lineWidthSlider?.isEnabled == false)
+        #expect(editor.pixelateBlockSlider?.isEnabled == true)
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

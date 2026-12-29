@@ -352,6 +352,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             if propertiesPopover.isShown { propertiesPopover.performClose(nil) }
         } else {
             refreshUndoButtons()
+            refreshStyleControls()
         }
     }
 
@@ -671,7 +672,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     @objc private func patternChanged(_ sender: NSPopUpButton) {
-        guard StrokePattern.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        guard patternIsApplicable, StrokePattern.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
         applyPattern(StrokePattern.allCases[sender.indexOfSelectedItem])
     }
 
@@ -728,14 +729,17 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     /// Internal so tests can exercise the toolbar without a color panel.
     func applyColor(_ color: AnnotationColor) {
+        guard colorIsApplicable else { return }
         applyStrokeStyle { $0.color = color }
     }
 
     func applyLineWidth(_ width: CGFloat) {
+        guard lineWidthIsApplicable else { return }
         applyStrokeStyle { $0.lineWidth = width }
     }
 
     func applyPattern(_ pattern: StrokePattern) {
+        guard canvas.styleSelection == nil || patternIsApplicable else { return }
         applyStrokeStyle { $0.pattern = pattern }
     }
 
@@ -775,6 +779,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     func refreshStyleControls() {
         let selected = canvas.styleSelection
         let style = canvas.currentStyle
+        if !colorIsApplicable { colorWell?.deactivate() }
+        colorWell?.isEnabled = !canvas.isLocked && colorIsApplicable
+        lineWidthSlider?.isEnabled = !canvas.isLocked && lineWidthIsApplicable
         colorWell?.color = style.color.nsColor
         lineWidthSlider?.doubleValue = style.lineWidth
         patternPopUp?.selectItem(
@@ -808,14 +815,20 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         return scale > 0 ? scale : 1
     }
 
+    private var colorIsApplicable: Bool {
+        guard let selected = canvas.styleSelection else { return true }
+        return !(selected is PixelateObject || selected is SpotlightObject)
+    }
+
+    private var lineWidthIsApplicable: Bool {
+        guard let selected = canvas.styleSelection else { return true }
+        if selected is RectangleObject || selected is EllipseObject { return !selected.style.filled }
+        return selected is ArrowObject || selected is LineObject || selected is FreehandObject
+    }
+
     private var patternIsApplicable: Bool {
         if let selected = canvas.styleSelection {
-            if let arrow = selected as? ArrowObject, arrow.style.arrowHead == .tapered {
-                return false
-            }
-            return selected is ArrowObject || selected is LineObject
-                || selected is RectangleObject || selected is EllipseObject
-                || selected is FreehandObject
+            return lineWidthIsApplicable && (selected as? ArrowObject)?.style.arrowHead != .tapered
         }
         switch canvas.tool {
         case .arrow:

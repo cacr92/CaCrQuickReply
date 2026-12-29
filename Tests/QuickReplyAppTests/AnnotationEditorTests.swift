@@ -293,24 +293,30 @@ struct AnnotationEditorTests {
     /// touches the editor after the callback.
     @Test func closeCallbackRunsAfterActivationStateIsCleared() {
         _ = NSApplication.shared
-        let editor = AnnotationEditorController(image: TestSupport.makeImage())
-        let previous = NSRunningApplication.current
-        var restored: NSRunningApplication?
-        var clearedBeforeCallback = false
-        editor.activateApplication = { restored = $0 }
-        editor.previousApplication = previous
-        editor.onClose = {
-            clearedBeforeCallback = editor.previousApplication == nil
+        weak var releasedEditor: AnnotationEditorController?
+        autoreleasepool {
+            let editor = AnnotationEditorController(image: TestSupport.makeImage())
+            releasedEditor = editor
+            let previous = NSRunningApplication.current
+            var restored: NSRunningApplication?
+            var clearedBeforeCallback = false
+            editor.activateApplication = { restored = $0 }
+            editor.previousApplication = previous
+            editor.onClose = { [weak editor] in
+                guard let editor else { return }
+                clearedBeforeCallback = editor.previousApplication == nil
+            }
+
+            editor.windowWillClose(
+                Notification(name: NSWindow.willCloseNotification, object: editor.window))
+
+            #expect(
+                clearedBeforeCallback,
+                "activation state must be cleared before the owner drops its reference")
+            #expect(restored == previous)
+            editor.close()
         }
-
-        editor.windowWillClose(
-            Notification(name: NSWindow.willCloseNotification, object: editor.window))
-
-        #expect(
-            clearedBeforeCallback,
-            "activation state must be cleared before the owner drops its reference")
-        #expect(restored == previous)
-        editor.close()
+        #expect(releasedEditor == nil)
     }
 
     @Test(arguments: [AnnotationTool.rectangle, .ellipse])

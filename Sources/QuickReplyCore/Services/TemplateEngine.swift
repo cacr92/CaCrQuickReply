@@ -30,6 +30,34 @@ public enum TemplateEngine {
         values: [String: String] = [:],
         locale: Locale = Locale(identifier: "zh_CN")
     ) -> TemplateResult {
+        render(template, date: date, clipboard: clipboard, values: values, locale: locale) { _, _ in }
+    }
+
+    public static let maximumFillBytes = 1_048_576
+    private enum ExpansionError: Error { case tooLarge }
+
+    /// A nil result stops the entire fill. With no values, collect prompts without
+    /// charging their placeholder syntax or prefill defaults to the final output.
+    public static func expandForFill(
+        _ template: String, clipboard: String? = nil, values: [String: String]? = nil
+    ) -> TemplateResult? {
+        var used = 0
+        var hasSubstitution = false
+        return try? render(
+            template, date: Date(), clipboard: clipboard, values: values,
+            locale: Locale(identifier: "zh_CN")
+        ) { part, substitution in
+            hasSubstitution = hasSubstitution || substitution
+            let bytes = part.utf8.count
+            if hasSubstitution && bytes > maximumFillBytes - used { throw ExpansionError.tooLarge }
+            used += bytes
+        }
+    }
+
+    private static func render(
+        _ template: String, date: Date, clipboard: String?, values: [String: String]?, locale: Locale,
+        check: (String, Bool) throws -> Void
+    ) rethrows -> TemplateResult {
         guard let regex = tokenPattern else {
             return TemplateResult(text: template, customVariables: [])
         }
@@ -37,6 +65,10 @@ public enum TemplateEngine {
         let matches = regex.matches(in: template, range: NSRange(location: 0, length: nsTemplate.length))
 
         var text = ""
+        func append(_ part: String, substitution: Bool = false) throws {
+            try check(part, substitution)
+            text += part
+        }
         enum Brace { case literal, escaped }
         var openings: [Brace] = []
         var cursor = 0
@@ -44,55 +76,56 @@ public enum TemplateEngine {
         var defaults: [String: String] = [:]
         for match in matches {
             guard match.range.location >= cursor else { continue }
-            text += nsTemplate.substring(
-                with: NSRange(location: cursor, length: match.range.location - cursor))
+            try append(
+                nsTemplate.substring(
+                    with: NSRange(location: cursor, length: match.range.location - cursor)))
             cursor = match.range.location + match.range.length
             let token = nsTemplate.substring(with: match.range)
             switch token {
             case "{{":
                 openings.append(.escaped)
-                text += "{"
+                try append("{")
             case "{":
                 openings.append(.literal)
-                text += "{"
+                try append("{")
             case "}":
                 // Adjacent closers can belong to distinct nested objects, even around a placeholder.
                 if openings.popLast() != .literal, cursor < nsTemplate.length, nsTemplate.character(at: cursor) == 125 {
                     cursor += 1
                 }
-                text += "}"
+                try append("}")
             default:
                 let rawName = nsTemplate.substring(with: match.range(at: 1))
                 if let builtin = parseBuiltin(rawName) {
-                    text +=
+                    try append(
                         builtinReplacement(
                             builtin.name,
                             format: builtin.format,
                             date: date,
                             clipboard: clipboard,
                             locale: locale
-                        ) ?? ""
+                        ) ?? "", substitution: true)
                     continue
                 }
                 let variable = parseCustom(rawName)
                 // Not every `{...}` is a placeholder; `{"a": 1}` and
                 // `{ return x; }` are literal text.
                 guard isValidVariableName(variable.name) else {
-                    text += token
+                    try append(token)
                     continue
                 }
-                if let value = values[variable.name] {
-                    text += value
+                if let value = values?[variable.name] {
+                    try append(value, substitution: true)
                 } else {
                     if !custom.contains(variable.name) { custom.append(variable.name) }
                     if let defaultValue = variable.defaultValue {
                         defaults[variable.name] = defaultValue
                     }
-                    text += token
+                    try append(values == nil ? "" : token, substitution: true)
                 }
             }
         }
-        text += nsTemplate.substring(from: cursor)
+        try append(nsTemplate.substring(from: cursor))
         return TemplateResult(text: text, customVariables: custom, defaults: defaults)
     }
 

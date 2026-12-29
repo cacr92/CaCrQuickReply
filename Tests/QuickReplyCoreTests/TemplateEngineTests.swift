@@ -5,6 +5,34 @@ import Testing
 struct TemplateEngineTests {
     private let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
+    @Test func boundedFillsCountUTF8BeforeAppendingEachReplacement() throws {
+        let bytes = TemplateEngine.maximumFillBytes
+        #expect(bytes == 1_048_576)
+        let half = String(repeating: "💬", count: bytes / 8)
+        let atLimit = try #require(TemplateEngine.expandForFill("{clipboard}{clipboard:plain}", clipboard: half))
+        #expect(atLimit.text.utf8.count == bytes)
+        #expect(TemplateEngine.expandForFill("{clipboard}{clipboard}!", clipboard: half) == nil)
+        #expect(TemplateEngine.expandForFill("!{姓名}{姓名}", values: ["姓名": half]) == nil)
+        #expect(TemplateEngine.expandForFill("{clipboard}{姓名}!", clipboard: half, values: ["姓名": half]) == nil)
+        #expect(TemplateEngine.expandForFill("{date}{clipboard}{clipboard}", clipboard: half) == nil)
+        #expect(TemplateEngine.expandForFill(String(repeating: "{clipboard}", count: 1000), clipboard: half) == nil)
+    }
+
+    @Test func fillBudgetExcludesLiteralTextAndUnresolvedPromptSyntax() throws {
+        let long = String(repeating: "x", count: TemplateEngine.maximumFillBytes + 1)
+        let literal = long + #"{{clipboard}} {"a": 1}"#
+        let result = try #require(TemplateEngine.expandForFill(literal, clipboard: long))
+        #expect(result.text == long + #"{clipboard} {"a": 1}"#)
+        #expect(TemplateEngine.expandForFill(long + "{clipboard}", clipboard: "") == nil)
+        let almostFull = String(long.dropLast(2))
+        let template = "{clipboard}{x=很长的默认值}"
+        let first = try #require(TemplateEngine.expandForFill(template, clipboard: almostFull))
+        #expect(first.customVariables == ["x"] && first.defaults["x"] == "很长的默认值")
+        let final = try #require(TemplateEngine.expandForFill(template, clipboard: almostFull, values: ["x": "!"]))
+        #expect(final.text.utf8.count == TemplateEngine.maximumFillBytes)
+        #expect(TemplateEngine.expandForFill(template, clipboard: almostFull, values: ["x": "中"]) == nil)
+    }
+
     @Test func builtinDateAndTimeExpand() {
         let result = TemplateEngine.expand("{date} {time}", date: fixedDate)
         #expect(!result.text.contains("{"))

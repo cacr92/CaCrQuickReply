@@ -13,6 +13,7 @@ final class PasteService {
     // Installed only by the production delegate. Tests never inspect external applications.
     var focusedElement: (pid_t) -> CFTypeRef? = { _ in nil }
     enum Failure: String {
+        case templateTooLarge = "模板展开后超过 1 MiB，未填入。请缩短变量、剪贴板内容或模板正文后重试。"
         case clipboard = "无法写入剪贴板。请稍后重新填入。"
         case pasteKey = "内容已复制到剪贴板。请回到原输入框，按 ⌘V 粘贴。"
         case returnKey = "已发送粘贴指令。请先检查输入框中的内容，再决定是否按回车。"

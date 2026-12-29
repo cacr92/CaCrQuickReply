@@ -117,6 +117,28 @@ final class QuickReplyUITests: XCTestCase {
         // accessory app cannot do here; MenuAndStatusBarTests covers them.
     }
 
+    func testOversizedTemplateLeavesClipboardAndUsageUntouched() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": "{clipboard}{clipboard}"])
+        let board = try XCTUnwrap(testPasteboard)
+        board.clearContents()
+        XCTAssertTrue(board.setString(String(repeating: "大", count: 175_000), forType: .string))
+        let version = board.changeCount
+        statusItem().rightClick()
+        app.menuItems["quickPhrases"].click()
+        app.menuItems["quickGroup_模板验证"].click()
+        app.menuItems["多变量模板"].click()
+        let alert = app.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        keepAppearance(of: alert, name: "OversizedTemplate")
+        XCTAssertTrue(alert.staticTexts["填入失败"].exists)
+        XCTAssertTrue(alert.staticTexts["模板展开后超过 1 MiB，未填入。请缩短变量、剪贴板内容或模板正文后重试。"].exists)
+        XCTAssertFalse(app.staticTexts["需要“辅助功能”权限"].exists)
+        alert.buttons["好"].click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(board.changeCount, version)
+        XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
+    }
+
     func testLongVariableDialogKeepsActionsReachable() throws {
         let template = (1...30).map { "{field\($0)}" }.joined(separator: " ")
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": template])

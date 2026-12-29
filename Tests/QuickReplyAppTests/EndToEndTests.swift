@@ -586,6 +586,31 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
     }
 
+    @Test(arguments: ["{clipboard}{clipboard}", "{name}{name}", "{clipboard}{name}", "{clipboard}{clipboard}{name}"])
+    func oversizedTemplatesNeverPasteOrRememberValues(_ template: String) throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: template, pressEnterAfter: true)
+        h.store.setLastVariables(id: phrase.id, values: ["name": "旧值"])
+        let large = String(repeating: "大", count: 175_000)
+        h.setClipboard(large)
+        let version = h.pasteboard.changeCount
+        var failures: [PasteService.Failure] = []
+        var prompts = 0
+        h.paste.onPasteFailed = { failures.append($0) }
+        h.coordinator.variablePrompt = { _ in
+            prompts += 1
+            return ["name": large]
+        }
+        h.coordinator.peekVM.confirmSelection()
+        h.scheduler.advance(by: .seconds(1))
+        #expect(failures == [.templateTooLarge])
+        #expect(prompts == (template.hasPrefix("{clipboard}{clipboard}") ? 0 : 1))
+        #expect(h.spy.events.isEmpty)
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.store.phrase(id: phrase.id)?.lastVariables?["name"] == "旧值")
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
     @Test func customVariablesPromptThenPasteExpandedText() throws {
         let harness = try Harness()
         harness.store.addNew(content: "您好 {name}，今天是 {day}")

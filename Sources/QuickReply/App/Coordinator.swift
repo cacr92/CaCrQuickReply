@@ -438,7 +438,10 @@ final class Coordinator: NSObject {
         }
         let clipboardText = input?.text
         let markers = input?.markers ?? []
-        let result = TemplateEngine.expand(phrase.content, clipboard: clipboardText)
+        guard let result = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText) else {
+            paste.onPasteFailed?(.templateTooLarge)
+            return
+        }
 
         guard !result.customVariables.isEmpty else {
             performPaste(
@@ -471,8 +474,13 @@ final class Coordinator: NSObject {
             }
         }
         guard let values, latestFillID == requestID else { return }
+        guard
+            let finalText = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText, values: values)?.text
+        else {
+            paste.onPasteFailed?(.templateTooLarge)
+            return
+        }
         store.setLastVariables(id: phrase.id, values: values)
-        let finalText = TemplateEngine.expand(phrase.content, clipboard: clipboardText, values: values).text
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(

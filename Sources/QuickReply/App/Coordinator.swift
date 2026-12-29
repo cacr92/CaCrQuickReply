@@ -51,6 +51,7 @@ final class Coordinator: NSObject {
             hasAccess: { AccessibilityPermission.hasAccess() },
             requestAccess: { AccessibilityPermission.requestIfNeeded() })
     }
+    var isShortcutEnabled: (KeyboardShortcuts.Name) -> Bool = { _ in false }
     /// Deleting a phrase disables its shortcut name in KeyboardShortcuts, so
     /// re-registering one (undo) must enable it again.
     var enablePhraseShortcut: (KeyboardShortcuts.Name) -> Void = { _ in }
@@ -102,6 +103,7 @@ final class Coordinator: NSObject {
 
     func start() {
         // Only the application lifecycle may register system-wide shortcuts.
+        isShortcutEnabled = { KeyboardShortcuts.isEnabled(for: $0) }
         enablePhraseShortcut = { KeyboardShortcuts.enable($0) }
         registerShortcut = { name, action in KeyboardShortcuts.onKeyUp(for: name, action: action) }
         removeShortcut = { name in
@@ -143,6 +145,12 @@ final class Coordinator: NSObject {
                 self?.applyHotKeyTrigger(trigger)
             }
             .store(in: &cancellables)
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_INACTIVE_SHORTCUTS"] == "1"
+            {
+                KeyboardShortcuts.disable(.togglePeek, .screenshot)
+            }
+        #endif
         // Granting accessibility happens in System Settings; retry when the
         // user comes back instead of requiring another trigger toggle.
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -152,6 +160,12 @@ final class Coordinator: NSObject {
         history.start()
         wireFlows(installSystemIntegrations: true)
         showOnboardingIfNeeded()
+    }
+
+    // Saved combinations can outlive a failed or disabled registration.
+    private func enabledHint(_ name: KeyboardShortcuts.Name) -> String? {
+        guard isShortcutEnabled(name) else { return nil }
+        return managerVM.getShortcut(name)?.description
     }
 
     func wireShortcutHandlers(onScreenshot: @escaping () -> Void) {
@@ -221,8 +235,8 @@ final class Coordinator: NSObject {
         statusBar.shortcutHints = { [weak self] in
             guard let self else { return (nil, nil) }
             return (
-                HotKeys.triggerHint(settings: settings, shortcut: managerVM.getShortcut(.togglePeek)?.description),
-                managerVM.getShortcut(.screenshot)?.description
+                HotKeys.triggerHint(settings: settings, shortcut: enabledHint(.togglePeek)),
+                enabledHint(.screenshot)
             )
         }
 

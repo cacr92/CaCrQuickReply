@@ -233,12 +233,44 @@ struct MenuAndStatusBarTests {
         #expect(checked)
     }
 
+    @Test func menuReflectsLiveRegistrationWithoutChangingStoredShortcuts() throws {
+        let settings = TestSupport.makeSettings()
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(), settings: settings, history: pasteboards.makeHistory(),
+            paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation())
+        TestSupport.isolateShortcuts(coordinator.managerVM)
+        coordinator.managerVM.setShortcut(HotKeys.defaultShortcut, .togglePeek)
+        coordinator.managerVM.setShortcut(HotKeys.defaultScreenshotShortcut, .screenshot)
+        coordinator.wireFlows()
+        var searchEnabled = false
+        var captureEnabled = true
+        coordinator.isShortcutEnabled = { $0 == .togglePeek ? searchEnabled : captureEnabled }
+        let menu = coordinator.statusBar.makeContextMenu()
+        let search = try #require(menu.item(withTitle: "搜索短语"))
+        #expect(search.badge == nil && search.isEnabled && search.keyEquivalent.isEmpty)
+        #expect(menu.item(withTitle: "截图…")?.badge?.stringValue == HotKeys.defaultScreenshotShortcut.description)
+        searchEnabled = true
+        captureEnabled = false
+        let changed = coordinator.statusBar.makeContextMenu()
+        #expect(changed.item(withTitle: "搜索短语")?.badge?.stringValue == HotKeys.defaultShortcut.description)
+        let capture = try #require(changed.item(withTitle: "截图…"))
+        #expect(capture.badge == nil && capture.isEnabled && capture.keyEquivalent.isEmpty)
+        settings.hotKeyTrigger = .doubleTapModifier
+        settings.doubleTapModifier = .option
+        searchEnabled = false
+        #expect(coordinator.statusBar.makeContextMenu().item(withTitle: "搜索短语")?.badge?.stringValue == "双击 ⌥")
+        #expect(coordinator.managerVM.getShortcut(.togglePeek) == HotKeys.defaultShortcut)
+        #expect(coordinator.managerVM.getShortcut(.screenshot) == HotKeys.defaultScreenshotShortcut)
+        #expect(coordinator.statusBar.button == nil)
+    }
+
     @Test func statusMenuKeepsLiveShortcutHintsSeparateFromCommands() throws {
         let settings = TestSupport.makeSettings()
         let coordinator = Coordinator(
             store: try TestSupport.makeStore(), settings: settings, history: pasteboards.makeHistory(),
             paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation())
         TestSupport.isolateShortcuts(coordinator.managerVM)
+        coordinator.isShortcutEnabled = { _ in true }
         coordinator.wireFlows()
         coordinator.managerVM.setShortcut(HotKeys.defaultShortcut, .togglePeek)
         coordinator.managerVM.setShortcut(HotKeys.defaultScreenshotShortcut, .screenshot)

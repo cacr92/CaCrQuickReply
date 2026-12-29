@@ -163,6 +163,37 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
     }
 
+    func testInactiveShortcutsKeepSearchMenuAvailable() {
+        checkInactiveShortcutMenu(theme: "浅色", name: "Inactive-Light").search.click()
+        XCTAssertTrue(app.textFields["搜索短语"].waitForExistence(timeout: 5))
+    }
+
+    func testInactiveShortcutsKeepCaptureMenuAvailable() {
+        checkInactiveShortcutMenu(theme: "深色", name: "Inactive-Dark").capture.click()
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 5))
+        overlay.rightClick()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+    }
+
+    private func checkInactiveShortcutMenu(theme: String, name: String) -> (search: XCUIElement, capture: XCUIElement) {
+        openSettings()
+        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems[theme].click()
+        XCTAssertEqual(picker.value as? String, theme)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_INACTIVE_SHORTCUTS": "1"])
+        let search = statusMenuItem("toggleClicked", name: "search")
+        let capture = app.menuItems["captureAreaClicked"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 3))
+        keepAppearance(of: app.menus.containing(.menuItem, identifier: "quickPhrases").firstMatch, name: name)
+        XCTAssertEqual(search.title, "搜索短语")
+        XCTAssertEqual(capture.title, "截图…")
+        XCTAssertTrue(search.isEnabled && capture.isEnabled)
+        return (search, capture)
+    }
+
     func testStatusMenuQuickPhrasesMirrorGroups() throws {
         statusItem().rightClick()
         let quick = app.menuItems["quickPhrases"]

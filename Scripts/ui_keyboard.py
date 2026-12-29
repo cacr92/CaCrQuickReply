@@ -145,3 +145,12 @@ class Keyboard:
         self.client.keyPress(CHORDS[pending[0]])
         pending.pop(0)
         print("已向本次虚拟机发送快捷键", self.active, request[1], flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--setup"]:
+        sys.exit("只接受 --setup 参数。")
+    subprocess.run(["cacr-build", "active"], check=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from macos_test_vm import HOME
+    setup(HOME)

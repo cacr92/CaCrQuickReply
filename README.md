@@ -226,7 +226,7 @@ Sources/
 ```bash
 swift build                                    # 编译
 swift format lint --strict --recursive Sources Tests UITests   # 严格格式检查
-swift test                                     # 运行全部单元 / 集成 / 端到端 / 离屏渲染测试（Swift Testing）
+cacr-build run -- swift test                   # 运行全部单元 / 集成 / 端到端 / 离屏渲染测试（Swift Testing）
 brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）
 ./Scripts/check.sh --coverage                  # 格式、构建、Swift Testing、行覆盖率（至少 65%）
 ./Scripts/ui-test.sh --setup                   # 首次准备共享 macOS 测试机
@@ -252,9 +252,9 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 #### 跨项目共享的测试环境
 
-在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen、系统 Python 3 和 uv。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像，并用 uv 在共享工具目录创建独立的 Python 3.12 环境，安装 vncdotool 2.0.0。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。默认位置为 `~/Library/Application Support/macOS-TestVM`。自定义存储位置时，让安装和运行使用同一个 `MACOS_TEST_VM_HOME` 目录。
+在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen、系统 Python 3 和 uv。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像，并用 uv 在共享工具目录创建独立的 Python 3.12 环境，安装 vncdotool 2.0.0。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。位置固定为 `~/Library/Application Support/macOS-TestVM`，旧环境变量 `MACOS_TEST_VM_HOME` 不允许将其改到其他目录。本机该目录指向 `/Volumes/data/macOS-TestVM`，两台工作机均位于其 `tart/vms` 下。
 
-所有项目及其工作区使用该目录时会自动排队。脚本在排队前固定当前工作区的构建输入，包括未提交的代码，同时保存快照摘要。排队期间其他任务更新源码不会改变这次测试。虚拟机在后台启动，关闭剪贴板、音频和 USB 共享，使用独立的签名、临时数据及测试版 `com.cacr92.quickreply.uitest`。结果取回后关闭本次启动的虚拟机。环境不可用时直接报错，不在本机桌面运行 UI 测试。
+同一工作机上的任务自动排队，不同工作机可并行。脚本通过宿主机的 `cacr-build` 解析锁定依赖，构建当前工作区含未提交修改的 XCUITest 并保存校验清单。释放构建锁后才排队，客户机只校验、签名并运行测试包。排队期间其他任务更新源码不会改变这次测试。虚拟机在后台启动，关闭剪贴板、音频和 USB 共享，使用独立的签名、临时数据及测试版 `com.cacr92.quickreply.uitest`。结果取回后关闭本次启动的虚拟机。环境不可用时直接报错，不在本机桌面运行 UI 测试。
 
 自动化测试不申请系统权限。权限分支使用注入结果，截图使用合成帧，文本和按键通过离屏事件验证。四项热键测试通过本次后台虚拟机的虚拟键盘触发真实组合键，核对搜索浮层、截图两种取消方式以及设置和短语录制器的冲突提示。无需 Runner 的按键投递权限。其余用例默认不开启虚拟键盘。测试不操作系统授权弹窗，不要求人工验收。
 
@@ -262,28 +262,28 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 #### 其他项目如何复用
 
-共享工作机叫 `macos-test-runner`，基础镜像叫 `macos-xcode-27.3-base`。本项目用 `cacrquickreply` 标识任务，通过 `./Scripts/ui-test.sh` 调用同一套调度逻辑。其他可信项目可使用独立命令 `macos-test-vm`，无需检出本仓库。在新电脑上可把 `Scripts/macos_test_vm.py` 安装为 `~/.local/bin/macos-test-vm`，然后运行 `macos-test-vm setup`。
+共享工作机叫 `macos-test-runner`，基础镜像叫 `macos-xcode-27.3-base`。本项目用 `cacrquickreply` 标识任务，通过 `./Scripts/ui-test.sh` 调用同一套调度逻辑。其他可信项目可使用独立命令 `macos-test-vm`，无需检出本仓库。已有共享调度器时，界面验收沿用它的排队和资源检查，数据目录或工作机映射不一致时会停止。更新输入规则时请保留本机的排队和维护功能。在新电脑上可把 `Scripts/macos_test_vm.py` 安装为 `~/.local/bin/macos-test-vm`，然后运行 `macos-test-vm setup`。
 
-例如，另一个项目在根目录运行以下命令。测试脚本和显式列出的文件进入客户机的临时目录，Bash 脚本将报告写入 `$MACOS_TEST_RESULTS`。本机通过 `.build/macos-tests/<项目标识>/<运行编号>/artifacts/` 接收结果。
+例如，另一个项目在其已校验的验收包目录运行以下命令。测试脚本和显式列出的文件进入客户机的临时目录，Bash 脚本将报告写入 `$MACOS_TEST_RESULTS`。本例通过 `../reports/<项目标识>/<运行编号>/artifacts/` 接收结果。
 
 ```bash
 macos-test-vm status
-macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input Sources --input Tests
+macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input tests.tgz --input tests.sha256 --output "$PWD/../reports"
 ```
 
-所有项目使用同一把 `run.lock` 排队，工作机一次只执行一个任务。各项目独立管理缓存和测试签名，只清理自己的数据。共享机使用同一个客户机账户，禁止运行不可信代码或传入生产凭据。
+快捷回复和看图软件在 `macos-test-runner` 上通过 `run.lock` 排队。配方桌面、鸿蒙、Web 与官网在 `macos-test-runner-2` 上通过 `run-2.lock` 排队。两机可并行。已有基础镜像时使用 `macos-test-vm setup --project cacrfeedformula --local-only` 准备第二台。查询 `macos-test-vm status` 可核对工作机及目录。各项目独立管理缓存和测试签名，只清理自己的数据。禁止运行不可信代码或传入生产凭据。
 
 #### 隔离测试常见问题
 
 - **本机被抢焦点**。把窗口改为注入 `TestSupport.offscreenPresentation()`，按键直接交给处理函数。需要真实前台窗口的用例放进 `UITests/`，通过脚本在独立桌面上运行。测试结束后恢复焦点或剪贴板仍会干扰正在进行的操作。
-- **虚拟机正在使用或未就绪**。同一台共享测试机一次只运行一组测试。查看本次 `vm.log` 和 `guest.log` 区分排队、启动、依赖解析和构建阶段。请勿强制停止其他项目或工作区的任务或改在当前桌面执行。
+- **虚拟机正在使用或未就绪**。同一台共享测试机一次只运行一组测试。查看宿主机构建日志以及本次 `vm.log` 和 `guest.log`，区分编译、排队、启动与测试阶段。请勿强制停止其他项目或工作区的任务或改在当前桌面执行。
 - **构建时缺少模块名或默认配置**。XcodeGen 依赖与可执行文件同版本的 `SettingPresets`。调度脚本会将二者按原目录结构一起传入。升级后应保留完整安装，重新生成测试工程。
 - **签名卡住**。测试机保留独立的自签名身份，每次构建使用临时钥匙串并先试签。测试不依赖用户的登录钥匙串。遇到签名交互时应停止该次构建并修复签名流程，禁止点击授权弹窗。
-- **首次解析依赖缓慢**。客户机拥有独立的网络与 SwiftPM 缓存。检查客户机能否取得锁定版本，核对 `Package.resolved` 与 `UITests/project.yml`，保留客户机中的依赖缓存。每次运行仍使用独立的源文件、构建目录和测试数据。
+- **首次解析依赖缓慢**。宿主机通过构建队列管理 SwiftPM 缓存。界面测试复用与锁定来源及提交匹配的仓库，并按锁定清单核验本地 Sparkle 压缩包。缓存缺失时由 Xcode 获取依赖。每次运行使用独立的源文件、构建目录和测试数据。
 
 #### 查看结果
 
-本机覆盖率见 `.build/coverage.txt`。每次界面测试在 `.build/ui-tests/` 下创建独立目录，保留预期用例、构建摘要 `build.json`、构建命令原始输出 `build-log.json`、运行日志、应用与 Runner 控制台 `console-*.log`、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例以及 Xcode 构建或运行时警告均会导致检查失败，警告详情保存在 `warnings` 和原始日志中。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
+本机覆盖率见检查脚本输出的 `coverage.txt` 路径。每次界面测试默认在 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/` 下创建独立目录，保留预期用例、构建摘要 `build.json`、构建命令原始输出 `build-log.json`、运行日志、应用与 Runner 控制台 `console-*.log`、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例以及 Xcode 构建或运行时警告均会导致检查失败，警告详情保存在 `warnings` 和原始日志中。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
 
 ### 技术要点
 

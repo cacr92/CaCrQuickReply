@@ -50,9 +50,9 @@ CaCrQuickReply 是一个 macOS 菜单栏快捷短语工具：点菜单栏图标�
 ```bash
 ./Scripts/check.sh                             # 提交门槛：严格格式检查 + 构建 + 全部 Swift Testing（宿主机离屏）
 ./Scripts/check.sh --coverage                  # 同上，并生成覆盖率（行覆盖 ≥65%，MIN_COVERAGE 可调）
-swift build                                    # 编译
+cacr-build run -- swift build                  # 编译
 swift format lint --strict --recursive Sources Tests UITests   # 格式检查（提交前必须零输出）
-swift test                                     # 仅 Swift Testing，禁止占用桌面
+cacr-build run -- swift test                   # 仅 Swift Testing，禁止占用桌面
 ./Scripts/ui-test.sh --setup                   # 准备 Tart、Xcode 镜像及隔离的虚拟键盘依赖
 ./Scripts/ui-test.sh --list                    # 仅列出当前工作区的用例，不开机
 ./Scripts/ui-test.sh                           # 共享测试机内全量 XCUITest
@@ -67,16 +67,16 @@ open build/CaCrQuickReply.app                      # 启动（菜单栏图标，
 swift format --in-place --recursive Sources Tests UITests
 ```
 
-依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只在虚拟机内生成 XCUITest 工程（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
+依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只在宿主机的独立构建目录中生成 XCUITest 工程（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
 
 ### 测试不得占用用户桌面
 
 - 所有工作区和自动化代理统一使用以上入口。宿主机仅做构建、Swift Testing、离屏渲染和虚拟机调度。禁止在用户桌面运行 XCUITest、直接执行 `xcodebuild test`、打开测试 App 或用桌面自动化替代。禁止移动系统指针、抢焦点、占用系统剪贴板、切换输入法或要求用户暂停操作。
-- 真实窗口、菜单、焦点、拖拽和系统控件由 `Scripts/ui-test.sh` 调度到后台的共享 macOS 测试机。Apple 芯片宿主机需要 Xcode、XcodeGen 和 uv。缺少工具由代理安装，首次用 `--setup` 准备固定版本的 Tart、镜像与虚拟键盘依赖（独立的 Python 3.12 环境和 vncdotool 2.0.0）。默认目录为 `~/Library/Application Support/macOS-TestVM`，可用 `MACOS_TEST_VM_HOME` 指向专用本地磁盘目录，所有项目和工作区共用排队锁。禁止复用用户日常工作的虚拟机、共享宿主机剪贴板或挂载用户目录。
-- **跨项目复用**。共享命令 `macos-test-vm`、虚拟机 `macos-test-runner`、基础镜像 `macos-xcode-27.3-base`、根目录 `macOS-TestVM` 与 `run.lock` 统一使用通用名称。不得用某个项目名命名或独占这些资源。基础镜像只用于克隆，不在上面执行任务。通用调度代码放在 `Scripts/macos_test_vm.py`，本项目的 XcodeGen、输入清单与 XCUITest 结果核对放在项目脚本中。
+- 真实窗口、菜单、焦点、拖拽和系统控件由 `Scripts/ui-test.sh` 调度到后台的共享 macOS 测试机。Apple 芯片宿主机需要 Xcode、XcodeGen 和 uv。缺少工具由代理安装，首次用 `--setup` 准备固定版本的 Tart、镜像与虚拟键盘依赖（独立的 Python 3.12 环境和 vncdotool 2.0.0）。固定用户数据目录为 `~/Library/Application Support/macOS-TestVM`，本机指向 `/Volumes/data/macOS-TestVM`，不得按项目另设根目录。禁止复用用户日常工作的虚拟机、共享宿主机剪贴板或挂载用户目录。
+- **跨项目复用**。快捷回复 `cacrquickreply` 和看图软件 `cacrframeisle` 使用 `macos-test-runner` 与 `run.lock`。配方桌面版、鸿蒙、Web 和官网使用 `macos-test-runner-2` 与 `run-2.lock`。同机串行，两机并行。两台工作机均保存在用户数据目录，从 `macos-xcode-27.3-base` 本地克隆。禁止在基础镜像上执行任务、使用同一套机器身份、另行下载或按工作区改锁。基础调度器源码为 `Scripts/macos_test_vm.py`。本机界面验收优先使用 `~/.local/bin/macos-test-vm` 的共享队列，校验数据目录和项目路由。同步安装输入规则时保留本机资源调度和维护能力。修改后运行 `/usr/bin/python3 -B Scripts/test_macos_test_vm.py` 和 `cacr-build run -- swift test --filter UITestIsolationTests`，核对各工作机、锁、项目标识与回传结果。
 - **按项目隔离**。本项目的任务标识为 `cacrquickreply`。不同项目使用独立的标识、测试 App、签名、数据、缓存和结果目录，任务目录每次重新生成。不得清理其他项目的文件、停止其他任务或绕过队列。共享机仅运行可信代码。修改通用入口后要同步安装并用独立示例验证跨项目调用及成果回传。
-- 仅传送当前工作区的测试构建输入，包含未提交修改。密钥、宿主机签名身份、正式数据、Git 目录均不得传入。客户机独立签名，构建产物放在客户机内置磁盘，测试前执行 `lsregister -f`，仅对已知的 XCUITest 启动卡死重试一次。虚拟机自身启动报 `VZErrorDomain Code=1` 时，调度器在传送任何输入前确认进程退出且工作机已停止，最多重新启动一次。不得因断言失败而重试。
-- 环境缺失、客户机未就绪、结果不完整、有 Xcode 构建或运行时警告均须失败并由代理排查，禁止回退到用户桌面。每次结果留在 `.build/ui-tests/` 的独立目录。核对用例清单、`summary.json`、日志及 `.xcresult`，逐项报告跳过、失败和未执行。只有完整通过才算验收完成。不得要求用户手工操作或补验。
+- `Scripts/ui-test-build.sh` 经 `cacr-build` 在宿主机解析锁定依赖、生成工程、构建当前工作区含未提交修改的测试目标。将测试 App、Runner、运行清单和必要脚本按 `tests.sha256` 冻结。宿主机构建名额最多等待 3 小时，超时不投递。释放构建锁后再排队，客户机复核摘要，只执行 `test-without-building`，不编译或安装依赖。密钥、宿主机签名身份、正式数据、Git 目录均不得传入。客户机独立签名，构建产物放在客户机内置磁盘，测试前执行 `lsregister -f`，仅对已知的 XCUITest 启动卡死重试一次。虚拟机自身启动报 `VZErrorDomain Code=1` 时，调度器在传送任何输入前确认进程退出且工作机已停止，最多重新启动一次。不得因断言失败而重试。
+- 环境缺失、客户机未就绪、结果不完整、有 Xcode 构建或运行时警告均须失败并由代理排查，禁止回退到用户桌面。默认结果留在 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/` 的独立目录。核对用例清单、`summary.json`、日志及 `.xcresult`，逐项报告跳过、失败和未执行。只有完整通过才算验收完成。不得要求用户手工操作或补验。
 
 ### 虚拟机热键验收
 
@@ -92,11 +92,11 @@ swift format --in-place --recursive Sources Tests UITests
 | 新增点击、拖拽、文本输入或填入用例 | 分开验证事件处理和系统交互。离屏 `NSEvent` 直接传给处理函数，填入检查私有剪贴板内容和按键记录。真实点击、拖拽交给虚拟机。不得向宿主机事件队列投递，也不得临时备份再恢复用户剪贴板。 |
 | 导入或导出菜单项高亮，文件面板没有出现 | 用 `xcrun xcresulttool export attachments --test-id` 取出该用例的控件树和录像。仅导出失败附件可能漏掉它们。把查询限制在对应菜单按钮下，等待菜单项可点击，再用 XCUITest 点击该项中心。分别验证菜单消失、系统文件面板出现和取消后关闭，禁止盲目二次点击或重跑掩盖失败。 |
 | 排队后提示缺少新源文件，工程清单与编译输入不一致 | 入队前一次性打包源码、配置和测试，计算并记录 `source.sha256`。不能先列文件、等队列空闲后再读工作树。遇到工作树后续变更，要用新快照重新验证对应版本。 |
-| 虚拟机忙、启动慢或连接中断 | 查看本次 `vm.log`，确认同一 `MACOS_TEST_VM_HOME` 的锁和登录会话。等待队列，禁止并发接管、强停其他任务或绕开脚本直跑。保留脚本、Runner 和测试版 App 各自的虚拟机校验。环境变量不能代替硬件型号检查。 |
+| 虚拟机忙、启动慢或连接中断 | 查看本次 `vm.log`，核对用户数据目录下的组内锁和登录会话，旧 `MACOS_TEST_VM_HOME` 如指向其他位置会被拒绝。等待队列，禁止并发接管、强停其他任务或绕开脚本直跑。保留脚本、Runner 和测试版 App 各自的虚拟机校验。环境变量不能代替硬件型号检查。 |
 | 首次准备镜像报 `BlobDigestMismatch` | 核对存储空间和下载是否完整，按 `Scripts/macos_test_vm.py` 固定的镜像摘要重新获取损坏的层。分段下载后要核对清单、各层和解压数据，再从校验通过的基镜像克隆工作虚拟机。禁止跳过校验、把本地计算值改成期望值或用浮动版本替换固定镜像。 |
-| 解析依赖卡住、版本不一致 | 对照 `Package.resolved`、`UITests/project.yml` 和客户机的 `guest.log`。宿主机下载成功不代表客户机可访问依赖。优先复用客户机 `~/Library/Caches/CaCrQuickReply-UI` 下的 SwiftPM 缓存，按锁文件核对版本、提交和二进制校验值。不得删除锁文件、放宽版本或把宿主机凭据拷入客户机。 |
-| XcodeGen 提示 `No "base" settings found` 或编译报 `Module name "" is not a valid identifier` | 对照 `Scripts/ui_vm.py` 的传输清单。保留同一版本的 `tools/bin/xcodegen` 和 `tools/share/xcodegen/SettingPresets` 相对位置，尤其是 `base.yml` 和 `Products/bundle.ui-testing.yml`。只复制可执行文件会漏掉默认配置。修复传输后重新生成工程，禁止改生成物掩盖问题。 |
-| 客户机重启后签名卡住，`codesign` 等待钥匙串交互 | 停止本次构建，禁止操作系统弹窗。沿用发布 CI 的临时钥匙串做法，使用客户机独立保存的测试身份，只在本次临时钥匙串中配置签名。先对临时副本试签并校验，再构建并校验 App 与 Runner。退出时恢复客户机原有搜索列表、删除临时钥匙串。不得向宿主机取证书、修改登录钥匙串或回退到临时签名。 |
+| 解析依赖卡住、版本不一致 | 在宿主机核对 `Package.resolved`、`UITests/project.yml`、构建日志及该工作树的 SwiftPM 缓存。`Scripts/ui_packages.py` 按来源和锁定提交复用依赖，Sparkle 压缩包还须符合该提交清单中的 SHA-256。不得删除锁文件、放宽版本或把宿主机凭据拷入客户机。 |
+| XcodeGen 提示 `No "base" settings found` 或编译报 `Module name "" is not a valid identifier` | 检查 `Scripts/ui-test-build.sh` 调用的宿主机 XcodeGen。保留同一版本的 `tools/bin/xcodegen` 和 `tools/share/xcodegen/SettingPresets` 相对位置，尤其是 `base.yml` 和 `Products/bundle.ui-testing.yml`。只复制可执行文件会漏掉默认配置。修复工具后重新生成工程，禁止改生成物掩盖问题。 |
+| 客户机重启后签名卡住，`codesign` 等待钥匙串交互 | 停止本次构建，禁止操作系统弹窗。沿用发布 CI 的临时钥匙串做法，使用客户机独立保存的测试身份，只在本次临时钥匙串中配置签名。先对临时副本试签并校验，再签名并校验已编译的 App 与 Runner。退出时恢复客户机原有搜索列表、删除临时钥匙串。不得向宿主机取证书、修改登录钥匙串或回退到临时签名。 |
 | Xcode 报布局冲突或 SwiftUI 更新期间发布状态 | 先按首条约束查初始尺寸。截图快捷栏即使隐藏也要在加入父视图前设置 `fittingSize`。管理页列表先写入本地选中状态，在 `onChange` 中同步模型，检查程序选中、行点击和状态提示。禁止关闭诊断、降低约束优先级或只清除重复输出。 |
 | XCUITest 查询时出现 Security 主线程警告 | 对照运行时归档里的查询时间和 `sharedfilelist`。AppKit 会在菜单的辅助功能树中额外插入系统 Apple 菜单，XCTest 抓取快照时可能同步解析其他应用的最近使用记录。仅在 `QUICKREPLY_UI_TEST` 构建中将主菜单的辅助功能子项限定为应用自己的 `mainMenu.items`，同时验证应用、编辑、窗口三个菜单及状态栏操作。不要过滤所有菜单栏或把所有查询改成只找下级控件，状态菜单和顶层截图窗口会漏掉。正式版不得裁剪辅助功能树。 |
 | 录制器或填入对话框出现线程优先级警告 | 在对应客户机系统上符号化调用栈。系统「服务」子菜单会在 XCTest 快照期间触发 AppKit 的数据识别和外部服务扫描，表现为 `_getDataDetectorsScanner` 等待。测试版保留菜单结构，不把子菜单交给系统自动填充。普通构建必须继续注册 `NSApp.servicesMenu`，用 `MenuAndStatusBarTests` 的独立子进程验证菜单身份。仅在主线程执行也可能读到其他用例的进程级菜单。不要修改业务线程优先级、关闭线程检查或屏蔽系统日志。 |
@@ -245,7 +245,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 首次引导、资源释放 | `ViewRenderingTests`、`MemoryTests` |
 | 虚拟机 UI：状态栏/浮层/搜索筛选/填入/管理/设置/剪贴板转短语 | `UITests/Tests/QuickReplyUITests.swift`（XCUITest） |
 | 自动更新入口（主菜单/状态栏「检查更新…」、无 feed 时不启动） | `MenuAndStatusBarTests`、`AppUpdaterTests`、`UITests` |
-| 共享测试机启动保护、用例过滤、源文件传输、结果完整性和异常收尾 | `UITestIsolationTests` |
+| 共享测试机启动保护、用例过滤、验收包传输、结果完整性和异常收尾 | `UITestIsolationTests` |
 | CI 与发布触发条件、版本比较和异常处理 | `ReleaseWorkflowTests` |
 | 截图（选区几何/窗口推荐/窗口子区域/快捷标注栏/拖动/主题/捕获/长截图拼接/标注对象与渲染/复制/保存/热键/菜单） | `ScreenshotTests`、`CaptureGeometryTests`、`CaptureOverlayTests`、`ScrollCaptureTests`、`AnnotationDocumentTests`、`AnnotationRendererTests`、`AnnotationTypesTests`、`HotKeysTests`、`MenuAndStatusBarTests`、`MemoryTests`、`UITests`（菜单/浮层/快捷栏/主题设置） |
 

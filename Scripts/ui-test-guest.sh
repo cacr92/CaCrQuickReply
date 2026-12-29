@@ -3,7 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-if ! [[ "$(/usr/sbin/sysctl -n hw.model)" =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||
+if [[ ${MACOS_TEST_PROJECT:-} != cacrquickreply || ${MACOS_TEST_RUNNER:-} != macos-test-runner ||
+    ${MACOS_TEST_RESULTS:-} != "$PWD/results" ]] ||
+    ! [[ "$(/usr/sbin/sysctl -n hw.model)" =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||
     ! [[ "$(pwd -P)" =~ ^/private/tmp/macos-tests\.cacrquickreply\.[a-zA-Z0-9]+$ ]]; then
     echo "拒绝在共享测试虚拟机的独立运行目录之外启动 UI 测试。" >&2
     exit 2
@@ -14,7 +16,8 @@ mkdir -p "$RESULTS"
 exec > >(tee "$RESULTS/guest.log") 2>&1
 echo "==> $(sw_vers -productVersion)  $(/usr/sbin/sysctl -n hw.model)"
 xcodebuild -version
-./tools/bin/xcodegen --version
+shasum -a 256 -c tests.sha256
+tar -xzf tests.tgz
 # A login keychain can block codesign on an interactive prompt after a reboot.
 # Use only the guest's own signing key in a fresh build keychain, as in release CI.
 KEYCHAIN="$PWD/ui-signing.keychain-db"
@@ -36,54 +39,22 @@ security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 ./Scripts/setup-signing.sh --ui-keychain
 security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
 unset KEYCHAIN_PASSWORD
-cp ./tools/bin/xcodegen ./signature-check
-codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "QuickReply Self-Signed" ./signature-check
-codesign --verify --strict ./signature-check
-rm ./signature-check
+# 客户机只给已编译的测试包换用自己的稳定身份，不转移宿主机私钥。
+APP="$PWD/Debug/QuickReplyUITestApp.app"
+RUNNER="$PWD/Debug/QuickReplyUITests-Runner.app"
+for bundle in "$APP" "$RUNNER"; do
+    codesign --verify --strict "$bundle"
+    codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "QuickReply Self-Signed" \
+        --preserve-metadata=identifier,entitlements,flags "$bundle"
+    codesign --verify --strict "$bundle"
+done
 ONLY_TESTING=()
 for arg in "$@"; do
     [[ "$arg" =~ ^QuickReplyUITests/QuickReplyUITests/test[A-Za-z0-9_]+$ ]] || exit 2
     ONLY_TESTING+=("-only-testing:$arg")
 done
 
-ruby Scripts/check-ui-dependencies.rb
-
-./tools/bin/xcodegen generate --spec UITests/project.yml
-LOCK_DIR="UITests/QuickReplyUITest.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
-mkdir -p "$LOCK_DIR"
-cp Package.resolved "$LOCK_DIR/"
-
-# Keep public SwiftPM dependencies available across fresh source directories.
-# The copied lockfile is authoritative for both direct and transitive packages.
-CACHE="$HOME/Library/Caches/CaCrQuickReply-UI"
-mkdir -p "$CACHE"
-PACKAGES=(
-    -packageCachePath "$CACHE"
-    -clonedSourcePackagesDirPath "$CACHE/SourcePackages"
-    -scmProvider system
-    -skipPackageUpdates
-    -onlyUsePackageVersionsFromResolvedFile
-)
-
-# The host creates a unique directory on the guest's internal disk for every run.
-DERIVED="$PWD/DerivedData"
-APP="$DERIVED/Build/Products/Debug/QuickReplyUITestApp.app"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister
-
-xcodebuild build-for-testing \
-    -project UITests/QuickReplyUITest.xcodeproj \
-    -scheme QuickReplyUITest \
-    -destination 'platform=macOS,arch=arm64' \
-    -derivedDataPath "$DERIVED" \
-    "${PACKAGES[@]}" \
-    -resultBundlePath "$RESULTS/build.xcresult" \
-    -quiet
-xcrun xcresulttool get build-results --path "$RESULTS/build.xcresult" > "$RESULTS/build.json"
-# The summary can report zero even when a build tool emitted warnings.
-xcrun xcresulttool get log --type build --path "$RESULTS/build.xcresult" > "$RESULTS/build-log.json"
-test -s "$RESULTS/build-log.json"
-codesign --verify --strict "$APP"
-codesign --verify --strict "$DERIVED/Build/Products/Debug/QuickReplyUITests-Runner.app"
 
 # Stale duplicate registrations of the same bundle id make testmanagerd fail to
 # launch the app ("does not have a process ID"); pin it to the fresh build.
@@ -93,11 +64,8 @@ codesign --verify --strict "$DERIVED/Build/Products/Debug/QuickReplyUITests-Runn
 # retried. Real test failures must fail immediately, not be masked by a rerun.
 run_ui_tests() {
     xcodebuild test-without-building \
-        -project UITests/QuickReplyUITest.xcodeproj \
-        -scheme QuickReplyUITest \
-        -destination 'platform=macOS,arch=arm64' \
-        -derivedDataPath "$DERIVED" \
-        "${PACKAGES[@]}" \
+        -xctestrun "$PWD/tests.xctestrun" \
+        -destination 'platform=macOS,arch=arm64,variant=macos' \
         -resultBundlePath "$BUNDLE" \
         -parallel-testing-enabled NO \
         -test-timeouts-enabled YES \

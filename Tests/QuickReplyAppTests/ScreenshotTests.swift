@@ -1183,6 +1183,36 @@ struct ScreenshotTests {
         #expect(canvas.document.selectedObjectID == nil)
     }
 
+    @Test(arguments: [false, true])
+    func overlappingClicksTestEachShapeAtMostOnce(cycle: Bool) {
+        final class CountedBox: RectBasedAnnotation, @unchecked Sendable {
+            let id = ObjectID()
+            var style = StrokeStyle(filled: true)
+            var rect = CGRect(x: 20, y: 20, width: 80, height: 60)
+            var bounds: CGRect { rect }
+            var checks = 0
+
+            func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
+                checks += 1
+                return rect.contains(point)
+            }
+
+            func render(in context: CGContext) {}
+            func copy() -> any AnnotationObject { CountedBox() }
+        }
+
+        let (canvas, window) = makeCanvasWindow()
+        let boxes = (0..<20).map { _ in CountedBox() }
+        for box in boxes { canvas.document.addObject(box) }
+        canvas.tool = .select
+        if !cycle { canvas.document.clearSelection() }
+        clickViewPoint(canvas, window, viewPoint(CGPoint(x: 60, y: 50)), modifiers: cycle ? [.option] : [])
+        #expect(canvas.document.selectedObjectID == boxes[cycle ? 18 : 19].id)
+        let checks = boxes.reduce(0) { $0 + $1.checks }
+        #expect(checks == (cycle ? 20 : 1), "hit tests: \(checks)")
+        #expect(boxes.allSatisfy { $0.checks <= 1 })
+    }
+
     @Test func optionClickCyclesThroughOverlappingObjects() throws {
         let (canvas, window) = makeCanvasWindow()
         let bottom = RectangleObject(

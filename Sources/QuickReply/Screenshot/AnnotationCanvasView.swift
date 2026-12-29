@@ -210,14 +210,11 @@ final class AnnotationCanvasView: NSView {
     // MARK: - Interaction
 
     /// Option-click cycles front-to-back through objects under the pointer.
-    private func nextOverlappingObject(
-        after hit: any AnnotationObject,
-        at point: CGPoint
-    ) -> any AnnotationObject {
+    private func nextOverlappingObject(at point: CGPoint) -> (any AnnotationObject)? {
         let hits = document.objectsAt(point: point, threshold: hitThreshold)
-        guard let selected = document.selectedObject,
-            let index = hits.firstIndex(where: { $0.id == selected.id })
-        else { return hit }
+        guard let selected = document.selectedObjectID,
+            let index = hits.firstIndex(where: { $0.id == selected })
+        else { return hits.first }
         return hits[(index + 1) % hits.count]
     }
 
@@ -269,8 +266,11 @@ final class AnnotationCanvasView: NSView {
                 dragUndoStarted = false
                 return
             }
-            if let hit = document.objectAt(point: point, threshold: hitThreshold) {
-                let target = optionClick ? nextOverlappingObject(after: hit, at: point) : hit
+            let target =
+                optionClick
+                ? nextOverlappingObject(at: point)
+                : document.objectAt(point: point, threshold: hitThreshold)
+            if let target {
                 document.selectObject(id: target.id)
                 draggedObjectID = target.id
                 lastDragPoint = point

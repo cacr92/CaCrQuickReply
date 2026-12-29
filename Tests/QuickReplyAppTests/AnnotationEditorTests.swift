@@ -417,13 +417,36 @@ struct AnnotationEditorTests {
         #expect(editor.pixelateBlockSlider?.isEnabled == true)
     }
 
+    @Test func nativeColorWellAppliesTheChosenColorAndSupportsUndo() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let document = editor.canvas.document
+        let rect = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
+        let original = rect.style.color
+        document.addObject(rect)
+        let well = try #require(editor.colorWell)
+        let source = NSColorWell()
+        source.color = .blue
+        #expect(well.isContinuous)
+        well.takeColorFrom(source)
+        let action = try #require(well.action)
+        #expect(well.sendAction(action, to: well.target))
+        let blue = AnnotationColor(nsColor: source.color)
+        #expect(AnnotationColor(nsColor: well.color) == blue)
+        #expect(rect.style.color == blue)
+        #expect(editor.canvas.drawingStyle.color == blue)
+        #expect(document.undoDepth == 2)
+        document.undo()
+        #expect(document.objects.first?.style.color == original)
+        #expect(!editor.window.isVisible)
+    }
+
     @Test func toolbarChangesRestyleTheSelection() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())
         defer { editor.close() }
         let document = editor.canvas.document
-        // Continuous controls would push one undo step per drag tick.
-        #expect(editor.colorWell?.isContinuous == false)
         #expect(editor.lineWidthSlider?.isContinuous == false)
         let object = RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20))
         document.addObject(object)

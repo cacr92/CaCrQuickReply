@@ -255,12 +255,16 @@ struct MemoryTests {
     @Test func annotationEditorControllerDeallocates() {
         _ = NSApplication.shared
         weak var weakEditor: AnnotationEditorController?
+        weak var weakColorWell: NSColorWell?
         autoreleasepool {
             let editor = AnnotationEditorController(image: TestSupport.makeImage())
             weakEditor = editor
+            weakColorWell = editor.colorWell
+            #expect(weakColorWell != nil)
             editor.close()
         }
         #expect(weakEditor == nil)
+        #expect(weakColorWell == nil)
     }
 
     @Test func updateCheckReleasesItsCapturedDependencies() {

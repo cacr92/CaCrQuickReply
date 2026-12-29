@@ -1730,6 +1730,169 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertGreaterThan(ink.height, ink.width * 0.8, "narrow text must span three rows in the PNG")
     }
 
+    private func openDrawingEditor(tool: Int) -> XCUIElement {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        XCTAssertTrue(tools.waitForExistence(timeout: 5))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(tool) + 0.5) / 10, dy: 0.5)).click()
+        return window
+    }
+
+    private func drawCenteredShape(in window: XCUIElement) {
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.withOffset(CGVector(dx: -60, dy: -40)).click(
+            forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 60, dy: 40)))
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+    }
+
+    private func copyDrawing(in window: XCUIElement) throws -> NSBitmapImageRep {
+        let version = try primePasteboardWithMissingFormat()
+        window.buttons["复制"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(hasNewPNG(since: version))
+        return try XCTUnwrap(decodePNG(try XCTUnwrap(testPasteboard.data(forType: .png))))
+    }
+
+    @discardableResult
+    private func changeSlider(_ slider: XCUIElement) throws -> String {
+        XCTAssertTrue(slider.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(slider.isEnabled)
+        let before = String(describing: try XCTUnwrap(slider.value))
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).click()
+        let after = String(describing: try XCTUnwrap(slider.value))
+        XCTAssertNotEqual(after, before)
+        return after
+    }
+
+    private func dismissProperties(in window: XCUIElement) {
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+        XCTAssertTrue(app.sliders["annotationCorner"].waitForNonExistence(timeout: 3))
+    }
+
+    private func redStrokeInset(in image: NSBitmapImageRep) throws -> CGFloat {
+        let ink = annotationInk(in: image)
+        XCTAssertEqual(ink.width, 123, accuracy: 3)
+        XCTAssertEqual(ink.height, 83, accuracy: 3)
+        let y = Int(ink.minY) + 2
+        let first = try XCTUnwrap(
+            (0..<image.pixelsWide).first { x in
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return color.redComponent - color.blueComponent > 0.3
+            })
+        return CGFloat(first) - ink.minX
+    }
+
+    func testEditorExportsEllipse() throws {
+        let window = openDrawingEditor(tool: 2)
+        drawCenteredShape(in: window)
+        let image = try copyDrawing(in: window)
+        XCTAssertGreaterThan(try redStrokeInset(in: image), 30)
+    }
+
+    func testEditorRoundsRectangleCorners() throws {
+        let window = openDrawingEditor(tool: 1)
+        drawCenteredShape(in: window)
+        window.buttons["annotationProperties"].click()
+        try changeSlider(app.sliders["annotationCorner"])
+        dismissProperties(in: window)
+        let inset = try redStrokeInset(in: copyDrawing(in: window))
+        XCTAssertGreaterThan(inset, 10)
+        XCTAssertLessThan(inset, 30)
+    }
+
+    func testEditorChangesSpotlightStrengthAndRadius() throws {
+        let window = openDrawingEditor(tool: 8)
+        drawCenteredShape(in: window)
+        window.buttons["annotationProperties"].click()
+        try changeSlider(app.sliders["annotationDim"])
+        try changeSlider(app.sliders["annotationRadius"])
+        dismissProperties(in: window)
+        let image = try copyDrawing(in: window)
+        func brightness(x: Int, y: Int) throws -> CGFloat {
+            try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).redComponent
+        }
+        let middle = image.pixelsWide / 2
+        let outside = try brightness(x: 5, y: 5)
+        let top = try XCTUnwrap((0..<image.pixelsHigh).first { try brightness(x: middle, y: $0) > 0.65 })
+        XCTAssertLessThan(outside, 0.35)
+        XCTAssertGreaterThan(try brightness(x: middle, y: top + 40), 0.7)
+        // A 4 px inset is inside the original 8 px corner, but outside the larger round cutout.
+        XCTAssertEqual(try brightness(x: middle - 56, y: top + 4), outside, accuracy: 0.03)
+    }
+
+    func testEditorExportsStyledLine() throws {
+        try checkStyledLine(dark: false)
+    }
+
+    func testEditorDragsColorInDarkAppearance() throws {
+        try checkStyledLine(dark: true)
+    }
+
+    private func checkStyledLine(dark: Bool) throws {
+        openSettings()
+        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems[dark ? "深色" : "浅色"].click()
+        let window = openDrawingEditor(tool: 4)
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.withOffset(CGVector(dx: -100, dy: 0)).click(
+            forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 100, dy: 0)))
+        try changeSlider(window.sliders["annotationLineWidth"])
+        window.buttons["annotationProperties"].click()
+        let pattern = app.descendants(matching: .any)["annotationPattern"]
+        XCTAssertTrue(pattern.waitForExistence(timeout: 5))
+        pattern.click()
+        app.menuItems["虚线"].firstMatch.click()
+        dismissProperties(in: window)
+        let well = window.descendants(matching: .any)["annotationColorWell"]
+        XCTAssertTrue(well.isHittable)
+        well.click()
+        let palette = app.windows.matching(NSPredicate(format: "title IN %@", ["颜色", "Colors"])).firstMatch
+        XCTAssertTrue(palette.waitForExistence(timeout: 5))
+        // Select blue in the native color wheel, then close the color panel.
+        palette.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.08)).click()
+        let blue = palette.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.49))
+        if dark {
+            palette.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.26)).click(
+                forDuration: 0.1, thenDragTo: blue)
+        } else {
+            blue.click()
+        }
+        palette.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.027)).click()
+        XCTAssertTrue(palette.waitForNonExistence(timeout: 3))
+        keepAppearance(of: window, name: dark ? "ColorDark" : "ColorLight")
+        window.buttons["撤销"].click()
+        let restored = try XCTUnwrap(decodePNG(window.screenshot().pngRepresentation))
+        let sample = try XCTUnwrap(
+            restored.colorAt(
+                x: restored.pixelsWide / 2 - Int(CGFloat(restored.pixelsWide) * 90 / window.frame.width),
+                y: restored.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(sample.redComponent - sample.blueComponent, 0.3)
+        window.buttons["重做"].click()
+
+        let image = try copyDrawing(in: window)
+        let ink = annotationInk(in: image, blue: true)
+        XCTAssertTrue(annotationInk(in: image).isNull)
+        XCTAssertGreaterThan(ink.width, 150)
+        XCTAssertGreaterThan(ink.height, 7)
+        XCTAssertLessThan(ink.height, 15)
+        var segments = 0
+        var inside = false
+        for x in 0..<image.pixelsWide {
+            let color = try XCTUnwrap(image.colorAt(x: x, y: Int(ink.midY))?.usingColorSpace(.sRGB))
+            let blue = color.blueComponent - color.redComponent > 0.3
+            if blue && !inside { segments += 1 }
+            inside = blue
+        }
+        XCTAssertGreaterThanOrEqual(segments, 3)
+    }
+
     func testEditorDisablesPropertiesUnusedByTheSelection() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
         let overlay = openCaptureOverlay()
@@ -1929,11 +2092,11 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(tools.waitForExistence(timeout: 5))
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).click()
         // The VM's 800 × 400 pt editor has a 44 pt toolbar. Fit the Retina image to the
-        // canvas and cover the gray boundary with a single row of 12–23 px mosaic blocks.
+        // canvas and span the gray boundary with two default rows or one enlarged mosaic row.
         let scale = try XCTUnwrap(NSScreen.main).backingScaleFactor
         let height = screenSize.height * 0.2 * scale
         let visibleHeight = min(height, 356, 800 * screenSize.height / screenSize.width)
-        let radius = 9 * visibleHeight / height
+        let radius = 15 * visibleHeight / height
         let boundary = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
             .withOffset(CGVector(dx: 0, dy: -178 + visibleHeight / 6))
         boundary.withOffset(CGVector(dx: -30, dy: -radius)).click(
@@ -1945,7 +2108,14 @@ final class QuickReplyUITests: XCTestCase {
             window.buttons["annotationProperties"].click()
             XCTAssertTrue(block.waitForExistence(timeout: 5))
             XCTAssertEqual(block.isEnabled, active)
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+            if active {
+                let size = try changeSlider(block)
+                dismissProperties(in: window)
+                window.buttons["annotationProperties"].click()
+                XCTAssertTrue(block.waitForExistence(timeout: 5))
+                XCTAssertEqual(String(describing: try XCTUnwrap(block.value)), size)
+            }
+            dismissProperties(in: window)
             XCTAssertTrue(block.waitForNonExistence(timeout: 3))
         }
         let save = window.buttons["保存"]

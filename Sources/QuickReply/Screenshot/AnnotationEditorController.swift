@@ -64,6 +64,26 @@ private final class AnnotationEditorWindow: NSWindow {
     }
 }
 
+private final class AnnotationColorWell: NSColorWell {
+    private var previousContinuous: Bool?
+
+    override func activate(_ exclusive: Bool) {
+        super.activate(exclusive)
+        guard isActive, previousContinuous == nil else { return }
+        // Let the panel finish each gesture before the well forwards it as one undoable edit.
+        previousContinuous = NSColorPanel.shared.isContinuous
+        NSColorPanel.shared.isContinuous = false
+    }
+
+    override func deactivate() {
+        if let previousContinuous {
+            NSColorPanel.shared.isContinuous = previousContinuous
+            self.previousContinuous = nil
+        }
+        super.deactivate()
+    }
+}
+
 /// Hosts the annotation canvas in a normal window with a compact toolbar.
 /// Copying renders the annotated image and writes it to the pasteboard.
 @MainActor
@@ -414,6 +434,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        colorWell?.deactivate()
         window.contentView = nil
         restoreEditorActivationPolicy()
         // `onClose` releases the owner's reference to this editor (and may
@@ -460,12 +481,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
         toolbar.addArrangedSubview(separator())
 
-        let colorWell = NSColorWell()
+        let colorWell = AnnotationColorWell()
         colorWell.color = NSColor(cgColor: canvas.currentStyle.color.cgColor) ?? .systemRed
         colorWell.target = self
         colorWell.action = #selector(colorChanged(_:))
-        // One undo step per gesture; continuous updates would fill the history.
-        colorWell.isContinuous = false
+        // A noncontinuous well can swallow the panel's final action on macOS.
+        colorWell.isContinuous = true
         colorWell.translatesAutoresizingMaskIntoConstraints = false
         colorWell.widthAnchor.constraint(equalToConstant: 36).isActive = true
         colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true

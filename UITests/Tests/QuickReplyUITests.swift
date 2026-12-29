@@ -1233,17 +1233,12 @@ final class QuickReplyUITests: XCTestCase {
         add(outcome)
         XCTAssertEqual(result, .completed)
         let data = try XCTUnwrap(testPasteboard.data(forType: .png))
-        XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
         let png = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
         png.name = "CopiedSelection"
         png.lifetime = .keepAlways
         add(png)
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: data))
-        // dragSelection spans 20% of each axis. Endpoint rounding can move either edge by a point.
-        XCTAssertEqual(rep.size.width, screenSize.width * 0.2, accuracy: 2)
-        XCTAssertEqual(rep.size.height, screenSize.height * 0.2, accuracy: 2)
-        XCTAssertGreaterThanOrEqual(rep.pixelsWide, Int(screenSize.width * 0.2) - 2)
-        XCTAssertGreaterThanOrEqual(rep.pixelsHigh, Int(screenSize.height * 0.2) - 2)
+        let rep = try XCTUnwrap(decodePNG(data))
+        assertSelectionSize(rep, screenSize: screenSize)
         if hasBlueRectangle {
             // The synthetic background is gray. A horizontal scan crosses both blue vertical edges.
             let blue = (0..<rep.pixelsWide).contains { x in
@@ -1885,11 +1880,43 @@ final class QuickReplyUITests: XCTestCase {
         try assertScreenshotCopy(since: version, screenSize: screenSize)
     }
 
+    private func decodePNG(_ data: Data) -> NSBitmapImageRep? {
+        guard data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return nil }
+        return NSBitmapImageRep(data: data)
+    }
+
+    private func assertSelectionSize(_ rep: NSBitmapImageRep, screenSize: CGSize) {
+        // dragSelection spans 20% of each axis. Endpoint rounding can move either edge by a point.
+        XCTAssertEqual(rep.size.width, screenSize.width * 0.2, accuracy: 2)
+        XCTAssertEqual(rep.size.height, screenSize.height * 0.2, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(rep.pixelsWide, Int(screenSize.width * 0.2) - 2)
+        XCTAssertGreaterThanOrEqual(rep.pixelsHigh, Int(screenSize.height * 0.2) - 2)
+    }
+
+    private func pngFiles(in directory: URL) throws -> Set<URL> {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        return Set(files.filter { $0.pathExtension.lowercased() == "png" })
+    }
+
+    private func savedPNG(in directory: URL, excluding previous: Set<URL> = []) throws -> NSBitmapImageRep? {
+        let added = try pngFiles(in: directory).subtracting(previous)
+        guard added.count == 1, let file = added.first else { return nil }
+        return decodePNG(try Data(contentsOf: file))
+    }
+
     /// Saving must accept the default file name and write a real PNG; the panel
     /// is pinned to the per-run support dir so no user folder is touched.
     func testScreenshotEditorSavesPNGIntoIsolatedFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data().write(to: folder.appendingPathComponent("invalid.png"))
+        XCTAssertNil(try savedPNG(in: folder), "an empty file is not an exported screenshot")
+
+        let previous = try pngFiles(in: supportDir)
         _ = try primePasteboardWithMissingFormat()
         let overlay = openCaptureOverlay()
+        let screenSize = overlay.frame.size
         dragSelection(in: overlay)
         let edit = app.buttons["edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -1901,8 +1928,16 @@ final class QuickReplyUITests: XCTestCase {
         let tools = window.descendants(matching: .any)["annotationToolPicker"]
         XCTAssertTrue(tools.waitForExistence(timeout: 5))
         tools.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).click()
-        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
-        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
+        // The VM's 800 × 400 pt editor has a 44 pt toolbar. Fit the Retina image to the
+        // canvas and cover the gray boundary with a single row of 12–23 px mosaic blocks.
+        let scale = try XCTUnwrap(NSScreen.main).backingScaleFactor
+        let height = screenSize.height * 0.2 * scale
+        let visibleHeight = min(height, 356, 800 * screenSize.height / screenSize.width)
+        let radius = 9 * visibleHeight / height
+        let boundary = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: -178 + visibleHeight / 6))
+        boundary.withOffset(CGVector(dx: -30, dy: -radius)).click(
+            forDuration: 0.1, thenDragTo: boundary.withOffset(CGVector(dx: 30, dy: radius)))
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
         let block = app.descendants(matching: .any)["annotationBlock"]
         for (segment, active) in [(0.15, false), (0.05, true)] {
@@ -1927,10 +1962,20 @@ final class QuickReplyUITests: XCTestCase {
         confirm.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 5), "a successful save should close the editor")
 
-        let pngs = try FileManager.default.contentsOfDirectory(
-            at: supportDir, includingPropertiesForKeys: nil
-        ).filter { $0.pathExtension.lowercased() == "png" }
-        XCTAssertFalse(pngs.isEmpty, "save must write the PNG into the isolated support dir")
+        let image = try XCTUnwrap(try savedPNG(in: supportDir, excluding: previous))
+        assertSelectionSize(image, screenSize: screenSize)
+        XCTAssertEqual(CGFloat(image.pixelsHigh), height, accuracy: 2)
+        XCTAssertEqual(CGFloat(image.pixelsWide), screenSize.width * 0.2 * scale, accuracy: 2)
+        XCTAssertNil(try savedPNG(in: supportDir, excluding: pngFiles(in: supportDir)))
+        let y = image.pixelsHigh - image.pixelsHigh / 3
+        func contrast(at x: Int) throws -> CGFloat {
+            let above = try XCTUnwrap(image.colorAt(x: x, y: y - 5)?.usingColorSpace(.sRGB))
+            let below = try XCTUnwrap(image.colorAt(x: x, y: y + 5)?.usingColorSpace(.sRGB))
+            return above.redComponent - below.redComponent
+        }
+        XCTAssertGreaterThan(try contrast(at: image.pixelsWide / 4), 0.15)
+        XCTAssertGreaterThan(try contrast(at: image.pixelsWide * 3 / 4), 0.15)
+        XCTAssertEqual(try contrast(at: image.pixelsWide / 2), 0, accuracy: 0.02)
         XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
     }
 

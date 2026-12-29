@@ -351,6 +351,16 @@ final class AnnotationCanvasView: NSView {
             self.draft = nil
             repaint(image: .zero)
         }
+        if dragUndoStarted, let start = resizeStartBounds,
+            let text = document.selectedObject as? TextObject, text.id == resizedObjectID,
+            text.pathBounds.width != start.width
+        {
+            // Reflow once so a wrapped height never feeds back into font scaling during the drag.
+            let old = text.bounds
+            text.reflowBox()
+            repaint(image: old.union(text.bounds))
+            onDocumentChanged?()
+        }
         draggedObjectID = nil
         lastDragPoint = nil
         dragUndoStarted = false
@@ -597,6 +607,12 @@ final class AnnotationCanvasView: NSView {
         )
         inlineText.begin(field: field, origin: clampedPoint)
         window?.makeFirstResponder(field)
+        #if QUICKREPLY_UI_TEST
+            // The VM can edit prefilled labels without injecting keyboard input.
+            if let text = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_EDITOR_TEXT"] {
+                setTextEditingValue(text)
+            }
+        #endif
     }
 
     /// Commits the inline text as an annotation; empty input is discarded.

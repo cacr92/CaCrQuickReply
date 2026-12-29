@@ -1520,6 +1520,41 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(rightmost), image.pixelsWide / 2 - 8)
     }
 
+    func testNarrowingAnnotationTextWrapsTheExportedLabel() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "安全检查验收编号"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -130, dy: -40))
+        origin.click()
+        let field = window.descendants(matching: .any)["annotationTextEditor"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        let left = origin.withOffset(CGVector(dx: 0, dy: 19))
+        left.click(forDuration: 0.1, thenDragTo: left.withOffset(CGVector(dx: 120, dy: 0)))
+        window.buttons["复制"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(testPasteboard.data(forType: .png))))
+        var ink = CGRect.null
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                    color.redComponent - color.blueComponent > 0.3
+                {
+                    ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        XCTAssertFalse(ink.isNull)
+        XCTAssertGreaterThan(ink.height, ink.width * 0.8, "narrow text must span three rows in the PNG")
+    }
+
     func testScreenshotEditorExposesToolStyleControls() throws {
         let overlay = openCaptureOverlay()
         let displayLeft = overlay.frame.minX

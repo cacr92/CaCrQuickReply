@@ -740,6 +740,39 @@ struct AnnotationEditorTests {
         #expect(canvas.resizeHandle(atViewPoint: CGPoint(x: 18, y: 18)) == .bottomRight)
     }
 
+    @Test func horizontalTextResizeWrapsOnReleaseAndUndoesInOneStep() throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage(width: 320, height: 240))
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 20))
+        canvas.setTextEditingValue("安全检查验收编号")
+        canvas.commitTextEditing()
+        let label = try #require(canvas.document.selectedObject as? TextObject)
+        let initial = label.pathBounds
+        let font = label.fontSize
+        let grip = CGPoint(x: initial.maxX, y: initial.midY)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: grip, in: canvas))
+        let end = CGPoint(x: initial.minX + 96, y: initial.midY)
+        for x in [150, 85, end.x] {
+            canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: CGPoint(x: x, y: end.y), in: canvas))
+        }
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: canvas))
+        #expect(label.pathBounds.height > initial.height * 2)
+        #expect(label.pathBounds.width == 96)
+        #expect(label.fontSize == font)
+        #expect(label.text == "安全检查验收编号")
+        #expect(canvas.document.undoDepth == 2)
+        let wrapped = label.pathBounds
+        canvas.document.undo()
+        #expect(canvas.document.objects.first?.pathBounds == initial)
+        canvas.document.redo()
+        #expect(canvas.document.objects.first?.pathBounds == wrapped)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func canvasResizeGripDragsTheSelectedObject() {
         _ = NSApplication.shared
         let window = NSWindow(

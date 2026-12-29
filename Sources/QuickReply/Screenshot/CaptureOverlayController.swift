@@ -66,18 +66,6 @@ enum CaptureOverlayKey {
         }
     }
 
-    static func nudge(forKeyCode code: UInt16, modifiers: NSEvent.ModifierFlags) -> CGVector? {
-        guard modifiers.intersection([.control, .option, .command]).isEmpty else { return nil }
-        let step: CGFloat = modifiers.contains(.shift) ? 10 : 1
-        switch code {
-        case 123: return CGVector(dx: -step, dy: 0)
-        case 124: return CGVector(dx: step, dy: 0)
-        case 125: return CGVector(dx: 0, dy: step)
-        case 126: return CGVector(dx: 0, dy: -step)
-        default: return nil
-        }
-    }
-
     private static func isASCIILetter(_ characters: String?) -> Bool {
         guard let first = characters?.first else { return false }
         return first.isASCII && first.isLetter
@@ -1233,7 +1221,7 @@ final class CaptureOverlayView: NSView {
         // A drawing drag only commits the draft on mouse-up; acting on Return,
         // Esc, L or ⌘Z now would copy/cancel/undo against an incomplete state.
         guard !isAnnotating else { return }
-        if let delta = CaptureOverlayKey.nudge(forKeyCode: event.keyCode, modifiers: event.modifierFlags) {
+        if let delta = ScreenshotKey.nudge(forKeyCode: event.keyCode, modifiers: event.modifierFlags) {
             guard dragMode == nil, quickBarModel.activeTool == nil,
                 hasUsableSelection
             else { return }

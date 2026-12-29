@@ -1059,6 +1059,40 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func arrowKeysLeaveReservedCombinationsAndOtherKeysAlone() {
+        for modifier in [NSEvent.ModifierFlags.control, .option, .command] {
+            #expect(ScreenshotKey.nudge(forKeyCode: 123, modifiers: modifier) == nil)
+            #expect(ScreenshotKey.nudge(forKeyCode: 124, modifiers: [modifier, .shift]) == nil)
+        }
+        #expect(ScreenshotKey.nudge(forKeyCode: 36, modifiers: []) == nil)
+    }
+
+    @Test(arguments: [UInt16(123), 124, 125, 126])
+    func arrowKeysMoveTheSelectionAndDrawingInTheSameDirection(code: UInt16) {
+        let axes: [CGVector] = [.init(dx: -1, dy: 0), .init(dx: 1, dy: 0), .init(dx: 0, dy: 1), .init(dx: 0, dy: -1)]
+        let axis = axes[Int(code) - 123]
+        let rect = CGRect(x: 80, y: 90, width: 240, height: 160)
+        for step in [CGFloat(1), 10] {
+            let (window, view) = makeOverlay()
+            defer { window.contentView = nil }
+            drag(view, from: rect.origin, to: CGPoint(x: rect.maxX, y: rect.maxY))
+            let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage(width: 400, height: 300))
+            let box = RectangleObject(rect: rect)
+            canvas.document.addObject(box)
+            var copied: CGRect?
+            view.onQuickCopy = { area, _ in copied = area }
+            let modifiers: NSEvent.ModifierFlags =
+                step == 1 ? [.function, .numericPad] : [.function, .numericPad, .shift]
+            let arrow = TestSupport.keyEvent(code, modifiers: modifiers, window: window)
+            view.keyDown(with: arrow)
+            canvas.keyDown(with: arrow)
+            view.keyDown(with: keyEvent(36))
+            let expected = rect.offsetBy(dx: axis.dx * step, dy: axis.dy * step)
+            #expect(copied == expected)
+            #expect(box.rect == expected)
+        }
+    }
+
     @Test func arrowNudgesMoveOnlyTheReadySelectionAndKeepTheMosaicAnchored() throws {
         _ = NSApplication.shared
         let frame = CGRect(x: 0, y: 0, width: 820, height: 410)

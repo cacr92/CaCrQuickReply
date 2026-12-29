@@ -28,6 +28,20 @@ struct ScreenshotSelection: Equatable {
     }
 }
 
+enum ScreenshotKey {
+    static func nudge(forKeyCode code: UInt16, modifiers: NSEvent.ModifierFlags) -> CGVector? {
+        guard modifiers.intersection([.control, .option, .command]).isEmpty else { return nil }
+        let step: CGFloat = modifiers.contains(.shift) ? 10 : 1
+        switch code {
+        case 123: return CGVector(dx: -step, dy: 0)
+        case 124: return CGVector(dx: step, dy: 0)
+        case 125: return CGVector(dx: 0, dy: step)
+        case 126: return CGVector(dx: 0, dy: -step)
+        default: return nil
+        }
+    }
+}
+
 /// Pure geometry shared by the capture overlay and the annotation canvas.
 enum ScreenshotGeometry {
     /// Fits the image into `bounds` without upscaling, centered.

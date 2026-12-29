@@ -511,31 +511,16 @@ final class AnnotationCanvasView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard !isLocked, !isInteractionInProgress else { return }
-        // Arrow keys nudge the selection by pixels (Shift = 10 px).
         if let selected = styleSelection,
-            event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            let delta = ScreenshotKey.nudge(forKeyCode: event.keyCode, modifiers: event.modifierFlags)
         {
-            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
-            let delta: CGSize?
-            switch event.keyCode {
-            case 123: delta = CGSize(width: -step, height: 0)
-            case 124: delta = CGSize(width: step, height: 0)
-            case 125: delta = CGSize(width: 0, height: step)
-            case 126: delta = CGSize(width: 0, height: -step)
-            default: delta = nil
-            }
-            if let delta {
-                let old = selected.bounds
-                // Key repeat moves the object many times; one snapshot per
-                // burst keeps a single undo from stepping back only 1 px.
-                if !event.isARepeat {
-                    document.beginDrag()
-                }
-                document.moveObject(id: selected.id, by: delta)
-                onDocumentChanged?()
-                repaint(image: old.union(selected.bounds))
-                return
-            }
+            let old = selected.bounds
+            // A sustained key press is one undoable edit in image pixels.
+            if !event.isARepeat { document.beginDrag() }
+            document.moveObject(id: selected.id, by: CGSize(width: delta.dx, height: delta.dy))
+            onDocumentChanged?()
+            repaint(image: old.union(selected.bounds))
+            return
         }
 
         switch event.keyCode {

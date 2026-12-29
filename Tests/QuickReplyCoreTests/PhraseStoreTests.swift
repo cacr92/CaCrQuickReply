@@ -21,6 +21,31 @@ struct PhraseStoreTests {
         #expect(store.cachedGroupSnapshot == nil)
     }
 
+    @Test func usagePrecisionSurvivesTouchAndLegacyOrMalformedFractions() throws {
+        let store = try TestSupport.makeStore()
+        let phrase = store.addNew(content: "用量")
+        store.touch(id: phrase.id)
+        let used = try #require(store.phrase(id: phrase.id)?.lastUsedAt)
+        store.flushPendingSave()
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.phrase(id: phrase.id)?.lastUsedAt == used)
+        for time in [-0.25, 1_700_000_000.125, 1_700_000_000.875] {
+            var row = phrase
+            row.lastUsedAt = Date(timeIntervalSince1970: time)
+            let data = try PhraseStore.encodeJSON([row])
+            #expect(try PhraseStore.decodeJSON(data).first?.lastUsedAt == row.lastUsedAt)
+            let encoded = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+            let stamp = try #require(encoded[0]["lastUsedAt"] as? String)
+            #expect(!stamp.contains("."))
+            for invalid in [nil, -0.1, 1, 2] as [Double?] {
+                var fields = encoded[0]
+                fields["lastUsedAtFraction"] = invalid
+                let legacy = try PhraseStore.decodeJSON(JSONSerialization.data(withJSONObject: [fields]))
+                #expect(legacy.first?.lastUsedAt == Date(timeIntervalSince1970: floor(time)))
+            }
+        }
+    }
+
     @Test func crudAndPersistenceRoundtrip() throws {
         let store = try TestSupport.makeStore()
         #expect(store.phrases.isEmpty)

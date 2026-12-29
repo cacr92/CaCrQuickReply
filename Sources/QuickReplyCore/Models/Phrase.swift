@@ -9,7 +9,18 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var pressEnterAfter: Bool
     public var sortOrder: Int
     public var createdAt: Date
-    public var lastUsedAt: Date?
+    public var lastUsedAt: Date? {
+        didSet { lastUsedAtFraction = Self.fraction(of: lastUsedAt) }
+    }
+    // Keep the whole-second ISO 8601 field readable by older releases.
+    private var lastUsedAtFraction: TimeInterval?
+
+    private static func fraction(of date: Date?) -> TimeInterval? {
+        guard let value = date?.timeIntervalSinceReferenceDate else { return nil }
+        let part = value - value.rounded(.down)
+        return part > 0 && part < 1 ? part : nil
+    }
+
     public var useCount: Int
     /// Values typed into the custom-variable form last time, keyed by variable name.
     public var lastVariables: [String: String]?
@@ -46,6 +57,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.sortOrder = sortOrder
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
+        self.lastUsedAtFraction = Self.fraction(of: lastUsedAt)
         self.useCount = useCount
         self.lastVariables = lastVariables
         self.rtfData = rtfData?.isEmpty == false ? rtfData : nil
@@ -55,6 +67,14 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     // Decoding stored fields directly bypasses property observers on legacy empty payloads.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        var lastUse = try values.decodeIfPresent(Date.self, forKey: .lastUsedAt)
+        if let date = lastUse, Self.fraction(of: date) == nil,
+            let fraction = try? values.decode(TimeInterval.self, forKey: .lastUsedAtFraction),
+            fraction > 0, fraction < 1
+        {
+            let precise = date.addingTimeInterval(fraction)
+            if precise < date.addingTimeInterval(1) { lastUse = precise }
+        }
         try self.init(
             id: values.decode(UUID.self, forKey: .id),
             title: values.decode(String.self, forKey: .title),
@@ -64,7 +84,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
             pressEnterAfter: values.decode(Bool.self, forKey: .pressEnterAfter),
             sortOrder: values.decode(Int.self, forKey: .sortOrder),
             createdAt: values.decode(Date.self, forKey: .createdAt),
-            lastUsedAt: values.decodeIfPresent(Date.self, forKey: .lastUsedAt),
+            lastUsedAt: lastUse,
             useCount: values.decode(Int.self, forKey: .useCount),
             lastVariables: values.decodeIfPresent([String: String].self, forKey: .lastVariables),
             rtfData: values.decodeIfPresent(Data.self, forKey: .rtfData),

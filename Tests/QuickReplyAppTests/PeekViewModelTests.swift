@@ -53,6 +53,25 @@ struct PeekViewModelTests {
         #expect(loaded.phrase(id: rows[0].id)?.group == "未分组")
     }
 
+    @Test func sameSecondUsagePreservesBothRecentListsAfterReloadAndImport() throws {
+        let store = try TestSupport.makeStore()
+        let first = Phrase(content: "甲", lastUsedAt: Date(timeIntervalSince1970: 1_700_000_000.1), useCount: 1)
+        let second = Phrase(content: "乙", lastUsedAt: Date(timeIntervalSince1970: 1_700_000_000.8), useCount: 1)
+        store.add(first)
+        store.add(second)
+        let imported = try TestSupport.makeStore()
+        #expect(try imported.importJSON(store.exportJSON()) == 2)
+        for library in [store, PhraseStore(fileURL: store.fileURL), imported] {
+            let settings = TestSupport.makeSettings()
+            let manager = ManagerViewModel(store: library, settings: settings)
+            manager.sort = .recent
+            let peek = PeekViewModel(store: library, history: pasteboards.makeHistory(), settings: settings)
+            peek.filter = .recent
+            #expect(manager.visiblePhrases.map(\.id) == [second.id, first.id])
+            #expect(peek.entries.compactMap { $0.phraseValue?.id } == [second.id, first.id])
+        }
+    }
+
     @Test func favoritesSortFirst() throws {
         let store = try TestSupport.makeStore()
         store.addNew(title: "普通", content: "one")

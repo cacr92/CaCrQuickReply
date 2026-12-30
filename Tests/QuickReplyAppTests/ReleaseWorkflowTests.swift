@@ -247,11 +247,16 @@ struct ReleaseWorkflowTests {
             RESULTS="$PWD"
             PACKAGES=(-skipPackageUpdates)
             echo '["QuickReplyUITests/QuickReplyUITests/testWanted"]' > expected.json
+            echo '{"status":"succeeded","warningCount":0}' > build.json
+            echo '{"subsections":[]}' > build-log.json
+            echo guest > guest.log
             LSREGISTER=true
             APP=fake DERIVED=fake
             ONLY_TESTING=("-only-testing:QuickReplyUITests/QuickReplyUITests/testWanted")
             xcodebuild() {
-                mkdir -p "$BUNDLE"
+                mkdir -p "$BUNDLE/Data"
+                echo metadata > "$BUNDLE/Info.plist"
+                echo record > "$BUNDLE/Data/record"
                 if [ ! -e ran ]; then
                     echo first > ran
                     case "$CASE" in

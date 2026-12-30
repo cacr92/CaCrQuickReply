@@ -20,8 +20,7 @@ def command_output(section):
         yield from command_output(child)
 
 
-def test_cases(source):
-    tree = json.loads(source.read_text())
+def test_cases(tree):
     for node in walk(tree.get("testNodes", [])):
         if node.get("nodeType") != "Test Case":
             continue
@@ -34,21 +33,69 @@ def test_cases(source):
         yield name, node
 
 
+def nonempty(path):
+    return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+
+def artifacts(directory):
+    # Any trace of a retry requires the evidence for both runs, even if one tree was lost.
+    second = ("run-2.log", "console-2.log", "attempt-2.json", "tests-2.xcresult")
+    attempts = 2 if any((directory / name).exists() for name in second) else 1
+    errors = set()
+    logs = ["guest.log"]
+    trees = []
+    for attempt in range(1, attempts + 1):
+        logs.extend((f"run-{attempt}.log", f"console-{attempt}.log"))
+        trees.append(f"attempt-{attempt}.json")
+        bundle = directory / f"tests-{attempt}.xcresult"
+        if bundle.is_symlink() or not bundle.is_dir():
+            errors.add(bundle.name)
+            continue
+        if not nonempty(bundle / "Info.plist"):
+            errors.add(f"{bundle.name}/Info.plist")
+        data = bundle / "Data"
+        if data.is_symlink() or not data.is_dir() or not any(nonempty(path) for path in data.iterdir()):
+            errors.add(f"{bundle.name}/Data")
+
+    documents = {}
+    for name in ["expected.json", "build.json", "build-log.json", *trees, "tests.json"]:
+        path = directory / name
+        try:
+            value = json.loads(path.read_text()) if nonempty(path) else None
+        except (OSError, ValueError):
+            value = None
+        if name == "expected.json":
+            valid = isinstance(value, list) and value and all(isinstance(item, str) for item in value)
+        elif name in trees or name == "tests.json":
+            valid = isinstance(value, dict) and isinstance(value.get("testNodes"), list)
+        else:
+            valid = isinstance(value, dict) and bool(value)
+        if valid:
+            documents[name] = value
+        else:
+            errors.add(name)
+    for name in logs:
+        if not nonempty(directory / name):
+            errors.add(name)
+    if ("tests.json" in documents and trees[-1] in documents
+            and documents["tests.json"] != documents[trees[-1]]):
+        errors.add("tests.json")
+    return documents, trees, logs, errors
+
+
 def report(directory, status):
-    expected = json.loads((directory / "expected.json").read_text())
-    source = directory / "tests.json"
+    documents, trees, logs, errors = artifacts(directory)
+    expected = documents.get("expected.json", [])
     cases = {}
     warnings = {}
-    # A launch retry replaces the verdict, but diagnostics from every attempt still matter.
-    for path in [*sorted(directory.glob("attempt-*.json")), source]:
-        if not path.is_file():
-            continue
-        for name, node in test_cases(path):
+    # Only count the final cases, but keep diagnostics from every attempt.
+    for path in [*trees, "tests.json"]:
+        for name, node in test_cases(documents.get(path, {})):
             for child in walk(node.get("children", [])):
                 if child["nodeType"].endswith("Warning") and child["name"] not in warnings.get(name, ()):
                     warnings.setdefault(name, []).append(child["name"])
-                    print("Xcode 警告", path.name, name, child["name"])
-            if path != source:
+                    print("Xcode 警告", path, name, child["name"])
+            if path != "tests.json":
                 continue
             reason = [child["name"] for child in walk(node.get("children", []))
                       if child["nodeType"] in ("Failure Message", "Skip Message")]
@@ -58,9 +105,8 @@ def report(directory, status):
                 cases[name] = (node.get("result", "unknown"), reason)
 
     # The test tree groups runtime issues and omits warnings from build-for-testing.
-    build = directory / "build.json"
-    if build.is_file():
-        result = json.loads(build.read_text())
+    if "build.json" in documents:
+        result = documents["build.json"]
         for field in ("warning", "analyzerWarning"):
             count = result.get(field + "Count", 0)
             issues = [issue["message"] for issue in result.get(field + "s", [])]
@@ -68,16 +114,17 @@ def report(directory, status):
                 warnings[field] = issues or [f"{count} 条未展开的诊断"]
                 print("Xcode 构建警告", field, *warnings[field])
     warning = re.compile(r"\bwarning:|\[(?:[\w.]+:)?warn(?:once|ing)?\]", re.I)
-    for log in [directory / "build-log.json", directory / "guest.log",
-                *directory.glob("run-*.log"), *directory.glob("console-*.log")]:
-        if not log.is_file():
+    for log in ["build-log.json", *logs]:
+        if log in errors:
             continue
-        with log.open(errors="replace") as stream:
-            lines = command_output(json.load(stream)) if log.suffix == ".json" else stream
-            diagnostics = [line.strip() for line in lines if warning.search(line)]
+        if log == "build-log.json":
+            diagnostics = [line.strip() for line in command_output(documents[log]) if warning.search(line)]
+        else:
+            with (directory / log).open(errors="replace") as stream:
+                diagnostics = [line.strip() for line in stream if warning.search(line)]
         if diagnostics:
-            warnings[log.name] = diagnostics
-            print("Xcode 警告", log.name, len(diagnostics), diagnostics[0])
+            warnings[log] = diagnostics
+            print("Xcode 警告", log, len(diagnostics), diagnostics[0])
 
     summary = {"runnerExitCode": status, "passed": [], "skipped": [], "failed": [], "missing": []}
     for name in sorted(set(expected).union(cases)):
@@ -90,7 +137,10 @@ def report(directory, status):
             print(result, name, *reason)
     summary["cases"] = cases
     summary["warnings"] = warnings
-    if status or warnings or not expected or summary["missing"] or summary["failed"]:
+    summary["artifactErrors"] = sorted(errors)
+    if errors:
+        print("缺失、损坏或不一致的验收文件", *sorted(errors))
+    if status or errors or warnings or not expected or summary["missing"] or summary["failed"]:
         summary["exitCode"] = 1
     else:
         summary["exitCode"] = 3 if summary["skipped"] else 0

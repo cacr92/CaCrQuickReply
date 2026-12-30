@@ -331,14 +331,72 @@ struct UITestIsolationTests {
         }
     }
 
+    private func writeUIReport(
+        in home: URL, nodes: [[String: Any]], firstAttempt: [[String: Any]]? = nil
+    ) throws {
+        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
+        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        let report = try JSONSerialization.data(withJSONObject: ["testNodes": nodes])
+        try report.write(to: home.appendingPathComponent("tests.json"))
+        try Data(#"{"status":"succeeded","warningCount":0}"#.utf8).write(to: home.appendingPathComponent("build.json"))
+        try Data(#"{"subsections":[]}"#.utf8).write(to: home.appendingPathComponent("build-log.json"))
+        try Data("guest".utf8).write(to: home.appendingPathComponent("guest.log"))
+        let previous = try firstAttempt.map { try JSONSerialization.data(withJSONObject: ["testNodes": $0]) }
+        for (index, tree) in [previous, report].compactMap({ $0 }).enumerated() {
+            let attempt = index + 1
+            try tree.write(to: home.appendingPathComponent("attempt-\(attempt).json"))
+            for log in ["run", "console"] {
+                try Data("complete".utf8).write(to: home.appendingPathComponent("\(log)-\(attempt).log"))
+            }
+            let bundle = home.appendingPathComponent("tests-\(attempt).xcresult")
+            try FileManager.default.createDirectory(
+                at: bundle.appendingPathComponent("Data"), withIntermediateDirectories: true)
+            try Data("metadata".utf8).write(to: bundle.appendingPathComponent("Info.plist"))
+            try Data("record".utf8).write(to: bundle.appendingPathComponent("Data/record"))
+        }
+    }
+
+    @Test(arguments: [
+        "expected.json", "build.json", "build-log.json", "guest.log", "tests.json",
+        "attempt-1.json", "run-1.log", "console-1.log", "tests-1.xcresult",
+        "attempt-2.json", "run-2.log", "console-2.log", "tests-2.xcresult",
+        "tests-1.xcresult/Info.plist", "tests-2.xcresult/Data",
+    ])
+    func incompleteUIReportCannotPass(_ missing: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let test = ["nodeType": "Test Case", "name": "testExample()", "result": "Passed"]
+        try writeUIReport(in: home, nodes: [test], firstAttempt: [])
+        try FileManager.default.removeItem(at: home.appendingPathComponent(missing))
+        let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code == 1, Comment(rawValue: log))
+        let data = try Data(contentsOf: home.appendingPathComponent("summary.json"))
+        let result = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(result["artifactErrors"] as? [String] == [missing], Comment(rawValue: log))
+    }
+
+    @Test(arguments: [
+        ("console-1.log", ""), ("build-log.json", "{"), ("tests.json", "{"), ("attempt-1.json", "{"),
+        ("tests.json", #"{"testNodes":[]}"#),
+    ])
+    func emptyOrInvalidUIReportCannotPass(_ file: String, _ contents: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let test = ["nodeType": "Test Case", "name": "testExample()", "result": "Passed"]
+        try writeUIReport(in: home, nodes: [test])
+        try Data(contents.utf8).write(to: home.appendingPathComponent(file))
+        let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code == 1 && log.contains(file), Comment(rawValue: log))
+        #expect(FileManager.default.fileExists(atPath: home.appendingPathComponent("summary.json").path))
+    }
+
     @Test(arguments: [
         ("Passed", 0, 0), ("Skipped", 0, 3), ("Failed", 0, 1), ("unknown", 0, 1),
         ("missing", 0, 1), ("duplicate", 0, 1), ("Passed", 65, 1),
     ])
     func enforcesCompleteResults(result: String, build: Int, expected: Int) throws {
         let home = try TestSupport.makeTempDirectory()
-        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
-        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        defer { try? FileManager.default.removeItem(at: home) }
         let test = [
             "nodeType": "Test Case", "name": "testExample()", "result": result == "duplicate" ? "Passed" : result,
         ]
@@ -346,8 +404,7 @@ struct UITestIsolationTests {
         let suite: [String: Any] = [
             "nodeType": "Test Suite", "name": "QuickReplyUITests", "children": Array(repeating: test, count: count),
         ]
-        try JSONSerialization.data(withJSONObject: ["testNodes": [suite]])
-            .write(to: home.appendingPathComponent("tests.json"))
+        try writeUIReport(in: home, nodes: [suite])
         let (code, log) = try run("ui-results.py", [home.path, String(build)], home: home)
         #expect(code == expected, Comment(rawValue: log))
         if expected != 0 { #expect(log.contains("testExample") || build != 0) }
@@ -358,17 +415,13 @@ struct UITestIsolationTests {
         let home = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "QuickReplyUITests/QuickReplyUITests/testExample"
-        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
-        for (file, outcome, issues) in [
-            ("attempt-1.json", "Failed", first), ("attempt-2.json", "Passed", last), ("tests.json", "Passed", last),
-        ] {
-            let test: [String: Any] = [
+        func test(_ outcome: String, _ issues: [String]) -> [String: Any] {
+            [
                 "nodeType": "Test Case", "name": "testExample()", "result": outcome,
                 "children": issues.map { ["nodeType": "Runtime Warning", "name": $0] },
             ]
-            try JSONSerialization.data(withJSONObject: ["testNodes": [test]])
-                .write(to: home.appendingPathComponent(file))
         }
+        try writeUIReport(in: home, nodes: [test("Passed", last)], firstAttempt: [test("Failed", first)])
         let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
         #expect(code == (first.isEmpty ? 0 : 1), Comment(rawValue: log))
         let data = try Data(contentsOf: home.appendingPathComponent("summary.json"))
@@ -380,14 +433,12 @@ struct UITestIsolationTests {
 
     @Test func runtimeWarningsFailEvenWhenXcodeMarksTheCasePassed() throws {
         let home = try TestSupport.makeTempDirectory()
-        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
-        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        defer { try? FileManager.default.removeItem(at: home) }
         let result: [String: Any] = [
             "nodeType": "Test Case", "name": "testExample()", "result": "Passed",
             "children": [["nodeType": "Runtime Warning", "name": "Conflicting constraints detected"]],
         ]
-        try JSONSerialization.data(withJSONObject: ["testNodes": [result]])
-            .write(to: home.appendingPathComponent("tests.json"))
+        try writeUIReport(in: home, nodes: [result])
         let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
         #expect(code != 0)
         #expect(log.contains("Conflicting constraints detected"))
@@ -396,11 +447,9 @@ struct UITestIsolationTests {
     @Test(arguments: ["guest.log", "build.json", "console-1.log", "console-2.log", "build-log.json"])
     func warningsOutsideTheTestTreeFailAcceptance(source: String) throws {
         let home = try TestSupport.makeTempDirectory()
-        let name = "QuickReplyUITests/QuickReplyUITests/testExample"
-        try JSONEncoder().encode([name]).write(to: home.appendingPathComponent("expected.json"))
+        defer { try? FileManager.default.removeItem(at: home) }
         let test = ["nodeType": "Test Case", "name": "testExample()", "result": "Passed"]
-        try JSONSerialization.data(withJSONObject: ["testNodes": [test]])
-            .write(to: home.appendingPathComponent("tests.json"))
+        try writeUIReport(in: home, nodes: [test], firstAttempt: source == "console-2.log" ? [] : nil)
         let issue: String
         switch source {
         case "build-log.json": issue = "warning: Metadata extraction skipped, no AppIntents.framework dependency found"
@@ -498,8 +547,8 @@ struct UITestIsolationTests {
         [[ "$*" == "run --wait 10800 -- ./Scripts/ui-test-build.sh" ]] || exit 2
         cd "$HOME"
         mkdir -p inputs/Scripts
-        echo '{}' > build.json
-        echo '{}' > build-log.json
+        echo '{"status":"succeeded","warningCount":0}' > build.json
+        echo '{"subsections":[]}' > build-log.json
         cd inputs
         touch tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh
         shasum -a 256 tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh > tests.sha256
@@ -532,8 +581,12 @@ struct UITestIsolationTests {
                     *-xf*) tar -tf - > transferred-files ;;
                     *ui-test-guest.sh*) exit \#(scenario == "testFailure" ? 65 : 0) ;;
                     *-cf*)
-                        mkdir results
+                        mkdir -p results/tests-1.xcresult/Data
+                        echo metadata > results/tests-1.xcresult/Info.plist
+                        echo record > results/tests-1.xcresult/Data/record
+                        for log in guest run-1 console-1; do echo complete > "results/$log.log"; done
                         echo '{"testNodes":[{"nodeType":"Test Case","name":"testStatusItemTogglesPanelClosed()","result":"Passed"}]}' > results/tests.json
+                        cp results/tests.json results/attempt-1.json
                         if [[ "\#(scenario)" == invalidArchive ]]; then ln -s /tmp results/link; fi
                         COPYFILE_DISABLE=1 tar -C results -cf - .
                         ;;

@@ -10,8 +10,13 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
     public var style: StrokeStyle
     public var text: String
     public var origin: CGPoint
-    public var boxSize: CGSize?
-    public var fontSize: CGFloat
+    public var boxSize: CGSize? {
+        didSet { resizeReference = nil }
+    }
+    public var fontSize: CGFloat {
+        didSet { resizeReference = nil }
+    }
+    private var resizeReference: (height: CGFloat, fontSize: CGFloat)?
     public var fontName: String
     public var fillColor: AnnotationColor?
     public var outlineColor: AnnotationColor?
@@ -106,11 +111,13 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
     public var pathBounds: CGRect { textBounds }
 
     public func resize(to newBounds: CGRect) {
-        let old = textBounds
-        let scale = old.height > 0 ? newBounds.height / old.height : 1
+        // Keep the original scale through the six-pixel floor until an explicit size edit or reflow.
+        let reference = resizeReference ?? (height: textBounds.height, fontSize: fontSize)
+        let scale = reference.height > 0 ? newBounds.height / reference.height : 1
         origin = newBounds.origin
         boxSize = newBounds.size
-        fontSize = max(6, fontSize * scale)
+        fontSize = max(6, reference.fontSize * scale)
+        if reference.height > 0 { resizeReference = reference }
     }
 
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
@@ -158,7 +165,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
     }
 
     public func copy() -> any AnnotationObject {
-        TextObject(
+        let copy = TextObject(
             text: text,
             origin: origin,
             boxSize: boxSize,
@@ -169,5 +176,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
             glyphStrokeColor: glyphStrokeColor,
             style: style
         )
+        copy.resizeReference = resizeReference
+        return copy
     }
 }

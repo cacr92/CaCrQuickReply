@@ -948,6 +948,56 @@ struct AnnotationEditorTests {
         #expect(canvas.resizeHandle(atViewPoint: CGPoint(x: 18, y: 18)) == .bottomRight)
     }
 
+    @Test(arguments: [false, true])
+    func shrinkingTextToMinimumAndBackPreservesSize(separateDrags: Bool) throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 320, height: 240)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let image = TestSupport.makeImage(width: 320, height: 240, color: .white)
+        let canvas = AnnotationCanvasView(sourceImage: image)
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        let box = CGRect(x: 30, y: 35, width: 115, height: 41)
+        let label = TextObject(text: "Review", origin: box.origin, boxSize: box.size, fontSize: 28)
+        canvas.document.addObject(label)
+        let reference = try #require(AnnotationRenderer.render(sourceImage: image, objects: [label]))
+        let grip = CGPoint(x: box.midX, y: box.maxY)
+        let minimum = CGPoint(x: grip.x, y: box.minY + 1)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: grip, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: minimum, in: canvas))
+        #expect(label.fontSize == 6)
+        if separateDrags {
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: minimum, in: canvas))
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: minimum, in: canvas))
+        }
+        let middle = CGPoint(x: grip.x, y: box.minY + 18)
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: middle, in: canvas))
+        #expect(abs(label.fontSize - 28 * 18 / 41.0) < 0.001)
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: grip, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: grip, in: canvas))
+        #expect(label.pathBounds == box)
+        #expect(abs(label.fontSize - 28) < 0.001)
+        let rendered = try #require(AnnotationRenderer.render(sourceImage: image, objects: [label]))
+        #expect(ScrollCaptureController.framesLookIdentical(reference, rendered))
+        #expect(canvas.document.undoDepth == (separateDrags ? 3 : 2))
+        canvas.document.undo()
+        let previous = try #require(canvas.document.objects.first as? TextObject)
+        #expect(previous.fontSize == (separateDrags ? 6 : 28))
+        let duplicate = try #require(previous.copy() as? TextObject)
+        duplicate.resize(to: box)
+        #expect(abs(duplicate.fontSize - 28) < 0.001)
+        canvas.document.redo()
+        let restored = try #require(canvas.document.objects.first as? TextObject)
+        #expect(abs(restored.fontSize - 28) < 0.001)
+        canvas.document.selectObject(id: restored.id)
+        canvas.document.updateSelectedTextSize(18)
+        var resized = restored.pathBounds
+        resized.size.height *= 2
+        restored.resize(to: resized)
+        #expect(restored.fontSize == 36)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func horizontalTextResizeWrapsOnReleaseAndUndoesInOneStep() throws {
         _ = NSApplication.shared
         let frame = NSRect(x: 0, y: 0, width: 320, height: 240)

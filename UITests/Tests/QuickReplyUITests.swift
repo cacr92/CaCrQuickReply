@@ -1734,6 +1734,52 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.buttons["撤销"].isEnabled)
     }
 
+    func testTextResizeRoundTripInLightAppearance() throws {
+        try checkTextResizeRoundTrip(dark: false)
+    }
+
+    func testTextResizeRoundTripInDarkAppearance() throws {
+        try checkTextResizeRoundTrip(dark: true)
+    }
+
+    private func checkTextResizeRoundTrip(dark: Bool) throws {
+        openSettings()
+        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems[dark ? "深色" : "浅色"].click()
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "缩放验证"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -95, dy: -40))
+        origin.click()
+        let field = window.descendants(matching: .any)["annotationTextEditor"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        // The lower grip is at 39.5 pt in the VM's minimum editor window. Stay inside its edge.
+        let edge = origin.withOffset(CGVector(dx: 57, dy: 39))
+        let tiny = origin.withOffset(CGVector(dx: 57, dy: 2))
+        let name = dark ? "Dark" : "Light"
+        keepAppearance(of: window, name: "ResizeStart-\(name)")
+        edge.click(forDuration: 0.1, thenDragTo: tiny)
+        keepAppearance(of: window, name: "ResizeMinimum-\(name)")
+        tiny.click(forDuration: 0.1, thenDragTo: edge)
+        keepAppearance(of: window, name: "ResizeResult-\(name)")
+        window.buttons["复制"].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        let image = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(testPasteboard.data(forType: .png))))
+        let ink = annotationInk(in: image)
+        XCTAssertFalse(ink.isNull)
+        XCTAssertGreaterThan(ink.width, 3.6 * ink.height, "all four characters must remain visible on one line")
+    }
+
     func testNarrowingAnnotationTextWrapsTheExportedLabel() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "安全检查验收编号"])
         let overlay = openCaptureOverlay()

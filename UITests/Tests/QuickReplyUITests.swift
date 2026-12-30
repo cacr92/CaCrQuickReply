@@ -1433,6 +1433,36 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(next.waitForNonExistence(timeout: 3))
     }
 
+    func testQuickBarAvoidsCutoutInLightAppearance() { checkCutoutPlacement(dark: false) }
+    func testQuickBarAvoidsCutoutInDarkAppearance() { checkCutoutPlacement(dark: true) }
+
+    private func checkCutoutPlacement(dark: Bool) {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_DISPLAY_CUTOUT": "1", "QUICKREPLY_UITEST_SCALED_FREEZE": "1",
+        ])
+        let overlay = openCaptureOverlay()
+        let origin = overlay.coordinate(withNormalizedOffset: .zero)
+        let width = overlay.frame.width
+        origin.withOffset(CGVector(dx: width * 0.36, dy: 210)).click(
+            forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: width * 0.1, dy: 5)))
+        let handle = app.descendants(matching: .any)["quickBarDragHandle"]
+        guard handle.waitForExistence(timeout: 5) else {
+            XCTFail("Missing drag handle for the top-edge selection")
+            return
+        }
+        let start = origin.withOffset(
+            CGVector(
+                dx: handle.frame.midX - overlay.frame.minX, dy: handle.frame.midY - overlay.frame.minY))
+        start.click(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: width * 0.5, dy: 5)))
+        keepAppearance(of: overlay, name: dark ? "NotchDark" : "NotchLight")
+        XCTAssertGreaterThanOrEqual(handle.frame.minY - overlay.frame.minY, 32)
+        XCTAssertLessThan(handle.frame.minY - overlay.frame.minY, 65)
+        XCTAssertTrue(app.buttons["copy"].isHittable)
+        overlay.rightClick()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+    }
+
     /// The floating quick bar must be movable so it cannot block the region
     /// behind it while the selection is being adjusted.
     func testScreenshotQuickBarCanBeDragged() {

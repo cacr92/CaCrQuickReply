@@ -16,6 +16,7 @@ final class CaptureQuickBarView: NSView {
 
     /// True once the user dragged the bar, so selection changes stop moving it.
     private(set) var isUserPositioned = false
+    var dragBounds: CGRect?
 
     private let model: CaptureQuickBarModel
     private var toolButtons: [CaptureQuickBarModel.Tool: NSButton] = [:]
@@ -305,7 +306,7 @@ final class CaptureQuickBarView: NSView {
         let moved = CaptureQuickBarPlacement.moved(
             frame: CGRect(origin: dragOrigin, size: frame.size),
             by: CGVector(dx: point.x - dragStartPoint.x, dy: point.y - dragStartPoint.y),
-            in: superview.bounds
+            in: dragBounds ?? superview.bounds
         )
         guard moved.origin != frame.origin else { return }
         frame.origin = moved.origin

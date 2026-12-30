@@ -148,6 +148,12 @@ final class CaptureOverlayController {
                 style: style
             )
             view.purpose = purpose
+            view.controlInsets = screen.safeAreaInsets
+            #if QUICKREPLY_UI_TEST
+                if ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_DISPLAY_CUTOUT"] == "1" {
+                    view.controlInsets = NSEdgeInsets(top: 32, left: 0, bottom: 0, right: 0)
+                }
+            #endif
             view.hoverContext = { [weak self] in (self?.views ?? [], NSEvent.mouseLocation) }
             view.onStyleChanged = { [weak self] style in
                 self?.onStyleChanged?(style)
@@ -440,6 +446,17 @@ final class CaptureOverlayView: NSView {
     var purpose: CaptureOverlayPurpose = .screenshot
 
     var isQuickBarVisible: Bool { !quickBar.isHidden }
+    var controlInsets = NSEdgeInsetsZero
+    var infoLabelFrame: CGRect { infoLabel().background }
+
+    // Only controls avoid the cutout. A flipped overlay still maps the entire display to pixels.
+    private var controlBounds: CGRect {
+        let insets = controlInsets
+        return CGRect(
+            x: bounds.minX + insets.left, y: bounds.minY + insets.top,
+            width: max(0, bounds.width - insets.left - insets.right),
+            height: max(0, bounds.height - insets.top - insets.bottom))
+    }
     var onStyleChanged: ((StrokeStyle) -> Void)?
 
     private var hasUsableSelection: Bool { CaptureSelectionGeometry.isSelectable(selection) }
@@ -783,12 +800,14 @@ final class CaptureOverlayView: NSView {
             .foregroundColor: palette.infoText,
         ]
         let textSize = text.size(withAttributes: attributes)
+        let safe = controlBounds
         // The quick bar owns the space under the selection, so the label sits above it.
         var origin = CGPoint(x: selection.minX, y: selection.minY - textSize.height - 8)
-        if origin.y < bounds.minY {
+        if origin.y - 3 < safe.minY {
             origin.y = selection.minY + 4
         }
-        origin.x = max(bounds.minX + 6, min(origin.x, bounds.maxX - textSize.width - 6))
+        origin.x = max(safe.minX + 6, min(origin.x, safe.maxX - textSize.width - 6))
+        origin.y = max(safe.minY + 3, min(origin.y, safe.maxY - textSize.height - 3))
         let background = CGRect(
             x: origin.x - 6,
             y: origin.y - 3,
@@ -1286,6 +1305,8 @@ final class CaptureOverlayView: NSView {
     }
 
     private func layoutQuickBar() {
+        let safe = controlBounds
+        quickBar.dragBounds = safe
         // Once dragged, the bar stays where the user put it so it cannot cover
         // the selection handle being adjusted.
         guard !quickBar.isUserPositioned else {
@@ -1293,8 +1314,13 @@ final class CaptureOverlayView: NSView {
             return
         }
         let size = quickBar.fittingSize
-        quickBar.frame = CaptureQuickBarPlacement.frame(
-            barSize: size, selection: selection, bounds: bounds)
+        var frame = CaptureQuickBarPlacement.frame(
+            barSize: size, selection: selection, bounds: safe)
+        let label = infoLabelFrame
+        if frame.intersects(label), label.maxY + 4 + size.height <= safe.maxY - 4 {
+            frame.origin.y = label.maxY + 4
+        }
+        quickBar.frame = frame
         syncUndoState()
     }
 

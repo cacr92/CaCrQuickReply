@@ -296,6 +296,30 @@ struct CaptureOverlayTests {
         #expect(bounds.contains(frame))
     }
 
+    @Test(arguments: [CGFloat(0), 32])
+    func displayCutoutInsetsOnlyAffectControls(_ top: CGFloat) throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        overlay.controlInsets = NSEdgeInsets(top: top, left: 12, bottom: 10, right: 18)
+        var selected: CGRect?
+        overlay.onQuickCopy = { rect, _ in selected = rect }
+        drag(overlay, from: .zero, to: CGPoint(x: 100, y: 12))
+        let bar = try #require(overlay.subviews.compactMap { $0 as? CaptureQuickBarView }.first)
+        #expect(overlay.infoLabelFrame.minY >= top)
+        #expect(overlay.infoLabelFrame.minX >= 12)
+        #expect(bar.frame.minX >= 16 && bar.frame.minY >= top + 4)
+        if top > 0 { #expect(!bar.frame.intersects(overlay.infoLabelFrame)) }
+        bar.beginDrag(at: .zero)
+        bar.updateDrag(to: CGPoint(x: -2000, y: -2000))
+        #expect(bar.frame.minX == 16 && bar.frame.minY == top + 4)
+        bar.updateDrag(to: CGPoint(x: 5000, y: 5000))
+        #expect(bar.frame.maxX <= overlay.bounds.maxX - 22 && bar.frame.maxY <= overlay.bounds.maxY - 14)
+        bar.endDrag()
+        overlay.keyDown(with: keyEvent(36))
+        #expect(selected == CGRect(x: 0, y: 0, width: 100, height: 12))
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func movingTheQuickBarStaysOnScreen() {
         let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let frame = CGRect(x: 100, y: 100, width: 320, height: 40)

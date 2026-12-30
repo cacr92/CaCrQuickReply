@@ -37,35 +37,81 @@ enum ScreenshotText {
         let limit = 2000
         guard max(image.width, image.height) > limit else { throw ScreenshotError.noRecognizedText }
 
-        // Keep both passes within the caller's single deadline and use only the already redacted image.
+        // Split the non-overlapping part evenly so the last tile is never a narrow sliver.
+        let overlap = 128
+        let maxTiles = 64
         func spans(_ length: Int) -> [Range<Int>] {
             guard length > limit else { return [0..<length] }
-            let middle = length / 2
-            return [0..<(middle + 64), (middle - 64)..<length]
-        }
-        var lines: [Line] = []
-        for y in spans(image.height) {
-            for x in spans(image.width) {
-                try Task.checkCancellation()
-                let tile = CGRect(x: x.lowerBound, y: y.lowerBound, width: x.count, height: y.count)
-                guard let pixels = image.cropping(to: tile) else { throw ScreenshotError.encodingFailed }
-                let candidates = try await read(pixels)
-                try Task.checkCancellation()
-                for line in candidates {
-                    guard let text = validText(line.text, confidence: line.confidence), !line.rect.isEmpty else {
-                        continue
-                    }
-                    let box = line.rect.offsetBy(dx: tile.minX, dy: tile.minY)
-                    // Don't copy partial words cut at internal edges. Outer image edges are valid.
-                    guard x.lowerBound == 0 || box.minX > tile.minX + 1,
-                        y.lowerBound == 0 || box.minY > tile.minY + 1,
-                        x.upperBound == image.width || box.maxX < tile.maxX - 1,
-                        y.upperBound == image.height || box.maxY < tile.maxY - 1
-                    else { continue }
-                    lines.append(Line(text: text, confidence: line.confidence, rect: box))
-                }
+            let body = length - overlap
+            let count = 1 + (body - 1) / (limit - overlap)
+            guard count <= maxTiles else { return [] }
+            return (0..<count).map { index in
+                (body * index / count)..<(body * (index + 1) / count + overlap)
             }
         }
+        let columns = spans(image.width)
+        let rows = spans(image.height)
+        guard !columns.isEmpty, !rows.isEmpty, columns.count * rows.count <= maxTiles else {
+            throw ScreenshotError.noRecognizedText
+        }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        var lines: [Line] = []
+        var rightCuts: [CGRect] = []
+        var bottomCuts: [CGRect] = []
+        var seams: [(tile: CGRect, points: [CGPoint])] = []
+
+        // Re-read matching cuts from opposite sides together. Never join partial strings.
+        func scheduleSeam(_ box: CGRect, matching cuts: [CGRect]) {
+            guard let cut = cuts.first(where: { $0.intersects(box) }) else { return }
+            let shared = box.intersection(cut)
+            let point = CGPoint(x: shared.midX, y: shared.midY)
+            if let index = seams.firstIndex(where: { $0.tile.contains(box.union(cut)) }) {
+                seams[index].points.append(point)
+                return
+            }
+            guard seams.count < 8 else { return }
+            func origin(_ center: CGFloat, _ length: CGFloat) -> CGFloat {
+                max(0, min(floor(center) - CGFloat(limit / 2), length - CGFloat(limit)))
+            }
+            let tile = CGRect(
+                x: origin(point.x, bounds.width), y: origin(point.y, bounds.height),
+                width: min(CGFloat(limit), bounds.width), height: min(CGFloat(limit), bounds.height))
+            seams.append((tile, [point]))
+        }
+
+        // Every read shares the original deadline and the same flattened, redacted pixels.
+        func scan(_ tile: CGRect, matching points: [CGPoint]? = nil) async throws {
+            try Task.checkCancellation()
+            guard let pixels = image.cropping(to: tile) else { throw ScreenshotError.encodingFailed }
+            let candidates = try await read(pixels)
+            try Task.checkCancellation()
+            for line in candidates {
+                guard let text = validText(line.text, confidence: line.confidence) else { continue }
+                let box = line.rect.offsetBy(dx: tile.minX, dy: tile.minY).intersection(tile)
+                guard !box.isEmpty else { continue }
+                let left = tile.minX > 0 && box.minX <= tile.minX + 1
+                let top = tile.minY > 0 && box.minY <= tile.minY + 1
+                let right = tile.maxX < bounds.maxX && box.maxX >= tile.maxX - 1
+                let bottom = tile.maxY < bounds.maxY && box.maxY >= tile.maxY - 1
+                if left || top || right || bottom {
+                    guard points == nil else { continue }
+                    if left { scheduleSeam(box, matching: rightCuts) }
+                    if top { scheduleSeam(box, matching: bottomCuts) }
+                    if right { rightCuts.append(box) }
+                    if bottom { bottomCuts.append(box) }
+                    continue
+                }
+                if let points, !points.contains(where: { box.contains($0) }) { continue }
+                lines.append(Line(text: text, confidence: line.confidence, rect: box))
+            }
+        }
+        for y in rows {
+            for x in columns {
+                try await scan(CGRect(x: x.lowerBound, y: y.lowerBound, width: x.count, height: y.count))
+            }
+        }
+        let pending = seams
+        for seam in pending { try await scan(seam.tile, matching: seam.points) }
         guard !lines.isEmpty else { throw ScreenshotError.noRecognizedText }
         let text = readingOrder(lines)
         try Task.checkCancellation()

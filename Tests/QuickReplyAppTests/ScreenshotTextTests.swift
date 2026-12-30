@@ -70,6 +70,70 @@ struct ScreenshotTextTests {
         #expect(calls == (scenario == "empty" ? 3 : (["cancel", "error"].contains(scenario) ? 2 : 1)))
     }
 
+    @Test(arguments: [false, true])
+    func extraLongRecognitionBoundsEveryTileAndKeepsTheFarEdge(_ vertical: Bool) async throws {
+        let length = 6121
+        let image = TestSupport.makeImage(width: vertical ? 60 : length, height: vertical ? length : 60)
+        var sizes: [Int] = []
+        let output = try await ScreenshotText.recognize(image) { part in
+            if part === image { return [] }
+            sizes.append(max(part.width, part.height))
+            let x = vertical ? 2 : (sizes.count == 4 ? part.width - 30 : 2)
+            let y = !vertical ? 2 : (sizes.count == 4 ? part.height - 20 : 2)
+            return [.init(text: "行\(sizes.count)", confidence: 1, rect: CGRect(x: x, y: y, width: 30, height: 20))]
+        }
+        #expect(sizes.count == 4 && sizes.allSatisfy { $0 <= 2000 })
+        #expect(sizes.reduce(0, +) == length + 3 * 128)
+        #expect(output == "行1\n行2\n行3\n行4")
+    }
+
+    @Test(arguments: [false, true])
+    func clippedNeighboursGetOneBoundedSeamRead(_ vertical: Bool) async throws {
+        let image = TestSupport.makeImage(width: vertical ? 180 : 2200, height: vertical ? 2200 : 180)
+        var calls = 0
+        func line(_ text: String, _ start: Int, _ length: Int) -> ScreenshotText.Line {
+            let rect =
+                vertical
+                ? CGRect(x: 20, y: start, width: 20, height: length)
+                : CGRect(x: start, y: 20, width: length, height: 20)
+            return .init(text: text, confidence: 1, rect: rect)
+        }
+        let output = try await ScreenshotText.recognize(image) { part in
+            calls += 1
+            switch calls {
+            case 1: return []
+            case 2: return [line("开头", 10, 60), line("左半", 800, 364)]
+            case 3: return [line("右半", 0, 364)]
+            default:
+                #expect(max(part.width, part.height) <= 2000)
+                return [line("完整 Reply", 700, 600), line("旁行", 100, 80)]
+            }
+        }
+        #expect(calls == 4)
+        #expect(output == "开头\n完整 Reply")
+    }
+
+    @Test(arguments: ["tooLong", "seams", "cancel"])
+    func retriesRespectTileAndSeamBudgets(_ scenario: String) async {
+        let image = TestSupport.makeImage(width: scenario == "tooLong" ? 120000 : 21000, height: 32)
+        var calls = 0
+        let task = Task {
+            try await ScreenshotText.recognize(image) { part in
+                calls += 1
+                if calls == 1 { return [] }
+                if scenario == "cancel" && calls == 14 { withUnsafeCurrentTask { $0?.cancel() } }
+                return [.init(text: "残缺", confidence: 1, rect: CGRect(x: 0, y: 2, width: part.width, height: 20))]
+            }
+        }
+        if scenario == "cancel" {
+            await #expect(throws: CancellationError.self) { _ = try await task.value }
+            #expect(calls == 14)
+        } else {
+            await #expect(throws: ScreenshotError.noRecognizedText) { _ = try await task.value }
+            #expect(calls == (scenario == "tooLong" ? 1 : 1 + 12 + 8))
+        }
+    }
+
     @Test func realVisionReadsOnlyTheMaskedTilesAfterAnEmptyWholePass() async throws {
         let base = TestSupport.makeImage(width: 2401, height: 220, color: .white)
         let label = TextObject(

@@ -1,20 +1,18 @@
 #!/bin/bash
 # 只构建隔离应用，测试会话由 ui_vm 在释放宿主机构建锁后提交。
 set -euo pipefail
-cd "$(dirname "$0")/.."
 cacr-build active
 [[ "$TMPDIR" == /Volumes/data/CaCrBuild/tmp/* ]] || exit 2
 exec 3>&1 1>&2
+cd "$(dirname "$0")/.."
+test -s source.sha256
 work="$TMPDIR/project"
 package="$TMPDIR/inputs"
-mkdir -p "$package/Scripts" "$work/Scripts" "$work/UITests"
-cp Package.swift Package.resolved "$work/"
-cp UITests/project.yml UITests/UITestApp-Info.plist "$work/UITests/"
-cp Scripts/check-ui-dependencies.rb Scripts/check-ui-diagnostics.sh Scripts/ui_packages.py "$work/Scripts/"
-cp Scripts/ui-test-guest.sh Scripts/setup-signing.sh Scripts/ui-results.py "$package/Scripts/"
-find Sources UITests/Tests UITests/Support -type f -name '*.swift' -print0 |
-    COPYFILE_DISABLE=1 /usr/bin/tar --null -cf - -T - | /usr/bin/tar -xf - -C "$work"
+mkdir -p "$package/Scripts" "$work"
+cp -R Sources UITests Scripts Package.swift Package.resolved source.sha256 "$work/"
 cd "$work"
+shasum -a 256 -c source.sha256 > "$TMPDIR/verified-sources.log"
+cp Scripts/ui-test-guest.sh Scripts/setup-signing.sh Scripts/ui-results.py "$package/Scripts/"
 ruby Scripts/check-ui-dependencies.rb
 XCODEGEN=${XCODEGEN:-$(command -v xcodegen || echo "$HOME/.local/tools/XcodeGen/.build/release/xcodegen")}
 "$XCODEGEN" generate --spec UITests/project.yml

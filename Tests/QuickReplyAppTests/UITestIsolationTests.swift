@@ -555,7 +555,11 @@ struct UITestIsolationTests {
         #!/bin/bash
         set -eu
         [[ $1 != active ]] || exit 1
-        [[ "$*" == "run --wait 10800 -- ./Scripts/ui-test-build.sh" ]] || exit 2
+        [[ "$1 $2 $3 $4" == "run --wait 10800 --" && "$5" == /*/Scripts/ui-test-build.sh ]] || exit 2
+        cd "$(dirname "$5")/.."
+        shasum -a 256 -c source.sha256 >/dev/null
+        test -s Sources/QuickReply/App/UITestHost.swift && test -s UITests/Tests/QuickReplyUITests.swift || exit 3
+        pwd -P > "$HOME/frozen-path"
         cd "$HOME"
         mkdir -p inputs/Scripts
         echo '{"status":"succeeded","warningCount":0}' > build.json
@@ -610,6 +614,8 @@ struct UITestIsolationTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
         let (code, log) = try run("ui-test.sh", ["testStatusItemTogglesPanelClosed"], home: home)
         #expect(code == (["passed", "bootRetry"].contains(scenario) ? 0 : 1), Comment(rawValue: log))
+        let frozen = try String(contentsOf: home.appendingPathComponent("frozen-path"), encoding: .utf8)
+        #expect(!FileManager.default.fileExists(atPath: frozen.trimmingCharacters(in: .whitespacesAndNewlines)))
         let commands = try String(contentsOf: home.appendingPathComponent("commands"), encoding: .utf8)
         #expect(commands.contains("run macos-test-runner --no-graphics --no-clipboard --no-audio --no-usb-accessories"))
         #expect(!commands.contains("--vnc"))

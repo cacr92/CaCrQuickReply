@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 # The launcher uses isolated Python mode. Import only the adjacent VM driver.
@@ -18,11 +19,47 @@ import macos_test_vm as vm
 import ui_keyboard
 
 PROJECT = "cacrquickreply"
+TEST_SOURCE = Path("UITests/Tests/QuickReplyUITests.swift")
 
 
-def select_tests(requested):
+def build_inputs():
+    def inventory():
+        paths = [Path(name) for name in (
+            "Package.swift", "Package.resolved", "UITests/project.yml", "UITests/UITestApp-Info.plist",
+            "Scripts/ui-test-build.sh", "Scripts/check-ui-dependencies.rb", "Scripts/check-ui-diagnostics.sh",
+            "Scripts/ui_packages.py", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh", "Scripts/ui-results.py",
+        )]
+        for folder in ("Sources", "UITests/Tests", "UITests/Support"):
+            paths.extend(Path(folder).rglob("*.swift"))
+        stamps = {}
+        for path in sorted(paths):
+            if (not path.is_file() or path.resolve() != path.absolute()
+                    or any(c in str(path) for c in "\r\n\\")):
+                raise RuntimeError(f"无效的界面构建输入 {path}")
+            stat = path.stat()
+            stamps[path] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        return stamps
+
+    before = inventory()
+    files = {path: path.read_bytes() for path in before}
+    if inventory() != before or TEST_SOURCE not in files:
+        raise RuntimeError("读取期间界面构建输入发生变化或测试文件缺失，未排队。")
+    return files
+
+
+def freeze_sources(root, files):
+    with (root / "source.sha256").open("w") as manifest:
+        for path, content in files.items():
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+            if path.suffix == ".sh":
+                target.chmod(0o700)
+            manifest.write(f"{hashlib.sha256(content).hexdigest()}  {path}\n")
+
+
+def select_tests(requested, source):
     target = "QuickReplyUITests/QuickReplyUITests/"
-    source = Path("UITests/Tests/QuickReplyUITests.swift").read_text()
     names = re.findall(r"^\s*func (test\w+)\s*\(\s*\)", source, re.M)
     if not names or len(set(names)) != len(names):
         sys.exit("无法确定完整 UI 测试清单。")
@@ -75,15 +112,32 @@ def job_runner():
     return shared["run_job"]
 
 
-def execute(selected, filters, keyboard):
+def execute(filters):
+    files = build_inputs()
+    selected = select_tests(filters, files[TEST_SOURCE].decode())
+    # The keyboard helper may exec a different interpreter. Create the directory only afterwards.
+    keyboard = ui_keyboard.for_tests(selected, vm.HOME)
     if subprocess.run(["cacr-build", "active"]).returncode == 0:
         raise RuntimeError("请先释放宿主机构建锁，再提交虚拟机验收。")
+    results = os.environ.get("QUICKREPLY_UI_RESULTS")
+    scratch = Path(results).resolve().parent if results else Path("/Volumes/data/CaCrBuild/tmp")
+    if results:
+        scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="quickreply-ui-", dir=scratch) as tmp:
+        root = Path(tmp).resolve()
+        freeze_sources(root, files)
+        return build_and_run(root, selected, filters, keyboard)
+
+
+def build_and_run(root, selected, filters, keyboard):
+    # Keep the checkout as the scheduler's cwd so it owns the correct Swift build cache.
     package = Path(subprocess.check_output(
-        ["cacr-build", "run", "--wait", "10800", "--", "./Scripts/ui-test-build.sh"], text=True).strip())
+        ["cacr-build", "run", "--wait", "10800", "--", str(root / "Scripts/ui-test-build.sh")], text=True).strip())
     if not package.is_absolute() or package.resolve() != package:
         raise RuntimeError("构建没有返回有效的验收包。")
     out = vm.output_folder(os.environ.get("QUICKREPLY_UI_RESULTS") or package.parent / "reports")
     (out / "expected.json").write_text(json.dumps(selected, indent=2))
+    shutil.copyfile(root / "source.sha256", out / "host-source.sha256")
     for name in ("build.json", "build-log.json"):
         shutil.copyfile(package.parent / name, out / name)
     allowed = re.compile(r"(?:guest\.log|tests\.json|"
@@ -95,7 +149,7 @@ def execute(selected, filters, keyboard):
     except (OSError, RuntimeError, tarfile.TarError, subprocess.SubprocessError) as error:
         print("隔离运行失败", error, "不会在宿主机运行 XCUITest。", file=sys.stderr)
         code = 1
-    return subprocess.run([sys.executable, "-I", "Scripts/ui-results.py", out, str(code)]).returncode
+    return subprocess.run([sys.executable, "-IB", root / "Scripts/ui-results.py", out, str(code)]).returncode
 
 
 def main():
@@ -105,9 +159,8 @@ def main():
     group.add_argument("--list", action="store_true", help="仅列出匹配用例")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
-    selected = select_tests(args.cases)
     if args.list:
-        print(*selected, sep="\n")
+        print(*select_tests(args.cases, TEST_SOURCE.read_text()), sep="\n")
         return
     if args.setup:
         if args.cases:
@@ -119,7 +172,7 @@ def main():
         with vm.queue(runner):
             vm.setup(runner)
         return 0
-    return execute(selected, args.cases, ui_keyboard.for_tests(selected, vm.HOME))
+    return execute(args.cases)
 
 
 if __name__ == "__main__":

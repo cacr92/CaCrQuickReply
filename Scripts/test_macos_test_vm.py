@@ -1,5 +1,7 @@
 """无需启动 Tart 的工作机路由、并发与本地克隆回归测试。"""
 import fcntl
+import hashlib
+import json
 import os
 import subprocess
 import tempfile
@@ -116,14 +118,102 @@ class RoutingTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "调度"):
                 ui_vm.job_runner()
 
+    def build_fixture(self):
+        project = self.home / "project"
+        files = {"Sources/Core/new.swift": "original", "UITests/Support/fixture.swift": "support",
+                 "UITests/Tests/QuickReplyUITests.swift": "func testBefore() {}",
+                 "Package.swift": "manifest", "Package.resolved": "locked", "UITests/project.yml": "targets",
+                 "UITests/UITestApp-Info.plist": "plist"}
+        for script in ("ui-test-build.sh", "check-ui-dependencies.rb", "check-ui-diagnostics.sh",
+                       "ui_packages.py", "ui-test-guest.sh", "ui-results.py", "setup-signing.sh"):
+            files["Scripts/" + script] = script
+        for name, contents in files.items():
+            file = project / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(contents)
+        (project / "Sources/.env").write_text("ignored")
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(project)
+        return project, files
+
+    def test_worktree_edits_during_build_wait_cannot_change_frozen_tests_or_report(self):
+        import ui_vm
+        project, files = self.build_fixture()
+        out = self.home / "reports"
+        package = self.home / "inputs"
+        package.mkdir()
+        for name in ("build.json", "build-log.json"):
+            (self.home / name).write_text("{}")
+        captured = []
+
+        def wait_for_build(command, **kwargs):
+            self.assertEqual(command[:5], ["cacr-build", "run", "--wait", "10800", "--"])
+            for name in files:
+                (project / name).write_text("changed")
+            (project / "Sources/late.swift").write_text("later")
+            frozen = Path(command[5]).resolve().parent.parent
+            captured.append(frozen)
+            self.assertNotIn(out, frozen.parents)
+            for name, contents in files.items():
+                self.assertEqual((frozen / name).read_text(), contents, name)
+            self.assertFalse((frozen / "Sources/.env").exists())
+            self.assertFalse((frozen / "Sources/late.swift").exists())
+            manifest = (frozen / "source.sha256").read_text()
+            for name, contents in files.items():
+                self.assertIn(f"{hashlib.sha256(contents.encode()).hexdigest()}  {name}\n", manifest)
+            return str(package)
+
+        def launch(command, **kwargs):
+            if command == ["cacr-build", "active"]:
+                return mock.Mock(returncode=1)
+            self.assertEqual(Path(command[2]).read_text(), "ui-results.py")
+            result = Path(command[3])
+            self.assertEqual(json.loads((result / "expected.json").read_text()),
+                             ["QuickReplyUITests/QuickReplyUITests/testBefore"])
+            self.assertEqual((result / "host-source.sha256").read_bytes(),
+                             (captured[0] / "source.sha256").read_bytes())
+            return mock.Mock(returncode=0)
+
+        submit = mock.Mock(return_value=0)
+        with mock.patch.dict(os.environ, QUICKREPLY_UI_RESULTS=str(out)), \
+                mock.patch("sys.argv", ["ui_vm.py", "testBefore"]), \
+                mock.patch("subprocess.run", side_effect=launch), \
+                mock.patch("subprocess.check_output", side_effect=wait_for_build), \
+                mock.patch.object(ui_vm, "job_runner", return_value=submit):
+            self.assertEqual(ui_vm.main(), 0)
+        self.assertEqual(submit.call_args.args[4], ["QuickReplyUITests/QuickReplyUITests/testBefore"])
+        self.assertFalse(captured[0].exists())
+
+    def test_freezing_rejects_redirected_or_changing_inputs(self):
+        import ui_vm
+        project, _ = self.build_fixture()
+        link = Path("Sources/redirect.swift")
+        link.symlink_to(project / "Package.swift")
+        with self.assertRaisesRegex(RuntimeError, "无效"):
+            ui_vm.build_inputs()
+        link.unlink()
+        read = Path.read_bytes
+
+        def concurrent_edit(path):
+            if path == ui_vm.TEST_SOURCE:
+                Path("Sources/added.swift").write_text("late")
+            return read(path)
+
+        with mock.patch.object(Path, "read_bytes", concurrent_edit), self.assertRaisesRegex(RuntimeError, "变化"):
+            ui_vm.build_inputs()
+
     def test_build_queue_timeout_does_not_submit_a_vm_job(self):
         import ui_vm
-        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=1)), \
+        with mock.patch.dict(os.environ, QUICKREPLY_UI_RESULTS=str(self.home)), \
+                mock.patch("subprocess.run", return_value=mock.Mock(returncode=1)), \
                 mock.patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, [])) as run, \
                 mock.patch.object(driver, "run_job") as submit, self.assertRaises(subprocess.CalledProcessError):
-            ui_vm.execute([], [], None)
-        run.assert_called_once_with(["cacr-build", "run", "--wait", "10800", "--", "./Scripts/ui-test-build.sh"],
-                                    text=True)
+            ui_vm.execute(["testStatusItemTogglesPanelClosed"])
+        run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertEqual(command[:5], ["cacr-build", "run", "--wait", "10800", "--"])
+        self.assertEqual(Path(command[5]).name, "ui-test-build.sh")
+        self.assertFalse(Path(command[5]).parent.parent.exists())
         submit.assert_not_called()
 
     def test_host_checks_cannot_fall_through_to_unscheduled_builds(self):

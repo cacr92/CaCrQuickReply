@@ -459,6 +459,40 @@ struct AnnotationEditorTests {
         #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
     }
 
+    @Test(arguments: AnnotationTool.allCases)
+    func drawingToolIgnoresUnavailableStyleActionsBeforeDrawing(tool: AnnotationTool) throws {
+        _ = NSApplication.shared
+        var saved: [StrokeStyle] = []
+        let initial = StrokeStyle(color: .red, lineWidth: 3)
+        let editor = AnnotationEditorController(
+            image: TestSupport.makeImage(), style: initial, onStyleChange: { saved.append($0) })
+        defer { editor.close() }
+        let canvas = editor.canvas
+        canvas.tool = tool
+        editor.refreshStyleControls()
+        let color = try #require(editor.colorWell)
+        let width = try #require(editor.lineWidthSlider)
+        let pattern = try #require(editor.patternPopUp)
+        let allowsColor = ![.pixelate, .spotlight, .highlighter].contains(tool)
+        let allowsWidth = allowsColor && tool != .text
+        #expect(color.isEnabled == allowsColor)
+        #expect(width.isEnabled == allowsWidth)
+        #expect(pattern.isEnabled == (allowsWidth && tool != .select))
+        if !allowsColor { editor.applyColor(.blue) }
+        if !allowsWidth {
+            editor.applyLineWidth(8)
+            editor.applyPattern(.dotted)
+        }
+        #expect(saved.isEmpty)
+        #expect(canvas.drawingStyle == initial)
+        #expect(canvas.document.undoDepth == 0)
+        canvas.tool = .rectangle
+        editor.refreshStyleControls()
+        #expect(color.isEnabled && width.isEnabled && pattern.isEnabled)
+        #expect(canvas.makeObject(from: .zero, to: CGPoint(x: 32, y: 24))?.style == initial)
+        #expect(!editor.window.isKeyWindow && !editor.window.isVisible)
+    }
+
     @Test func failedExportRestoresOnlyApplicableStyleControls() async {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())
@@ -693,7 +727,7 @@ struct AnnotationEditorTests {
         #expect(rectangle.style.color == .red)
         #expect(rectangle.style.lineWidth == 3)
         #expect(editor.canvas.currentStyle.color == .blue)
-        #expect(editor.canvas.currentStyle.lineWidth == 9)
+        #expect(editor.canvas.currentStyle.lineWidth == 3, "text has no line width to persist")
     }
 
     @Test func escapeWhileComposingStaysWithTheInputMethod() {

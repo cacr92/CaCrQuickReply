@@ -90,7 +90,6 @@ final class CaptureQuickBarView: NSView {
             stack.addArrangedSubview(button)
             toolButtons[tool] = button
             if tool == .highlighter {
-                // Colours apply to every drawing tool, so they follow the tools.
                 for color in AnnotationColor.allCases {
                     let swatch = colorButton(color)
                     stack.addArrangedSubview(swatch)
@@ -241,7 +240,10 @@ final class CaptureQuickBarView: NSView {
             }
         }
         for (color, button) in colorButtons {
-            let selected = model.style.color == color
+            button.isEnabled = model.canSelectColor
+            // AppKit does not dim the custom swatch layer when it disables the button.
+            button.alphaValue = button.isEnabled ? 1 : 0.4
+            let selected = button.isEnabled && model.style.color == color
             button.image = selected ? Self.colorCheckmark : nil
             button.layer?.borderColor = palette.swatchBorder.cgColor
             button.setAccessibilityValue(selected ? "已选择" : nil)
@@ -257,7 +259,8 @@ final class CaptureQuickBarView: NSView {
                 )
                 widthIcons[width] = icons
             }
-            let selected = model.style.lineWidth == width
+            button.isEnabled = model.canSelectLineWidth
+            let selected = button.isEnabled && model.style.lineWidth == width
             button.image = selected ? icons.selected : icons.normal
             button.state = selected ? .on : .off
             button.setAccessibilityValue(selected ? "已选择" : nil)

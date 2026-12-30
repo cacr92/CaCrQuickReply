@@ -8,6 +8,16 @@ public enum AnnotationTool: String, CaseIterable, Sendable {
 }
 
 extension AnnotationTool {
+    // A new highlight has a fixed fill. An existing one can still be recolored as a rectangle.
+    var usesPresetColor: Bool {
+        switch self {
+        case .highlighter, .pixelate, .spotlight: false
+        case .select, .rectangle, .ellipse, .arrow, .line, .text, .freehand: true
+        }
+    }
+
+    var usesPresetStroke: Bool { usesPresetColor && self != .text }
+
     var symbolName: String {
         switch self {
         case .select: return "cursorarrow"

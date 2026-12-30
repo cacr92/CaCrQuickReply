@@ -1574,6 +1574,7 @@ final class QuickReplyUITests: XCTestCase {
             undo.click()
             XCTAssertFalse(undo.isEnabled, "undo should clear the \(tool) annotation")
         }
+        app.buttons["highlighter"].click()
         for (color, label) in [
             ("red", "红色"), ("orange", "橙色"), ("yellow", "黄色"), ("green", "绿色"),
             ("blue", "蓝色"), ("purple", "紫色"), ("white", "白色"), ("black", "黑色"),
@@ -2105,6 +2106,63 @@ final class QuickReplyUITests: XCTestCase {
             inside = blue
         }
         XCTAssertGreaterThanOrEqual(segments, 3)
+    }
+
+    func testDrawingPresetsInLightAppearance() throws {
+        try checkDrawingPresets(dark: false)
+    }
+
+    func testDrawingPresetsInDarkAppearance() throws {
+        try checkDrawingPresets(dark: true)
+    }
+
+    private func checkDrawingPresets(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let theme = dark ? "Dark" : "Light"
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let swatch = app.buttons["color:blue"]
+        let thick = app.buttons["lineWidth:6"]
+        XCTAssertTrue(swatch.waitForExistence(timeout: 5))
+        var mismatches: [String] = []
+        func check(_ name: String, color: Bool, width: Bool, usesColor: Bool, usesWidth: Bool) {
+            if color != usesColor { mismatches.append("\(name) color") }
+            if width != usesWidth { mismatches.append("\(name) width") }
+        }
+        for tool in ["pixelate", "text", "highlighter", "rectangle"] {
+            app.buttons[tool].click()
+            check(
+                tool, color: swatch.isEnabled, width: thick.isEnabled,
+                usesColor: tool == "text" || tool == "rectangle", usesWidth: tool == "rectangle")
+            if tool == "highlighter" {
+                keepAppearance(of: overlay, name: "PresetsBar-\(theme)")
+            }
+        }
+        swatch.click()
+        thick.click()
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        let color = window.descendants(matching: .any)["annotationColorWell"]
+        let width = window.descendants(matching: .any)["annotationLineWidth"]
+        for index in [7, 8, 6, 9, 1] {
+            tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(index) + 0.5) / 10, dy: 0.5)).click()
+            check(
+                "editor \(index)", color: color.isEnabled, width: width.isEnabled,
+                usesColor: index == 6 || index == 1, usesWidth: index == 1)
+            if index == 9 {
+                keepAppearance(of: window, name: "PresetsEditor-\(theme)")
+                window.buttons["annotationProperties"].click()
+                let pattern = app.descendants(matching: .any)["annotationPattern"]
+                XCTAssertTrue(pattern.waitForExistence(timeout: 3))
+                if pattern.isEnabled { mismatches.append("highlighter pattern") }
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).click()
+                XCTAssertTrue(pattern.waitForNonExistence(timeout: 3))
+            }
+        }
+        XCTAssertEqual(mismatches, [])
     }
 
     func testEditorDisablesPropertiesUnusedByTheSelection() throws {

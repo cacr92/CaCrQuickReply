@@ -777,7 +777,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func applyPattern(_ pattern: StrokePattern) {
-        guard canvas.styleSelection == nil || patternIsApplicable else { return }
+        guard patternIsApplicable || (canvas.tool == .select && canvas.styleSelection == nil) else { return }
         applyStrokeStyle { $0.pattern = pattern }
     }
 
@@ -854,12 +854,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     private var colorIsApplicable: Bool {
-        guard let selected = canvas.styleSelection else { return true }
+        guard let selected = canvas.styleSelection else { return canvas.tool.usesPresetColor }
         return !(selected is PixelateObject || selected is SpotlightObject)
     }
 
     private var lineWidthIsApplicable: Bool {
-        guard let selected = canvas.styleSelection else { return true }
+        guard let selected = canvas.styleSelection else { return canvas.tool.usesPresetStroke }
         if selected is RectangleObject || selected is EllipseObject { return !selected.style.filled }
         return selected is ArrowObject || selected is LineObject || selected is FreehandObject
     }
@@ -868,14 +868,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         if let selected = canvas.styleSelection {
             return lineWidthIsApplicable && (selected as? ArrowObject)?.style.arrowHead != .tapered
         }
-        switch canvas.tool {
-        case .arrow:
-            return canvas.currentStyle.arrowHead != .tapered
-        case .line, .rectangle, .ellipse, .freehand, .highlighter:
-            return true
-        default:
-            return false
-        }
+        return canvas.tool != .select && lineWidthIsApplicable
+            && (canvas.tool != .arrow || canvas.currentStyle.arrowHead != .tapered)
     }
 
     @objc private func undoTapped() {

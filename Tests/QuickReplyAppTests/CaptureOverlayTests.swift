@@ -910,6 +910,37 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test(arguments: [CaptureQuickBarModel.Tool.pixelate, .highlighter, .text, .arrow, .rectangle])
+    func inactiveQuickBarPresetsCannotOverwriteTheNextShape(tool: CaptureQuickBarModel.Tool) throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        var changes = [StrokeStyle]()
+        overlay.onStyleChanged = { changes.append($0) }
+        drag(overlay)
+        let bar = try #require(overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" })
+        let swatch = try #require(findButton("color:blue", in: bar))
+        let width = try #require(findButton("lineWidth:6", in: bar))
+        let toggle = try #require(findButton(tool.rawValue, in: bar))
+        TestSupport.click(toggle)
+        let allowsColor = tool == .text || tool == .arrow || tool == .rectangle
+        let allowsWidth = tool == .arrow || tool == .rectangle
+        #expect(swatch.isEnabled == allowsColor)
+        #expect(width.isEnabled == allowsWidth)
+        // A stale action can arrive after a switch, even when the button is disabled.
+        let model = overlay.quickBarModel
+        model.selectColor(.blue)
+        model.selectLineWidth(6)
+        #expect(changes.count == (allowsWidth ? 2 : allowsColor ? 1 : 0))
+        TestSupport.click(toggle)
+        #expect(swatch.isEnabled && width.isEnabled)
+        TestSupport.click(try #require(findButton("rectangle", in: bar)))
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
+        let rectangle = try #require(overlay.annotations.first as? RectangleObject)
+        #expect(rectangle.style.color == (allowsColor ? .blue : .red))
+        #expect(rectangle.style.lineWidth == (allowsWidth ? 6 : 3))
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func overlayWindowIsANonactivatingKeyPanel() throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.screens.first)

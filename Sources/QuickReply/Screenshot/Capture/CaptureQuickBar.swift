@@ -94,14 +94,17 @@ final class CaptureQuickBarModel {
         return activeTool?.annotationTool
     }
 
+    var canSelectColor: Bool { activeTool?.annotationTool?.usesPresetColor ?? true }
+    var canSelectLineWidth: Bool { activeTool?.annotationTool?.usesPresetStroke ?? true }
+
     func selectColor(_ color: AnnotationColor) {
-        guard style.color != color else { return }
+        guard canSelectColor, style.color != color else { return }
         style.color = color
         onStyleChanged?(style)
     }
 
     func selectLineWidth(_ width: CGFloat) {
-        guard style.lineWidth != width else { return }
+        guard canSelectLineWidth, style.lineWidth != width else { return }
         style.lineWidth = width
         onStyleChanged?(style)
     }

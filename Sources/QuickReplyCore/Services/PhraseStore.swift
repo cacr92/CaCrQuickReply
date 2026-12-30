@@ -28,10 +28,9 @@ public final class PhraseStore: ObservableObject {
     public private(set) var isReadOnly = false
 
     public let fileURL: URL
-    /// Last day a backup was attempted; draft edits still save often, so avoid a
-    /// directory scan per edit.
+    // Synchronous Core saves can run off-main while a pending backup completes.
+    private let backupLock = NSLock()
     private var lastBackupDay: Date?
-    /// Prevents a second backup being queued while the first is still copying.
     private var backupInFlight = false
     /// Coalesces high-frequency draft writes; other mutations save immediately.
     private var pendingSave: DispatchWorkItem?
@@ -777,15 +776,20 @@ public final class PhraseStore: ObservableObject {
             guard generation == writeGeneration, pendingSave == nil else { continue }
             // An unchanged library has no write completion to start today's backup.
             if saveError == nil { createDailyBackupIfNeeded() }
-            if backupInFlight { await waitForPendingWrites() }
+            if backupLock.withLock({ backupInFlight }) { await waitForPendingWrites() }
             if generation == writeGeneration && pendingSave == nil { return saveError == nil }
         }
     }
 
     private func createDailyBackupIfNeeded() {
+        guard !isReadOnly else { return }
         let day = Calendar.current.startOfDay(for: Date())
-        guard !isReadOnly, lastBackupDay != day, !backupInFlight else { return }
-        backupInFlight = true
+        let reserved = backupLock.withLock {
+            guard lastBackupDay != day, !backupInFlight else { return false }
+            backupInFlight = true
+            return true
+        }
+        guard reserved else { return }
         let url = fileURL
         // Many attachment-heavy libraries make the JSON large; copying it on the
         // main thread would stall the UI once per day.
@@ -793,10 +797,11 @@ public final class PhraseStore: ObservableObject {
             let created = Self.createDailyBackup(at: url, now: Date(), keep: 7)
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.backupInFlight = false
-                // Only remember the day once the snapshot really exists; a
-                // transient failure must not suppress backups until tomorrow.
-                if created { self.lastBackupDay = day }
+                self.backupLock.withLock {
+                    self.backupInFlight = false
+                    // A transient failure must not suppress backups until tomorrow.
+                    if created { self.lastBackupDay = day }
+                }
             }
         }
     }

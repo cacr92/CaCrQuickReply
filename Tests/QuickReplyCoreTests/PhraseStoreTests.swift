@@ -974,6 +974,24 @@ struct PhraseStoreTests {
         #expect(files.count == 2, "keep <= 0 must not delete existing snapshots")
     }
 
+    @Test func synchronousSavesAndFlushesShareOneAutomaticBackup() async throws {
+        let store = try TestSupport.makeStore()
+        let directory = store.fileURL.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // Core clients may save off the main actor while backup completion is dispatched.
+        for index in 0..<12 {
+            store.addNew(title: "短语 \(index)")
+            store.flushPendingSave()
+        }
+        await store.waitForPendingWrites()
+        let backups = try FileManager.default.contentsOfDirectory(
+            at: directory.appendingPathComponent("Backups"), includingPropertiesForKeys: nil)
+        let backup = try #require(backups.first)
+        #expect(backups.count == 1)
+        #expect(PhraseStore(fileURL: backup).phrases.map(\.title) == ["短语 0"])
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.map(\.title) == store.phrases.map(\.title))
+    }
+
     @Test func repeatedSavesDoNotScanForBackupEveryTime() async throws {
         let store = try TestSupport.makeStore()
         let directory = store.fileURL.deletingLastPathComponent().appendingPathComponent("Backups")

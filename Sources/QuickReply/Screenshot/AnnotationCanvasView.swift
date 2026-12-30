@@ -71,8 +71,7 @@ final class AnnotationCanvasView: NSView {
 
     private var draft: (any AnnotationObject)?
     private var dragStart: CGPoint?
-    private var draggedObjectID: ObjectID?
-    private var lastDragPoint: CGPoint?
+    private var objectDrag: (id: ObjectID, last: CGPoint, fromMargin: Bool)?
     private var dragUndoStarted = false
     private var resizeHandle: AnnotationResizeHandle?
     private var resizeStartBounds: CGRect?
@@ -219,8 +218,8 @@ final class AnnotationCanvasView: NSView {
     // MARK: - Interaction
 
     /// Option-click cycles front-to-back through objects under the pointer.
-    private func nextOverlappingObject(at point: CGPoint) -> (any AnnotationObject)? {
-        let hits = document.objectsAt(point: point, threshold: hitThreshold)
+    private func nextOverlappingObject(at point: CGPoint, threshold: CGFloat) -> (any AnnotationObject)? {
+        let hits = document.objectsAt(point: point, threshold: threshold)
         guard let selected = document.selectedObjectID,
             let index = hits.firstIndex(where: { $0.id == selected })
         else { return hits.first }
@@ -233,7 +232,7 @@ final class AnnotationCanvasView: NSView {
 
     // The document only represents the complete gesture after mouse-up.
     var isInteractionInProgress: Bool {
-        dragStart != nil || draggedObjectID != nil || resizeHandle != nil
+        dragStart != nil || objectDrag != nil || resizeHandle != nil
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -251,15 +250,10 @@ final class AnnotationCanvasView: NSView {
                 fromImage: oldSelection.pathBounds, imageRect: imageRect, imageSize: imageSize)
             setNeedsDisplay(oldHandles.insetBy(dx: -6, dy: -6))
         }
-        // The letterbox around a scaled image is background, not image edge.
-        guard let point = imagePointInBounds(for: event) else {
-            if tool == .select {
-                document.clearSelection()
-                onDocumentChanged?()
-                repaint(image: .zero)
-            }
-            return
-        }
+        let rect = imageRect
+        let inside = rect.contains(viewPoint)
+        guard !rect.isEmpty, bounds.contains(viewPoint), inside || tool == .select else { return }
+        let point = ScreenshotGeometry.imagePoint(fromView: viewPoint, imageRect: rect, imageSize: imageSize)
 
         switch tool {
         case .select:
@@ -275,14 +269,15 @@ final class AnnotationCanvasView: NSView {
                 dragUndoStarted = false
                 return
             }
+            // Outside the source, pick only the annotation itself, never the nearby image edge.
+            let threshold = inside ? hitThreshold : 0
             let target =
                 optionClick
-                ? nextOverlappingObject(at: point)
-                : document.objectAt(point: point, threshold: hitThreshold)
+                ? nextOverlappingObject(at: point, threshold: threshold)
+                : document.objectAt(point: point, threshold: threshold)
             if let target {
                 document.selectObject(id: target.id)
-                draggedObjectID = target.id
-                lastDragPoint = point
+                objectDrag = (target.id, point, !inside)
                 dragUndoStarted = false
             } else {
                 document.clearSelection()
@@ -323,7 +318,7 @@ final class AnnotationCanvasView: NSView {
             return
         }
 
-        if let draggedObjectID, let lastDragPoint {
+        if let objectDrag {
             if !dragUndoStarted {
                 // Push the snapshot only once a real drag starts, so a plain
                 // click does not add an invisible undo step.
@@ -332,13 +327,10 @@ final class AnnotationCanvasView: NSView {
                 onDocumentChanged?()
             }
             document.moveObject(
-                id: draggedObjectID,
-                by: CGSize(
-                    width: point.x - lastDragPoint.x,
-                    height: point.y - lastDragPoint.y
-                )
+                id: objectDrag.id,
+                by: CGSize(width: point.x - objectDrag.last.x, height: point.y - objectDrag.last.y)
             )
-            self.lastDragPoint = point
+            self.objectDrag?.last = point
             repaint(image: document.selectedObject?.bounds ?? .zero)
         } else if let dragStart {
             if let freehand = draft as? FreehandObject {
@@ -378,8 +370,7 @@ final class AnnotationCanvasView: NSView {
             repaint(image: old.union(text.bounds))
             onDocumentChanged?()
         }
-        draggedObjectID = nil
-        lastDragPoint = nil
+        objectDrag = nil
         dragUndoStarted = false
         dragStart = nil
         resizeHandle = nil
@@ -529,26 +520,12 @@ final class AnnotationCanvasView: NSView {
     }
 
     private func imagePoint(for event: NSEvent) -> CGPoint {
-        clampedImagePoint(convert(event.locationInWindow, from: nil))
-    }
-
-    /// Nil when the click landed in the letterbox around the fitted image.
-    private func imagePointInBounds(for event: NSEvent) -> CGPoint? {
         let viewPoint = convert(event.locationInWindow, from: nil)
-        guard imageRect.contains(viewPoint) else { return nil }
-        return clampedImagePoint(viewPoint)
-    }
-
-    private func clampedImagePoint(_ viewPoint: CGPoint) -> CGPoint {
-        let point = ScreenshotGeometry.imagePoint(
-            fromView: viewPoint,
-            imageRect: imageRect,
-            imageSize: imageSize
-        )
-        return CGPoint(
-            x: min(max(point.x, 0), imageSize.width),
-            y: min(max(point.y, 0), imageSize.height)
-        )
+        let rect = imageRect
+        // Keep the grab offset until the pointer returns to the source.
+        let limits = objectDrag?.fromMargin == true ? bounds : rect
+        return ScreenshotGeometry.imagePoint(
+            fromView: CaptureSelectionGeometry.clamp(viewPoint, to: limits), imageRect: rect, imageSize: imageSize)
     }
 
     /// Builds the object for the active tool. Internal so tests can lock the

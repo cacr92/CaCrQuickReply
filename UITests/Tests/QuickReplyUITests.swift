@@ -1966,6 +1966,41 @@ final class QuickReplyUITests: XCTestCase {
         return CGFloat(first) - ink.minX
     }
 
+    func testRecoverAnnotationFromMarginInLightAppearance() throws {
+        try recoverAnnotationFromMargin(dark: false)
+    }
+
+    func testRecoverAnnotationFromMarginInDarkAppearance() throws {
+        try recoverAnnotationFromMargin(dark: true)
+    }
+
+    private func recoverAnnotationFromMargin(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let window = openDrawingEditor(tool: 1)
+        drawCenteredShape(in: window)
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let background = center.withOffset(CGVector(dx: 130, dy: 20))
+        let theme = dark ? "Dark" : "Light"
+        background.click()
+        // The 384-pixel frozen selection is centered at its native scale in the minimum window.
+        center.withOffset(CGVector(dx: 28, dy: -40)).click(
+            forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: -192, dy: -40)))
+        background.click()
+        keepAppearance(of: window, name: "MarginOutside-\(theme)")
+        let stroke = center.withOffset(CGVector(dx: -248, dy: -40))
+        stroke.click()
+        keepAppearance(of: window, name: "MarginSelect-\(theme)")
+        stroke.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: -28, dy: -40)))
+        keepAppearance(of: window, name: "MarginRecovered-\(theme)")
+        let image = try copyDrawing(in: window)
+        let ink = annotationInk(in: image)
+        XCTAssertEqual(image.pixelsWide, 384, "an annotation left outside expands the PNG")
+        XCTAssertEqual(ink.midX, CGFloat(image.pixelsWide) / 2, accuracy: 2)
+        XCTAssertEqual(ink.width, 123, accuracy: 3)
+    }
+
     func testEditorExportsEllipse() throws {
         let window = openDrawingEditor(tool: 2)
         drawCenteredShape(in: window)

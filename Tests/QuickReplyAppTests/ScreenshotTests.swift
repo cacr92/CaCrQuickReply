@@ -1285,6 +1285,68 @@ struct ScreenshotTests {
         #expect(canvas.document.selectedObjectID == top.id)
     }
 
+    @Test(arguments: [UInt16(123), 124, 125, 126])
+    func nudgedAnnotationsCanBePickedAndDraggedBackFromAllMargins(key: UInt16) throws {
+        let (canvas, window) = makeCanvasWindow()
+        defer { window.contentView = nil }
+        let origin = CGPoint(x: key == 124 ? 185 : 5, y: key == 125 ? 105 : 5)
+        let rect = CGRect(origin: origin, size: CGSize(width: 10, height: 10))
+        let box = RectangleObject(rect: rect, style: StrokeStyle(filled: true))
+        let doc = canvas.document
+        doc.addObject(box)
+        for _ in 0..<4 {
+            canvas.keyDown(with: keyEvent(window, characters: "", keyCode: key, modifiers: .shift))
+        }
+        let outside = box.rect
+        let center = CGPoint(x: outside.midX, y: outside.midY)
+        try #require(!canvas.imageRect.contains(viewPoint(center)))
+        let expanded = try #require(
+            AnnotationRenderer.render(sourceImage: canvas.sourceImage, objects: doc.objects, expandsCanvas: true))
+        #expect(expanded.width > 200 || expanded.height > 120)
+        click(canvas, window, imagePoint: CGPoint(x: 120, y: 60))
+        #expect(doc.selectedObject == nil)
+        let depth = doc.undoDepth
+        click(canvas, window, imagePoint: center)
+        #expect(doc.selectedObjectID == box.id)
+        #expect(doc.undoDepth == depth)
+        let halfway = CGPoint(x: (center.x + rect.midX) / 2, y: (center.y + rect.midY) / 2)
+        drag(canvas, window, from: center, to: halfway)
+        #expect(box.rect.midX == halfway.x && box.rect.midY == halfway.y)
+        drag(canvas, window, from: halfway, to: CGPoint(x: rect.midX, y: rect.midY))
+        #expect(box.rect == rect)
+        #expect(doc.undoDepth == depth + 2)
+        let recovered = try #require(
+            AnnotationRenderer.render(sourceImage: canvas.sourceImage, objects: doc.objects, expandsCanvas: true))
+        #expect(recovered.width == 200 && recovered.height == 120)
+        doc.undo()
+        doc.undo()
+        #expect((doc.objects.first as? RectangleObject)?.rect == outside)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
+    @Test func marginPickingCyclesOnlyActualHitsAndCannotCreateNewAnnotations() {
+        let (canvas, window) = makeCanvasWindow()
+        defer { window.contentView = nil }
+        let rect = CGRect(x: -30, y: 30, width: 24, height: 24)
+        let a = RectangleObject(rect: rect, style: StrokeStyle(filled: true))
+        let b = RectangleObject(rect: rect, style: StrokeStyle(filled: true))
+        canvas.document.addObject(a)
+        canvas.document.addObject(b)
+        let center = viewPoint(CGPoint(x: -18, y: 42))
+        clickViewPoint(canvas, window, center, modifiers: .option)
+        #expect(canvas.document.selectedObjectID == a.id)
+        clickViewPoint(canvas, window, center, modifiers: .option)
+        #expect(canvas.document.selectedObjectID == b.id)
+        canvas.document.clearSelection()
+        click(canvas, window, imagePoint: CGPoint(x: -2, y: 42))
+        #expect(canvas.document.selectedObjectID == nil)
+        canvas.tool = .rectangle
+        drag(canvas, window, from: CGPoint(x: -18, y: 42), to: CGPoint(x: 80, y: 60))
+        canvas.tool = .text
+        clickViewPoint(canvas, window, center)
+        #expect(!canvas.isEditingText && canvas.document.objects.count == 2)
+    }
+
     @Test func canvasLetterboxClickIsBackgroundNotImageEdge() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))

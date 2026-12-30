@@ -297,6 +297,42 @@ struct ReleaseWorkflowTests {
         }
     }
 
+    @Test(arguments: [
+        ("0.0.0", "0"), ("1.0.1", "1000001"), ("999.999.999", "999999999"),
+        ("000000000000000000000001.00008.009", "1008009"),
+        ("1.0", nil), ("1.-1.2", nil), ("1000.0.0", nil), ("1.01000.0", nil), ("1.0.1000", nil),
+        ("18446744073709551617.0.1", nil), ("1.18446744073709551617.1", nil), ("1.0.18446744073709551617", nil),
+    ])
+    func localBuildAndReleaseAgreeOnVersionBounds(version: String, number: String?) throws {
+        try versionGate(previous: "", current: version, latest: "", expected: number == nil ? .error : .publish)
+
+        // Run only the real version conversion, without invoking signing or touching build products.
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
+        let start = try #require(script.range(of: "APP_VERSION=$("))
+        let end = try #require(
+            script.range(of: "cp \"Resources/AppIcon.icns\"", range: start.upperBound..<script.endIndex))
+        let app = try TestSupport.makeTempDirectory()
+        let contents = app.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let file = contents.appendingPathComponent("Info.plist")
+        let initial = ["CFBundleShortVersionString": version, "CFBundleVersion": "unchanged"]
+        try PropertyListEncoder().encode(initial).write(to: file)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-euc", String(script[start.lowerBound..<end.lowerBound])]
+        process.currentDirectoryURL = app
+        process.environment = ["APP": app.path, "PATH": "/usr/bin:/bin"]
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        let saved = try PropertyListDecoder().decode([String: String].self, from: Data(contentsOf: file))
+        #expect(process.terminationStatus == (number == nil ? 1 : 0))
+        #expect(saved["CFBundleVersion"] == (number ?? "unchanged"))
+        #expect(saved["CFBundleShortVersionString"] == version)
+    }
+
     enum Outcome {
         case skip, publish, error
     }

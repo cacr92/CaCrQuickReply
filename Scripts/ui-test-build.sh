@@ -10,7 +10,7 @@ package="$TMPDIR/inputs"
 mkdir -p "$package/Scripts" "$work/Scripts" "$work/UITests"
 cp Package.swift Package.resolved "$work/"
 cp UITests/project.yml UITests/UITestApp-Info.plist "$work/UITests/"
-cp Scripts/check-ui-dependencies.rb Scripts/ui_packages.py "$work/Scripts/"
+cp Scripts/check-ui-dependencies.rb Scripts/check-ui-diagnostics.sh Scripts/ui_packages.py "$work/Scripts/"
 cp Scripts/ui-test-guest.sh Scripts/setup-signing.sh "$package/Scripts/"
 find Sources UITests/Tests UITests/Support -type f -name '*.swift' -print0 |
     COPYFILE_DISABLE=1 /usr/bin/tar --null -cf - -T - | /usr/bin/tar -xf - -C "$work"
@@ -40,6 +40,7 @@ runs=(*.xctestrun)
 codesign --verify --strict Debug/QuickReplyUITestApp.app
 codesign --verify --strict Debug/QuickReplyUITests-Runner.app
 cp "${runs[0]}" tests.xctestrun
+"$work/Scripts/check-ui-diagnostics.sh" tests.xctestrun
 COPYFILE_DISABLE=1 tar -czf "$package/tests.tgz" tests.xctestrun Debug/QuickReplyUITestApp.app Debug/QuickReplyUITests-Runner.app
 cd "$package"
 shasum -a 256 tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh > tests.sha256

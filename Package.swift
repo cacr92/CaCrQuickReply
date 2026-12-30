@@ -40,15 +40,21 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
         ),
+        .executableTarget(
+            name: "QuickReplyBenchmarks",
+            dependencies: ["QuickReplyCore"],
+            path: "Tests/QuickReplyBenchmarks"
+        ),
         .testTarget(
             name: "QuickReplyCoreTests",
             dependencies: [
-                "QuickReplyCore",
+                "QuickReplyCore", "QuickReplyBenchmarks",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
             ],
             path: "Tests/QuickReplyCoreTests",
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(name: "QuickReplyMenuTests", dependencies: ["QuickReply"]),
         .testTarget(
             name: "QuickReplyAppTests",
             dependencies: [

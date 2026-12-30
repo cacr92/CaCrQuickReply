@@ -27,6 +27,20 @@ struct ReleaseWorkflowTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    @Test func ciSeparatesRuntimeChecksFromReleaseMeasurements() throws {
+        let jobs = try #require(workflow("ci")["jobs"] as? [String: [String: Any]])
+        let job = try #require(jobs["diagnostics"])
+        let strategy = try #require(job["strategy"] as? [String: Any])
+        let matrix = try #require(strategy["matrix"] as? [String: [String]])
+        #expect(matrix["mode"] == ["asan", "tsan", "actors", "performance"])
+        #expect(strategy["max-parallel"] as? Int == 1)
+        #expect(strategy["fail-fast"] as? Bool == false)
+        let steps = try #require(job["steps"] as? [[String: Any]])
+        let script = try #require(steps.last?["run"] as? String)
+        #expect(script == #"./Scripts/check.sh --diagnostic "${{ matrix.mode }}""#)
+        #expect(job["continue-on-error"] == nil && steps.last?["continue-on-error"] == nil)
+    }
+
     @Test func onlyReleaseListensForVersionFilePushesToMain() throws {
         let ci = try #require(workflow("ci")["on"] as? [String: Any])
         #expect(Set(ci.keys) == ["workflow_call", "workflow_dispatch"])

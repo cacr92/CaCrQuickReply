@@ -37,6 +37,91 @@ struct UITestIsolationTests {
         return (process.terminationStatus, String(decoding: log, as: UTF8.self))
     }
 
+    @Test(arguments: ["asan", "tsan", "missingRuntime", "runtimeReport", "badMode"])
+    func sanitizerGatesRequireSeparateInstrumentationAndCleanRuns(_ scenario: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let mode = scenario == "tsan" ? "tsan" : (scenario == "badMode" ? "asan,tsan" : "asan")
+        let scripts = home.appendingPathComponent("Scripts")
+        try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+        for script in ["check.sh", "diagnostics.sh"] {
+            let file = root.appendingPathComponent("Scripts/\(script)")
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.copyItem(at: file, to: scripts.appendingPathComponent(script))
+            }
+        }
+        let swift = #"""
+            #!/bin/bash
+            set -eu
+            echo "$*" >> "$HOME/arguments"
+            if [[ $1 == test ]]; then
+                for target in QuickReplyCoreTests QuickReplyAppTests QuickReplyMenuTests; do
+                    dir=".build/debug/$target.xctest/Contents/MacOS"
+                    mkdir -p "$dir"
+                    touch "$dir/$target"
+                    echo "◇ Test run started."
+                    echo "✔ Test run with 2 tests in 1 suite passed after 0.001 seconds."
+                done
+                if [[ $SCENARIO == runtimeReport ]]; then echo "ERROR: AddressSanitizer: fixture"; fi
+            fi
+            """#
+        let inspect = #"""
+            #!/bin/bash
+            set -eu
+            if [[ $SCENARIO == missingRuntime && $* == *QuickReplyAppTests* ]]; then exit 0; fi
+            echo "@rpath/libclang_rt.${MODE}_osx_dynamic.dylib"
+            """#
+        for (name, body) in ["swift": swift, "otool": inspect] {
+            let file = home.appendingPathComponent(name)
+            try body.write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+        }
+        let process = Process()
+        process.currentDirectoryURL = home
+        process.executableURL = scripts.appendingPathComponent("check.sh")
+        process.arguments = ["--diagnostic", mode]
+        process.environment = [
+            "PATH": "\(home.path):/usr/bin:/bin", "HOME": home.path, "MODE": mode, "SCENARIO": scenario,
+            "LANG": "en_US.UTF-8",
+        ]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let log = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect((process.terminationStatus == 0) == ["asan", "tsan"].contains(scenario), Comment(rawValue: log))
+        let arguments = home.appendingPathComponent("arguments")
+        if scenario == "badMode" {
+            #expect(!FileManager.default.fileExists(atPath: arguments.path))
+            return
+        }
+        let calls = try String(contentsOf: arguments, encoding: .utf8)
+        let test = try #require(calls.split(separator: "\n").first { $0.hasPrefix("test ") })
+        #expect(test.contains("--sanitize address") == (mode == "asan"))
+        #expect(test.contains("--sanitize thread") == (mode == "tsan"))
+        #expect(!test.contains("--enable-code-coverage"))
+    }
+
+    @Test(arguments: ["enabled", "mainMissing", "performanceOff"])
+    func frozenUITestsRequireThreadDiagnostics(_ scenario: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let options: [String: Any] = [
+            "TestingEnvironmentVariables": [
+                "DYLD_INSERT_LIBRARIES": scenario == "mainMissing"
+                    ? "" : "__DEVELOPERUSRLIB__/libMainThreadChecker.dylib"
+            ],
+            "UITargetAppPerformanceAntipatternCheckerEnabled": scenario != "performanceOff",
+        ]
+        let manifest = home.appendingPathComponent("tests.xctestrun")
+        try PropertyListSerialization.data(
+            fromPropertyList: ["QuickReplyUITests": options], format: .binary, options: 0
+        ).write(to: manifest)
+        let (status, output) = try run("check-ui-diagnostics.sh", [manifest.path], home: home)
+        #expect((status == 0) == (scenario == "enabled"), Comment(rawValue: output))
+    }
+
     @Test func unavailableVMStopsBeforeStartingLocalTools() throws {
         let home = try TestSupport.makeTempDirectory()
         let (status, output) = try run("ui-test.sh", ["testStatusItemTogglesPanelClosed"], home: home)

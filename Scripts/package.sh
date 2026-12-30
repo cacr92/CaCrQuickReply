@@ -34,4 +34,4 @@ ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 echo "安装包: $DMG"
 echo "更新包: $ZIP"
-echo "安装: 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”"
+echo '安装: 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”'

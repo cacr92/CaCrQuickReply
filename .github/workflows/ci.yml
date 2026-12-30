@@ -38,3 +38,17 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  diagnostics:
+    needs: test
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mode: [asan, tsan, actors, performance]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Run isolated diagnostic
+        run: ./Scripts/check.sh --diagnostic "${{ matrix.mode }}"

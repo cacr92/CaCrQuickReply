@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 SIGN="$(Scripts/setup-signing.sh --check-only)"
 CONFIG="${1:-release}"
-swift build -c "$CONFIG"
+swift build -c "$CONFIG" --product QuickReply
 
 APP="build/CaCrQuickReply.app"
 rm -rf "$APP"

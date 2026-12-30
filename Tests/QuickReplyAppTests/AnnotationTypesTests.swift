@@ -49,7 +49,8 @@ struct AnnotationTypesTests {
     // MARK: - Identity and styles
 
     @Test func objectIDsAreUnique() {
-        #expect(ObjectID() != ObjectID())
+        let first = ObjectID()
+        #expect(first != ObjectID())
     }
 
     @Test func styleEnumsRoundTripRawValues() {

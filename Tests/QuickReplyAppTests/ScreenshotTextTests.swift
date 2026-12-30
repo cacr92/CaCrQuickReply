@@ -139,7 +139,8 @@ struct ScreenshotTextTests {
         let label = TextObject(
             text: "订单 Reply 5827", origin: CGPoint(x: 1360, y: 46), fontSize: 72,
             style: StrokeStyle(color: .black))
-        let cover = PixelateObject(rect: CGRect(x: 40, y: 40, width: 200, height: 120), blockSize: 12) { _, _ in
+        let cover = PixelateObject(rect: CGRect(x: 40, y: 40, width: 200, height: 120), blockSize: 12) {
+            @Sendable _, _ in
             TestSupport.makeImage(width: 1, height: 1, color: .black)
         }
         let image = try #require(ScreenshotCoordinator.flatten(base, [label]))
@@ -184,9 +185,10 @@ struct ScreenshotTextTests {
             return "订单"
         }
         #expect(text == "订单")
+        let missing = Task<CGImage, Error> { throw ScreenshotError.missingFrozenImage }
         for region: FrozenRegion? in [
             nil,
-            .pending(Task { throw ScreenshotError.missingFrozenImage }, displaySize: CGSize(width: 70, height: 40)),
+            .pending(missing, displaySize: CGSize(width: 70, height: 40)),
         ] {
             await #expect(throws: ScreenshotError.missingFrozenImage) {
                 _ = try await ScreenshotText.extract(

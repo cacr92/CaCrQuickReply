@@ -105,7 +105,7 @@ CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址�
 
 ## 快速开始
 
-**要求**：macOS 15 及以上；构建需要 Xcode 或 Xcode Command Line Tools（Swift 6.4+）。
+**系统要求**为搭载 Apple 芯片的 Mac（ARM64，`arm64`），运行 macOS 15 及以上版本。构建需要 Xcode 或 Xcode Command Line Tools（Swift 6.4+）。
 
 ### 常用构建命令
 
@@ -250,6 +250,26 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 | 视图与内存 | 本机 Swift Testing | `NSHostingView` 在不可见窗口布局、绘制并比较像素，`MemoryTests` 检查对象释放 |
 | 真实界面 | 后台 macOS 虚拟机内 XCUITest | 在独立桌面驱动测试版 App，验证状态栏、浮层、原生文本框接收短语、管理、拖拽、设置、权限引导和截图交互 |
 
+#### 诊断与性能测量
+
+`./Scripts/check.sh --diagnostic all` 串行执行下表中的常规诊断。只跑一项时把 `all` 换为该模式。静态检查另需 SwiftLint、ShellCheck 和 actionlint，可用 `brew install swiftlint shellcheck actionlint` 安装。诊断使用锁定的 SwiftPM 依赖，保留原有构建调度和数据隔离。
+
+| 模式 | 检查内容 | 实际范围 |
+| --- | --- | --- |
+| `static` | 格式、SwiftLint、ShellCheck、actionlint、plist、依赖和调度器 | 自有代码、脚本及工作流 |
+| `asan` / `tsan` | 分别运行 Address Sanitizer 和 Thread Sanitizer，核对链接的运行库 | 每项均运行全部 Swift Testing |
+| `actors` | actor 隔离与独占访问 | 全部 Swift Testing |
+| `malloc` | Malloc Scribble、PreScribble、Guard Edges | 全部 Swift Testing |
+| `zombies` | Objective-C 已释放对象访问 | 菜单与内存释放测试 |
+| `guard-malloc` / `leaks` | 分页保护和进程退出泄漏 | 独立运行 Core 查询测试 |
+| `performance` | Release 搜索与模板展开 | 每次查询 1,000 条合成短语或展开 200 个占位符，预热后采样 30 次，输出纳秒中位数与 P95 |
+
+性能基准由独立的 `QuickReplyBenchmarks` 可执行目标直接调用 QuickReplyCore，校验原生 arm64 架构和运行库。应用打包只构建 `QuickReply` 产品，基准程序不随应用分发。
+
+另有两个单独运行的入口。`./Scripts/check.sh --diagnostic strict` 检查完整并发约束，保留 Swift 5 语言模式。`./Scripts/check.sh --diagnostic profile` 使用 Instruments Time Profiler 记录隔离的性能用例。采样最多运行 25 秒，无有效基准输出时检查失败。终端会打印本次日志或分析记录位置。比较性能时用相同机器、工具链和负载下的 `performance` 结果，诊断插桩和采样记录只用于定位原因。
+
+手动 CI 和发版检查在常规覆盖率检查后分别运行 ASan、TSan、actor 检查与 Release 性能用例。真实窗口仍由 `./Scripts/test-all.sh` 验收，宿主机构建在投递前核对 Xcode 主线程检查和线程性能检查。参见 [Apple 运行时检查说明](https://developer.apple.com/documentation/xcode/diagnosing-memory-thread-and-crash-issues-early) 和 [线程性能检查说明](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)。
+
 #### 跨项目共享的测试环境
 
 在 Apple 芯片 Mac 上使用 Xcode 27、XcodeGen、系统 Python 3 和 uv。`./Scripts/ui-test.sh --setup` 会下载并校验共享 Tart 工具，准备固定摘要的 macOS 与 Xcode 27.3 镜像，并用 uv 在共享工具目录创建独立的 Python 3.12 环境，安装 vncdotool 2.0.0。首次下载约 70 GB，需为虚拟磁盘和构建缓存预留额外空间。位置固定为 `~/Library/Application Support/macOS-TestVM`，旧环境变量 `MACOS_TEST_VM_HOME` 不允许将其改到其他目录。本机该目录指向 `/Volumes/data/macOS-TestVM`，两台工作机均位于其 `tart/vms` 下。
@@ -298,9 +318,11 @@ macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input t
 
 ### 发布流程
 
+本地和 CI 的 macOS 构建、诊断与验收只针对原生 `arm64`。每个版本只发布一套适用于 Apple 芯片的 DMG 和 Sparkle 更新包。打包前运行 `xcrun lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply`，主程序的输出应仅为 `arm64`。
+
 **普通推送和 PR 不会自动启动 CI 或 Release。** 只有推送到 `main` 且改动了 `Resources/Info.plist` 时，GitHub 才会自动启动 Release。它先比较整次推送前后的 `CFBundleShortVersionString`。只改其他字段或回退版本时，流程在这一步结束。
 
-当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 调用 CI 执行一次 `./Scripts/check.sh --coverage`，通过后再打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 调用 CI 执行 `./Scripts/check.sh --coverage` 以及 ASan、TSan、actor 和 Release 性能检查，通过后再打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
 
 需要单独验证时，在 GitHub Actions 中手动运行 **CI**。若发布失败，可以修复后手动运行 **Release** 重试。手动运行 Release 会执行检查，只有版本高于最新发布版本或尚无发布记录时才会发布。
 
@@ -334,7 +356,7 @@ macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input t
 打开 系统设置 → 隐私与安全性 → 屏幕录制，勾选 CaCrQuickReply，然后**重启应用**（系统只在启动时读取该权限）。若列表里没有 CaCrQuickReply，先在应用里触发一次「截图…」，让系统弹出授权提示后再勾选。
 
 **支持 Intel Mac 吗？**
-支持。通用二进制请在有 Intel 目标的环境下自行构建。
+不支持。项目仅支持和验证 Apple 芯片的 Mac，不提供 Intel（`x86_64`）或 Universal 2 版本。
 
 ## License
 

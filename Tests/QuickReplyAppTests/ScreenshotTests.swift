@@ -104,7 +104,7 @@ struct ScreenshotTests {
                     if scenario == "complete" || (scenario == "late" && queries.count == 2) { return [10, 20] }
                     return queries.count == 1 ? [10] : [20]
                 },
-                containsWindow: { $0.contains($1) }, missing: ScreenCaptureError.failed("浮层"))
+                containsWindow: { @Sendable ids, id in ids.contains(id) }, missing: ScreenCaptureError.failed("浮层"))
             #expect(scenario != "missing" && scenario != "denied")
             if scenario == "complete" || scenario == "late" { #expect(ids == [10, 20]) }
         } catch ScreenCaptureError.failed(let reason) {
@@ -648,7 +648,8 @@ struct ScreenshotTests {
             rect: rect, displayID: 2, scale: 2,
             screenFrame: screen, screenVisibleFrame: screen)
         let pixels = TestSupport.makeImage(width: 200, height: 120, color: .white)
-        let mask = PixelateObject(rect: CGRect(x: 300, y: 140, width: 80, height: 50), blockSize: 12) { crop, _ in
+        let mask = PixelateObject(rect: CGRect(x: 300, y: 140, width: 80, height: 50), blockSize: 12) {
+            @Sendable crop, _ in
             #expect(crop.width == 40 && crop.height == 30)
             return TestSupport.makeImage(width: 1, height: 1, color: .black)
         }

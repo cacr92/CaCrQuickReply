@@ -22,7 +22,9 @@ struct TemplateEngineTests {
         let long = String(repeating: "x", count: TemplateEngine.maximumFillBytes + 1)
         let literal = long + #"{{clipboard}} {"a": 1}"#
         let result = try #require(TemplateEngine.expandForFill(literal, clipboard: long))
-        #expect(result.text == long + #"{clipboard} {"a": 1}"#)
+        let suffix = #"{clipboard} {"a": 1}"#
+        #expect(result.text.hasSuffix(suffix))
+        #expect(result.text.dropLast(suffix.count) == long)
         #expect(TemplateEngine.expandForFill(long + "{clipboard}", clipboard: "") == nil)
         let almostFull = String(long.dropLast(2))
         let template = "{clipboard}{x=很长的默认值}"

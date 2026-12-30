@@ -6,19 +6,37 @@ cd "$(dirname "$0")/.."
 # --coverage also writes coverage.txt to the job log directory and fails below MIN_COVERAGE
 # (line coverage, default 65; override with MIN_COVERAGE=70 ./Scripts/check.sh --coverage).
 COVERAGE=0
-for arg in "$@"; do
-    case "$arg" in
-        --coverage) COVERAGE=1 ;;
-        -h|--help)
-            echo "用法: $0 [--coverage]"
+diagnostic=""
+modes=(static asan tsan actors malloc zombies guard-malloc leaks performance)
+usage() {
+    echo "用法: $0 [--coverage | --diagnostic 模式]"
+    echo "诊断模式: all ${modes[*]} strict profile"
+}
+case "${1:-}" in
+    "") [[ $# == 0 ]] || exit 2 ;;
+    -h|--help) usage; exit 0 ;;
+    --coverage) [[ $# == 1 ]] || exit 2; COVERAGE=1 ;;
+    --diagnostic)
+        [[ $# == 2 && -n $2 ]] || { usage >&2; exit 2; }
+        diagnostic=$2
+        if [[ "$diagnostic" == all ]]; then
+            failed=()
+            for mode in "${modes[@]}"; do
+                ./Scripts/check.sh --diagnostic "$mode" || failed+=("$mode")
+            done
+            if (( ${#failed[@]} )); then
+                echo "未通过的诊断: ${failed[*]}" >&2
+                exit 1
+            fi
             exit 0
-            ;;
-        *)
-            echo "未知参数：${arg}（用法: $0 [--coverage]）" >&2
-            exit 2
-            ;;
-    esac
-done
+        fi
+        case "$diagnostic" in
+            static|asan|tsan|actors|strict|malloc|zombies|guard-malloc|leaks|performance|profile) ;;
+            *) usage >&2; exit 2 ;;
+        esac
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
 
 scratch=.build
 logs=.build
@@ -36,14 +54,6 @@ if command -v cacr-build >/dev/null; then
 fi
 echo "==> swift format lint --strict"
 swift format lint --strict --recursive Sources Tests UITests
-
-echo "==> swift build"
-# Match swift test's instrumentation to avoid compiling the entire dependency graph twice.
-if [ "$COVERAGE" -eq 1 ]; then
-    swift build ${options[@]+"${options[@]}"} --enable-code-coverage
-else
-    swift build ${options[@]+"${options[@]}"}
-fi
 
 TEST_LOG="$logs/test.log"
 
@@ -71,6 +81,23 @@ run_tests() {
     fi
 }
 
+if [[ -n "$diagnostic" ]]; then
+    mkdir -p "$logs"
+    TEST_LOG="$logs/$diagnostic.log"
+    options+=(--disable-automatic-resolution)
+    source Scripts/diagnostics.sh
+    run_diagnostic "$diagnostic"
+    exit 0
+fi
+
+echo "==> swift build"
+# Match swift test's instrumentation to avoid compiling the entire dependency graph twice.
+if [ "$COVERAGE" -eq 1 ]; then
+    swift build ${options[@]+"${options[@]}"} --enable-code-coverage
+else
+    swift build ${options[@]+"${options[@]}"}
+fi
+
 if [ "$COVERAGE" -eq 0 ]; then
     run_tests
     exit 0
@@ -80,8 +107,7 @@ run_tests --enable-code-coverage
 
 BIN="$scratch/debug/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
 PROFILE="$scratch/debug/codecov/default.profdata"
-# Core and app tests are separate bundles sharing one profile; without the
-# extra objects the gate would silently ignore QuickReplyCore's coverage.
+# SwiftPM merges the profiles of all test bundles. Report every corresponding binary.
 COVERAGE_OBJECTS=()
 for bundle in "$scratch"/debug/*.xctest; do
     name=$(basename "$bundle" .xctest)

@@ -1,0 +1,16 @@
+# Keep style and formatting in swift-format. These rules check concrete defects.
+only_rules:
+  - discarded_notification_center_observer
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicate_imports
+  - empty_xctest_method
+  - force_cast
+  - force_try
+  - identical_operands
+  - notification_center_detachment
+  - overridden_super_call
+  - unhandled_throwing_task
+  - unowned_variable_capture
+  - unused_control_flow_label
+  - weak_delegate

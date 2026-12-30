@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import QuickReplyCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -31,6 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !UITestMode.isActive() { paste.focusedElement = PasteService.currentFocus(in:) }
         }
         let coordinator = Coordinator(store: store, paste: paste, presentation: .system)
+        if !UITestMode.isActive() {
+            // HIToolbox's process-wide secure input query is not thread-safe.
+            coordinator.history.isSecureInputEnabled = { !Thread.isMainThread || IsSecureEventInputEnabled() }
+        }
         // UI tests assert the file right after a click; keep save completion
         // synchronous there so the check is deterministic.
         coordinator.store.savesInBackground = !UITestMode.isActive()

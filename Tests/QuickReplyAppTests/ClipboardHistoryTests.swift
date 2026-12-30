@@ -8,6 +8,45 @@ import Testing
 struct ClipboardHistoryTests {
     private let pasteboards = TestPasteboards()
 
+    @Test(arguments: ["text", "url", "deferred", "beforeRead", "duringRead"])
+    func secureInputSkipsTheObservedVersionWithoutReplayingIt(_ phase: String) throws {
+        let board = pasteboards.make()
+        var secure = false
+        var permissionChecks = 0
+        let history = ClipboardHistory(pasteboard: board) { _ in
+            permissionChecks += 1
+            if phase == "beforeRead" && permissionChecks == 2 { secure = true }
+            return true
+        }
+        history.isSecureInputEnabled = { secure }
+        board.clearContents()
+        board.setString("已有条目", forType: .string)
+        history.refresh()
+        let version = board.clearContents()
+        if phase == "deferred" { history.refresh() }
+        secure = !["beforeRead", "duringRead"].contains(phase)
+        if phase != "deferred" {
+            try #require(board.setString("https://example.org/secret", forType: phase == "url" ? .URL : .string))
+        }
+        history.refresh { _ in
+            #expect(phase == "duringRead")
+            secure = true
+            return "敏感内容"
+        }
+        if phase == "url" || phase == "text" { #expect(permissionChecks == 1) }
+        secure = false
+        if phase == "deferred" {
+            try #require(board.setString("延迟写入", forType: .string))
+            try #require(board.changeCount == version)
+        }
+        history.refresh()
+        #expect(history.items == ["已有条目"])
+        board.clearContents()
+        board.setString("后续复制", forType: .string)
+        history.refresh()
+        #expect(history.items == ["后续复制", "已有条目"])
+    }
+
     @Test func readRejectsChangedClipboard() {
         let board = pasteboards.make()
         let history = ClipboardHistory(pasteboard: board)

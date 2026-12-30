@@ -63,6 +63,7 @@ final class ClipboardHistory: ObservableObject {
     static let maxItemBytes = 1_000_000
 
     private let permitsRead: (NSPasteboard) -> Bool
+    var isSecureInputEnabled: () -> Bool = { false }
 
     init(
         pasteboard: NSPasteboard = UITestMode.pasteboard,
@@ -132,17 +133,20 @@ final class ClipboardHistory: ObservableObject {
         let isOwnWrite = ignoredChangeCounts.contains(changeCount)
         // Counts at or below the current one can never match again.
         ignoredChangeCounts = ignoredChangeCounts.filter { $0 > changeCount }
-        guard !isOwnWrite, !isPaused, permitsRead(pasteboard) else { return }
+        // Consume the observed version even when secure input blocks a delayed read.
+        guard !isOwnWrite, !isPaused, !isSecureInputEnabled(), permitsRead(pasteboard) else { return }
         // Filling an emptied board need not change ownership. Reuse at most two subsequent timer ticks.
         guard let types = pasteboard.types, !types.isEmpty else {
-            if previousEmptyPolls < 2 { emptyPolls = previousEmptyPolls + 1 }
+            if previousEmptyPolls < 2, !isSecureInputEnabled() { emptyPolls = previousEmptyPolls + 1 }
             return
         }
-        guard ClipboardPrivacy.excludedTypes.isDisjoint(with: types), pasteboard.changeCount == changeCount else {
+        guard ClipboardPrivacy.excludedTypes.isDisjoint(with: types), pasteboard.changeCount == changeCount,
+            !isSecureInputEnabled()
+        else {
             return
         }
         let candidate = types.contains(.string) ? readString(pasteboard) : webAddress(types: types)
-        guard let string = candidate, pasteboard.changeCount == changeCount, !isPaused,
+        guard let string = candidate, pasteboard.changeCount == changeCount, !isPaused, !isSecureInputEnabled(),
             !string.isEmpty,
             string.utf8.count <= Self.maxItemBytes,
             string != items.first

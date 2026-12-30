@@ -33,7 +33,10 @@ final class ScrollCaptureHUDController {
             return
         }
         let config = ScrollCaptureConfig(
-            captureRect: selection.rect, displayID: selection.displayID, hudWindowID: hudID
+            captureRect: selection.rect,
+            displaySize: selection.screenFrame.size,
+            displayID: selection.displayID,
+            hudWindowID: hudID
         )
         let controller = ScrollCaptureController(config: config)
         // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).

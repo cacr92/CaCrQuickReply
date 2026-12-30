@@ -6,6 +6,8 @@ import Vision
 
 public struct ScrollCaptureConfig: Sendable {
     public let captureRect: CGRect
+    /// Point size of the full display `captureRect` is relative to.
+    public let displaySize: CGSize?
     public let displayID: CGDirectDisplayID
     public let maxHeight: Int
     /// Upper bound on merged RGBA pixels. A 6K-wide capture at 30k rows would
@@ -15,12 +17,14 @@ public struct ScrollCaptureConfig: Sendable {
 
     public init(
         captureRect: CGRect,
+        displaySize: CGSize? = nil,
         displayID: CGDirectDisplayID,
         maxHeight: Int = 30_000,
         maxPixelCount: Int = ImagePixelBudget.defaultLimit,
         hudWindowID: CGWindowID? = nil
     ) {
         self.captureRect = captureRect
+        self.displaySize = displaySize
         self.displayID = displayID
         self.maxHeight = maxHeight
         self.maxPixelCount = maxPixelCount
@@ -74,7 +78,6 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
     case failed(String)
     case noContent
     case scrolledTooFast
-    case fixedRegionsChanged
     case alignmentLost
 
     public init(_ error: Error) {
@@ -97,8 +100,6 @@ public enum ScrollCaptureFailure: Error, Equatable, Sendable {
             return "检测到页面滚动过快，部分屏幕未被捕获；已保留此前内容，请放慢滚动速度重试。"
         case .alignmentLost:
             return "最后的滚动内容未能对齐，已保留成功拼接的部分。请放慢滚动速度重试。"
-        case .fixedRegionsChanged:
-            return "页面固定区域在截取过程中发生变化，结果可能不完整，请重试。"
         }
     }
 }
@@ -128,6 +129,7 @@ struct ConsecutiveFailures {
 private struct CaptureSession {
     let filter: SCContentFilter
     let configuration: SCStreamConfiguration
+    let displaySize: CGSize
 }
 
 private final class CaptureSessionStore: @unchecked Sendable {
@@ -165,9 +167,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private let sessionStore = CaptureSessionStore()
     private var finishRequested = false
     private var fixedRegions: ScrollFixedRegions?
-    /// One-shot detection can mistake static content for a sticky band; check
-    /// the next few frame pairs before trusting the accepted regions.
-    private var fixedRegionChecksRemaining = 0
 
     private var alignmentFailures = ConsecutiveFailures.alignment
     private var captureFailures = ConsecutiveFailures.capture
@@ -406,19 +405,11 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
 
-            // Only forward motion distinguishes sticky bands from stationary content.
+            // Fixed bands only need to be excluded from measurement once:
+            // re-detecting them on later frames reports blank margins or
+            // animated toolbar content as changes and aborts a working capture.
             if fixedRegions == nil {
                 setInitialFixedRegions(regions.excludingMovingBands(from: shotA, to: shotB, offset: offset))
-            } else if fixedRegionChecksRemaining > 0 {
-                let rechecked = ScrollFixedRegions.detect(frame1: shotA, frame2: shotB)
-                    .excludingMovingBands(from: shotA, to: shotB, offset: offset)
-                fixedRegionChecksRemaining -= 1
-                guard rechecked == fixedRegions else {
-                    // Once the stitcher trims a band, a changed band cannot be
-                    // repaired; stop rather than deliver a silently broken image.
-                    incompleteFailure = .fixedRegionsChanged
-                    break captureLoop
-                }
             }
 
             // Stop before a full frame would push the merged image past the
@@ -458,7 +449,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
     private func setInitialFixedRegions(_ regions: ScrollFixedRegions) {
         guard fixedRegions == nil else { return }
         fixedRegions = regions
-        fixedRegionChecksRemaining = 2
         stitcher.setFixedHeights(header: regions.header, footer: regions.footer)
     }
 
@@ -590,13 +580,34 @@ public final class ScrollCaptureController: @unchecked Sendable {
         let session = try await captureSession(for: config, store: store)
         guard !Task.isCancelled, !store.isCancelled else { throw CancellationError() }
         do {
-            return try await SCScreenshotManager.captureImage(
+            // Partial `sourceRect` captures through SCScreenshotManager are
+            // resampled and look soft; capture the full display natively and crop.
+            let full = try await SCScreenshotManager.captureImage(
                 contentFilter: session.filter,
                 configuration: session.configuration
             )
+            guard
+                let frame = cropFrame(
+                    full, captureRect: config.captureRect, displaySize: session.displaySize)
+            else { throw ScrollCaptureFailure.failed("截取区域超出屏幕范围，请重新框选。") }
+            return frame
+        } catch let failure as ScrollCaptureFailure {
+            throw failure
         } catch {
             throw ScrollCaptureFailure(ScreenCaptureService.classify(error))
         }
+    }
+
+    static func cropFrame(
+        _ fullDisplay: CGImage,
+        captureRect: CGRect,
+        displaySize: CGSize
+    ) -> CGImage? {
+        guard
+            let cropped = ScreenshotGeometry.cropSnapshot(
+                fullDisplay, to: captureRect, displaySize: displaySize)
+        else { return nil }
+        return ScrollStitcher.snapshot(cropped) ?? cropped
     }
 
     private static func captureSession(
@@ -625,10 +636,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
 
             let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
+            let displaySize =
+                config.displaySize ?? CGSize(width: display.width, height: display.height)
             session = CaptureSession(
                 filter: filter,
-                configuration: ScreenCaptureService.configuration(
-                    rect: config.captureRect, filter: filter))
+                configuration: ScreenCaptureService.fullDisplayConfiguration(
+                    displaySize: displaySize, scale: CGFloat(filter.pointPixelScale)),
+                displaySize: displaySize)
         } catch let failure as ScrollCaptureFailure {
             throw failure
         } catch {

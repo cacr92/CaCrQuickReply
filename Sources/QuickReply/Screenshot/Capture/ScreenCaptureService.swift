@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import ScreenCaptureKit
 
 enum ScreenCaptureError: LocalizedError {
@@ -67,6 +68,21 @@ enum ScreenCaptureService {
         config.showsCursor = false
         config.sourceRect = rect
         let size = pixelSize(for: rect, scale: CGFloat(filter.pointPixelScale))
+        config.width = size.width
+        config.height = size.height
+        return config
+    }
+
+    /// Full-display capture for scrolling frames, cropped afterwards by the
+    /// caller. Leaving `sourceRect` unset and requesting native backing pixels
+    /// avoids the resampling of partial `sourceRect` captures.
+    static func fullDisplayConfiguration(displaySize: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.captureResolution = .best
+        config.scalesToFit = false
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = false
+        let size = pixelSize(for: CGRect(origin: .zero, size: displaySize), scale: scale)
         config.width = size.width
         config.height = size.height
         return config

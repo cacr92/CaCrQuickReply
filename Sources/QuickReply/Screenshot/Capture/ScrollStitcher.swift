@@ -151,7 +151,7 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     /// Renders `image` into its own buffer so a stitched frame can be released
     /// instead of staying alive through a crop that references it.
-    private static func snapshot(_ image: CGImage) -> CGImage? {
+    static func snapshot(_ image: CGImage) -> CGImage? {
         guard image.width > 0, image.height > 0,
             let ctx = CGContext(
                 data: nil,

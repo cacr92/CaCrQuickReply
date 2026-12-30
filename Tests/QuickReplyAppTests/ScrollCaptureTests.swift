@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 import Testing
 
 @testable import QuickReply
@@ -563,11 +564,10 @@ struct ScrollStitcherTests {
         #expect(merged.height == (recovers ? 220 : 200))
     }
 
-    /// Fixed-region detection runs once before the first stitch. If the band
-    /// was static content rather than a sticky footer, it starts moving on the
-    /// next frame; the stitcher cannot un-trim it, so capture must stop with a
-    /// warning instead of delivering a broken long image.
-    @Test func changedFixedRegionStopsWithAWarning() async throws {
+    /// A fixed band detected once is kept for the rest of the capture. Blank
+    /// margins and animated toolbar content change the detected height while
+    /// scrolling, but aborting here would stop a capture that is still valid.
+    @Test func fixedBandChangingAppearanceKeepsCapturing() async throws {
         let (frames, positions) = fixedRegionFrames(footerChanges: true)
         let frameQueue = ScrollCaptureFrameQueue(frames)
         let controller = ScrollCaptureController(
@@ -575,15 +575,45 @@ struct ScrollStitcherTests {
                 captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
                 displayID: 1
             ))
-        controller.sleepBeforeFrame = { _ in }
+        frameQueue.replayUntilDone(on: controller)
         controller.captureFrameOverride = { await frameQueue.next() }
         setOffsets(on: controller, frames: frames, positions: positions)
 
         let result = await captureResult(controller)
 
-        #expect(result.1 == .fixedRegionsChanged)
+        #expect(result.1 == nil)
         #expect(result.2 == false)
-        #expect(result.0 != nil)
+        let merged = try #require(result.0)
+        #expect(merged.height == 140)
+    }
+
+    @Test func changingToolbarDuringScrollKeepsCapturing() async throws {
+        let positions = [0, 20, 40]
+        let band = Array(repeating: UInt8(255), count: 10)
+        let frames = positions.map { start -> CGImage in
+            var top = band
+            if start == 40 { top[0] = 250 }
+            let body = (start..<(start + 90)).map { UInt8($0) }
+            return TestSupport.makeRowImage(rowValues: top + body)
+        }
+        let frameQueue = ScrollCaptureFrameQueue(frames)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+                displayID: 1
+            ))
+        frameQueue.replayUntilDone(on: controller)
+        setOffsets(on: controller, frames: frames, positions: positions)
+
+        let result = await captureResult(controller)
+
+        #expect(result.1 == nil)
+        #expect(result.2 == false)
+        let merged = try #require(result.0)
+        #expect(merged.height == 140)
+        for row in 0..<130 {
+            #expect(abs(red(merged, row: row + 10) * 255 - CGFloat(row)) < 0.5)
+        }
     }
 
     @Test(arguments: [false, true], [false, true])
@@ -639,11 +669,11 @@ struct ScrollStitcherTests {
         ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
         setOffsets(on: controller, frames: frames, positions: positions)
         let result = await captureResult(controller)
-        #expect(result.1 == (changes ? .fixedRegionsChanged : nil))
+        #expect(result.1 == nil)
         let image = try #require(result.0)
-        try #require(image.height == (changes ? 120 : 140))
+        try #require(image.height == 140)
         #expect(abs(red(image, row: image.height - 11) * 255 - CGFloat(image.height - 21)) < 0.5)
-        #expect(red(image, row: image.height - 1) > 0.99)
+        #expect(abs(red(image, row: image.height - 1) * 255 - (changes ? 180 : 255)) < 0.5)
     }
 
     @Test func stationaryAnimationDoesNotChangeFixedRegions() async {
@@ -965,6 +995,29 @@ struct ScrollStitcherTests {
         for row in stride(from: 0, to: 250, by: 29) {
             #expect(abs(red(merged, row: row) - CGFloat(row) / 255.0) < 0.01)
         }
+    }
+
+    @Test func fullDisplayConfigurationCapturesNativePixelsWithoutSourceRect() {
+        let config = ScreenCaptureService.fullDisplayConfiguration(
+            displaySize: CGSize(width: 700, height: 450), scale: 2)
+        #expect(config.width == 1400)
+        #expect(config.height == 900)
+        #expect(config.sourceRect == .zero)
+        #expect(config.captureResolution == .best)
+        #expect(!config.showsCursor)
+    }
+
+    @Test func fullDisplayFrameCropsToSelectionPixels() throws {
+        let full = TestSupport.makeRowIndexedImage(width: 400, height: 200)
+        let cropped = try #require(
+            ScrollCaptureController.cropFrame(
+                full,
+                captureRect: CGRect(x: 20, y: 10, width: 100, height: 50),
+                displaySize: CGSize(width: 200, height: 100)))
+        #expect(cropped.width == 200)
+        #expect(cropped.height == 100)
+        #expect(abs(red(cropped, row: 0) * 255 - 20) < 0.5)
+        #expect(abs(red(cropped, row: 99) * 255 - 119) < 0.5)
     }
 
     private func red(_ image: CGImage, row: Int) -> CGFloat {

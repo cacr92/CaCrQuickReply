@@ -253,6 +253,38 @@ struct HotKeysTests {
                 previousCapsLock: false, previousFunctionKey: false))
     }
 
+    @Test func modifierShortcutWaitsForReleaseAndResetsAcrossRestart() {
+        let monitor = DoubleTapModifierMonitor(interval: 0.4)
+        var handle: ((NSEvent) -> Void)?
+        monitor.installGlobal = { handler in
+            handle = handler
+            return TestSupport.installLocalKeyMonitor(handler)
+        }
+        var fired = 0
+        monitor.onDoubleTap = { _ in fired += 1 }
+        monitor.start()
+        defer { monitor.stop() }
+        func press(_ time: TimeInterval, down: Bool) {
+            handle?(TestSupport.keyEvent(55, modifiers: down ? [.command] : [], type: .flagsChanged, timestamp: time))
+        }
+        press(0, down: true)
+        press(0.05, down: false)
+        press(0.1, down: true)
+        handle?(TestSupport.keyEvent(8, characters: "c", modifiers: [.command], timestamp: 0.12))
+        press(0.15, down: false)
+        #expect(fired == 0)
+        press(0.2, down: true)
+        press(0.25, down: false)
+        monitor.stop()
+        monitor.start()
+        press(0.3, down: true)
+        press(0.35, down: false)
+        press(0.4, down: true)
+        #expect(fired == 0)
+        press(0.45, down: false)
+        #expect(fired == 1)
+    }
+
     @Test func startingTwiceKeepsOneMonitorPair() {
         _ = NSApplication.shared
         let monitor = DoubleTapModifierMonitor()

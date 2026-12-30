@@ -82,6 +82,7 @@ final class DoubleTapModifierMonitor {
 
     func start() {
         guard globalMonitor == nil else { return }
+        detector.reset()
         // A start without accessibility can leave the local monitor installed;
         // replace it instead of stacking a second one after the grant.
         if let localMonitor {
@@ -99,6 +100,7 @@ final class DoubleTapModifierMonitor {
     }
 
     func stop() {
+        detector.reset()
         if let globalMonitor {
             NSEvent.removeMonitor(globalMonitor)
             self.globalMonitor = nil

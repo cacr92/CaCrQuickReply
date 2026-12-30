@@ -7,7 +7,28 @@ struct DoubleTapDetectorTests {
         var detector = DoubleTapDetector(interval: 0.4)
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
-        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == .control)
+        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
+        #expect(detector.handle(modifiersDown: [], at: 0.15) == .control)
+    }
+
+    @Test(arguments: ["key", "combination", "held", "reset", "backwards"])
+    func interruptionDuringSecondPressDiscardsThePair(_ reason: String) {
+        var detector = DoubleTapDetector(interval: 0.4)
+        #expect(detector.handle(modifiersDown: [.command], at: 0) == nil)
+        #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
+        #expect(detector.handle(modifiersDown: [.command], at: 0.1) == nil)
+        switch reason {
+        case "key": detector.invalidatePendingTap()
+        case "combination":
+            #expect(detector.handle(modifiersDown: [.command, .shift], at: 0.12) == nil)
+            #expect(detector.handle(modifiersDown: [.command], at: 0.13) == nil)
+        case "reset": detector.reset()
+        default: break
+        }
+        let release = reason == "held" ? 0.6 : (reason == "backwards" ? 0.08 : 0.15)
+        #expect(detector.handle(modifiersDown: [], at: release) == nil)
+        #expect(detector.handle(modifiersDown: [.command], at: release + 0.02) == nil)
+        #expect(detector.handle(modifiersDown: [], at: release + 0.04) == nil)
     }
 
     @Test func ignoresSlowSecondPress() {
@@ -46,8 +67,8 @@ struct DoubleTapDetectorTests {
         var detector = DoubleTapDetector(interval: 0.4)
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
-        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == .control)
-        #expect(detector.handle(modifiersDown: [], at: 0.15) == nil)
+        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
+        #expect(detector.handle(modifiersDown: [], at: 0.15) == .control)
         #expect(detector.handle(modifiersDown: [.control], at: 0.2) == nil)
     }
 
@@ -66,6 +87,7 @@ struct DoubleTapDetectorTests {
         // this first press only starts a new pair.
         #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.15) == nil)
-        #expect(detector.handle(modifiersDown: [.control], at: 0.2) == .control)
+        #expect(detector.handle(modifiersDown: [.control], at: 0.2) == nil)
+        #expect(detector.handle(modifiersDown: [], at: 0.25) == .control)
     }
 }

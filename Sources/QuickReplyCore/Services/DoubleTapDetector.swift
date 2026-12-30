@@ -13,17 +13,22 @@ public struct DoubleTapDetector {
     public var interval: TimeInterval
 
     private var held: Set<Modifier> = []
-    private var lastPress: (modifier: Modifier, time: TimeInterval)?
+    private var lastPress: (modifier: Modifier, time: TimeInterval, isSecond: Bool)?
 
     public init(interval: TimeInterval = 0.4) {
         self.interval = interval
     }
 
-    /// Feeds the modifiers held after a `flagsChanged` event and returns the
-    /// modifier when it went down twice within `interval` while held alone.
+    /// Wait for the second release so a following keyDown can still cancel a shortcut chord.
     public mutating func handle(modifiersDown: Set<Modifier>, at time: TimeInterval) -> Modifier? {
         let pressed = modifiersDown.subtracting(held)
         held = modifiersDown
+
+        if modifiersDown.isEmpty, let lastPress, lastPress.isSecond {
+            self.lastPress = nil
+            guard time >= lastPress.time, time - lastPress.time <= interval else { return nil }
+            return lastPress.modifier
+        }
 
         guard modifiersDown.count == 1, let modifier = modifiersDown.first, pressed.contains(modifier) else {
             // A combination is never a tap and cancels a pending one.
@@ -33,11 +38,11 @@ public struct DoubleTapDetector {
             return nil
         }
 
-        if let lastPress, lastPress.modifier == modifier, time >= lastPress.time, time - lastPress.time <= interval {
-            self.lastPress = nil
-            return modifier
-        }
-        lastPress = (modifier, time)
+        let isSecond =
+            lastPress.map {
+                !$0.isSecond && $0.modifier == modifier && time >= $0.time && time - $0.time <= interval
+            } ?? false
+        lastPress = (modifier, time, isSecond)
         return nil
     }
 

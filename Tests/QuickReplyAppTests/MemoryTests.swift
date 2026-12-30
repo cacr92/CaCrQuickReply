@@ -282,10 +282,11 @@ struct MemoryTests {
         #expect(captured == nil)
     }
 
-    @Test func scrollCaptureHUDControllerDeallocatesAfterCancel() {
+    @Test(arguments: [true, false]) func scrollCaptureHUDControllerDeallocates(cancel: Bool) {
         _ = NSApplication.shared
         weak var weakHUD: ScrollCaptureHUDController?
         weak var weakPanel: NSPanel?
+        weak var weakRegion: NSPanel?
         autoreleasepool {
             let hud = ScrollCaptureHUDController()
             weakHUD = hud
@@ -295,11 +296,15 @@ struct MemoryTests {
                     rect: CGRect(x: 100, y: 100, width: 400, height: 300),
                     displayID: 0, scale: 2, screenFrame: screen, screenVisibleFrame: screen))
             weakPanel = hud.panel
-            #expect(weakPanel != nil)
-            hud.cancel()
-            #expect(hud.panel == nil)
+            weakRegion = hud.regionPanel
+            #expect(weakPanel != nil && weakRegion != nil)
+            if cancel {
+                hud.cancel()
+                #expect(hud.panel == nil && hud.regionPanel == nil)
+            }
         }
         #expect(weakPanel == nil)
+        #expect(weakRegion == nil)
         #expect(weakHUD == nil)
     }
 

@@ -85,8 +85,8 @@ final class ScreenshotCoordinator {
                             image: flattened, selection: selection, scale: selection.outputScale(for: flattened))
                     }
                 }
-            case .scrollCapture(let selection):
-                self.startScrolling(selection: selection)
+            case .scrollCapture(let selection, let initialFrame):
+                self.startScrolling(selection: selection, initialFrame: initialFrame)
             }
         }
     }
@@ -97,9 +97,10 @@ final class ScreenshotCoordinator {
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
             case .extractedText: return
-            case .scrollCapture(let selection),
-                .quickCopy(let selection, _, _), .edit(let selection, _, _):
-                self.startScrolling(selection: selection)
+            case .scrollCapture(let selection, let initialFrame):
+                self.startScrolling(selection: selection, initialFrame: initialFrame)
+            case .quickCopy(let selection, _, _), .edit(let selection, _, _):
+                self.startScrolling(selection: selection, initialFrame: nil)
             }
         }
     }
@@ -268,10 +269,10 @@ final class ScreenshotCoordinator {
         return ScreenshotService.pngData(from: flattened, scale: scale)
     }
 
-    private func startScrolling(selection: ScreenshotSelection) {
+    private func startScrolling(selection: ScreenshotSelection, initialFrame: CGImage?) {
         let hud = ScrollCaptureHUDController()
         self.hud = hud
-        hud.start(selection: selection) {
+        hud.start(selection: selection, initialFrame: initialFrame) {
             [weak self] image, failure, cancelled, reachedLimit in
             guard let self else { return }
             let uncertain = self.hud?.hasUnverifiedJoin == true
@@ -285,7 +286,7 @@ final class ScreenshotCoordinator {
                 )
                 return
             }
-            self.showEditor(image: image, selection: selection)
+            self.showEditor(image: image, selection: selection, scale: selection.outputScale(for: image))
             let warning = uncertain ? "部分画面未能确认重叠范围，请检查接缝处是否有重复或遗漏。" : ""
             if let failure {
                 self.presentAlert(title: "长截图未完整", message: failure.message + warning)

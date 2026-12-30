@@ -1578,6 +1578,112 @@ struct CaptureOverlayTests {
         #expect(completions == 1)
     }
 
+    @Test func lKeepsTheSelectedPixelsWhenTheFirstLiveSampleIsFaded() async throws {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController()
+        var result: CaptureOverlayResult?
+        overlay.start(presentOnScreen: false) { result = $0 }
+        let view = try #require(overlay.views.first)
+        view.window?.setContentSize(CGSize(width: 520, height: 380))
+        let paper = TestSupport.makeImage(width: Int(view.bounds.width), height: Int(view.bounds.height), color: .white)
+        let area = CGRect(x: 30, y: 60, width: 440, height: 180)
+        let lines = ["01   产品说明和使用范围", "02   准备工作", "03   选择需要截取的区域", "04   向下滚动页面", "05   检查截图内容", "06   保存图片"]
+        func page(opacity: CGFloat) throws -> CGImage {
+            let labels = lines.enumerated().map { index, line in
+                TextObject(
+                    text: line, origin: CGPoint(x: 52, y: 67 + index * 45), fontSize: 23,
+                    style: StrokeStyle(color: .black, opacity: opacity))
+            }
+            return try #require(AnnotationRenderer.render(sourceImage: paper, objects: labels))
+        }
+        let original = try page(opacity: 1)
+        view.setFrozenSnapshot(original)
+        drag(view, from: area.origin, to: CGPoint(x: area.maxX, y: area.maxY))
+        view.keyDown(with: keyEvent(37))
+        guard case .scrollCapture(let selection, let initialFrame) = result else {
+            Issue.record("L did not start scrolling")
+            return
+        }
+        #expect(selection.rect == area)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: selection.rect, displayID: selection.displayID))
+        let transition = try page(opacity: 0.55)
+        let faded = try #require(transition.cropping(to: area))
+        let scrolled = try #require(original.cropping(to: area.offsetBy(dx: 0, dy: 90)))
+        let (frames, feed) = AsyncStream<CGImage>.makeStream()
+        feed.yield(faded)
+        feed.yield(scrolled)
+        feed.finish()
+        controller.sleepBeforeFrame = { _ in }
+        controller.captureFrameOverride = { [weak controller] in
+            for await frame in frames { return frame }
+            controller?.finish()
+            return scrolled
+        }
+        controller.verticalOffsetOverride = { _, later, _ in later === scrolled ? 90 : 0 }
+        let output: CGImage? = await withCheckedContinuation { continuation in
+            controller.start(initialFrame: initialFrame, onProgress: { _ in }) { image, failure, _ in
+                #expect(failure == nil)
+                continuation.resume(returning: image)
+            }
+        }
+        let merged = try #require(output)
+        let expected = try #require(original.cropping(to: CGRect(x: 30, y: 60, width: 440, height: 270)))
+        Attachment.record(try #require(ScreenshotService.pngData(from: merged)), named: "Scroll-Text.png")
+        let reference = try #require(ScrollStitcher.snapshot(expected))
+        #expect(ScrollCaptureController.framesLookIdentical(merged, reference))
+    }
+
+    @Test(arguments: [CaptureOverlayPurpose.screenshot, .scrollCapture])
+    func scrollingDoesNotFadeTheFrozenOverlayIntoTheFirstFrame(_ purpose: CaptureOverlayPurpose) throws {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController()
+        var result: CaptureOverlayResult?
+        overlay.start(purpose: purpose, presentOnScreen: false) { result = $0 }
+        let view = try #require(overlay.views.first)
+        let window = try #require(view.window)
+        view.setFrozenSnapshot(makeVerticalStripedImage(width: 800, height: 600, stripe: 1))
+        drag(view)
+        view.keyDown(with: keyEvent(purpose == .screenshot ? 37 : 36))
+        guard case .scrollCapture(let selection, let initialFrame) = result else {
+            Issue.record("Expected the scrolling capture handoff")
+            return
+        }
+        let first = try #require(initialFrame)
+        let snapshot = try #require(view.frozenSnapshot)
+        let native = try #require(
+            ScrollCaptureController.cropFrame(snapshot, captureRect: selection.rect, displaySize: view.bounds.size))
+        #expect(ScrollCaptureController.framesLookIdentical(first, native))
+        #expect(window.animationBehavior == .none)
+        #expect(!window.isVisible && !window.isKeyWindow)
+        #expect(window.contentView == nil)
+    }
+
+    @Test func scrollingCancelsAPendingFreezeBeforeShowingNewWindows() throws {
+        _ = NSApplication.shared
+        let overlay = CaptureOverlayController(prepareSnapshots: {
+            { _, _ in throw ScreenshotError.missingFrozenImage }
+        })
+        var result: CaptureOverlayResult?
+        overlay.start(presentOnScreen: false) { result = $0 }
+        let view = try #require(overlay.views.first)
+        let screen = view.bounds
+        let selection = ScreenshotSelection(
+            rect: screen, displayID: 1, scale: 1, screenFrame: screen, screenVisibleFrame: screen)
+        overlay.beginSnapshots([(view, selection)], excluding: [])
+        guard case .pending(let task, _) = overlay.takeSnapshot(from: view, rect: screen, keepUntilClose: true) else {
+            Issue.record("Expected a pending screen capture")
+            return
+        }
+        drag(view)
+        view.keyDown(with: keyEvent(37))
+        #expect(task.isCancelled)
+        guard case .scrollCapture(_, nil) = result else {
+            Issue.record("Only the filtered live session may supply the missing first frame")
+            return
+        }
+    }
+
     @Test(arguments: ["copy", "edit", "scroll"])
     func displayIsRecheckedBeforeHandingOffSelection(_ action: String) throws {
         _ = NSApplication.shared

@@ -70,15 +70,35 @@ struct ScrollStitcherTests {
         #expect(config.maxPixelCount == 48_000_000)
     }
 
-    @Test func scrollingExcludesOnlyTheHUDFromOurOwnWindows() {
-        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: 10)
+    @Test func scrollingExcludesBothControlsButKeepsOtherWindowsFromTheSameApp() {
+        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: 10, regionWindowID: 20)
         let appID = Bundle.main.bundleIdentifier ?? ""
         #expect(config.excludes(windowID: 10, bundleID: appID))
         #expect(config.excludes(windowID: 10, bundleID: nil))
+        #expect(config.excludes(windowID: 20, bundleID: appID))
+        #expect(config.excludes(windowID: 20, bundleID: nil))
         #expect(!config.excludes(windowID: 11, bundleID: appID))
         #expect(!config.excludes(windowID: 11, bundleID: nil))
         #expect(config.excludes(windowID: 12, bundleID: "com.apple.dock"))
         #expect(!config.excludes(windowID: 13, bundleID: "other.app"))
+    }
+
+    @Test(arguments: [[10, 20], [10], [20]])
+    func bothWindowsMustBeExcludedFromTheSameCaptureSession(_ all: [CGWindowID]) async throws {
+        let config = ScrollCaptureConfig(captureRect: .zero, displayID: 1, hudWindowID: 10, regionWindowID: 20)
+        var queries: [Bool] = []
+        do {
+            let result = try await config.contentForCapture(
+                discover: { visibleOnly in
+                    queries.append(visibleOnly)
+                    return visibleOnly ? [10] : all
+                }, containsWindow: { $0.contains($1) })
+            #expect(result == [10, 20])
+        } catch let failure as ScrollCaptureFailure {
+            #expect(all.count == 1)
+            #expect(failure.message.contains("排除"))
+        }
+        #expect(queries == [true, false])
     }
 
     @Test(arguments: ["visible", "late", "missing", "noHUD", "denied", "cancel"])
@@ -995,6 +1015,20 @@ struct ScrollStitcherTests {
         for row in stride(from: 0, to: 250, by: 29) {
             #expect(abs(red(merged, row: row) - CGFloat(row) / 255.0) < 0.01)
         }
+    }
+
+    @Test(arguments: [CGSize(width: 63, height: 100), CGSize(width: 64, height: 99)])
+    func changedPixelSizeNeverStretchesRowsToFitTheFirstFrame(_ size: CGSize) async throws {
+        let first = TestSupport.makeRowIndexedImage(width: 64, height: 100)
+        let next = TestSupport.makeRowIndexedImage(width: Int(size.width), height: Int(size.height), firstRow: 20)
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 50), displayID: 1))
+        ScrollCaptureFrameQueue([first, next]).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, _, _ in 20 }
+        let (image, failure, _) = await captureResult(controller)
+        #expect(image?.height == 100)
+        #expect(image?.width == 64)
+        #expect(failure?.message.contains("尺寸") == true)
     }
 
     @Test func fullDisplayConfigurationCapturesNativePixelsWithoutSourceRect() {

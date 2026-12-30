@@ -27,15 +27,14 @@ enum ScreenCaptureService {
             throw classify(error)
         }
         return { selection, ids in
-            try await captureArea(
-                rect: selection.rect, displayID: selection.displayID, excludingWindowIDs: ids, content: content)
+            try await captureDisplay(
+                size: selection.screenFrame.size, displayID: selection.displayID,
+                excludingWindowIDs: ids, content: content)
         }
     }
 
-    /// Captures `rect` in the display's local top-left point space — exactly
-    /// the space `SCStreamConfiguration.sourceRect` expects.
-    private static func captureArea(
-        rect: CGRect,
+    private static func captureDisplay(
+        size: CGSize,
         displayID: CGDirectDisplayID,
         excludingWindowIDs: Set<CGWindowID>,
         content: SCShareableContent
@@ -50,7 +49,7 @@ enum ScreenCaptureService {
             // screen, so exclude our overlay panels or the dim layer lands in it.
             let excluded = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
             let filter = SCContentFilter(display: display, excludingWindows: excluded)
-            let config = configuration(rect: rect, filter: filter)
+            let config = fullDisplayConfiguration(displaySize: size, scale: CGFloat(filter.pointPixelScale))
 
             return try await SCScreenshotManager.captureImage(
                 contentFilter: filter,
@@ -61,21 +60,8 @@ enum ScreenCaptureService {
         }
     }
 
-    /// Shared by the one-shot area capture and the scrolling capture frames.
-    static func configuration(rect: CGRect, filter: SCContentFilter) -> SCStreamConfiguration {
-        let config = SCStreamConfiguration()
-        config.captureResolution = .best
-        config.showsCursor = false
-        config.sourceRect = rect
-        let size = pixelSize(for: rect, scale: CGFloat(filter.pointPixelScale))
-        config.width = size.width
-        config.height = size.height
-        return config
-    }
-
-    /// Full-display capture for scrolling frames, cropped afterwards by the
-    /// caller. Leaving `sourceRect` unset and requesting native backing pixels
-    /// avoids the resampling of partial `sourceRect` captures.
+    /// The frozen selection and later scroll frames must use the same native pixels.
+    /// Leaving sourceRect unset avoids resampling before the shared crop.
     static func fullDisplayConfiguration(displaySize: CGSize, scale: CGFloat) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
         config.captureResolution = .best

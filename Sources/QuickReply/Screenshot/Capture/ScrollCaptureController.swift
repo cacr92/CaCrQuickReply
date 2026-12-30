@@ -14,6 +14,7 @@ public struct ScrollCaptureConfig: Sendable {
     /// otherwise need >700 MB for the body and as much again to composite it.
     public let maxPixelCount: Int
     public let hudWindowID: CGWindowID?
+    public let regionWindowID: CGWindowID?
 
     public init(
         captureRect: CGRect,
@@ -21,7 +22,8 @@ public struct ScrollCaptureConfig: Sendable {
         displayID: CGDirectDisplayID,
         maxHeight: Int = 30_000,
         maxPixelCount: Int = ImagePixelBudget.defaultLimit,
-        hudWindowID: CGWindowID? = nil
+        hudWindowID: CGWindowID? = nil,
+        regionWindowID: CGWindowID? = nil
     ) {
         self.captureRect = captureRect
         self.displaySize = displaySize
@@ -29,6 +31,7 @@ public struct ScrollCaptureConfig: Sendable {
         self.maxHeight = maxHeight
         self.maxPixelCount = maxPixelCount
         self.hudWindowID = hudWindowID
+        self.regionWindowID = regionWindowID
     }
 
     private static let excludedBundleIDs: Set<String> = [
@@ -41,19 +44,20 @@ public struct ScrollCaptureConfig: Sendable {
     ) async throws -> Content {
         let visible = try await discover(true)
         try Task.checkCancellation()
-        guard let hudWindowID, !containsWindow(visible, hudWindowID) else { return visible }
+        let required = [hudWindowID, regionWindowID].compactMap { $0 }
+        if required.allSatisfy({ containsWindow(visible, $0) }) { return visible }
 
-        // WindowServer can assign an ID before ScreenCaptureKit lists the new panel.
+        // WindowServer can assign IDs before ScreenCaptureKit lists both panels.
         let all = try await discover(false)
         try Task.checkCancellation()
-        guard containsWindow(all, hudWindowID) else {
-            throw ScrollCaptureFailure.failed("未能排除长截图控制窗，请重试。")
+        guard required.allSatisfy({ containsWindow(all, $0) }) else {
+            throw ScrollCaptureFailure.failed("未能排除长截图控制窗或选区边框，请重试。")
         }
         return all
     }
 
     func excludes(windowID: CGWindowID, bundleID: String?) -> Bool {
-        if windowID == hudWindowID { return true }
+        if windowID == hudWindowID || windowID == regionWindowID { return true }
         guard let bundleID else { return false }
         return Self.excludedBundleIDs.contains(bundleID)
     }
@@ -241,11 +245,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// of the controller it holds) instead of polling.
     @discardableResult
     public func start(
+        initialFrame: CGImage? = nil,
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void,
         onComplete: @escaping @Sendable (CGImage?, ScrollCaptureFailure?, Bool) -> Void
     ) -> Task<Void, Never> {
         Task.detached(priority: .utility) { [self] in
-            let result = await self.runCaptureLoop(onProgress: onProgress)
+            let result = await self.runCaptureLoop(initialFrame: initialFrame, onProgress: onProgress)
             onComplete(result.0, result.1, result.2)
         }
     }
@@ -272,11 +277,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
     // MARK: - Capture Loop
 
     private func runCaptureLoop(
+        initialFrame: CGImage?,
         onProgress: @escaping @Sendable (ScrollCaptureProgress) -> Void
     ) async -> (CGImage?, ScrollCaptureFailure?, Bool) {
         // Capture initial frame
         guard !isCancelled else { return (nil, nil, false) }
-        guard let firstFrame = await captureFrame(), !isCancelled else {
+        let first = if let initialFrame { initialFrame } else { await captureFrame() }
+        guard let firstFrame = first, !isCancelled else {
             return (nil, lastFailure, false)
         }
         guard firstFrame.height <= config.maxHeight,
@@ -356,6 +363,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 continue
             }
             guard !isCancelled else { break }
+            guard shotB.width == firstFrame.width, shotB.height == firstFrame.height else {
+                incompleteFailure = .failed("截取区域的像素尺寸已改变，已保留此前内容，请重新框选。")
+                break
+            }
             captureFailures.recordSuccess()
             // A fresh frame can prove that alignment recovered or the page returned to the baseline.
             unresolvedTail = false

@@ -32,8 +32,8 @@ enum CaptureOverlayResult {
     case extractedText(Result<String, Error>, expectedVersion: Int)
     /// Same as quickCopy, but hands the flattened image to the full editor.
     case edit(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
-    /// The same region goes through manual scroll stitching.
-    case scrollCapture(ScreenshotSelection)
+    /// Only a snapshot already displayed at confirmation is safe to reuse.
+    case scrollCapture(ScreenshotSelection, initialFrame: CGImage?)
 }
 
 /// What the overlay is being shown for. The scrolling flow reuses the same
@@ -173,9 +173,13 @@ final class CaptureOverlayController {
                     .edit(
                         selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
-            view.onScrollCapture = { [weak self] rect in
-                guard let self, self.validateLayout() else { return }
-                self.finish(.scrollCapture(selection(rect)))
+            view.onScrollCapture = { [weak self, weak view] rect in
+                guard let self, let view, self.validateLayout() else { return }
+                // A pending snapshot could complete after the scrolling controls appear.
+                let first = view.frozenSnapshot.flatMap {
+                    ScrollCaptureController.cropFrame($0, captureRect: rect, displaySize: view.bounds.size)
+                }
+                self.finish(.scrollCapture(selection(rect), initialFrame: first))
             }
             view.onCancel = { [weak self] in self?.finish(nil) }
 
@@ -346,6 +350,10 @@ final class CaptureOverlayController {
     private func finish(_ result: CaptureOverlayResult?) {
         guard !finished else { return }
         finished = true
+        if case .scrollCapture = result {
+            // A fading selection would blend the frozen page into the first live capture.
+            for window in windows { window.animationBehavior = .none }
+        }
         close()
         // The completion releases the owner's reference to this controller
         // (and may release the controller itself), so clear it first and make

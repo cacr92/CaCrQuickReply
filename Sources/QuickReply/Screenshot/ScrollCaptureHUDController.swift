@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class ScrollCaptureHUDController {
     private(set) var panel: NSPanel?
+    private(set) var regionPanel: NSPanel?
     private var scrollController: ScrollCaptureController?
     /// Third parameter is true when the user cancelled, so the caller can tell
     /// a deliberate cancel from a failed capture; the fourth reports that the
@@ -18,6 +19,7 @@ final class ScrollCaptureHUDController {
 
     func start(
         selection: ScreenshotSelection,
+        initialFrame: CGImage?,
         onComplete: @escaping (CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void
     ) {
         self.onComplete = onComplete
@@ -27,16 +29,20 @@ final class ScrollCaptureHUDController {
 
         buildPanel(selection: selection)
         // Never makeKey: the target window must keep receiving scroll events.
+        regionPanel?.orderFrontRegardless()
         panel?.orderFrontRegardless()
-        guard let panel, let hudID = CGWindowID(exactly: panel.windowNumber), hudID != 0 else {
-            finish(nil, .failed("未能识别长截图控制窗，请重试。"), reachedLimit: false)
+        guard let panel, let hudID = CGWindowID(exactly: panel.windowNumber), hudID != 0,
+            let regionPanel, let regionID = CGWindowID(exactly: regionPanel.windowNumber), regionID != 0
+        else {
+            finish(nil, .failed("未能识别长截图控制窗或选区边框，请重试。"), reachedLimit: false)
             return
         }
         let config = ScrollCaptureConfig(
             captureRect: selection.rect,
             displaySize: selection.screenFrame.size,
             displayID: selection.displayID,
-            hudWindowID: hudID
+            hudWindowID: hudID,
+            regionWindowID: regionID
         )
         let controller = ScrollCaptureController(config: config)
         // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).
@@ -49,6 +55,7 @@ final class ScrollCaptureHUDController {
         scrollController = controller
 
         controller.start(
+            initialFrame: initialFrame,
             onProgress: { [weak self] progress in
                 Task { @MainActor in self?.update(progress) }
             },
@@ -72,7 +79,7 @@ final class ScrollCaptureHUDController {
     }
 
     deinit {
-        // Stop the background capture loop; the panel is released with self.
+        // Both panels are owned only by this controller and released with it.
         scrollController?.stop()
     }
 
@@ -111,6 +118,30 @@ final class ScrollCaptureHUDController {
     private(set) var doneButton: NSButton?
 
     func buildPanel(selection: ScreenshotSelection) {
+        // The selection is display-local and flipped. Both panels use global AppKit points.
+        let screen = selection.screenFrame
+        let selected = CGRect(
+            x: screen.minX + selection.rect.minX, y: screen.maxY - selection.rect.maxY,
+            width: selection.rect.width, height: selection.rect.height)
+        let outline = selected.insetBy(dx: -4, dy: -4).intersection(screen)
+        let region = NSPanel(
+            contentRect: outline, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        region.isReleasedWhenClosed = false
+        region.animationBehavior = .none
+        region.isOpaque = false
+        region.backgroundColor = .clear
+        region.hasShadow = false
+        region.hidesOnDeactivate = false
+        region.ignoresMouseEvents = true
+        region.isMovable = false
+        region.level = .floating
+        region.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        region.setAccessibilityIdentifier("scrollCaptureRegion")
+        region.setAccessibilityTitle("长截图选区")
+        region.contentView = ScrollCaptureOutlineView(frame: NSRect(origin: .zero, size: outline.size))
+        region.setFrame(outline, display: false)
+        regionPanel = region
+
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 148),
             styleMask: [.titled, .nonactivatingPanel],
@@ -137,7 +168,7 @@ final class ScrollCaptureHUDController {
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         content.addArrangedSubview(title)
 
-        let hint = NSTextField(labelWithString: "画面会自动拼接。点击“完成”后可检查并标注长图。")
+        let hint = NSTextField(labelWithString: "只截取框内的内容。点击“完成”后可检查并标注长图。")
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
         content.addArrangedSubview(hint)
@@ -173,19 +204,41 @@ final class ScrollCaptureHUDController {
         content.addArrangedSubview(buttons)
 
         panel.contentView = content
-        let visible = selection.screenVisibleFrame
         panel.setFrameOrigin(
-            NSPoint(
-                x: visible.midX - panel.frame.width / 2,
-                y: visible.maxY - panel.frame.height - 24
-            )
-        )
+            Self.controlsOrigin(size: panel.frame.size, around: outline, visible: selection.screenVisibleFrame))
         // Showing happens in `start()`: unit tests build the panel offscreen and
         // must not flash a real window over the user's screen.
         self.panel = panel
     }
 
+    private static func controlsOrigin(size: CGSize, around area: CGRect, visible: CGRect) -> CGPoint {
+        let gap: CGFloat = 12
+        let candidates = [
+            CGPoint(x: area.maxX + gap, y: area.maxY - size.height),
+            CGPoint(x: area.minX - gap - size.width, y: area.maxY - size.height),
+            CGPoint(x: area.midX - size.width / 2, y: area.minY - gap - size.height),
+            CGPoint(x: area.midX - size.width / 2, y: area.maxY + gap),
+        ]
+        // For near-fullscreen selections keep the controls reachable and cover as little as possible.
+        var best = visible.origin
+        var leastOverlap = CGFloat.infinity
+        for point in candidates {
+            let origin = CGPoint(
+                x: max(visible.minX, min(point.x, visible.maxX - size.width)),
+                y: max(visible.minY, min(point.y, visible.maxY - size.height)))
+            let overlap = CGRect(origin: origin, size: size).intersection(area)
+            if overlap.isEmpty { return origin }
+            if overlap.width * overlap.height < leastOverlap {
+                leastOverlap = overlap.width * overlap.height
+                best = origin
+            }
+        }
+        return best
+    }
+
     private func closePanel() {
+        regionPanel?.orderOut(nil)
+        regionPanel = nil
         panel?.orderOut(nil)
         panel?.contentView = nil
         panel = nil
@@ -199,5 +252,18 @@ final class ScrollCaptureHUDController {
 
     @objc private func cancelTapped() {
         cancel()
+    }
+}
+
+/// A contrasting outer and inner rim keeps the capture boundary visible over arbitrary live content.
+private final class ScrollCaptureOutlineView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.setStrokeColor(NSColor.black.withAlphaComponent(0.65).cgColor)
+        context.stroke(bounds.insetBy(dx: 0.5, dy: 0.5), width: 1)
+        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
+        context.stroke(bounds.insetBy(dx: 2, dy: 2), width: 2)
+        context.setStrokeColor(NSColor.white.cgColor)
+        context.stroke(bounds.insetBy(dx: 3.5, dy: 3.5), width: 1)
     }
 }

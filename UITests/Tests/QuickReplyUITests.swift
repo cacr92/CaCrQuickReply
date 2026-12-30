@@ -2181,6 +2181,61 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(testPasteboard.types?.isEmpty ?? true)
     }
 
+    func testScrollCaptureKeepsRegionOverLightPage() throws {
+        try checkScrollingRegion(theme: "浅色")
+    }
+
+    func testScrollCaptureKeepsRegionOverDarkPage() throws {
+        try checkScrollingRegion(theme: "深色")
+    }
+
+    private func checkScrollingRegion(theme: String) throws {
+        let groups = (1...36).map { "示例分组\($0)" }
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_GROUPS": String(decoding: try JSONEncoder().encode(groups), as: UTF8.self)
+        ])
+        openSettings()
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let picker = settings.popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems[theme].click()
+        XCTAssertEqual(picker.value as? String, theme)
+        settings.buttons[XCUIIdentifierCloseWindow].click()
+        openManager()
+        let manager = app.windows["\(appDisplayName) · 短语管理"]
+        let page = manager.outlines.element(boundBy: 1)
+        let row = page.outlineRows.element(boundBy: 2)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let sample = page.staticTexts["导入样例2"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 3))
+        let startY = sample.frame.midY
+        let rect = CGRect(x: row.frame.minX, y: manager.frame.midY - 132, width: row.frame.width, height: 300)
+        let overlay = openScrollingCaptureOverlay()
+        let origin = overlay.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: rect.minX, dy: rect.minY)).click(
+            forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: rect.maxX, dy: rect.maxY)))
+        origin.withOffset(CGVector(dx: rect.midX, dy: rect.midY)).doubleClick()
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+        page.scroll(byDeltaX: 0, deltaY: -180)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "Scrolling-Region-\(theme)"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertLessThan(sample.frame.midY, startY - 50, "The underlying list must receive the scroll")
+        let region = app.descendants(matching: .any)["scrollCaptureRegion"]
+        XCTAssertTrue(region.waitForExistence(timeout: 3), "Scrolling should leave the capture bounds visible")
+        XCTAssertEqual(region.frame.midX, rect.midX, accuracy: 2)
+        XCTAssertEqual(region.frame.midY, rect.midY, accuracy: 2)
+        XCTAssertEqual(region.frame.width, rect.width, accuracy: 8)
+        XCTAssertEqual(region.frame.height, rect.height, accuracy: 8)
+        XCTAssertFalse(done.frame.intersects(rect))
+        app.buttons["取消"].click()
+        XCTAssertTrue(region.waitForNonExistence(timeout: 3))
+    }
+
     /// The scrolling HUD must work end to end in UI-test mode: the injected
     /// still frame keeps ScreenCaptureKit and TCC out of the run, and 完成 must
     /// hand the merged image to the annotation editor.
@@ -2210,6 +2265,7 @@ final class QuickReplyUITests: XCTestCase {
 
         let editor = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10), "完成 should open the editor with the merged image")
+        XCTAssertFalse(app.descendants(matching: .any)["scrollCaptureRegion"].exists)
         editor.buttons["关闭"].click()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
     }
@@ -2227,6 +2283,7 @@ final class QuickReplyUITests: XCTestCase {
             XCTFail("No warning for an unverified seam")
             return
         }
+        XCTAssertTrue(app.descendants(matching: .any)["scrollCaptureRegion"].exists)
         app.buttons["完成"].click()
         let alert = app.dialogs.containing(.staticText, identifier: "请检查长图接缝").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 8))
@@ -2270,6 +2327,7 @@ final class QuickReplyUITests: XCTestCase {
         // by its message so a different popup cannot satisfy the wait.
         let alert = app.dialogs.containing(.staticText, identifier: "长截图失败").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "a failed scrolling capture should explain itself")
+        XCTAssertFalse(app.descendants(matching: .any)["scrollCaptureRegion"].exists)
         app.activate()
         let confirm = alert.buttons["好"]
         guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 5) else {

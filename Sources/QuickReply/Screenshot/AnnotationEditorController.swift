@@ -430,7 +430,25 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// A close during export or PNG writing would drop the pending completion
     /// or file write, so the window stays open until the work finishes.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        !isExporting && !isWriting
+        guard !isExporting, !isWriting, !canvas.isInteractionInProgress, sender.attachedSheet == nil else {
+            return false
+        }
+        let draft = canvas.textEditorField?.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !canvas.document.objects.isEmpty || draft?.isEmpty == false else { return true }
+        guard sender.isVisible else { return false }
+        let alert = AppAlert.make(
+            message: "放弃截图标注？",
+            informative: "关闭后，尚未保存或复制的标注将丢失。",
+            buttons: ["放弃修改", "继续编辑"], destructive: true)
+        alert.beginSheetModal(for: sender) { [weak self] response in
+            guard let self else { return }
+            if response == .alertFirstButtonReturn {
+                self.close()
+            } else {
+                self.window.makeFirstResponder((self.canvas.textEditorField as NSView?) ?? self.canvas)
+            }
+        }
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -891,7 +909,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             propertiesPopover.performClose(nil)
             return
         }
-        close()
+        // performClose routes toolbar clicks and Esc through the same delegate as the title bar.
+        window.performClose(nil)
     }
 
     private func presentSaveError(_ error: Error) {

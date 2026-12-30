@@ -2032,6 +2032,43 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.exists)
 
         window.buttons["关闭"].click()
+        let discard = app.buttons["放弃修改"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 3))
+        discard.click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3))
+    }
+
+    func testEditorConfirmsDiscardInLightAppearance() {
+        checkDiscardingEdits(dark: false)
+    }
+
+    func testEditorConfirmsDiscardInDarkAppearance() {
+        checkDiscardingEdits(dark: true)
+    }
+
+    private func checkDiscardingEdits(dark: Bool) {
+        openSettings()
+        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.click()
+        app.menuItems[dark ? "深色" : "浅色"].click()
+        let window = openDrawingEditor(tool: 1)
+        drawCenteredShape(in: window)
+        let resume = app.buttons["继续编辑"]
+        window.buttons["关闭"].click()
+        let presented = resume.waitForExistence(timeout: 3)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = dark ? "DiscardDark" : "DiscardLight"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTAssertTrue(presented)
+        resume.click()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(window.buttons["撤销"].isEnabled)
+        window.buttons[XCUIIdentifierCloseWindow].click()
+        let discard = app.buttons["放弃修改"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 3))
+        discard.click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 3))
     }
 

@@ -7,6 +7,27 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
+    @Test func closingAnEditedWindowRequiresConfirmationUntilUndo() {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))
+        defer { editor.close() }
+        let canvas = editor.canvas
+        editor.window.contentView?.layoutSubtreeIfNeeded()
+        #expect(editor.windowShouldClose(editor.window))
+        canvas.beginTextEditing(at: CGPoint(x: 80, y: 60))
+        canvas.setTextEditingValue("  ")
+        #expect(editor.windowShouldClose(editor.window))
+        canvas.setTextEditingValue("请保留标注")
+        #expect(!editor.windowShouldClose(editor.window))
+        #expect(canvas.isEditingText)
+        canvas.commitTextEditing()
+        #expect(canvas.document.objects.count == 1)
+        #expect(!editor.windowShouldClose(editor.window))
+        canvas.document.undo()
+        #expect(editor.windowShouldClose(editor.window))
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
     @Test func styleControlsNameTheirPurposeAndAlignInBothAppearances() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage())

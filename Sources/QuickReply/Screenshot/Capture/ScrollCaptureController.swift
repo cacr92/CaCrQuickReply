@@ -42,18 +42,10 @@ public struct ScrollCaptureConfig: Sendable {
         discover: (Bool) async throws -> Content,
         containsWindow: (Content, CGWindowID) -> Bool
     ) async throws -> Content {
-        let visible = try await discover(true)
-        try Task.checkCancellation()
-        let required = [hudWindowID, regionWindowID].compactMap { $0 }
-        if required.allSatisfy({ containsWindow(visible, $0) }) { return visible }
-
-        // WindowServer can assign IDs before ScreenCaptureKit lists both panels.
-        let all = try await discover(false)
-        try Task.checkCancellation()
-        guard required.allSatisfy({ containsWindow(all, $0) }) else {
-            throw ScrollCaptureFailure.failed("未能排除长截图控制窗或选区边框，请重试。")
-        }
-        return all
+        let required = Set([hudWindowID, regionWindowID].compactMap { $0 })
+        return try await ScreenCaptureService.contentForCapture(
+            visibleOnly: true, requiredIDs: { required }, discover: discover, containsWindow: containsWindow,
+            missing: ScrollCaptureFailure.failed("未能排除长截图控制窗或选区边框，请重试。"))
     }
 
     func excludes(windowID: CGWindowID, bundleID: String?) -> Bool {

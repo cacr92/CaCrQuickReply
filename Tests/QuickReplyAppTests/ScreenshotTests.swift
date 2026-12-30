@@ -11,6 +11,33 @@ import Testing
 struct ScreenshotTests {
     private let pasteboards = TestPasteboards()
 
+    @Test(arguments: ["complete", "late", "missing", "closed", "closedDuringRetry", "denied"])
+    func freezeRequiresAllLiveOverlaysInOneEnumeration(_ scenario: String) async throws {
+        var queries: [Bool] = []
+        do {
+            let ids: Set<CGWindowID> = try await ScreenCaptureService.contentForCapture(
+                visibleOnly: false,
+                requiredIDs: {
+                    if scenario == "closed" || (scenario == "closedDuringRetry" && queries.count == 2) { return [] }
+                    return [10, 20]
+                },
+                discover: { visibleOnly in
+                    queries.append(visibleOnly)
+                    if scenario == "denied" { throw ScreenCaptureError.permissionDenied }
+                    if scenario == "complete" || (scenario == "late" && queries.count == 2) { return [10, 20] }
+                    return queries.count == 1 ? [10] : [20]
+                },
+                containsWindow: { $0.contains($1) }, missing: ScreenCaptureError.failed("浮层"))
+            #expect(scenario != "missing" && scenario != "denied")
+            if scenario == "complete" || scenario == "late" { #expect(ids == [10, 20]) }
+        } catch ScreenCaptureError.failed(let reason) {
+            #expect(scenario == "missing" && reason == "浮层")
+        } catch ScreenCaptureError.permissionDenied {
+            #expect(scenario == "denied")
+        }
+        #expect(queries == (["late", "missing", "closedDuringRetry"].contains(scenario) ? [false, false] : [false]))
+    }
+
     @Test func captureWithTimeoutReturnsTheImage() async throws {
         let image = TestSupport.makeRowIndexedImage(height: 1)
         let result = try await ScreenshotCoordinator.captureWithTimeout(

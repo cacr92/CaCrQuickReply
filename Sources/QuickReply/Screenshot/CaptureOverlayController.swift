@@ -107,14 +107,12 @@ final class CaptureOverlayController {
     var hasPendingCompletion: Bool { completion != nil }
     private let style: StrokeStyle
     private let onStyleChanged: ((StrokeStyle) -> Void)?
-    private let prepareSnapshots: @Sendable () async throws -> ScreenCaptureService.SnapshotProvider
+    private let prepareSnapshots: (@Sendable () async throws -> ScreenCaptureService.SnapshotProvider)?
 
     init(
         style: StrokeStyle = StrokeStyle(),
         onStyleChanged: ((StrokeStyle) -> Void)? = nil,
-        prepareSnapshots: @escaping @Sendable () async throws -> ScreenCaptureService.SnapshotProvider = {
-            try await ScreenCaptureService.prepareSnapshots()
-        }
+        prepareSnapshots: (@Sendable () async throws -> ScreenCaptureService.SnapshotProvider)? = nil
     ) {
         self.style = style
         self.onStyleChanged = onStyleChanged
@@ -269,7 +267,13 @@ final class CaptureOverlayController {
         guard !targets.isEmpty else { return }
         // One discovery per overlay. Closing a sibling must not cancel the confirmed display.
         let schedule = scheduleDeadline
-        let discovery = Task { [prepareSnapshots] in try await prepareSnapshots() }
+        let discovery = Task { [weak self, prepareSnapshots] in
+            if let prepareSnapshots { return try await prepareSnapshots() }
+            return try await ScreenCaptureService.prepareSnapshots { @MainActor [weak self] in
+                guard let self else { return [] }
+                return ids.intersection(windows.map { CGWindowID($0.windowNumber) })
+            }
+        }
         for (view, selection) in targets {
             snapshots[ObjectIdentifier(view)] = Task { @MainActor [weak view] in
                 try Task.checkCancellation()

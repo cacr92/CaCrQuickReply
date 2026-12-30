@@ -19,10 +19,31 @@ enum ScreenCaptureError: LocalizedError {
 enum ScreenCaptureService {
     typealias SnapshotProvider = @Sendable (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
 
-    static func prepareSnapshots() async throws -> SnapshotProvider {
+    static func contentForCapture<Content>(
+        visibleOnly: Bool, requiredIDs: () async -> Set<CGWindowID>,
+        discover: (Bool) async throws -> Content, containsWindow: (Content, CGWindowID) -> Bool,
+        missing: Error
+    ) async throws -> Content {
+        // WindowServer can assign IDs before a single ScreenCaptureKit list contains all panels.
+        for onlyVisible in [visibleOnly, false] {
+            try Task.checkCancellation()
+            let content = try await discover(onlyVisible)
+            try Task.checkCancellation()
+            let required = await requiredIDs()
+            try Task.checkCancellation()
+            if required.allSatisfy({ containsWindow(content, $0) }) { return content }
+        }
+        throw missing
+    }
+
+    static func prepareSnapshots(requiredIDs: () async -> Set<CGWindowID>) async throws -> SnapshotProvider {
         let content: SCShareableContent
         do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            content = try await contentForCapture(
+                visibleOnly: false, requiredIDs: requiredIDs,
+                discover: { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: $0) },
+                containsWindow: { list, id in list.windows.contains { $0.windowID == id } },
+                missing: ScreenCaptureError.failed("未能排除截图选区浮层，请重试。"))
         } catch {
             throw classify(error)
         }

@@ -2192,7 +2192,8 @@ final class QuickReplyUITests: XCTestCase {
     private func checkScrollingRegion(theme: String) throws {
         let groups = (1...36).map { "示例分组\($0)" }
         relaunch(additionalEnvironment: [
-            "QUICKREPLY_UITEST_GROUPS": String(decoding: try JSONEncoder().encode(groups), as: UTF8.self)
+            "QUICKREPLY_UITEST_GROUPS": String(decoding: try JSONEncoder().encode(groups), as: UTF8.self),
+            "QUICKREPLY_UITEST_SCROLL_CAPTURE": "reverse",
         ])
         openSettings()
         let settings = app.windows["\(appDisplayName) 设置"]
@@ -2232,8 +2233,40 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(region.frame.width, rect.width, accuracy: 8)
         XCTAssertEqual(region.frame.height, rect.height, accuracy: 8)
         XCTAssertFalse(done.frame.intersects(rect))
-        app.buttons["取消"].click()
+        let progress = app.staticTexts["scrollCaptureProgress"]
+        func showsHeight(_ height: Int) -> Bool {
+            let text = "\(height) px"
+            let update = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text), object: progress)
+            return XCTWaiter.wait(for: [update], timeout: 5) == .completed
+        }
+        XCTAssertTrue(showsHeight(432), "The downward scroll should reveal the ninth line")
+        page.scroll(byDeltaX: 0, deltaY: 90)
+        let shortened = showsHeight(384)
+        let hud = app.descendants(matching: .any).containing(.staticText, identifier: "scrollCaptureProgress")
+            .firstMatch
+        keepAppearance(of: hud, name: "Reverse-\(theme)")
+        done.click()
         XCTAssertTrue(region.waitForNonExistence(timeout: 3))
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.buttons["复制"].click()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        let data = try XCTUnwrap(testPasteboard.data(forType: .png))
+        let png = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+        png.name = "ScrollResult-\(theme)"
+        png.lifetime = .keepAlways
+        add(png)
+        let image = try XCTUnwrap(decodePNG(data))
+        XCTAssertEqual(image.pixelsHigh, 384, "The copied image must end at line eight")
+        let endsInBlue = (0..<image.pixelsWide).contains { x in
+            guard let color = image.colorAt(x: x, y: image.pixelsHigh - 24)?.usingColorSpace(.sRGB) else {
+                return false
+            }
+            return color.blueComponent - color.redComponent > 0.4
+        }
+        XCTAssertTrue(endsInBlue, "The last line should be the blue eighth line, not the red ninth line")
+        XCTAssertTrue(shortened, "The HUD should show the same height as the final image")
     }
 
     /// The scrolling HUD must work end to end in UI-test mode: the injected

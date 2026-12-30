@@ -440,7 +440,7 @@ struct ScrollStitcherTests {
     @Test func reverseScrollIsNotTreatedAsAStalledBaseline() {
         #expect(
             ScrollCaptureController.alignmentDecision(offset: -20, frameHeight: 100, footer: 0)
-                == .reversedScroll)
+                == .reversedScroll(-20))
         #expect(
             ScrollCaptureController.alignmentDecision(offset: 20, frameHeight: 100, footer: 0)
                 == .stitch(20))
@@ -491,27 +491,49 @@ struct ScrollStitcherTests {
         }
     }
 
-    @Test func reverseScrollKeepsTheStitchedBaseline() async throws {
-        let positions = [0, 50, 0, 55]
+    @Test func finishingAfterScrollingBackEndsAtTheLastVisibleRow() async throws {
+        let positions = [0, 50, 20]
         let frames = positions.map { TestSupport.makeRowIndexedImage(height: 100, firstRow: $0) }
-        let frameQueue = ScrollCaptureFrameQueue(frames)
         let controller = ScrollCaptureController(
-            config: ScrollCaptureConfig(
-                captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
-                displayID: 1
-            ))
-        frameQueue.replayUntilDone(on: controller)
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
         setOffsets(on: controller, frames: frames, positions: positions)
 
-        let result = await captureResult(controller)
+        let (image, failure, reachedLimit) = await captureResult(controller)
 
-        #expect(result.1 == nil)
-        #expect(result.2 == false)
-        let merged = try #require(result.0)
-        #expect(merged.height == 155)
-        for row in [0, 99, 100, 149, 150, 154] {
-            #expect(abs(red(merged, row: row) - CGFloat(row) / 255) < 0.01)
-        }
+        #expect(failure == nil)
+        #expect(!reachedLimit)
+        let merged = try #require(image)
+        #expect(merged.height == 120)
+        #expect(abs(red(merged, row: merged.height - 1) * 255 - 119) < 0.5)
+    }
+
+    @Test(arguments: [
+        ([0, 50, 0, 55], [100, 150, 100, 155]),
+        ([0, 40, 90, 130, 60, 20, 45, 45], [100, 140, 190, 230, 160, 120, 145]),
+        ([0, 20, 19, 18, 18], [100, 120, 119, 118]),
+        ([0, 30, -20, -5, 10], [100, 130, 100, 110]),
+    ])
+    func scrollingBackAndForthKeepsContiguousRowsFromTheStart(positions: [Int], heights: [Int]) async throws {
+        let frames = positions.map { TestSupport.makeRowIndexedImage(height: 100, firstRow: 20 + $0) }
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        setOffsets(on: controller, frames: frames, positions: positions)
+
+        let (progress, updates) = AsyncStream<Int>.makeStream()
+        let (image, failure, reachedLimit) = await captureResult(controller) { updates.yield($0.currentHeight) }
+        updates.finish()
+
+        var reported: [Int] = []
+        for await height in progress { reported.append(height) }
+        #expect(reported == heights)
+        #expect(failure == nil)
+        #expect(!reachedLimit)
+        let merged = try #require(image)
+        let expected = TestSupport.makeRowIndexedImage(height: try #require(heights.last), firstRow: 20)
+        let reference = try #require(ScrollStitcher.snapshot(expected))
+        #expect(ScrollCaptureController.framesLookIdentical(merged, reference))
     }
 
     /// A jump larger than the scrolling area skipped screens that were never
@@ -831,6 +853,31 @@ struct ScrollStitcherTests {
             return
         }
         #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func reversingAcrossStripsKeepsTheHeaderAndUsesTheCurrentFooter() throws {
+        let stitcher = ScrollStitcher()
+        let header = [UInt8](repeating: 200, count: 10)
+        func frame(at position: Int, footer: UInt8) -> CGImage {
+            let body = (position..<(position + 80)).map { UInt8($0) }
+            return TestSupport.makeRowImage(rowValues: header + body + Array(repeating: footer, count: 10))
+        }
+        stitcher.setInitialFrame(frame(at: 0, footer: 210))
+        stitcher.setFixedHeights(header: 10, footer: 10)
+        _ = stitcher.stitch(newFrame: frame(at: 30, footer: 210), detectedOffset: 30)
+        _ = stitcher.stitch(newFrame: frame(at: 60, footer: 215), detectedOffset: 30)
+        let result = stitcher.stitch(newFrame: frame(at: 15, footer: 220), detectedOffset: -45)
+        guard case .reversedScroll = result else {
+            Issue.record("Expected a reverse scroll, got \(result)")
+            return
+        }
+        #expect(stitcher.totalHeight == 115)
+        #expect(stitcher.frameCount == 2)
+        let merged = try #require(stitcher.mergedImage)
+        try #require(merged.height == 115)
+        for (row, value) in [(0, 200), (9, 200), (10, 0), (89, 79), (90, 80), (104, 94), (105, 220), (114, 220)] {
+            #expect(abs(red(merged, row: row) * 255 - CGFloat(value)) < 0.5)
+        }
     }
 
     @Test func offsetAtContentHeightFailsAlignment() {

@@ -186,8 +186,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// longer report into it, so it needs no lock.
     private var lastFailure: ScrollCaptureFailure?
 
-    /// A reverse scroll is a deliberate move, not a stalled baseline: rebasing
-    /// would make the next downward scroll append rows already in the result.
     enum AlignmentDecision: Equatable {
         case stitch(Int)
         /// The frame changed but did not scroll (local animation, video, caret).
@@ -195,7 +193,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         /// The jump skipped past a whole screen; appending would lose content.
         case scrolledTooFast
         case stalled
-        case reversedScroll
+        case reversedScroll(Int)
     }
 
     enum RebaseOutcome {
@@ -208,7 +206,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         offset: Int?, frameHeight: Int, header: Int = 0, footer: Int = 0
     ) -> AlignmentDecision {
         guard let offset else { return .stalled }
-        guard offset >= 0 else { return .reversedScroll }
+        guard offset >= 0 else { return .reversedScroll(offset) }
         // A changed frame with no scroll is local animation, not a stalled
         // baseline; rebasing would append a duplicate screen.
         guard offset > 0 else { return .noMovement }
@@ -291,7 +289,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
         else { return (nil, .failed("首帧超过高度或像素上限，请缩小截图区域。"), false) }
         stitcher.setInitialFrame(firstFrame)
         var shotA = firstFrame
-        var frameCount = 1
         let heightLimit = Self.heightLimit(
             width: firstFrame.width,
             maxHeight: config.maxHeight,
@@ -304,7 +301,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 ScrollCaptureProgress(
                     currentHeight: stitcher.totalHeight,
                     maxHeight: heightLimit,
-                    frameCount: frameCount,
+                    frameCount: stitcher.frameCount,
                     reachedLimit: reachedLimit,
                     alignment: searching ? .searching : (hasUnverifiedJoin ? .unverified : .aligned)))
         }
@@ -336,7 +333,6 @@ public final class ScrollCaptureController: @unchecked Sendable {
             case .appended:
                 cancellationLock.withLock { appendedWithoutAlignment = true }
                 searching = false
-                frameCount += 1
                 reportProgress()
             case .limitReached:
                 reachedLimit = true
@@ -386,15 +382,37 @@ public final class ScrollCaptureController: @unchecked Sendable {
             } else {
                 detectedOffset = Self.verticalOffset(from: shotA, to: shotB, ignoring: regions)
             }
-            let offset: Int
+            var nextBaseline = shotB
             switch Self.alignmentDecision(
                 offset: detectedOffset,
                 frameHeight: shotB.height,
                 header: regions.header,
                 footer: regions.footer
             ) {
-            case .stitch(let detected):
-                offset = detected
+            case .stitch(let offset):
+                // Lock fixed bands once: later frames can contain blank margins or animated toolbars.
+                if fixedRegions == nil {
+                    setInitialFixedRegions(regions.excludingMovingBands(from: shotA, to: shotB, offset: offset))
+                }
+                guard Self.appendedHeightFits(current: stitcher.totalHeight, offset: offset, limit: heightLimit) else {
+                    reachedLimit = true
+                    break captureLoop
+                }
+                guard case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) else {
+                    handleStall(shotB, regions: regions)
+                    continue
+                }
+            case .reversedScroll(let offset):
+                guard stitcher.totalHeight > firstFrame.height else {
+                    clearSearch()
+                    continue
+                }
+                // Above the start, measure the next movement from the frozen first viewport to avoid duplicates.
+                if stitcher.totalHeight + offset < firstFrame.height { nextBaseline = firstFrame }
+                guard case .reversedScroll = stitcher.stitch(newFrame: nextBaseline, detectedOffset: offset) else {
+                    incompleteFailure = .alignmentLost
+                    break captureLoop
+                }
             case .noMovement:
                 // The page did not scroll; keep the baseline and let the next
                 // frame prove real scrolling before any rebase can happen.
@@ -408,41 +426,13 @@ public final class ScrollCaptureController: @unchecked Sendable {
             case .stalled:
                 handleStall(shotB, regions: regions)
                 continue
-            case .reversedScroll:
-                // Keep the last stitched frame as the baseline. Adopting the
-                // reverse frame would make the next downward scroll append
-                // rows already present in the merged image.
-                clearSearch()
-                continue
             }
 
-            // Fixed bands only need to be excluded from measurement once:
-            // re-detecting them on later frames reports blank margins or
-            // animated toolbar content as changes and aborts a working capture.
-            if fixedRegions == nil {
-                setInitialFixedRegions(regions.excludingMovingBands(from: shotA, to: shotB, offset: offset))
-            }
-
-            // Stop before a full frame would push the merged image past the
-            // pixel budget; a partial crop would silently drop content.
-            guard
-                Self.appendedHeightFits(
-                    current: stitcher.totalHeight, offset: offset, limit: heightLimit)
-            else {
-                reachedLimit = true
-                break
-            }
-
-            if case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) {
-                alignmentFailures.recordSuccess()
-                searching = false
-                rebaseSuppressed = false
-                shotA = shotB
-                frameCount += 1
-                reportProgress()
-            } else {
-                handleStall(shotB, regions: regions)
-            }
+            alignmentFailures.recordSuccess()
+            searching = false
+            rebaseSuppressed = false
+            shotA = nextBaseline
+            reportProgress()
         }
 
         if reachedLimit { reportProgress(reachedLimit: true) }

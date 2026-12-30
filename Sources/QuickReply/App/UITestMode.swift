@@ -94,6 +94,11 @@ enum UITestMode {
         if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "fail" {
             return { nil }
         }
+        #if QUICKREPLY_UI_TEST
+            if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "reverse" {
+                return scrollingPageProvider()
+            }
+        #endif
         if environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "seam" {
             // Three unrelated frames trigger a single blind append; the final frame is stationary.
             let frames = [0.9, 0.6, 0.3, 0.1].compactMap { syntheticScrollFrame(width: 320, height: 240, shade: $0) }

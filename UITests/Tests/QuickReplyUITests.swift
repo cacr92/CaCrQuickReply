@@ -1284,11 +1284,23 @@ final class QuickReplyUITests: XCTestCase {
             return try abs(red(1) - red(32))
         }
         usable.hover()
-        XCTAssertGreaterThan(try rimContrast(at: 440), 0.1)
+        // Discovery and the first hover repaint can finish after XCTest reports the app idle.
+        let highlighted = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                guard let contrast = try? rimContrast(at: 440) else { return false }
+                return contrast > 0.1
+            }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [highlighted], timeout: 5), .completed)
         thin.hover()
         XCTAssertLessThan(try rimContrast(at: 190), 0.03)
         thin.click()
         XCTAssertFalse(app.buttons["copy"].exists)
+        let vanished = origin.withOffset(CGVector(dx: 4, dy: 280))
+        vanished.hover()
+        XCTAssertLessThan(try rimContrast(at: 280), 0.03)
+        vanished.click()
+        XCTAssertFalse(app.buttons["copy"].exists)
+        keepAppearance(of: overlay, name: "VanishedWindow")
         usable.hover()
         usable.click()
         XCTAssertTrue(app.buttons["copy"].waitForExistence(timeout: 3))

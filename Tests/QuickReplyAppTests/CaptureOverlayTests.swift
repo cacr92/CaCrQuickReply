@@ -28,6 +28,19 @@ struct CaptureOverlayTests {
             WindowDetector.isSelectable(layer: 0, size: CGSize(width: 400, height: 300), ownerPID: nil, ownPID: own))
     }
 
+    @Test func hoverSkipsWindowsNoLongerPresentInTheOnscreenList() {
+        let candidates = [CGWindowID(10), 11, 12].map { id in
+            DetectedWindow(
+                id: id, frame: CGRect(x: Int(id) * 10, y: 0, width: 100, height: 100),
+                title: nil, appName: nil, ownerPID: nil)
+        }
+        let ranked = WindowDetector.suggestions(candidates, zOrder: [99, 12, 11, 12])
+        #expect(ranked.map(\.id) == [12, 11])
+        #expect(WindowDetector.hitTest(ranked, at: CGPoint(x: 105, y: 20)) == nil)
+        #expect(WindowDetector.hitTest(ranked, at: CGPoint(x: 125, y: 20))?.id == 12)
+        #expect(WindowDetector.suggestions(candidates, zOrder: []).isEmpty)
+    }
+
     @Test func frontToBackSortUsesZOrderAndKeepsUnknownWindowsLast() {
         let items = [10, 11, 12, 13] as [CGWindowID]
         let sorted = WindowDetector.sortedFrontToBack(items, id: { $0 }, zOrder: [12, 10])

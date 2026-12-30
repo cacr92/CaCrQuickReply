@@ -94,17 +94,27 @@ enum WindowDetector {
         return clipped
     }
 
+    static func suggestions(_ candidates: [DetectedWindow], zOrder: [CGWindowID]) -> [DetectedWindow] {
+        // A window can leave this Space between ScreenCaptureKit discovery and the live z-order query.
+        let visible = Set(zOrder)
+        return sortedFrontToBack(candidates.filter { visible.contains($0.id) }, id: \.id, zOrder: zOrder)
+    }
+
     static func windows() async -> [DetectedWindow] {
         #if QUICKREPLY_UI_TEST
             if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_EDGE_WINDOWS"] == "1" {
-                return [
-                    DetectedWindow(
-                        id: 1, frame: CGRect(x: -96, y: 100, width: 100, height: 200), title: nil, appName: nil,
-                        ownerPID: nil),
-                    DetectedWindow(
-                        id: 2, frame: CGRect(x: -92, y: 350, width: 100, height: 200), title: nil, appName: nil,
-                        ownerPID: nil),
-                ]
+                return suggestions(
+                    [
+                        DetectedWindow(
+                            id: 1, frame: CGRect(x: -96, y: 100, width: 100, height: 120), title: nil, appName: nil,
+                            ownerPID: nil),
+                        DetectedWindow(
+                            id: 3, frame: CGRect(x: -88, y: 240, width: 100, height: 90), title: nil, appName: nil,
+                            ownerPID: nil),
+                        DetectedWindow(
+                            id: 2, frame: CGRect(x: -92, y: 350, width: 100, height: 200), title: nil, appName: nil,
+                            ownerPID: nil),
+                    ], zOrder: [1, 2])
             }
         #endif
         // SCShareableContent raises the system screen-recording prompt when the
@@ -133,7 +143,7 @@ enum WindowDetector {
                 ownerPID: window.owningApplication?.processID
             )
         }
-        return sortedFrontToBack(candidates, id: \.id, zOrder: frontToBackWindowIDs())
+        return suggestions(candidates, zOrder: frontToBackWindowIDs())
     }
 
     /// On-screen window IDs, front to back. SCShareableContent does not

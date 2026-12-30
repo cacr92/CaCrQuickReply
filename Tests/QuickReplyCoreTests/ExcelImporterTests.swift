@@ -76,6 +76,32 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "左侧内容")
     }
 
+    @Test(arguments: [false, true])
+    func repeatedAliasesCannotOutrankACompleteHeader(reordered: Bool) throws {
+        let rows = [
+            ["分类", "标题", "内容"],
+            ["术语", "Name", "Content", "Text", "Title"],
+            ["业务", "问候", "你好"],
+        ]
+        let data = try workbook(
+            rows: rows.map { row in
+                var cells = row
+                if reordered { cells.swapAt(0, 2) }
+                return cells
+            })
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.skippedRows == 0)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 2)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        let exported = try PhraseStore.decodeJSON(restored.exportJSON())
+        for phrases in [result.phrases, restored.phrases, exported] {
+            #expect(phrases.map(\.group) == ["术语", "业务"])
+            #expect(phrases.map(\.title) == ["Name", "问候"])
+            #expect(phrases.map(\.content) == ["Content", "你好"])
+        }
+    }
+
     @Test func keepsDataRowsAboveTheDetectedHeader() throws {
         let data = try workbook(rows: [
             ["常用", "前置短语", "表头之前的内容"],

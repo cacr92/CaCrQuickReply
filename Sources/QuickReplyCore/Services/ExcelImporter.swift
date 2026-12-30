@@ -203,11 +203,9 @@ public enum ExcelImporter {
         }
 
         // Allow a title row above the header, but only scan a few rows and
-        // prefer the row that recognizes the most labels: a phrase whose text
-        // is exactly "内容" must not be mistaken for the header.
+        // rank distinct fields so repeated aliases cannot outweigh a complete header.
         var headerIndex: Int?
         var headerMapping: [Column: String]?
-        var bestLabelCount = 0
         var hasPositionalContent = false
         for (index, row) in rows.prefix(5).enumerated() {
             let values = cells(for: row)
@@ -217,13 +215,11 @@ public enum ExcelImporter {
                 hasPositionalContent = true
             }
             guard let candidate = headerCandidate(cells: values),
-                !afterData || candidate.labelCount > 1
+                !afterData || candidate.count > 1,
+                candidate.count > (headerMapping?.count ?? 0)
             else { continue }
-            if candidate.labelCount > bestLabelCount {
-                bestLabelCount = candidate.labelCount
-                headerIndex = index
-                headerMapping = candidate.map
-            }
+            headerIndex = index
+            headerMapping = candidate
         }
 
         // Rows above a detected header may be data in a headerless sheet that
@@ -288,17 +284,12 @@ public enum ExcelImporter {
         )
     }
 
-    private struct HeaderCandidate {
-        let map: [Column: String]
-        let labelCount: Int
-    }
-
     /// Scans left to right so duplicate labels resolve to the same column on
     /// every run. A lone content label is trusted only when the row has no other
     /// cells; otherwise it is more likely phrase data than a header.
     private static func headerCandidate(
         cells: [String: String]
-    ) -> HeaderCandidate? {
+    ) -> [Column: String]? {
         var map: [Column: String] = [:]
         var labelCount = 0
         for column in cells.keys.sorted(by: columnBefore) {
@@ -313,7 +304,7 @@ public enum ExcelImporter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
         guard labelCount >= 2 || nonEmptyCount == 1 else { return nil }
-        return HeaderCandidate(map: map, labelCount: labelCount)
+        return map
     }
 
     private static func headerField(for value: String) -> Column? {

@@ -485,6 +485,72 @@ struct ScreenshotTests {
 
     // MARK: - Output
 
+    @Test func smallEditorCropReleasesTheDisplayBackingAndPreservesNativeRows() throws {
+        let screen = CGRect(x: -1024, y: 50, width: 1024, height: 512)
+        let rect = CGRect(x: 14, y: 20, width: 32, height: 16)
+        let selection = ScreenshotSelection(
+            rect: rect, displayID: 2, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+        weak var backing: NSData?
+        let output = try autoreleasepool {
+            let source = TestSupport.makeRowIndexedImage(width: 2048, height: 1024)
+            let bytes = try #require(source.dataProvider?.data) as NSData
+            backing = bytes
+            let provider = try #require(CGDataProvider(data: bytes))
+            let display = try #require(
+                CGImage(
+                    width: source.width, height: source.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                    bytesPerRow: source.bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: source.bitmapInfo,
+                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+            let crop = try #require(ScreenshotGeometry.cropSnapshot(display, to: rect, displaySize: screen.size))
+            let result = try #require(ScreenshotCoordinator.editorImage(crop, objects: [], selection: selection))
+            #expect(result !== crop)
+            #expect(result.colorSpace == display.colorSpace)
+            #expect(result.bytesPerRow < display.bytesPerRow)
+            return result
+        }
+        #expect(backing == nil)
+        #expect(output.width == 64 && output.height == 32)
+        #expect(selection.outputScale(for: output) == 2)
+        for row in [0, 12, 31] {
+            let color = try #require(TestSupport.color(of: output, x: 63, y: row))
+            #expect(abs(color.redComponent - CGFloat(row + 40) / 255) < 0.01)
+            #expect(color.alphaComponent == 1)
+        }
+    }
+
+    @Test func onlyPlainSmallEditorCropsNeedADetachedBitmap() throws {
+        let screen = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let selection = ScreenshotSelection(
+            rect: CGRect(x: 0, y: 0, width: 100, height: 80), displayID: 1,
+            scale: 1, screenFrame: screen, screenVisibleFrame: screen)
+        let image = TestSupport.makeRowIndexedImage(width: 100, height: 80)
+        var attempts = 0
+        func failedCopy(_ source: CGImage) -> CGImage? {
+            attempts += 1
+            return nil
+        }
+        #expect(
+            ScreenshotCoordinator.editorImage(image, objects: [], selection: selection, snapshot: failedCopy) === image)
+        #expect(attempts == 1)
+        let full = ScreenshotSelection(
+            rect: screen, displayID: 1, scale: 1, screenFrame: screen, screenVisibleFrame: screen)
+        #expect(ScreenshotCoordinator.editorImage(image, objects: [], selection: full, snapshot: failedCopy) === image)
+        let grayContext = try #require(
+            CGContext(
+                data: nil, width: 100, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let gray = try #require(grayContext.makeImage())
+        #expect(
+            ScreenshotCoordinator.editorImage(gray, objects: [], selection: selection, snapshot: failedCopy) === gray)
+        let mask = PixelateObject(
+            rect: CGRect(x: 12, y: 10, width: 48, height: 46), blockSize: 12, pixelationBuilder: { _, _ in nil })
+        #expect(
+            ScreenshotCoordinator.editorImage(image, objects: [mask], selection: selection, snapshot: failedCopy) == nil
+        )
+        #expect(attempts == 1)
+    }
+
     @Test func flattenClipsQuickBarAnnotationsToTheSelection() throws {
         let image = TestSupport.makeImage(width: 200, height: 100)
         let rectangle = RectangleObject(

@@ -74,12 +74,8 @@ final class ScreenshotCoordinator {
             case .edit(let selection, let objects, let frozen):
                 self.capture(selection, frozen: frozen) { [weak self] image in
                     guard let self else { return }
-                    guard !objects.isEmpty else {
-                        self.showEditor(image: image, selection: selection, scale: selection.outputScale(for: image))
-                        return
-                    }
                     self.renderOffMain(
-                        image, objects, transform: { Self.flatten($0, $1, annotationSize: selection.annotationSize) }
+                        image, objects, transform: { Self.editorImage($0, objects: $1, selection: selection) }
                     ) { [weak self] flattened in
                         self?.showEditor(
                             image: flattened, selection: selection, scale: selection.outputScale(for: flattened))
@@ -247,6 +243,21 @@ final class ScreenshotCoordinator {
                 self.presentCaptureError(error)
             }
         }
+    }
+
+    nonisolated static func editorImage(
+        _ image: CGImage, objects: [any AnnotationObject], selection: ScreenshotSelection,
+        snapshot: (CGImage) -> CGImage? = ScrollStitcher.snapshot
+    ) -> CGImage? {
+        if !objects.isEmpty { return flatten(image, objects, annotationSize: selection.annotationSize) }
+        // A crop shares the full frozen bitmap. Copy only when the editor would retain at least four times its area.
+        guard
+            selection.rect.width * selection.rect.height <= selection.screenFrame.width * selection.screenFrame.height
+                / 4,
+            image.bitsPerComponent == 8, image.bitsPerPixel == 32, image.colorSpace?.model == .rgb,
+            ImagePixelBudget.allows(width: image.width, height: image.height, limit: ImagePixelBudget.defaultLimit / 4)
+        else { return image }
+        return snapshot(image) ?? image
     }
 
     /// Burns the quick-bar annotations into the captured pixels. The output

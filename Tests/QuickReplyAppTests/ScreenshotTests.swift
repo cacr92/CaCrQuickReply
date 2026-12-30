@@ -11,6 +11,83 @@ import Testing
 struct ScreenshotTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func timedOutEnumerationKeepsItsSlotUntilTheSystemReturns() async throws {
+        let discovery = WindowDiscovery()
+        let timeout = TestSupport.captureTimeout(after: 15)
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let (stalled, release) = AsyncStream<Void>.makeStream()
+        let (finished, finish) = AsyncStream<Void>.makeStream()
+        // Simulate a system callback which does not observe the caller's cancellation.
+        let system = Task { for await _ in stalled {} }
+        defer { release.finish() }
+        let request = Task {
+            try await ScreenshotCoordinator.captureWithTimeout(15, scheduleTimeout: timeout.schedule) {
+                defer { finish.finish() }
+                return try await discovery.perform(.capture) {
+                    start.finish()
+                    await system.value
+                    return 1
+                }
+            }
+        }
+        for await _ in started {}
+        await timeout.advance()
+        await #expect(throws: ScreenshotError.timedOut) { _ = try await request.value }
+        let result = try await discovery.perform(.capture) {
+            do {
+                _ = try await discovery.perform(.capture) {
+                    Issue.record("A third system lookup must not start")
+                    return 0
+                }
+            } catch ScreenCaptureError.failed(let reason) {
+                #expect(reason.contains("繁忙"))
+            }
+            return 2
+        }
+        #expect(result == 2)
+        release.finish()
+        for await _ in finished {}
+        let recovered = try await discovery.perform(.capture) {
+            try await discovery.perform(.capture) { 3 }
+        }
+        #expect(recovered == 3)
+    }
+
+    @Test func stalledSuggestionsCannotConsumeCaptureCapacity() async throws {
+        let discovery = WindowDiscovery()
+        let value = try await discovery.perform(.suggestions) {
+            let duplicate = try? await discovery.perform(.suggestions) { 9 }
+            #expect(duplicate == nil)
+            return try await discovery.perform(.capture) {
+                try await discovery.perform(.capture) { 12 }
+            }
+        }
+        #expect(value == 12)
+        do {
+            try await discovery.perform(.suggestions) { throw ScreenCaptureError.permissionDenied }
+            Issue.record("Permission failure should be preserved")
+        } catch ScreenCaptureError.permissionDenied {}
+        let next = try await discovery.perform(.suggestions) { 42 }
+        #expect(next == 42)
+    }
+
+    @Test func cancelledEnumerationNeitherStartsNorAcceptsALateResult() async throws {
+        let discovery = WindowDiscovery()
+        for beforeStart in [false, true] {
+            let request = Task {
+                if beforeStart { withUnsafeCurrentTask { $0?.cancel() } }
+                return try await discovery.perform(.suggestions) {
+                    #expect(!beforeStart)
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return 1
+                }
+            }
+            await #expect(throws: CancellationError.self) { _ = try await request.value }
+        }
+        let next = try await discovery.perform(.suggestions) { 2 }
+        #expect(next == 2)
+    }
+
     @Test(arguments: ["complete", "late", "missing", "closed", "closedDuringRetry", "denied"])
     func freezeRequiresAllLiveOverlaysInOneEnumeration(_ scenario: String) async throws {
         var queries: [Bool] = []

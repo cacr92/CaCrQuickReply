@@ -120,10 +120,7 @@ enum WindowDetector {
         // SCShareableContent raises the system screen-recording prompt when the
         // grant is missing; UI tests run without TCC, so they skip suggestions.
         guard !UITestMode.isActive() else { return [] }
-        guard
-            let content = try? await SCShareableContent.excludingDesktopWindows(
-                true, onScreenWindowsOnly: true)
-        else { return [] }
+        guard let content = try? await ScreenCaptureService.discover(.suggestions, visibleOnly: true) else { return [] }
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let candidates = content.windows.compactMap { window -> DetectedWindow? in

@@ -12,6 +12,22 @@ import Testing
 struct MemoryTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func windowDiscoveryDoesNotRetainCompletedQueries() async throws {
+        final class Probe: Sendable { let value = 42 }
+        weak var released: WindowDiscovery?
+        weak var captured: Probe?
+        do {
+            let discovery = WindowDiscovery()
+            let probe = Probe()
+            released = discovery
+            captured = probe
+            let value = try await discovery.perform(.capture) { probe.value }
+            #expect(value == 42)
+        }
+        #expect(released == nil)
+        #expect(captured == nil)
+    }
+
     @Test func privatePasteboardsAreDistinctAndReleasedWithTheirOwner() throws {
         weak var owner: TestPasteboards?
         let name: NSPasteboard.Name

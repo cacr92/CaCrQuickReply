@@ -627,7 +627,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             let content = try await config.contentForCapture(
                 discover: { visibleOnly in
                     guard !store.isCancelled else { throw CancellationError() }
-                    return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: visibleOnly)
+                    return try await ScreenCaptureService.discover(.capture, visibleOnly: visibleOnly)
                 },
                 containsWindow: { content, id in content.windows.contains { $0.windowID == id } }
             )

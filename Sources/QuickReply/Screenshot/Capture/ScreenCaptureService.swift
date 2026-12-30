@@ -16,8 +16,36 @@ enum ScreenCaptureError: LocalizedError {
     }
 }
 
+actor WindowDiscovery {
+    enum Purpose: Hashable, Sendable { case capture, suggestions }
+    private var active: [Purpose: Int] = [:]
+
+    func perform<Value>(_ purpose: Purpose, operation: @Sendable () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        // Allow one replacement for a stuck capture, with hover discovery on a separate budget.
+        let limit = purpose == .capture ? 2 : 1
+        guard active[purpose, default: 0] < limit else {
+            throw ScreenCaptureError.failed("系统窗口查询繁忙，请稍后重试。")
+        }
+        active[purpose, default: 0] += 1
+        // A caller's deadline can expire while ScreenCaptureKit still owns the outstanding request.
+        defer { active[purpose, default: 0] -= 1 }
+        let value = try await operation()
+        try Task.checkCancellation()
+        return value
+    }
+}
+
 enum ScreenCaptureService {
     typealias SnapshotProvider = @Sendable (ScreenshotSelection, Set<CGWindowID>) async throws -> CGImage
+    private static let discovery = WindowDiscovery()
+
+    static func discover(_ purpose: WindowDiscovery.Purpose, visibleOnly: Bool) async throws -> SCShareableContent {
+        try await discovery.perform(purpose) {
+            try await SCShareableContent.excludingDesktopWindows(
+                purpose == .suggestions, onScreenWindowsOnly: visibleOnly)
+        }
+    }
 
     static func contentForCapture<Content>(
         visibleOnly: Bool, requiredIDs: () async -> Set<CGWindowID>,
@@ -41,7 +69,7 @@ enum ScreenCaptureService {
         do {
             content = try await contentForCapture(
                 visibleOnly: false, requiredIDs: requiredIDs,
-                discover: { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: $0) },
+                discover: { try await discover(.capture, visibleOnly: $0) },
                 containsWindow: { list, id in list.windows.contains { $0.windowID == id } },
                 missing: ScreenCaptureError.failed("未能排除截图选区浮层，请重试。"))
         } catch {

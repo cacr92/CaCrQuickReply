@@ -33,6 +33,18 @@ def test_cases(tree):
         yield name, node
 
 
+def no_case_started(tree):
+    # A failed or partial export cannot prove that replaying the batch is safe.
+    if not isinstance(tree, dict) or not isinstance(tree.get("testNodes"), list):
+        return False
+    for node in walk(tree["testNodes"]):
+        if (not isinstance(node, dict) or not isinstance(node.get("nodeType"), str)
+                or not isinstance(node.get("children", []), list)
+                or node["nodeType"].startswith("Test Case")):
+            return False
+    return True
+
+
 def nonempty(path):
     return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
 
@@ -85,6 +97,9 @@ def artifacts(directory):
 
 def report(directory, status):
     documents, trees, logs, errors = artifacts(directory)
+    if len(trees) > 1 and not no_case_started(documents.get(trees[0])):
+        errors.add(trees[0])
+        print("无法确认首轮未执行用例，拒绝使用重试结果", trees[0])
     expected = documents.get("expected.json", [])
     cases = {}
     warnings = {}
@@ -151,4 +166,12 @@ def report(directory, status):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--no-case-started":
+        try:
+            first = json.loads(Path(sys.argv[2]).read_text())
+        except (OSError, ValueError):
+            sys.exit("无法读取首轮测试树，禁止重试。")
+        if not no_case_started(first):
+            sys.exit("首轮已有用例记录或测试树不完整，禁止重试。")
+        sys.exit(0)
     sys.exit(report(Path(sys.argv[1]), int(sys.argv[2])))

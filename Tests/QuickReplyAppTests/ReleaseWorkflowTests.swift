@@ -227,6 +227,7 @@ struct ReleaseWorkflowTests {
     @Test(arguments: [
         "passed", "empty", "missing", "skipped", "failed", "timeout", "launch", "assertion",
         "noConsole", "appWarning", "runnerWarning", "retryWarning",
+        "alreadyPassed", "alreadySkipped", "alreadyFailed", "started", "unreadable", "noTree", "noBundle",
     ])
     func uiRunnerChecksRequestedCasesAndOnlyRetriesLaunchFailures(_ scenario: String) throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -234,6 +235,7 @@ struct ReleaseWorkflowTests {
         let script = try String(contentsOf: root.appendingPathComponent("Scripts/ui-test-guest.sh"), encoding: .utf8)
         let start = try #require(script.range(of: "run_ui_tests() {")?.lowerBound)
         let dir = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let process = Process()
         process.currentDirectoryURL = dir
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -245,6 +247,8 @@ struct ReleaseWorkflowTests {
             "-euo", "pipefail", "-c",
             #"""
             RESULTS="$PWD"
+            mkdir Scripts
+            cp "$VERIFY" Scripts/ui-results.py
             PACKAGES=(-skipPackageUpdates)
             echo '["QuickReplyUITests/QuickReplyUITests/testWanted"]' > expected.json
             echo '{"status":"succeeded","warningCount":0}' > build.json
@@ -260,7 +264,10 @@ struct ReleaseWorkflowTests {
                 if [ ! -e ran ]; then
                     echo first > ran
                     case "$CASE" in
-                        launch|retryWarning) echo 'test runner failed to launch'; return 65 ;;
+                        alreadyPassed|alreadySkipped|alreadyFailed|launch|retryWarning|unreadable|noTree)
+                            echo 'test runner failed to launch'; return 65 ;;
+                        started) echo "Test Case 'testWanted' started."; echo 'failed to launch application'; return 65 ;;
+                        noBundle) mv "$BUNDLE" absent; echo 'test runner failed to launch'; return 65 ;;
                         assertion) echo 'XCTAssert failed: Failed to launch'; return 65 ;;
                         timeout) echo 'timed out while waiting for toolbar'; return 65 ;;
                     esac
@@ -285,13 +292,22 @@ struct ReleaseWorkflowTests {
                     return 0
                 fi
                 local result=Passed name=testWanted
+                if [[ $attempt == 1 ]]; then
+                    case "$CASE" in
+                        launch|retryWarning|started) echo '{"testNodes":[]}'; return ;;
+                        alreadySkipped) result=Skipped ;;
+                        alreadyFailed) result=Failed ;;
+                        unreadable) echo '{'; return ;;
+                        noTree) echo '{}'; return ;;
+                    esac
+                fi
                 case "$CASE" in
                     empty) echo '{"testNodes":[]}'; return ;;
                     failed) result=Failed ;;
                     skipped) result=Skipped ;;
                     missing) name=testOther ;;
                 esac
-                echo '{"testNodes":[{"children":[{"nodeType":"Test Case","nodeIdentifier":"QuickReplyUITests/'"$name"'()","result":"'"$result"'"}]}]}'
+                echo '{"testNodes":[{"nodeType":"Test Suite","children":[{"nodeType":"Test Case","nodeIdentifier":"QuickReplyUITests/'"$name"'()","result":"'"$result"'"}]}]}'
             }
             rc=0
             (

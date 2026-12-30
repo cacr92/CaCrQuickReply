@@ -411,7 +411,7 @@ struct UITestIsolationTests {
     }
 
     @Test(arguments: [([], []), (["first"], []), (["both"], ["both", "last"])])
-    func retryRetainsWarningsButCountsOnlyTheFinalCases(first: [String], last: [String]) throws {
+    func retryCannotReplaceAnExecutedCaseOrItsWarnings(first: [String], last: [String]) throws {
         let home = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "QuickReplyUITests/QuickReplyUITests/testExample"
@@ -423,12 +423,23 @@ struct UITestIsolationTests {
         }
         try writeUIReport(in: home, nodes: [test("Passed", last)], firstAttempt: [test("Failed", first)])
         let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
-        #expect(code == (first.isEmpty ? 0 : 1), Comment(rawValue: log))
+        #expect(code == 1 && log.contains("attempt-1.json"), Comment(rawValue: log))
         let data = try Data(contentsOf: home.appendingPathComponent("summary.json"))
         let result = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(result["passed"] as? [String] == [name])
         let warnings = try #require(result["warnings"] as? [String: [String]])
         #expect(warnings[name, default: []] == first + last.filter { !first.contains($0) })
+    }
+
+    @Test(arguments: [nil, "Passed", "Failed", "Skipped"] as [String?])
+    func onlyAnEmptyFirstAttemptCanBeRetried(_ outcome: String?) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let test = ["nodeType": "Test Case", "name": "testExample()", "result": "Passed"]
+        let first = outcome.map { [test.merging(["result": $0]) { _, new in new }] } ?? []
+        try writeUIReport(in: home, nodes: [test], firstAttempt: first)
+        let (code, log) = try run("ui-results.py", [home.path, "0"], home: home)
+        #expect(code == (outcome == nil ? 0 : 1), Comment(rawValue: log))
     }
 
     @Test func runtimeWarningsFailEvenWhenXcodeMarksTheCasePassed() throws {
@@ -550,8 +561,8 @@ struct UITestIsolationTests {
         echo '{"status":"succeeded","warningCount":0}' > build.json
         echo '{"subsections":[]}' > build-log.json
         cd inputs
-        touch tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh
-        shasum -a 256 tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh > tests.sha256
+        touch tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh Scripts/ui-results.py
+        shasum -a 256 tests.tgz Scripts/ui-test-guest.sh Scripts/setup-signing.sh Scripts/ui-results.py > tests.sha256
         pwd -P
         """#.write(to: scheduler, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scheduler.path)
@@ -621,7 +632,10 @@ struct UITestIsolationTests {
         let inputs = try String(contentsOf: home.appendingPathComponent("transferred-files"), encoding: .utf8)
         #expect(
             Set(inputs.split(separator: "\n").map(String.init))
-                == ["tests.tgz", "tests.sha256", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh"])
+                == [
+                    "tests.tgz", "tests.sha256", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh",
+                    "Scripts/ui-results.py",
+                ])
         #expect(!inputs.contains("xcodegen") && !inputs.contains(".swift") && !inputs.contains("Package.resolved"))
         #expect(!inputs.contains(".keychain") && !inputs.contains(".p12") && !inputs.contains("signing.key"))
         #expect(!inputs.contains(".git") && !inputs.contains(".build") && !inputs.contains("phrases.json"))

@@ -38,7 +38,7 @@ def select_tests(requested):
 
 def snapshot(archive, package):
     # Only immutable runtime inputs leave the host. Verify every member before queueing.
-    names = {"tests.tgz", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh"}
+    names = {"tests.tgz", "Scripts/ui-test-guest.sh", "Scripts/setup-signing.sh", "Scripts/ui-results.py"}
     manifest = package / "tests.sha256"
     lines = manifest.read_text().splitlines()
     with tarfile.open(archive, "w", dereference=True) as stream:

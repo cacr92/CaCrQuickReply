@@ -75,7 +75,7 @@ run_ui_tests() {
 }
 
 LAUNCH_WEDGE='does not have a process ID|test runner failed to launch|failed to (start|launch) (the )?(test runner|application)|timed out while waiting for .*([Ll]aunch|[Rr]unner)'
-TEST_FAILURE='XCTAssert|XCTFail|recorded an issue|Test Case .* failed|not authorized|accessibility permission'
+TEST_FAILURE='XCTAssert|XCTFail|recorded an issue|Test Case .* (started|passed|failed|skipped)|not authorized|accessibility permission'
 
 for attempt in 1 2; do
     BUNDLE="$RESULTS/tests-$attempt.xcresult"
@@ -104,7 +104,8 @@ for attempt in 1 2; do
         exit 0
     fi
     if [[ "$attempt" == 1 ]] && grep -Eqi "$LAUNCH_WEDGE" "$LOG" &&
-        ! grep -Eqi "$TEST_FAILURE" "$LOG"; then
+        ! grep -Eqi "$TEST_FAILURE" "$LOG" && [[ -s "$RESULTS/tests.json" ]] &&
+        /usr/bin/python3 -IB Scripts/ui-results.py --no-case-started "$RESULTS/attempt-1.json"; then
         echo "检测到 XCUITest 启动卡死，自动重试一次…"
         rm -f "$RESULTS/tests.json"
         "$LSREGISTER" -u "$APP" 2>/dev/null || true

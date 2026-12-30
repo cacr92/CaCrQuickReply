@@ -329,13 +329,13 @@ final class ScreenshotCoordinator {
     }
 
     private func ensurePermission() -> Bool {
-        // UI tests must never touch TCC: they get a synthetic capture and no
-        // permission alert, so an unattended run never waits on a system dialog.
-        if UITestMode.isActive() { return true }
-        let granted = ScreenshotPermission.ensure(
-            hasAccess: { ScreenshotService.hasScreenRecordingPermission() },
-            requestAccess: { ScreenshotService.requestScreenRecordingPermission() }
-        )
+        // Resolve the test grant first so even a simulated denial never consults TCC.
+        let granted =
+            UITestMode.screenRecordingAccessOverride()
+            ?? ScreenshotPermission.ensure(
+                hasAccess: { ScreenshotService.hasScreenRecordingPermission() },
+                requestAccess: { ScreenshotService.requestScreenRecordingPermission() }
+            )
         if !granted {
             onPermissionDenied?()
         }

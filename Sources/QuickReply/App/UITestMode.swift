@@ -72,6 +72,13 @@ enum UITestMode {
         return environment["QUICKREPLY_UITEST_ACCESSIBILITY"] == "granted"
     }
 
+    static func screenRecordingAccessOverride(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool? {
+        guard isActive(environment: environment) else { return nil }
+        return environment["QUICKREPLY_UITEST_SCREEN_RECORDING"] == "granted"
+    }
+
     /// Saving an annotated screenshot must not leave files in the real user's
     /// last-used folder; pin the panel to the per-run support dir so the test
     /// can accept the default name and clean up with it.

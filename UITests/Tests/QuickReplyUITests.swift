@@ -32,6 +32,7 @@ final class QuickReplyUITests: XCTestCase {
         // on this machine's real TCC state; the granted test relaunches pinned
         // the other way.
         app.launchEnvironment["QUICKREPLY_UITEST_ACCESSIBILITY"] = "denied"
+        app.launchEnvironment["QUICKREPLY_UITEST_SCREEN_RECORDING"] = "granted"
         // A non-default shortcut keeps this build from competing with the
         // production app's global hotkey while both are running.
         app.launchArguments += [
@@ -1197,6 +1198,47 @@ final class QuickReplyUITests: XCTestCase {
         // The same title exists in the app's main menu; the status item's item
         // is identified by its action selector.
         statusMenuItem("manageClicked", name: "manager").click()
+    }
+
+    func testScreenshotDenialKeepsClipboard() throws {
+        try verifyScreenRecordingDenial(entry: "captureAreaClicked", dark: false)
+    }
+
+    func testScrollCaptureDenialKeepsClipboard() throws {
+        try verifyScreenRecordingDenial(entry: "captureScrollingClicked", dark: true)
+    }
+
+    private func verifyScreenRecordingDenial(entry: String, dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCREEN_RECORDING": "denied"])
+        let version = try primePasteboardWithMissingFormat()
+        let item = statusMenuItem(entry, name: "capture")
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+
+        let overlay = app.descendants(matching: .any)["captureOverlay"]
+        let alert = app.dialogs.containing(.staticText, identifier: "需要“屏幕录制”权限").firstMatch
+        let presented = alert.waitForExistence(timeout: 5)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = dark ? "RecordingDenied-Dark" : "RecordingDenied-Light"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTAssertTrue(presented, "the application should explain the simulated denial")
+        XCTAssertFalse(overlay.exists)
+        let message = alert.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@", appDisplayName, "重新启动应用"))
+        XCTAssertTrue(message.firstMatch.exists)
+        XCTAssertTrue(alert.buttons["打开系统设置"].exists)
+        app.activate()
+        let later = alert.buttons["稍后"]
+        XCTAssertTrue(later.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        later.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        // AppKit retains the disabled status menu in the AX tree until the modal action returns.
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(overlay.exists)
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(testPasteboard.data(forType: .png), Data("previous-png".utf8))
     }
 
     /// Both screenshot entries must be listed in the status menu.

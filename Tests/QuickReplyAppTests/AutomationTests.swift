@@ -131,6 +131,18 @@ struct AutomationTests {
         #expect(UITestMode.postEventAccessOverride(environment: ["QUICKREPLY_UITEST_ACCESSIBILITY": "granted"]) == nil)
     }
 
+    @Test(arguments: [nil, "denied", "unknown", "granted"] as [String?])
+    func screenRecordingOverrideIsIndependentOfAccessibility(_ value: String?) {
+        var environment = ["QUICKREPLY_UITEST_ACCESSIBILITY": value == "granted" ? "denied" : "granted"]
+        environment["QUICKREPLY_UITEST_SCREEN_RECORDING"] = value
+        #expect(UITestMode.screenRecordingAccessOverride(environment: environment) == nil)
+        environment["QUICKREPLY_SUPPORT_DIR"] = ""
+        #expect(UITestMode.screenRecordingAccessOverride(environment: environment) == nil)
+        environment["QUICKREPLY_SUPPORT_DIR"] = "/tmp/x"
+        #expect(UITestMode.screenRecordingAccessOverride(environment: environment) == (value == "granted"))
+        #expect(UITestMode.postEventAccessOverride(environment: environment) == (value != "granted"))
+    }
+
     @Test func uiTestModeFeedsSyntheticScrollFrames() async {
         let environment = ["QUICKREPLY_SUPPORT_DIR": "/tmp/x"]
         let provider = UITestMode.scrollCaptureFrameProvider(environment: environment)

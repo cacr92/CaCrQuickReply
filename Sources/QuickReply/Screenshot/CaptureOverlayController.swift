@@ -565,7 +565,7 @@ final class CaptureOverlayView: NSView {
         frozenSnapshot = image
         frozenSnapshotImage = NSImage(cgImage: image, size: bounds.size)
         selectionSnapshotCache = nil
-        if !selection.isEmpty { window?.setAccessibilityTitle(selectionHint) }
+        if !selection.isEmpty { repaintSelection() }
         needsDisplay = true
     }
 
@@ -796,6 +796,7 @@ final class CaptureOverlayView: NSView {
     }
 
     private var selectionHint: String {
+        if extractingText { return "正在提取文字 · Esc 取消" }
         let size =
             frozenSnapshot.flatMap {
                 ScreenshotGeometry.snapshotRect($0, to: selection, displaySize: bounds.size)?.size
@@ -806,7 +807,7 @@ final class CaptureOverlayView: NSView {
 
     private func infoLabel() -> InfoLabel {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
-        let text = (extractingText ? "正在提取文字 · Esc 取消" : selectionHint) as NSString
+        let text = selectionHint as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: palette.infoText,
@@ -853,10 +854,14 @@ final class CaptureOverlayView: NSView {
     /// stick out above it.
     private func repaintSelection() {
         guard selection.width > 0, selection.height > 0 else {
+            window?.setAccessibilityTitle(nil)
             repaint(.zero)
             return
         }
-        repaint(selection.union(infoLabel().background), padding: 12)
+        // Scrolling and recognition never show the bar, but still expose the painted hint.
+        let label = infoLabel()
+        window?.setAccessibilityTitle(label.text as String)
+        repaint(selection.union(label.background), padding: 12)
     }
 
     private func repaintHover() {
@@ -1337,7 +1342,6 @@ final class CaptureOverlayView: NSView {
     }
 
     private func syncUndoState() {
-        window?.setAccessibilityTitle(selection.isEmpty ? nil : selectionHint)
         quickBarModel.canUndo = !annotations.isEmpty
         quickBarModel.canRedo = !redoAnnotations.isEmpty
         quickBar.refresh()

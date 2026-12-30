@@ -1384,6 +1384,8 @@ final class QuickReplyUITests: XCTestCase {
         extract.click()
         XCTAssertTrue(extract.waitForNonExistence(timeout: 3))
         XCTAssertTrue(overlay.exists)
+        keepAppearance(of: overlay, name: "Hint-OCR")
+        XCTAssertEqual(overlay.title, "正在提取文字 · Esc 取消")
         overlay.rightClick()
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
         XCTAssertEqual(testPasteboard.changeCount, version)
@@ -2656,6 +2658,8 @@ final class QuickReplyUITests: XCTestCase {
     func testScrollCaptureDoneOpensEditor() {
         let overlay = openScrollingCaptureOverlay()
         dragSelection(in: overlay)
+        keepAppearance(of: overlay, name: "Hint-Scroll")
+        XCTAssertTrue(overlay.title.hasSuffix("↵ 或 L 开始长截图 · Esc 取消"), overlay.title)
         // Double-click inside the selection confirms it without key events.
         overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
 

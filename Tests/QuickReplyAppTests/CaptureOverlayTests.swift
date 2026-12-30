@@ -540,6 +540,26 @@ struct CaptureOverlayTests {
         #expect(!scrolling.contains("复制"))
     }
 
+    @Test(arguments: [true, false])
+    func scrollingHintTracksSelectionIndependentOfSnapshotOrder(snapshotFirst: Bool) {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        overlay.purpose = .scrollCapture
+        let snapshot = makeTopRedBottomBlueImage(
+            width: Int(overlay.bounds.width), height: Int(overlay.bounds.height))
+        if snapshotFirst { overlay.setFrozenSnapshot(snapshot) }
+        #expect(window.accessibilityTitle()?.isEmpty != false)
+        drag(overlay)
+        #expect(window.accessibilityTitle()?.contains("↵ 或 L 开始长截图") == true)
+        if !snapshotFirst { overlay.setFrozenSnapshot(snapshot) }
+        #expect(window.accessibilityTitle() == "300 × 200 · ↵ 或 L 开始长截图 · Esc 取消")
+        drag(overlay, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 480, y: 360))
+        #expect(window.accessibilityTitle() == "380 × 260 · ↵ 或 L 开始长截图 · Esc 取消")
+        drag(overlay, from: .zero, to: .zero)
+        #expect(window.accessibilityTitle()?.isEmpty != false)
+        #expect(!overlay.isQuickBarVisible && !window.isVisible && !window.isKeyWindow)
+    }
+
     /// The 长截图 menu/hotkey reuses the selection overlay; there Return and a
     /// double click must start stitching, not copy or open the annotation editor.
     @Test func scrollCapturePurposeTurnsConfirmAndDoubleClickIntoLongCapture() {
@@ -756,6 +776,9 @@ struct CaptureOverlayTests {
         TestSupport.click(try #require(findButton("extractText", in: overlay)))
         #expect(!overlay.isEditingText && !overlay.isQuickBarVisible)
         #expect(inputs == ["取字"])
+        #expect(window.accessibilityTitle() == "正在提取文字 · Esc 取消")
+        overlay.setFrozenSnapshot(makeTopRedBottomBlueImage(width: 1200, height: 800))
+        #expect(window.accessibilityTitle() == "正在提取文字 · Esc 取消")
         overlay.keyDown(with: keyEvent(36))
         drag(overlay)
         #expect(!overlay.isQuickBarVisible)

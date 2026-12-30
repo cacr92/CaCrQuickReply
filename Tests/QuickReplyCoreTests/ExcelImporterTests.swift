@@ -337,6 +337,8 @@ struct ExcelImporterTests {
 
     @Test(arguments: [
         ("[h]", "36"), ("[m]", "2160"), ("[s]", "129630"), ("[m]:ss", "2160:30"),
+        (#"0\%"#, "1.50034722222222"), (#"0\h"#, "1.50034722222222"),
+        ("0&quot;%&quot;", "1.50034722222222"), ("0&quot;h&quot;", "1.50034722222222"),
         ("[h]:mm:ss", "36:00:30"), ("&quot;[h]&quot;0", "1.50034722222222"), ("builtin46", "36:00:30"),
     ])
     func elapsedUnitsAndMinuteSeconds(code: String, expected: String) throws {
@@ -368,6 +370,11 @@ struct ExcelImporterTests {
         ("¥0.00;-¥0;¥0.0", -12.56, 0, true),
         ("0.00%;-¥0.00", -12.56, 2, true),
         (#"0.00%\;;-¥0.00"#, -12.56, 2, true),
+        ("0.00%&quot;.&quot;", 0.1234, 2, false),
+        ("0.00% &quot;p.a.&quot;", 0.1234, 2, false),
+        (#"0.00%\."#, 0.1234, 2, false),
+        ("&quot;¥&quot;#,##0.00&quot;.&quot;", 123.45, 2, true),
+        (#"¥0.00\."#, 123.45, 2, true),
     ])
     func plainFormatSectionsRespectSignAndUnit(code: String, value: Double, digits: Int, currency: Bool) throws {
         let sheet = """

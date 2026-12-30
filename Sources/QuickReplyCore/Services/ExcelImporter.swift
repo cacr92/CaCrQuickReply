@@ -629,10 +629,13 @@ public enum ExcelImporter {
         return String(code[..<first.lowerBound])
     }
 
-    /// Drops quoted literals and bracket sections such as `[Red]` or `[$-409]`
-    /// so their letters are not mistaken for date tokens.
+    private static func unquotedFormat(_ code: String) -> String {
+        code.replacingOccurrences(of: #""[^"]*"|\\."#, with: "", options: .regularExpression)
+    }
+
+    /// Keep bracketed units until elapsed time has been distinguished from a clock.
     private static func strippedLiterals(_ code: String) -> String {
-        code.replacingOccurrences(of: "\"[^\"]*\"", with: "", options: .regularExpression)
+        unquotedFormat(code)
             .replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression)
             .lowercased()
     }
@@ -694,7 +697,7 @@ public enum ExcelImporter {
     /// DateFormatter cannot show; compute it from the serial instead.
     private static func formatElapsedTime(serial: Double, code: String) -> String? {
         guard serial.isFinite, (0...10_000_000).contains(serial) else { return nil }
-        let code = code.replacingOccurrences(of: #""[^"]*"|\\."#, with: "", options: .regularExpression)
+        let code = unquotedFormat(code)
         guard
             let regex = try? NSRegularExpression(
                 pattern: "\\[(h{1,2}|m{1,2}|s{1,2})\\]", options: [.caseInsensitive]),
@@ -758,8 +761,9 @@ public enum ExcelImporter {
     /// `0.00` keeps two decimals; `0.##` shows at most two and no trailing zero.
     private static func fractionDigits(in code: String?) -> (min: Int, max: Int)? {
         guard let code else { return nil }
-        guard let dot = code.lastIndex(of: ".") else { return (0, 0) }
-        let decimals = code[code.index(after: dot)...].prefix { $0 == "0" || $0 == "#" }
+        let tokens = strippedLiterals(code)
+        guard let dot = tokens.lastIndex(of: ".") else { return (0, 0) }
+        let decimals = tokens[tokens.index(after: dot)...].prefix { $0 == "0" || $0 == "#" }
         return (decimals.prefix { $0 == "0" }.count, decimals.count)
     }
 }

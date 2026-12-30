@@ -549,9 +549,9 @@ struct EndToEndTests {
         #expect(board.types?.contains(standard) == true)
         reader.refresh()
         #expect(reader.items.isEmpty)
-        #expect(throws: ScreenshotError.clipboardWriteFailed) {
-            try ScreenshotService.copyToPasteboard(TestSupport.makeImage(), pasteboard: board) { _, _ in false }
-        }
+        let copy = ScreenshotService.preparePNGCopy(to: board) { _, _ in false }
+        let png = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        #expect(throws: ScreenshotError.clipboardWriteFailed) { try copy(png).get() }
         #expect(board.types?.isEmpty ?? true)
         harness.history.refresh()
         #expect(harness.history.items.isEmpty)

@@ -308,15 +308,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         _ = setActivationPolicy(policy)
     }
 
-    /// Renders the annotated image; internal so tests can verify the export path.
-    func render() -> CGImage? {
-        AnnotationRenderer.render(
-            sourceImage: canvas.sourceImage,
-            objects: canvas.document.objects,
-            expandsCanvas: true
-        )
-    }
-
     func copyToPasteboard() {
         let copy = copyAction ?? ScreenshotService.preparePNGCopy()
         guard

@@ -737,8 +737,10 @@ struct ScreenshotTests {
     @Test func copyToPasteboardWritesPNG() throws {
         let pasteboard = pasteboards.make()
         let image = TestSupport.makeImage()
-        try ScreenshotService.copyToPasteboard(image, pasteboard: pasteboard)
-        #expect(pasteboard.data(forType: .png) != nil)
+        let copy = ScreenshotService.preparePNGCopy(to: pasteboard)
+        let data = try #require(ScreenshotService.pngData(from: image))
+        try copy(data).get()
+        #expect(pasteboard.data(forType: .png) == data)
     }
 
     @Test func screenshotReplacesTinyClipboardWithUnavailableFormat() throws {
@@ -758,19 +760,19 @@ struct ScreenshotTests {
         #expect(board.types?.contains(missing) == false)
     }
 
-    @Test func copyFailureLeavesClipboardClearedAndReportsWriteError() {
+    @Test func copyFailureLeavesClipboardClearedAndReportsWriteError() throws {
         let board = pasteboards.make()
         board.clearContents()
         board.setString("旧内容", forType: .string)
         let version = board.changeCount
 
-        #expect(throws: ScreenshotError.clipboardWriteFailed) {
-            try ScreenshotService.copyToPasteboard(TestSupport.makeImage(), pasteboard: board) { board, _ in
-                #expect(board.changeCount != version)
-                #expect(board.types?.isEmpty ?? true)
-                return false
-            }
+        let copy = ScreenshotService.preparePNGCopy(to: board) { board, _ in
+            #expect(board.changeCount != version)
+            #expect(board.types?.isEmpty ?? true)
+            return false
         }
+        let data = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        #expect(throws: ScreenshotError.clipboardWriteFailed) { try copy(data).get() }
         #expect(board.types?.isEmpty ?? true)
     }
 
@@ -789,26 +791,35 @@ struct ScreenshotTests {
     }
 
     @Test(arguments: [true, false])
-    func screenshotPreservesAnExternalCopyDuringWrite(success: Bool) {
+    func screenshotPreservesAnExternalCopyDuringWrite(success: Bool) throws {
         let board = pasteboards.make()
-        #expect(throws: ScreenshotError.clipboardChanged) {
-            try ScreenshotService.copyToPasteboard(TestSupport.makeImage(), pasteboard: board) { board, items in
-                if success { #expect(board.writeObjects(items)) }
-                board.clearContents()
-                board.setString("外部新内容", forType: .string)
-                return success
-            }
+        let copy = ScreenshotService.preparePNGCopy(to: board) { board, items in
+            if success { #expect(board.writeObjects(items)) }
+            board.clearContents()
+            board.setString("外部新内容", forType: .string)
+            return success
         }
+        let data = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        #expect(throws: ScreenshotError.clipboardChanged) { try copy(data).get() }
         #expect(board.string(forType: .string) == "外部新内容")
     }
 
-    @Test func saveWritesPNGFile() throws {
-        let url = try TestSupport.makeTempDirectory().appendingPathComponent("shot.png")
-        let image = TestSupport.makeImage()
-        try ScreenshotService.save(image, to: url)
-        let data = try Data(contentsOf: url)
-        #expect(!data.isEmpty)
-        #expect(NSBitmapImageRep(data: data)?.pixelsWide == image.width)
+    @Test func saveWritesPNGFile() async throws {
+        let directory = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("shot.png")
+        let editor = makeExportEditor()
+        var closes = 0
+        editor.onClose = { closes += 1 }
+        let encoded = await editor.exportAction(editor.canvas.sourceImage, editor.canvas.document.objects)
+        let data = try #require(encoded)
+        let write = editor.writePNG(data, to: url)
+        #expect(editor.canvas.isLocked && closes == 0)
+        await write.value
+        #expect(closes == 1 && !editor.canvas.isLocked)
+        let saved = try Data(contentsOf: url)
+        #expect(saved == data)
+        try checkExportedAnnotation(saved)
     }
 
     @Test func captureErrorsCarryLocalizedMessages() {
@@ -1129,17 +1140,19 @@ struct ScreenshotTests {
         #expect(canvas.imageRect.height == 120)
     }
 
-    @Test func editorRendersAnnotationsAtImageSize() {
+    @Test func editorRendersAnnotationsAtImageSize() async throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(
             image: TestSupport.makeImage(width: 100, height: 80))
         editor.canvas.document.addObject(
             RectangleObject(rect: CGRect(x: 10, y: 10, width: 20, height: 20)))
 
-        let rendered = editor.render()
-        #expect(rendered?.width == 100)
-        #expect(rendered?.height == 80)
-        editor.close()
+        defer { editor.close() }
+        let encoded = await editor.exportAction(editor.canvas.sourceImage, editor.canvas.document.objects)
+        let data = try #require(encoded)
+        let rendered = try #require(NSBitmapImageRep(data: data))
+        #expect(rendered.pixelsWide == 100)
+        #expect(rendered.pixelsHigh == 80)
     }
 
     /// The canvas must dim outside spotlights while drawing the document —
@@ -1661,25 +1674,75 @@ struct ScreenshotTests {
 
     /// User path: annotate a captured image, export it, and verify the PNG on
     /// a private pasteboard (never the real clipboard).
-    @Test func annotatedImageReachesPasteboardAsPNG() throws {
+    @Test(arguments: [false, true])
+    func annotatedImageReachesPasteboardAsPNG(interrupted: Bool) async throws {
+        let editor = makeExportEditor()
+        let pasteboard = pasteboards.make()
+        try #require(pasteboard.setString("原有内容", forType: .string))
+        let version = pasteboard.changeCount
+        var closes = 0
+        var failures = 0
+        editor.onClose = { closes += 1 }
+        editor.onCopyFailure = { failures += 1 }
+        editor.copyAction = ScreenshotService.preparePNGCopy(to: pasteboard)
+        editor.copyToPasteboard()
+        let task = try #require(editor.exportTask)
+        #expect(editor.canvas.isLocked && closes == 0)
+        #expect(pasteboard.changeCount == version)
+        if interrupted {
+            pasteboard.clearContents()
+            try #require(pasteboard.setString("编码期间的新内容", forType: .string))
+        }
+        let pendingVersion = pasteboard.changeCount
+        await task.value
+        #expect(!editor.canvas.isLocked && !editor.window.ignoresMouseEvents)
+        if interrupted {
+            #expect(failures == 1 && closes == 0)
+            #expect(pasteboard.changeCount == pendingVersion)
+            #expect(pasteboard.string(forType: .string) == "编码期间的新内容")
+            #expect(pasteboard.data(forType: .png) == nil)
+            editor.close()
+        } else {
+            #expect(failures == 0 && closes == 1)
+            #expect(pasteboard.changeCount != version)
+            #expect(pasteboard.string(forType: .string) == nil)
+            try checkExportedAnnotation(try #require(pasteboard.data(forType: .png)))
+        }
+    }
+
+    private func makeExportEditor() -> AnnotationEditorController {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(
-            image: TestSupport.makeImage(width: 100, height: 80))
+            image: TestSupport.makeImage(width: 200, height: 120, color: .white), scale: 2)
         editor.canvas.document.addObject(
             RectangleObject(
-                rect: CGRect(x: 10, y: 10, width: 30, height: 30),
-                style: StrokeStyle(color: .red, filled: true)
-            ))
+                rect: CGRect(x: -35, y: 55, width: 10, height: 10),
+                style: StrokeStyle(color: .red, filled: true)))
+        return editor
+    }
 
-        let rendered = try #require(editor.render())
-        let pasteboard = pasteboards.make()
-        try ScreenshotService.copyToPasteboard(rendered, pasteboard: pasteboard)
-
-        let data = try #require(pasteboard.data(forType: .png))
+    private func checkExportedAnnotation(_ data: Data) throws {
         let rep = try #require(NSBitmapImageRep(data: data))
-        #expect(rep.pixelsWide == 100)
-        #expect(rep.pixelsHigh == 80)
-        editor.close()
+        // The rectangle extends 35 pixels past the source, plus 12 pixels of export margin.
+        try #require(rep.pixelsWide == 247 && rep.pixelsHigh == 120)
+        #expect(abs(rep.size.width - 123.5) < 0.5)
+        #expect(abs(rep.size.height - 60) < 0.5)
+        let image = try #require(rep.cgImage)
+        let fill = try #require(TestSupport.color(of: image, x: 17, y: 60))
+        let margin = try #require(TestSupport.color(of: image, x: 11, y: 60))
+        let source = try #require(TestSupport.color(of: image, x: 47, y: 60))
+        let color = try #require(NSColor(cgColor: AnnotationColor.red.cgColor))
+        let swatch = TestSupport.makeImage(width: 1, height: 1, color: color)
+        // Compare colors after the same PNG color-space conversion.
+        let sample = try #require(ScreenshotService.pngData(from: swatch))
+        let decoded = try #require(NSBitmapImageRep(data: sample)?.cgImage)
+        let red = try #require(TestSupport.color(of: decoded, x: 0, y: 0))
+        #expect(abs(fill.redComponent - red.redComponent) < 0.03)
+        #expect(abs(fill.greenComponent - red.greenComponent) < 0.03)
+        #expect(abs(fill.blueComponent - red.blueComponent) < 0.03)
+        #expect(fill.alphaComponent == 1)
+        #expect(margin.alphaComponent == 0)
+        #expect(source.greenComponent > 0.9 && source.alphaComponent == 1)
     }
 
     // MARK: - Helpers

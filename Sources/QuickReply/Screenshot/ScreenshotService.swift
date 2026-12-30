@@ -180,36 +180,20 @@ enum ScreenshotService {
         return image
     }
 
-    static func copyToPasteboard(
-        _ image: CGImage,
-        pasteboard: NSPasteboard = UITestMode.pasteboard,
-        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
-    ) throws {
-        let version = pasteboard.changeCount
-        guard let data = pngData(from: image) else { throw ScreenshotError.encodingFailed }
-        try copyPNGDataToPasteboard(data, pasteboard: pasteboard, expectedChangeCount: version, write: write)
-    }
-
     // Pin the version at the user's click, before capture and encoding can suspend.
-    static func preparePNGCopy(to pasteboard: NSPasteboard = UITestMode.pasteboard) -> (Data) -> Result<Void, Error> {
+    static func preparePNGCopy(
+        to pasteboard: NSPasteboard = UITestMode.pasteboard,
+        write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
+    ) -> (Data) -> Result<Void, Error> {
         let version = pasteboard.changeCount
         return { data in
-            Result { try copyPNGDataToPasteboard(data, pasteboard: pasteboard, expectedChangeCount: version) }
+            Result {
+                guard pasteboard.changeCount == version else { throw ScreenshotError.clipboardChanged }
+                let item = NSPasteboardItem()
+                guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
+                _ = try replaceItem(item, on: pasteboard, expectedChangeCount: version, write: write)
+            }
         }
-    }
-
-    /// Pasteboard half of `copyToPasteboard`, so callers can encode PNG off the
-    /// main thread and only touch the pasteboard here.
-    private static func copyPNGDataToPasteboard(
-        _ data: Data,
-        pasteboard: NSPasteboard,
-        expectedChangeCount: Int,
-        write: (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) }
-    ) throws {
-        guard pasteboard.changeCount == expectedChangeCount else { throw ScreenshotError.clipboardChanged }
-        let item = NSPasteboardItem()
-        guard item.setData(data, forType: .png) else { throw ScreenshotError.encodingFailed }
-        _ = try replaceItem(item, on: pasteboard, expectedChangeCount: expectedChangeCount, write: write)
     }
 
     static func copyRecognizedText(
@@ -238,13 +222,6 @@ enum ScreenshotService {
         case .writeFailed:
             throw ScreenshotError.clipboardWriteFailed
         }
-    }
-
-    static func save(_ image: CGImage, to url: URL) throws {
-        guard let data = pngData(from: image) else {
-            throw ScreenshotError.encodingFailed
-        }
-        try data.write(to: url, options: .atomic)
     }
 
     nonisolated static func pngData(from image: CGImage, scale: CGFloat = 1) -> Data? {

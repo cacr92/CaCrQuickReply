@@ -421,8 +421,15 @@ final class Coordinator: NSObject {
         case .clipboard(let text):
             latestFillID = UUID()
             guard let target = frontmostPID() else { return }
-            performPaste(text: text, target: target, pressEnter: false, touchId: nil)
+            performPaste(
+                text: text, target: target, pressEnter: false, expectedFocus: focusBeforePaste(in: target), touchId: nil
+            )
         }
+    }
+
+    // The same app can change fields during a variable dialog or the delayed paste.
+    private func focusBeforePaste(in target: pid_t) -> CFTypeRef? {
+        paste.hasPostEventAccess ? paste.focusedElement(target) : nil
     }
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?, expectedTarget: pid_t? = nil) {
@@ -430,8 +437,7 @@ final class Coordinator: NSObject {
         latestFillID = requestID
         guard let target = frontmostPID(), expectedTarget == nil || expectedTarget == target else { return }
         let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
-        // A variable dialog can temporarily take focus before the delayed paste.
-        let expectedFocus = pressEnter && paste.hasPostEventAccess ? paste.focusedElement(target) : nil
+        let expectedFocus = focusBeforePaste(in: target)
         // Formatted/image phrases paste their stored payload as-is; templates
         // only apply to plain text.
         if phrase.hasAttachments {
@@ -521,7 +527,7 @@ final class Coordinator: NSObject {
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
-        expectedFocus: CFTypeRef? = nil,
+        expectedFocus: CFTypeRef?,
         touchId: UUID?
     ) {
         panel.hide()

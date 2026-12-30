@@ -281,11 +281,24 @@ struct EndToEndTests {
         #expect(failed)
     }
 
-    @Test(arguments: ["waiting", "variables", "writing", "unavailable", "ordinary", "denied"])
+    @Test(arguments: [
+        "waiting", "variables", "writing", "unavailable", "ordinary", "denied", "plainWait", "plainWrite",
+        "plainVariables", "plainAttachment", "history",
+    ])
     func focusChangeBeforePastingProtectsTheOriginalField(_ stage: String) throws {
         let h = try Harness(access: stage != "denied")
-        let phrase = h.store.addNew(
-            content: stage == "variables" ? "{name}" : "正文", pressEnterAfter: stage != "ordinary")
+        let plain = stage == "ordinary" || stage.hasPrefix("plain") || stage == "history"
+        var phrase = h.store.addNew(
+            content: ["variables", "plainVariables"].contains(stage) ? "{name}" : "正文", pressEnterAfter: !plain)
+        if stage == "plainAttachment" {
+            phrase.rtfData = Data("rtf-payload".utf8)
+            h.store.update(phrase)
+        }
+        if stage == "history" {
+            h.setClipboard("历史内容")
+            h.history.refresh()
+            h.coordinator.peekVM.filter = .clipboard
+        }
         h.setClipboard("旧内容")
         let version = h.pasteboard.changeCount
         var field = NSObject()
@@ -300,16 +313,17 @@ struct EndToEndTests {
             field = NSObject()
             return ["name": "正文"]
         }
-        if stage == "writing" { h.paste.onPasteboardWrite = { _ in field = NSObject() } }
+        let changedDuringWrite = stage == "writing" || stage == "plainWrite"
+        if changedDuringWrite { h.paste.onPasteboardWrite = { _ in field = NSObject() } }
         h.coordinator.peekVM.confirmSelection()
-        if stage == "waiting" { field = NSObject() }
+        if ["waiting", "plainWait", "plainAttachment", "history"].contains(stage) { field = NSObject() }
         h.scheduler.advance(by: .seconds(1))
         let pastes = stage == "ordinary" || stage == "unavailable"
-        if stage == "ordinary" || stage == "denied" { #expect(reads == 0) }
+        if stage == "denied" { #expect(reads == 0) }
         let keys = stage == "ordinary" ? [PasteService.commandVKeyCode] : [PasteService.commandVKeyCode, 36]
         #expect(h.spy.keys == (pastes ? keys : []))
         #expect(h.store.phrase(id: phrase.id)?.useCount == (pastes ? 1 : 0))
-        if stage == "writing" || pastes {
+        if changedDuringWrite || pastes {
             #expect(h.pasteboard.string(forType: .string) == "正文")
         } else {
             #expect(h.pasteboard.changeCount == version)

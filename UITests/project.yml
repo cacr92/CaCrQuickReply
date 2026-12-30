@@ -51,6 +51,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr92.quickreply.core
         PRODUCT_NAME: QuickReplyCore
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) QUICKREPLY_UI_TEST"
         CODE_SIGN_IDENTITY: "-"
         SKIP_INSTALL: YES
         GENERATE_INFOPLIST_FILE: YES

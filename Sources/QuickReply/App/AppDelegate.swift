@@ -36,9 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // HIToolbox's process-wide secure input query is not thread-safe.
             coordinator.history.isSecureInputEnabled = { !Thread.isMainThread || IsSecureEventInputEnabled() }
         }
-        // UI tests assert the file right after a click; keep save completion
-        // synchronous there so the check is deterministic.
-        coordinator.store.savesInBackground = !UITestMode.isActive()
+        // Most UI tests inspect the file immediately after a click.
+        store.savesInBackground = !UITestMode.isActive()
+        #if QUICKREPLY_UI_TEST
+            configureTerminationSaveTest(store)
+        #endif
         self.coordinator = coordinator
         if pendingReopen {
             pendingReopen = false

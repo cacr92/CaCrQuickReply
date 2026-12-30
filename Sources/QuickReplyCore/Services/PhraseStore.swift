@@ -38,6 +38,10 @@ public final class PhraseStore: ObservableObject {
     /// attachment encoding off the main thread.
     private let writeQueue = DispatchQueue(
         label: "com.cacr92.quickreply.phrase-store-writes", qos: .utility)
+    #if QUICKREPLY_UI_TEST
+        public var beforeTestWrite: (@Sendable () -> Void)?
+        public var didEnqueueTestWait: (@Sendable () -> Void)?
+    #endif
     /// Invalidates completions from older scheduled snapshots.
     private(set) var writeGeneration = 0
     public static let draftSaveDelay: TimeInterval = 0.3
@@ -250,7 +254,13 @@ public final class PhraseStore: ObservableObject {
         let generation = writeGeneration
         let snapshot = phrases
         let url = fileURL
+        #if QUICKREPLY_UI_TEST
+            let beforeWrite = beforeTestWrite
+        #endif
         writeQueue.async { [weak self] in
+            #if QUICKREPLY_UI_TEST
+                beforeWrite?()
+            #endif
             let failure = Self.write(snapshot, to: url)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.writeGeneration == generation else { return }
@@ -760,6 +770,9 @@ public final class PhraseStore: ObservableObject {
             writeQueue.async {
                 DispatchQueue.main.async { continuation.resume() }
             }
+            #if QUICKREPLY_UI_TEST
+                didEnqueueTestWait?()
+            #endif
         }
     }
 

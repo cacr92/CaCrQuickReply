@@ -56,12 +56,32 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testQuittingFromMenuFinishesSavingBeforeExit() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_PENDING_WRITE": "1"])
+        let file = supportDir.appendingPathComponent("phrases.json")
+        let original = try Data(contentsOf: file)
         let count = try storedPhrases().count
+        let lock = try FileHandle(forReadingFrom: file)
+        defer { try? lock.close() }
+        XCTAssertEqual(flock(lock.fileDescriptor, LOCK_SH | LOCK_NB), 0)
+        func waitForMarker(_ name: String) {
+            let marker = supportDir.appendingPathComponent(name)
+            let ready = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: marker.path) }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, name)
+        }
+
         openManager()
         let add = app.buttons["新增短语"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.click()
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        waitForMarker("write-started")
         statusMenuItem("quitClicked", name: "quit").click()
+        waitForMarker("waiting-for-writes")
+        XCTAssertNotEqual(app.state, .notRunning)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+
+        XCTAssertEqual(flock(lock.fileDescriptor, LOCK_UN), 0)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         XCTAssertEqual(try storedPhrases().count, count + 1)
     }

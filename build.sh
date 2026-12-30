@@ -4,12 +4,18 @@ cd "$(dirname "$0")"
 
 SIGN="$(Scripts/setup-signing.sh --check-only)"
 CONFIG="${1:-release}"
+[[ "$CONFIG" == release || "$CONFIG" == debug ]] || { echo "仅支持 release 或 debug" >&2; exit 2; }
 swift build -c "$CONFIG" --product QuickReply
 
 APP="build/CaCrQuickReply.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp ".build/$CONFIG/QuickReply" "$APP/Contents/MacOS/CaCrQuickReply"
+EXECUTABLE="$APP/Contents/MacOS/CaCrQuickReply"
+if [[ "$CONFIG" == release ]]; then
+    ./Scripts/release-binary.sh ".build/$CONFIG/QuickReply" "$EXECUTABLE" build/Symbols
+else
+    cp ".build/$CONFIG/QuickReply" "$EXECUTABLE"
+fi
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
 # Sparkle compares CFBundleVersion, so derive it from the display version
 # (1.2.3 → 1002003): bumping CFBundleShortVersionString is all a release needs.
@@ -57,6 +63,7 @@ for nested in "$SPARKLE/XPCServices/Downloader.xpc" "$SPARKLE/XPCServices/Instal
 done
 codesign --force --sign "$SIGN" "$APP/Contents/Frameworks/Sparkle.framework" >/dev/null
 codesign --force --sign "$SIGN" "$APP" >/dev/null
+codesign --verify --strict "$APP"
 
 echo "构建完成: $APP"
 echo "运行: open \"$APP\""

@@ -270,6 +270,12 @@ swift format --in-place --recursive Sources Tests UITests
 - 禁止根据 `CHANGELOG.md` 的版本标题或条目、提交记录、发布说明、最新 release 自行提升、同步或回退软件版本号。
 - 需要发版时，先得到用户明确指定的版本号，再修改 plist；`CHANGELOG.md` 只记录变更，不驱动版本号。
 
+## 发布版代码混淆与调试符号
+
+- SwiftPM 的 Release 只对 `QuickReply` 与 `QuickReplyCore` 使用独立 ABI 名称 `X4n` 和 `K7t`，关闭存储属性与枚举分支的反射名称。保留运行所需的类型信息、Objective-C 选择器、系统服务名、持久化键、签名身份和更新协议。Debug 与 XCUITest 使用原始名称。不要重写依赖、源文件或已签名二进制。
+- `build.sh` 在签名之前通过 `Scripts/release-binary.sh` 验证架构、两个模块标识和 dSYM 的 UUID，剥离应用副本中的符号并复核。任一步失败均须阻止打包，禁止退回未处理的程序。按构建 UUID 保留 `build/Symbols/<UUID>/QuickReply.dSYM` 用于崩溃定位，不得放进 App、DMG、更新包或公开发布附件。
+- 变更混淆配置时验证 Release 中的模块名、反射名称、旧 JSON 回读和菜单动作，检查实际签名、dSYM 匹配和更新包内容。混淆只能减少二进制中直接可读的信息。凭据与私钥始终留在客户端之外。
+
 ## 自动更新与 CI 发布
 
 - 自动更新用 Sparkle（`Sources/QuickReply/App/AppUpdater.swift` 是唯一接触 Sparkle 的地方）；信息源是 `Resources/Info.plist` 的 `SUFeedURL`（`releases/latest/download/appcast.xml`）与 `SUPublicEDKey`。Bundle 没有 `SUFeedURL` 时更新器不启动。

@@ -37,6 +37,55 @@ struct UITestIsolationTests {
         return (process.terminationStatus, String(decoding: log, as: UTF8.self))
     }
 
+    @Test(arguments: ["release", "missingDSYM", "differentUUID", "plain", "stripFailure", "unstripped"])
+    func releaseKeepsMatchingSymbolsOutsideTheBundle(_ scenario: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fm = FileManager.default
+        let source = home.appendingPathComponent("QuickReply")
+        let destination = home.appendingPathComponent("CaCrQuickReply")
+        let symbols = home.appendingPathComponent("Symbols")
+        let debugInfo = "QuickReply.dSYM/Contents/Resources/DWARF/QuickReply"
+        try Data(scenario.utf8).write(to: source)
+        if scenario != "missingDSYM" {
+            let file = home.appendingPathComponent(debugInfo)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("symbols".utf8).write(to: file)
+        }
+        let tool = home.appendingPathComponent("xcrun")
+        let commands = #"""
+            #!/bin/bash
+            set -eu
+            mode=$(cat "$HOME/QuickReply")
+            case "$1" in
+              lipo) echo arm64 ;;
+              dwarfdump)
+                id=00000000-1111-2222-3333-444444444444
+                if [[ $mode == differentUUID && $* == *dSYM* ]]; then id=00000000-1111-2222-3333-555555555555; fi
+                echo "UUID: $id (arm64) $3" ;;
+              nm)
+                if [[ $mode == plain ]]; then echo '_$s14QuickReplyCore'
+                elif [[ $3 == */CaCrQuickReply && $mode != unstripped ]]; then echo __mh_execute_header
+                else printf '%s\n' '_$s3K7t' '_$s3X4n'; fi ;;
+              strip)
+                [[ $mode != stripFailure ]] || exit 9
+                printf stripped > "$3" ;;
+              *) exit 2 ;;
+            esac
+            """#
+        try commands.write(to: tool, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        let (status, output) = try run(
+            "release-binary.sh", [source.path, destination.path, symbols.path], home: home)
+        #expect((status == 0) == (scenario == "release"), Comment(rawValue: output))
+        #expect(try Data(contentsOf: source) == Data(scenario.utf8))
+        if scenario == "release" {
+            let saved = symbols.appendingPathComponent("00000000-1111-2222-3333-444444444444/" + debugInfo)
+            #expect(try Data(contentsOf: saved) == Data("symbols".utf8))
+            #expect(try Data(contentsOf: destination) == Data("stripped".utf8))
+        }
+    }
+
     @Test(arguments: ["asan", "tsan", "missingRuntime", "runtimeReport", "badMode"])
     func sanitizerGatesRequireSeparateInstrumentationAndCleanRuns(_ scenario: String) throws {
         let home = try TestSupport.makeTempDirectory()

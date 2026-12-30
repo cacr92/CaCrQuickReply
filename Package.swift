@@ -3,6 +3,15 @@
 // (combine-schedulers 1.2.2, KeyboardShortcuts 3.1) require a Swift 6.4 toolchain.
 import PackageDescription
 
+// Rename only our linked modules. Codable keys, Objective-C selectors and dependency ABIs stay intact.
+func releaseSettings(abiName: String) -> [SwiftSetting] {
+    [
+        .unsafeFlags(
+            ["-module-abi-name", abiName, "-Xfrontend", "-disable-reflection-names"],
+            .when(configuration: .release))
+    ]
+}
+
 let package = Package(
     name: "CaCrQuickReply",
     platforms: [.macOS("15.0")],
@@ -24,7 +33,8 @@ let package = Package(
                 .product(name: "ZIPFoundation", package: "ZIPFoundation"),
                 .product(name: "XMLCoder", package: "XMLCoder"),
             ],
-            path: "Sources/QuickReplyCore"
+            path: "Sources/QuickReplyCore",
+            swiftSettings: releaseSettings(abiName: "K7t")
         ),
         .executableTarget(
             name: "QuickReply",
@@ -35,6 +45,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/QuickReply",
+            swiftSettings: releaseSettings(abiName: "X4n"),
             // The framework is embedded in Contents/Frameworks by build.sh.
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])

@@ -316,6 +316,12 @@ macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input t
 - **Excel 导入**：[CoreXLSX](https://github.com/CoreOffice/CoreXLSX) 解析 `.xlsx`，按表头把「分类 / 标题 / 内容」映射到任意列；无表头时回退到 A / B / C。
 - **自动更新**使用 [Sparkle 2](https://sparkle-project.org) 读取 GitHub Releases 的 `appcast.xml`，下载更新包并校验签名后安装。主菜单与状态栏右键菜单都有「检查更新…」
 
+### 发布版代码混淆
+
+Release 构建会替换项目两个 Swift 模块的二进制名称，隐藏存储属性与枚举分支的反射名称，并在签名前剥离主程序符号。系统服务、菜单动作、短语 JSON 字段、Sparkle 和第三方框架保留原来的接口。Debug 及界面测试工程保留原始名称。
+
+打包时将匹配的调试符号单独保存在 `build/Symbols/<UUID>/QuickReply.dSYM`。需要定位崩溃时请在清理构建环境前单独归档，按 UUID 匹配对应版本。安装包和 Sparkle 更新包不包含这些符号。上述处理不能保护客户端内置的秘密，也不会隐藏全部类型名、字符串或程序逻辑。
+
 ### 发布流程
 
 本地和 CI 的 macOS 构建、诊断与验收只针对原生 `arm64`。每个版本只发布一套适用于 Apple 芯片的 DMG 和 Sparkle 更新包。打包前运行 `xcrun lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply`，主程序的输出应仅为 `arm64`。

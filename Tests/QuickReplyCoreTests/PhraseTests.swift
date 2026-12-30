@@ -38,6 +38,23 @@ struct PhraseTests {
         #expect(!phrase.hasAttachments)
     }
 
+    @Test func releaseMetadataKeepsThePersistedPhraseSchema() throws {
+        let phrase = Phrase(title: "样本", content: "保留字段", isFavorite: true, lastVariables: ["称呼": "客户"])
+        let labels = Mirror(reflecting: phrase).children.compactMap(\.label)
+        #if DEBUG
+            #expect(String(reflecting: Phrase.self) == "QuickReplyCore.Phrase")
+            #expect(labels.contains("lastVariables"))
+        #else
+            #expect(String(reflecting: Phrase.self) == "K7t.Phrase")
+            #expect(labels.isEmpty)
+        #endif
+        let data = try JSONEncoder().encode(phrase)
+        let record = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(record["isFavorite"] as? Bool == true)
+        #expect(record["lastVariables"] as? [String: String] == phrase.lastVariables)
+        #expect(try JSONDecoder().decode(Phrase.self, from: data) == phrase)
+    }
+
     @Test func newFieldsRoundtripThroughJSON() throws {
         let phrase = Phrase(
             title: "格式",

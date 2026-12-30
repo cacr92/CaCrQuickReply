@@ -10,6 +10,7 @@ struct ScreenshotSelection: Equatable {
     let scale: CGFloat
     let screenFrame: CGRect
     let screenVisibleFrame: CGRect
+    var rotation: Double = 0
 
     var annotationSize: CGSize {
         CGSize(width: rect.width * scale, height: rect.height * scale)

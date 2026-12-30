@@ -8,6 +8,37 @@ import Testing
 /// away from the page being captured.
 @MainActor
 struct ScrollCaptureHUDTests {
+    @Test(arguments: ["removed", "moved", "scale", "rotation", "other", "empty"])
+    func onlyTargetGeometryChangesInvalidateScrolling(_ change: String) {
+        let hud = ScrollCaptureHUDController()
+        let screen = CGRect(x: -1280, y: 120, width: 1280, height: 800)
+        let selection = ScreenshotSelection(
+            rect: .zero, displayID: 1, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+        let center = NotificationCenter()
+        hud.screenNotifications = center
+        let original = CaptureOverlayController.DisplayGeometry(frame: screen, scale: 2)
+        var layout: CaptureOverlayController.Layout = [1: original, 2: original]
+        hud.currentLayout = { layout }
+        hud.monitorDisplay(selection)
+        #expect(hud.displayIsValid(selection))
+        switch change {
+        case "moved": layout[1]?.frame.origin.x += 1
+        case "scale": layout[1]?.scale = 1
+        case "rotation": layout[1]?.rotation = 180
+        case "removed": layout[1] = nil
+        case "other": layout[2] = nil
+        default: layout = [:]
+        }
+        center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        layout[1] = original
+        #expect(hud.displayIsValid(selection) == (change == "other" || change == "empty"))
+        hud.cancel()
+        hud.monitorDisplay(selection)
+        layout.removeAll()
+        #expect(!hud.displayIsValid(selection))
+        hud.cancel()
+    }
+
     @Test(arguments: [
         CGRect(x: 280, y: 40, width: 470, height: 350),
         CGRect(x: 720, y: 40, width: 550, height: 600),

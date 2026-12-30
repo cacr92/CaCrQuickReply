@@ -1114,6 +1114,24 @@ struct ScrollStitcherTests {
         #expect(failure?.message.contains("尺寸") == true)
     }
 
+    @Test(arguments: [1, 2, 3, 4])
+    func displayChangeRejectsEvenAnIdenticallySizedFrame(_ changeAt: Int) async {
+        let frames = [0, 20].map { TestSupport.makeRowIndexedImage(width: 64, height: 100, firstRow: $0) }
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(captureRect: CGRect(x: 0, y: 0, width: 32, height: 50), displayID: 1))
+        let checks = CaptureCallCounter()
+        controller.displayIsValid = { await checks.tick() < changeAt }
+        let queue = ScrollCaptureFrameQueue(frames)
+        queue.replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, _, _ in 20 }
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(image?.height == (changeAt > 2 ? 100 : nil))
+        #expect(failure?.message.contains("显示器") == true)
+        #expect(!limit)
+        #expect(await checks.value == changeAt)
+        if changeAt == 1 || changeAt == 3 { #expect(await queue.next() != nil) }
+    }
+
     @Test func fullDisplayConfigurationCapturesNativePixelsWithoutSourceRect() {
         let config = ScreenCaptureService.fullDisplayConfiguration(
             displaySize: CGSize(width: 700, height: 450), scale: 2)

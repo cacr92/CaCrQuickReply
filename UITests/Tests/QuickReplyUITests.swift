@@ -2404,6 +2404,27 @@ final class QuickReplyUITests: XCTestCase {
         editor.buttons["关闭"].click()
     }
 
+    func testScrollCaptureStopsWhenDisplayChanges() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCROLL_CAPTURE": "displayChanged"])
+        let overlay = openScrollingCaptureOverlay()
+        dragSelection(in: overlay)
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).doubleClick()
+        let alert = app.dialogs.containing(.staticText, identifier: "长截图未完整").firstMatch
+        guard alert.waitForExistence(timeout: 10) else {
+            XCTFail("Changing displays should stop capture and warn about partial output")
+            return
+        }
+        XCTAssertFalse(app.descendants(matching: .any)["scrollCaptureRegion"].exists)
+        app.activate()
+        let confirm = alert.buttons["好"]
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        confirm.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.buttons["关闭"].click()
+    }
+
     /// Cancelling must close the HUD and never open the editor.
     func testScrollCaptureCancelDismissesHUDWithoutEditor() throws {
         _ = try primePasteboardWithMissingFormat()

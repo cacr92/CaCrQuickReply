@@ -211,6 +211,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// A hung ScreenCaptureKit call must not keep `stop()` waiting forever;
     /// the loop re-checks cancellation after this bounded wait.
     var frameCaptureTimeout: TimeInterval = 3
+    var displayIsValid: @Sendable () async -> Bool = { true }
     /// Test seam; production captures through ScreenCaptureKit.
     var captureFrameOverride: (@Sendable () async -> CGImage?)?
     /// Test seam for the system image call inside the production path.
@@ -272,7 +273,10 @@ public final class ScrollCaptureController: @unchecked Sendable {
     ) async -> (CGImage?, ScrollCaptureFailure?, Bool) {
         // Capture initial frame
         guard !isCancelled else { return (nil, nil, false) }
+        let changed = ScrollCaptureFailure.failed("目标显示器已更改，请重新框选截图区域。")
+        guard await displayIsValid(), !isCancelled else { return (nil, isCancelled ? nil : changed, false) }
         let first = if let initialFrame { initialFrame } else { await captureFrame() }
+        guard await displayIsValid() else { return (nil, isCancelled ? nil : changed, false) }
         guard let firstFrame = first, !isCancelled else {
             return (nil, lastFailure, false)
         }
@@ -342,7 +346,16 @@ public final class ScrollCaptureController: @unchecked Sendable {
             guard !isCancelled else { break }
             finalFrame = isFinishing
 
-            guard let shotB = await captureFrame() else {
+            guard await displayIsValid(), !isCancelled else {
+                incompleteFailure = changed
+                break
+            }
+            let candidate = await captureFrame()
+            guard await displayIsValid() else {
+                incompleteFailure = changed
+                break
+            }
+            guard let shotB = candidate else {
                 // A persistent capture failure would otherwise loop silently.
                 if finalFrame || captureFailures.recordFailure() {
                     incompleteFailure = lastFailure ?? .failed("连续截图失败")

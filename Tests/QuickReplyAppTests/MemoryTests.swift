@@ -291,10 +291,11 @@ struct MemoryTests {
             let hud = ScrollCaptureHUDController()
             weakHUD = hud
             let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
-            hud.buildPanel(
-                selection: ScreenshotSelection(
-                    rect: CGRect(x: 100, y: 100, width: 400, height: 300),
-                    displayID: 0, scale: 2, screenFrame: screen, screenVisibleFrame: screen))
+            let selection = ScreenshotSelection(
+                rect: CGRect(x: 100, y: 100, width: 400, height: 300),
+                displayID: 0, scale: 2, screenFrame: screen, screenVisibleFrame: screen)
+            hud.monitorDisplay(selection)
+            hud.buildPanel(selection: selection)
             weakPanel = hud.panel
             weakRegion = hud.regionPanel
             #expect(weakPanel != nil && weakRegion != nil)

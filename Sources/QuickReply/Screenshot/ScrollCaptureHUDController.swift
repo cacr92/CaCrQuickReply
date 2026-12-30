@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Floating HUD shown while the user scrolls. The controller keeps stitching
 /// frames in the background and hands back the merged image on 完成.
@@ -16,6 +17,29 @@ final class ScrollCaptureHUDController {
     private(set) var hasUnverifiedJoin = false
     private var reachedLimit = false
     private var finished = false
+    private var displayChanged = false
+    private var screenObserver: AnyCancellable?
+    var screenNotifications = NotificationCenter.default
+    var currentLayout: () -> CaptureOverlayController.Layout = { CaptureOverlayController.screenLayout() }
+
+    func displayIsValid(_ selection: ScreenshotSelection, allowTransientEmpty: Bool = false) -> Bool {
+        guard !displayChanged else { return false }
+        let layout = currentLayout()
+        if allowTransientEmpty && layout.isEmpty { return true }
+        return layout[selection.displayID]
+            == .init(
+                frame: selection.screenFrame, scale: selection.scale, rotation: selection.rotation)
+    }
+
+    func monitorDisplay(_ selection: ScreenshotSelection) {
+        displayChanged = false
+        // Remember even a brief disconnect between two otherwise identical frames.
+        screenObserver = screenNotifications.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in
+                guard let self, !self.displayIsValid(selection, allowTransientEmpty: true) else { return }
+                self.displayChanged = true
+            }
+    }
 
     func start(
         selection: ScreenshotSelection,
@@ -45,6 +69,10 @@ final class ScrollCaptureHUDController {
             regionWindowID: regionID
         )
         let controller = ScrollCaptureController(config: config)
+        monitorDisplay(selection)
+        controller.displayIsValid = { [weak self] in
+            await self?.displayIsValid(selection) ?? false
+        }
         // UI tests must never touch ScreenCaptureKit (TCC, real scrolling).
         if let provider = UITestMode.scrollCaptureFrameProvider() {
             controller.captureFrameOverride = provider
@@ -79,6 +107,7 @@ final class ScrollCaptureHUDController {
     }
 
     deinit {
+        screenObserver?.cancel()
         // Both panels are owned only by this controller and released with it.
         scrollController?.stop()
     }
@@ -101,6 +130,11 @@ final class ScrollCaptureHUDController {
 
     func update(_ progress: ScrollCaptureProgress) {
         guard !finished, scrollController?.isFinishing != true else { return }
+        #if QUICKREPLY_UI_TEST
+            if ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCROLL_CAPTURE"] == "displayChanged" {
+                currentLayout = { [:] }
+            }
+        #endif
         doneButton?.isEnabled = true
         if progress.reachedLimit {
             reachedLimit = true
@@ -237,6 +271,7 @@ final class ScrollCaptureHUDController {
     }
 
     private func closePanel() {
+        screenObserver = nil
         regionPanel?.orderOut(nil)
         regionPanel = nil
         panel?.orderOut(nil)

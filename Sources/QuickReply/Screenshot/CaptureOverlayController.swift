@@ -84,6 +84,7 @@ final class CaptureOverlayController {
     struct DisplayGeometry: Equatable {
         var frame: CGRect
         var scale: CGFloat
+        var rotation: Double = 0
     }
     typealias Layout = [CGDirectDisplayID: DisplayGeometry]
     var scheduleDeadline = ScreenshotCoordinator.scheduleDeadline
@@ -93,10 +94,12 @@ final class CaptureOverlayController {
     private var initialLayout = Layout()
     private var screenObserver: AnyCancellable?
     var screenNotifications = NotificationCenter.default
-    var currentLayout: () -> Layout = {
+    var currentLayout: () -> Layout = { CaptureOverlayController.screenLayout() }
+    static func screenLayout() -> Layout {
         NSScreen.screens.reduce(into: Layout()) { result, screen in
             if let id = screen.displayID {
-                result[id] = DisplayGeometry(frame: screen.frame, scale: screen.backingScaleFactor)
+                result[id] = DisplayGeometry(
+                    frame: screen.frame, scale: screen.backingScaleFactor, rotation: CGDisplayRotation(id))
             }
         }
     }
@@ -131,7 +134,9 @@ final class CaptureOverlayController {
         var snapshotSelections: [(CaptureOverlayView, ScreenshotSelection)] = []
         for screen in NSScreen.screens {
             guard let displayID = screen.displayID else { continue }
-            initialLayout[displayID] = DisplayGeometry(frame: screen.frame, scale: screen.backingScaleFactor)
+            let rotation = CGDisplayRotation(displayID)
+            initialLayout[displayID] = DisplayGeometry(
+                frame: screen.frame, scale: screen.backingScaleFactor, rotation: rotation)
             let window = CaptureOverlayWindow(screen: screen)
             window.setAccessibilityIdentifier("captureOverlay")
             let view = CaptureOverlayView(
@@ -151,7 +156,7 @@ final class CaptureOverlayController {
                     displayID: displayID,
                     scale: screen.backingScaleFactor,
                     screenFrame: screen.frame,
-                    screenVisibleFrame: screen.visibleFrame
+                    screenVisibleFrame: screen.visibleFrame, rotation: rotation
                 )
             }
 

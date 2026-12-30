@@ -119,7 +119,7 @@ swift format --in-place --recursive Sources Tests UITests
 | 启动时出现 `[WarnOnce]` 布局重入 | 先对照日志时间和调用栈。macOS 27.3.0 状态栏窗口初始高度可能为零，内容尺寸通知在布局中同步触发 `setFrame`。预设按钮尺寸、强制布局、改窗口最小高度均不能稳定解决。仅在虚拟机测试版使用 `UITests/Support/StatusBarResize.swift`，核对版本、类型、继承方法和本应用窗口身份，仅延后高度从零变为内容高度的同步显示请求。下一轮主线程重新核对尺寸，系统已更新时不覆盖。禁止修改全局 `NSWindow` 或 `NSView`。升级镜像后先去掉兼容代码复测。连续冷启动分批执行，核对状态栏可点击、左右键行为和原始日志，单次无警告不足以排除复发。 |
 | `warningCount` 为零仍有 `Metadata extraction skipped` | `xcresulttool get build-results` 会漏掉工具的标准输出。还要用 `xcresulttool get log --type build` 保存 `build-log.json`，逐层检查 `subsections` 中的 `commandInvocationDetails.emittedOutput`。测试工程三个目标都不使用 App Intents，仅在 `UITests/project.yml` 设置 `LM_SKIP_METADATA_EXTRACTION`。新增 App Intents 依赖、快捷指令或更新 Xcode 后复核该设置，有实际元数据的目标必须恢复提取并验证。不要引入无用框架、关闭编译警告或过滤输出。 |
 | Xcode 统计全绿但日志有警告 | 同时查 `build.json`、`build-log.json`、`guest.log`、`run-*.log`、`console-*.log` 和 `.xcresult`。Xcode 可能只把 AppKit 的警告写进应用标准错误输出，须同时检查 `warning:` 和 `[WarnOnce]` 等标签。新增格式先用原始日志复现检查漏报，再补回归测试。用 `xcresulttool export diagnostics` 导出应用与 Runner 原始输出，失败和启动重试也要收集。成功运行缺少输出时停止验收。一个 `Multiple Runtime Warnings` 节点可能合并数百条诊断。用本次结果的诊断归档、对应构建的符号和触发时的查询定位原因。修改链接路径后用 `otool -l` 核对可执行文件和测试包，避免 SwiftPM 的默认搜索路径重复。 |
-| 命令返回成功但结果不全 | SwiftPM 逐包核对最终汇总和失败标记。XCUITest 将 `expected.json` 与本次 `.xcresult` 的实际用例逐项对照。退出码 `3` 表示有跳过，漏跑、重复、额外执行、构建失败皆判失败。先修复原因再重跑，禁止用上次报告、筛选结果或 CI 覆盖率替代全量结果。 |
+| 命令返回成功但结果不全 | SwiftPM 从 `dump-package` 确定测试目标，按 `swift test list --skip-build` 和本轮 xUnit 结果逐包核对完整用例名、最终汇总和失败标记。禁止仅按汇总行数判定通过。XCUITest 将 `expected.json` 与本次 `.xcresult` 的实际用例逐项对照。退出码 `3` 表示有跳过，漏跑、重复、额外执行、构建失败皆判失败。先修复原因再重跑，禁止用上次报告、筛选结果或 CI 覆盖率替代全量结果。 |
 
 修改调度、打包或结果解析时，先在 `UITestIsolationTests` 用临时目录和替身复现，再运行 `./Scripts/test-all.sh` 验证真实客户机。新增测试文件或改变命名时，同时核对 `--list`、传输清单与 XcodeGen 的测试目标，避免新增用例只在源代码中出现。
 

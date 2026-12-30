@@ -86,14 +86,17 @@ struct UITestIsolationTests {
         }
     }
 
-    @Test(arguments: ["asan", "tsan", "missingRuntime", "runtimeReport", "badMode"])
+    @Test(arguments: [
+        "asan", "tsan", "missingRuntime", "runtimeReport", "badMode", "noResults", "repeatTarget",
+        "missingTarget", "repeatCase", "wrongCase", "extraSummary", "skipped", "invalidXML",
+    ])
     func sanitizerGatesRequireSeparateInstrumentationAndCleanRuns(_ scenario: String) throws {
         let home = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
         let mode = scenario == "tsan" ? "tsan" : (scenario == "badMode" ? "asan,tsan" : "asan")
         let scripts = home.appendingPathComponent("Scripts")
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
-        for script in ["check.sh", "diagnostics.sh"] {
+        for script in ["check.sh", "diagnostics.sh", "swift-results.py"] {
             let file = root.appendingPathComponent("Scripts/\(script)")
             if FileManager.default.fileExists(atPath: file.path) {
                 try FileManager.default.copyItem(at: file, to: scripts.appendingPathComponent(script))
@@ -103,16 +106,50 @@ struct UITestIsolationTests {
             #!/bin/bash
             set -eu
             echo "$*" >> "$HOME/arguments"
-            if [[ $1 == test ]]; then
-                for target in QuickReplyCoreTests QuickReplyAppTests QuickReplyMenuTests; do
-                    dir=".build/debug/$target.xctest/Contents/MacOS"
-                    mkdir -p "$dir"
-                    touch "$dir/$target"
-                    echo "◇ Test run started."
-                    echo "✔ Test run with 2 tests in 1 suite passed after 0.001 seconds."
-                done
-                if [[ $SCENARIO == runtimeReport ]]; then echo "ERROR: AddressSanitizer: fixture"; fi
+            if [[ $1 == package ]]; then
+                echo '{"targets":[{"name":"QuickReplyCoreTests","type":"test"},{"name":"QuickReplyAppTests","type":"test"},{"name":"QuickReplyMenuTests","type":"test"}]}'
+                exit 0
             fi
+            [[ $1 == test ]] || exit 0
+            xml=/dev/null
+            while (( $# )); do
+                if [[ $1 == --xunit-output ]]; then xml=$2; fi
+                if [[ $1 == list ]]; then
+                    [[ ${LLVM_PROFILE_FILE:-} == .build/swift-results.*/discovery-%p.profraw ]] || exit 7
+                    break
+                fi
+                shift
+            done
+            echo '<testsuites>' > "$xml"
+            summary="✔ Test run with 2 tests in 1 suite passed after 0.001 seconds."
+            for target in QuickReplyCoreTests QuickReplyAppTests QuickReplyMenuTests; do
+                if [[ $target == QuickReplyAppTests && $SCENARIO == missingTarget ]]; then continue; fi
+                if [[ $# -gt 0 ]]; then
+                    echo "$target.Example/check(_:)"
+                    echo "$target.example()"
+                    continue
+                fi
+                dir=".build/debug/$target.xctest/Contents/MacOS"
+                mkdir -p "$dir"
+                touch "$dir/$target"
+                echo "◇ Test run started."
+                echo "$summary"
+                if [[ $SCENARIO == noResults ]]; then continue; fi
+                if [[ $target == QuickReplyAppTests && $SCENARIO == repeatTarget ]]; then target=QuickReplyCoreTests; fi
+                second="$target" name="example()" skipped=0
+                if [[ $SCENARIO == repeatCase ]]; then second="$target.Example"; name="check(_:)"; fi
+                if [[ $SCENARIO == wrongCase ]]; then name="another()"; fi
+                if [[ $SCENARIO == skipped ]]; then skipped=1; fi
+                cat >> "$xml" <<XML
+            <testsuite tests="2" errors="0" failures="0" skipped="$skipped">
+                <testcase classname="$target.Example" name="check(_:)"/>
+                <testcase classname="$second" name="$name"/>
+            </testsuite>
+            XML
+            done
+            if [[ $SCENARIO != invalidXML ]]; then echo '</testsuites>' >> "$xml"; fi
+            if [[ $SCENARIO == extraSummary && $# == 0 ]]; then echo "$summary"; fi
+            if [[ $SCENARIO == runtimeReport && $# == 0 ]]; then echo "ERROR: AddressSanitizer: fixture"; fi
             """#
         let inspect = #"""
             #!/bin/bash
@@ -150,6 +187,11 @@ struct UITestIsolationTests {
         #expect(test.contains("--sanitize address") == (mode == "asan"))
         #expect(test.contains("--sanitize thread") == (mode == "tsan"))
         #expect(!test.contains("--enable-code-coverage"))
+        if ["asan", "tsan"].contains(scenario) {
+            let discovery = try #require(calls.split(separator: "\n").first { $0.contains(" list ") })
+            #expect(discovery.contains("--skip-build"))
+            #expect(discovery.contains("--sanitize " + (mode == "asan" ? "address" : "thread")))
+        }
     }
 
     @Test(arguments: ["enabled", "mainMissing", "performanceOff"])

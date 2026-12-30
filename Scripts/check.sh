@@ -57,28 +57,21 @@ swift format lint --strict --recursive Sources Tests UITests
 
 TEST_LOG="$logs/test.log"
 
-# SwiftPM 6.4 在 Swift Testing 目标失败或运行被截断时仍可能以 0 退出，
-# 因此除退出码外还要检查失败标记与每个测试包是否都输出了最终汇总。
+# SwiftPM can return zero after a partial run. Never reuse an earlier report.
 run_tests() {
+    local reports
+    reports=$(mktemp -d "$logs/swift-results.XXXXXXXX")
     echo "==> swift test $*"
-    set +e
-    swift test ${options[@]+"${options[@]}"} "$@" 2>&1 | tee "$TEST_LOG"
-    local status=${PIPESTATUS[0]}
-    set -e
-    if [ "$status" -ne 0 ]; then
-        return "$status"
-    fi
-    if grep -qE '✘|Some test targets reported failures' "$TEST_LOG"; then
+    swift test ${options[@]+"${options[@]}"} "$@" --xunit-output "$reports/results.xml" 2>&1 | tee "$TEST_LOG"
+    if grep -qE '✘|Some test targets reported failures|[Tt]est .* skipped' "$TEST_LOG"; then
         echo "测试失败：Swift Testing 报告了失败用例（日志：${TEST_LOG}）" >&2
         return 1
     fi
-    local bundles runs
-    bundles=$(find -L "$scratch/debug" -maxdepth 1 -name '*.xctest' | wc -l | tr -d ' ')
-    runs=$(grep -c 'Test run with' "$TEST_LOG" || true)
-    if [ "$bundles" -gt 0 ] && [ "$runs" -lt "$bundles" ]; then
-        echo "测试未完整运行：${runs}/${bundles} 个测试目标输出了结果（日志：${TEST_LOG}）" >&2
-        return 1
-    fi
+    swift package --scratch-path "$scratch" dump-package > "$reports/manifest.json"
+    # Discovery also loads the bundles and needs the same sanitizer runtime.
+    LLVM_PROFILE_FILE="$reports/discovery-%p.profraw" \
+        swift test ${options[@]+"${options[@]}"} "$@" list --skip-build > "$reports/tests.txt"
+    /usr/bin/python3 -IB Scripts/swift-results.py "$reports" "$TEST_LOG"
 }
 
 if [[ -n "$diagnostic" ]]; then
@@ -99,11 +92,11 @@ else
 fi
 
 if [ "$COVERAGE" -eq 0 ]; then
-    run_tests
+    run_tests --disable-xctest
     exit 0
 fi
 
-run_tests --enable-code-coverage
+run_tests --disable-xctest --enable-code-coverage
 
 BIN="$scratch/debug/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
 PROFILE="$scratch/debug/codecov/default.profdata"

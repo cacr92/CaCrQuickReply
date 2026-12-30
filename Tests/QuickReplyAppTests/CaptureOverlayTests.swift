@@ -1944,6 +1944,27 @@ struct CaptureOverlayTests {
         #expect(event.charactersIgnoringModifiers == characters)
     }
 
+    @Test func modifiedLAndUndoDoNotTriggerOverlayActions() {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        drag(overlay)
+        var captures = 0
+        overlay.onScrollCapture = { _ in captures += 1 }
+        for flag: NSEvent.ModifierFlags in [.option, .control, .command, .shift, .function] {
+            overlay.keyDown(with: TestSupport.keyEvent(37, characters: "l", modifiers: flag))
+        }
+        #expect(captures == 0)
+        overlay.keyDown(with: TestSupport.keyEvent(37, characters: "L", modifiers: .capsLock))
+        #expect(captures == 1)
+        overlay.quickBarModel.select(.rectangle)
+        drag(overlay, from: CGPoint(x: 150, y: 150), to: CGPoint(x: 250, y: 250))
+        for flag: NSEvent.ModifierFlags in [.option, .control, .function] {
+            let event = TestSupport.keyEvent(6, characters: "z", modifiers: flag.union(.command))
+            #expect(!overlay.performKeyEquivalent(with: event))
+        }
+        #expect(overlay.annotations.count == 1)
+    }
+
     @Test func returnKeyCopiesTheSelectionWithoutOpeningTheEditor() {
         let (window, overlay) = makeOverlay()
         var copied: (CGRect, [any AnnotationObject])?
@@ -1986,6 +2007,9 @@ struct CaptureOverlayTests {
 
         // Mid-drag: nothing below may observe or mutate the overlay.
         overlay.mouseDown(with: mouseEvent(.leftMouseDown, at: CGPoint(x: 200, y: 200), in: overlay))
+        #expect(
+            !overlay.performKeyEquivalent(
+                with: TestSupport.keyEvent(8, characters: "c", modifiers: [.command, .option])))
         overlay.mouseDragged(
             with: mouseEvent(.leftMouseDragged, at: CGPoint(x: 330, y: 300), in: overlay))
         overlay.keyDown(with: keyEvent(36))  // Return

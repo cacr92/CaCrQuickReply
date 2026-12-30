@@ -442,9 +442,7 @@ final class AnnotationCanvasView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C/⌘S/⌘Z belong to the text editor, not the canvas.
-        guard !isEditingText,
-            event.modifierFlags.contains(.command),
-            let key = event.charactersIgnoringModifiers?.lowercased()
+        guard !isEditingText, let key = ScreenshotKey.commandKey(event)
         else {
             return super.performKeyEquivalent(with: event)
         }

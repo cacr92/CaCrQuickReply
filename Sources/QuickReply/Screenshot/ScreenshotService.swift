@@ -30,6 +30,18 @@ struct ScreenshotSelection: Equatable {
 }
 
 enum ScreenshotKey {
+    static func modifiers(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        flags.intersection([.command, .option, .control, .shift, .function])
+    }
+
+    static func commandKey(_ event: NSEvent) -> String? {
+        guard let key = event.charactersIgnoringModifiers?.lowercased() else { return nil }
+        let flags = modifiers(event.modifierFlags)
+        if flags == .command { return key }
+        if flags == [.command, .shift], ["z", "[", "]", "{", "}"].contains(key) { return key }
+        return nil
+    }
+
     static func nudge(forKeyCode code: UInt16, modifiers: NSEvent.ModifierFlags) -> CGVector? {
         guard modifiers.intersection([.control, .option, .command]).isEmpty else { return nil }
         let step: CGFloat = modifiers.contains(.shift) ? 10 : 1

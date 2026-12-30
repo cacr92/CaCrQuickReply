@@ -48,7 +48,7 @@ private final class AnnotationEditorWindow: NSWindow {
             canvas.cancelTextEditing()
             return true
         }
-        if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+        if let key = ScreenshotKey.commandKey(event) {
             switch key {
             case "c":
                 // Let the field editor / Edit menu copy the selected text.

@@ -51,11 +51,14 @@ enum CaptureOverlayKey {
         case scrollCapture
     }
 
-    static func action(forKeyCode keyCode: UInt16, characters: String?) -> Action? {
+    static func action(forKeyCode keyCode: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags = [])
+        -> Action?
+    {
         switch keyCode {
         case 53: return .cancel  // Escape
         case 36, 76: return .confirm  // Return / keypad Enter
         default:
+            guard ScreenshotKey.modifiers(modifiers).isEmpty else { return nil }
             // Resolve L by character first: Dvorak types L on another key and
             // must keep working, while the ANSI L key there types "n" and must
             // not trigger. Non-Latin input sources cannot type "l" at all, so
@@ -1252,7 +1255,7 @@ final class CaptureOverlayView: NSView {
         }
         switch CaptureOverlayKey.action(
             forKeyCode: event.keyCode,
-            characters: event.charactersIgnoringModifiers
+            characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags
         ) {
         case .cancel:
             onCancel?()
@@ -1304,14 +1307,12 @@ final class CaptureOverlayView: NSView {
 
     /// ⌘Z while the overlay is key; the inline text field keeps its own undo.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !isEditingText else { return super.performKeyEquivalent(with: event) }
+        guard !isEditingText, ScreenshotKey.commandKey(event) == "z" else {
+            return super.performKeyEquivalent(with: event)
+        }
         // Swallow ⌘Z/⇧⌘Z while the draft is still being drawn.
         guard !extractingText, !isAnnotating else { return true }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.contains(.command),
-            event.charactersIgnoringModifiers?.lowercased() == "z"
-        else { return super.performKeyEquivalent(with: event) }
-        if flags.contains(.shift) {
+        if event.modifierFlags.contains(.shift) {
             redoAnnotation()
         } else {
             undoAnnotation()

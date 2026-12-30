@@ -275,6 +275,34 @@ struct AnnotationEditorTests {
         await task.value
     }
 
+    @Test func canvasReservesOnlyExactCommandCombinations() {
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())
+        let first = RectangleObject(rect: CGRect(x: 1, y: 1, width: 5, height: 5))
+        canvas.document.addObject(first)
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 10, y: 1, width: 5, height: 5)))
+        var exports = 0
+        canvas.onCopy = { exports += 1 }
+        canvas.onSave = { exports += 1 }
+        for locked in [true, false] {
+            canvas.isLocked = locked
+            for flags: NSEvent.ModifierFlags in [[.command, .option], [.command, .control], [.command, .function]] {
+                for (code, text): (UInt16, String) in [(6, "z"), (8, "c"), (1, "s"), (33, "["), (30, "]")] {
+                    #expect(!canvas.performKeyEquivalent(with: keyEvent(code, characters: text, modifiers: flags)))
+                }
+            }
+            #expect(!canvas.performKeyEquivalent(with: keyEvent(8, characters: "C", modifiers: [.command, .shift])))
+            #expect(!canvas.performKeyEquivalent(with: keyEvent(1, characters: "S", modifiers: [.command, .shift])))
+        }
+        #expect(exports == 0)
+        #expect(canvas.document.objects.count == 2 && canvas.document.objects.first === first)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(8, characters: "C", modifiers: [.command, .capsLock])))
+        #expect(exports == 1)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(6, characters: "z", modifiers: .command)))
+        #expect(canvas.document.objects.count == 1)
+        #expect(canvas.performKeyEquivalent(with: keyEvent(6, characters: "Z", modifiers: [.command, .shift])))
+        #expect(canvas.document.objects.count == 2)
+    }
+
     /// The export snapshot is already taken; undo/export shortcuts must not
     /// change the document or start a second export while the canvas is locked.
     @Test func lockedCanvasIgnoresEditAndExportShortcuts() {

@@ -585,6 +585,9 @@ public enum ExcelImporter {
                 (-1_000_000...10_000_000).contains(serial),
                 let date = cell.dateValue
             else { return nil }
+            if let clock = formatClock(serial: serial, code: code, formatId: format.numberFormatId) {
+                return clock
+            }
             // The 1904 system's serial 0 is the 1900 system's serial 1462;
             // elapsed-time formats above use the unshifted serial.
             let shifted =
@@ -638,13 +641,37 @@ public enum ExcelImporter {
         strippedLiterals(code).rangeOfCharacter(from: CharacterSet(charactersIn: "ymdhs")) != nil
     }
 
+    private static let builtinClocks = [19: "h:mm:ss am/pm", 21: "h:mm:ss", 45: "mm:ss", 47: "mmss.0"]
+
+    // Excel clocks have no time zone. CoreXLSX rounds to whole seconds, including for mmss.0.
+    private static func formatClock(serial: Double, code: String?, formatId: Int) -> String? {
+        let pattern: String
+        switch code.map(strippedLiterals) ?? builtinClocks[formatId] {
+        case "mm:ss": pattern = "mm:ss"
+        case "m:ss": pattern = "m:ss"
+        case "h:mm:ss": pattern = "H:mm:ss"
+        case "hh:mm:ss": pattern = "HH:mm:ss"
+        case "h:mm:ss am/pm": pattern = "h:mm:ss a"
+        case "hh:mm:ss am/pm": pattern = "hh:mm:ss a"
+        case "mmss.0": pattern = "mmss.S"
+        default: return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = pattern
+        let scale = pattern.hasSuffix(".S") ? 10.0 : 1.0
+        let seconds = (serial - floor(serial)) * 86_400
+        return formatter.string(from: Date(timeIntervalSince1970: (seconds * scale).rounded() / scale))
+    }
+
     private static func formatDate(
         _ date: Date, code: String?, formatId: Int
     ) -> String? {
         let hasDate: Bool
         let hasTime: Bool
-        if let code {
-            let tokens = strippedLiterals(code)
+        let tokens = code.map(strippedLiterals)
+        if let tokens {
             hasDate = tokens.rangeOfCharacter(from: CharacterSet(charactersIn: "yd")) != nil
             hasTime = tokens.rangeOfCharacter(from: CharacterSet(charactersIn: "hs")) != nil
         } else {
@@ -658,7 +685,8 @@ public enum ExcelImporter {
         formatter.locale = .current
         formatter.timeZone = .current
         formatter.dateStyle = hasDate ? .short : .none
-        formatter.timeStyle = hasTime ? .short : .none
+        let includesSeconds = tokens?.contains("s") == true
+        formatter.timeStyle = hasTime ? (includesSeconds ? .medium : .short) : .none
         return formatter.string(from: date)
     }
 

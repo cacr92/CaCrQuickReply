@@ -192,28 +192,31 @@ struct ExcelImporterTests {
             <row r="5"><c r="A5" s="4"><v>45292</v></c></row>
             <row r="6"><c r="A6"><v>1234.5</v></c></row>
             <row r="7"><c r="A7" s="5"><v>45292.5</v></c></row>
+            <row r="8"><c r="A8" s="6"><v>45292.50034722222</v></c></row>
             </sheetData></worksheet>
             """
         let styles = """
             <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-            <numFmts count="4">
+            <numFmts count="5">
             <numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>
             <numFmt numFmtId="165" formatCode="0.00%"/>
             <numFmt numFmtId="166" formatCode="&quot;¥&quot;#,##0.00"/>
             <numFmt numFmtId="167" formatCode="yyyy-mm-dd hh:mm"/>
+            <numFmt numFmtId="168" formatCode="yyyy-mm-dd hh:mm:ss"/>
             </numFmts>
-            <cellXfs count="6">
+            <cellXfs count="7">
             <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
             <xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
             <xf numFmtId="165" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
             <xf numFmtId="166" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
             <xf numFmtId="14" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
             <xf numFmtId="167" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="168" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
             </cellXfs>
             </styleSheet>
             """
         let result = try ExcelImporter.parse(data: try workbook(sheetXML: sheet, stylesXML: styles))
-        try #require(result.phrases.count == 6)
+        try #require(result.phrases.count == 7)
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -253,6 +256,8 @@ struct ExcelImporterTests {
         dateTimeFormatter.dateStyle = .short
         dateTimeFormatter.timeStyle = .short
         #expect(result.phrases[5].content == dateTimeFormatter.string(from: dateTime))
+        dateTimeFormatter.timeStyle = .medium
+        #expect(result.phrases[6].content == dateTimeFormatter.string(from: dateTime.addingTimeInterval(30)))
     }
 
     @Test func outOfRangeStyleIndexFallsBackToTheRawValue() throws {
@@ -297,6 +302,37 @@ struct ExcelImporterTests {
         try #require(result.phrases.count == 2)
         #expect(result.phrases[0].content == "1e309")
         #expect(result.phrases[1].content == "nan")
+    }
+
+    @Test(arguments: [
+        ("mm:ss", 164, "01:05", "01:25"), ("hh:mm:ss", 164, "00:01:05", "00:01:25"),
+        ("[m]:ss", 164, "1:05", "1:25"), ("", 45, "01:05", "01:25"),
+        ("", 21, "0:01:05", "0:01:25"), ("", 19, "12:01:05 AM", "12:01:25 AM"),
+        ("", 47, "0105.4", "0125.4"), ("m:ss", 164, "1:05", "1:25"),
+        ("hh:mm:ss AM/PM", 164, "12:01:05 AM", "12:01:25 AM"),
+    ])
+    func timeSecondsSurviveDeduplication(code: String, id: Int, first: String, second: String) throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" s="1"><v>\(65.4 / 86400)</v></c></row>
+            <row r="2"><c r="C2" s="1"><v>\(85.4 / 86400)</v></c></row>
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="\(code)"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="\(id)" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs>
+            </styleSheet>
+            """
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: styles))
+        #expect(result.phrases.map(\.content) == [first, second])
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 2)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        #expect(restored.phrases.map(\.content) == [first, second])
     }
 
     @Test(arguments: [

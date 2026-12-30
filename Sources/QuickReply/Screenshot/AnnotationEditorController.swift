@@ -461,10 +461,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let application = previousApplication
         previousApplication = nil
         let activate = activateApplication
+        let frontmost = frontmostApplication
         onClose?()
-        // Closing the editor must hand focus back; otherwise the next ⌘V goes
-        // to this windowless menu-bar app instead of the original target.
-        activate(application)
+        ScreenshotFocus.restore(application, frontmost: frontmost, activate: activate)
     }
 
     // MARK: - Toolbar

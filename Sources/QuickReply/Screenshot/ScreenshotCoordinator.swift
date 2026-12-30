@@ -362,8 +362,27 @@ final class ScreenshotCoordinator {
     }
 }
 
-/// Runs an app-modal alert and hands focus back to the app that had it, so a
-/// screenshot error or permission guide does not leave this menu-bar app active.
+@MainActor
+enum ScreenshotFocus {
+    static func shouldRestore(previous: pid_t?, terminated: Bool, frontmost: pid_t?, own: pid_t) -> Bool {
+        guard let previous, previous > 0, !terminated, previous != own else { return false }
+        return frontmost == own
+    }
+
+    static func restore(
+        _ previous: NSRunningApplication?, frontmost: () -> NSRunningApplication?,
+        activate: (NSRunningApplication?) -> Void
+    ) {
+        guard let previous,
+            shouldRestore(
+                previous: previous.processIdentifier, terminated: previous.isTerminated,
+                frontmost: frontmost()?.processIdentifier, own: NSRunningApplication.current.processIdentifier)
+        else { return }
+        activate(previous)
+    }
+}
+
+/// A modal loop can outlive the user's decision to switch to another app.
 @MainActor
 enum ModalAlertPresenter {
     static func present(
@@ -382,7 +401,7 @@ enum ModalAlertPresenter {
     ) {
         let previousApp = frontmost()
         _ = run(alert)
-        activate(previousApp)
+        ScreenshotFocus.restore(previousApp, frontmost: frontmost, activate: activate)
     }
 }
 

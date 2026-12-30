@@ -229,16 +229,35 @@ struct ScreenshotTests {
         #expect(abs(bottom.redComponent - 59 / 255) < 0.01)
     }
 
-    @Test func modalAlertRestoresThePreviousApplication() {
+    @Test func focusRestorationRequiresOurAppToStillOwnTheForeground() {
+        func restores(_ previous: pid_t?, _ frontmost: pid_t?, terminated: Bool = false) -> Bool {
+            ScreenshotFocus.shouldRestore(
+                previous: previous, terminated: terminated, frontmost: frontmost, own: 10)
+        }
+        #expect(restores(20, 10))
+        #expect(!restores(20, 30))
+        #expect(!restores(20, 20))
+        #expect(!restores(20, nil))
+        #expect(!restores(20, 10, terminated: true))
+        #expect(!restores(nil, 10))
+        #expect(!restores(-1, 10))
+        #expect(!restores(10, 10))
+    }
+
+    @Test func modalAlertRechecksFocusAfterTheModalLoop() {
         _ = NSApplication.shared
         let previous = NSRunningApplication.current
-        var restored: NSRunningApplication?
+        var activations = 0
         var didRun = false
+        var checkedAfterDismissal = false
 
         ModalAlertPresenter.present(
             NSAlert(),
-            frontmost: { previous },
-            activate: { restored = $0 },
+            frontmost: {
+                checkedAfterDismissal = didRun
+                return didRun ? nil : previous
+            },
+            activate: { _ in activations += 1 },
             run: { _ in
                 didRun = true
                 return .alertSecondButtonReturn
@@ -246,7 +265,8 @@ struct ScreenshotTests {
         )
 
         #expect(didRun)
-        #expect(restored === previous)
+        #expect(checkedAfterDismissal)
+        #expect(activations == 0)
     }
 
     // MARK: - Flow reentrancy
@@ -1096,19 +1116,20 @@ struct ScreenshotTests {
         editor.close()
     }
 
-    @Test func editorRestoresPreviousApplicationOnClose() {
+    @Test func editorSkipsRedundantActivationOnClose() {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(
             image: TestSupport.makeImage(width: 100, height: 80))
         let previous = NSRunningApplication.current
         var restored: NSRunningApplication?
         editor.previousApplication = previous
+        editor.frontmostApplication = { previous }
         editor.activateApplication = { restored = $0 }
 
         editor.windowWillClose(
             Notification(name: NSWindow.willCloseNotification, object: editor.window))
 
-        #expect(restored === previous)
+        #expect(restored == nil)
         #expect(editor.previousApplication == nil)
     }
 

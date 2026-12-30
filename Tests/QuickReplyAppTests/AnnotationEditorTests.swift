@@ -319,9 +319,15 @@ struct AnnotationEditorTests {
             let editor = AnnotationEditorController(image: TestSupport.makeImage())
             releasedEditor = editor
             let previous = NSRunningApplication.current
-            var restored: NSRunningApplication?
+            var checkedAfterCallback = false
             var clearedBeforeCallback = false
-            editor.activateApplication = { restored = $0 }
+            editor.frontmostApplication = {
+                checkedAfterCallback = clearedBeforeCallback
+                return nil
+            }
+            editor.activateApplication = { _ in
+                Issue.record("Unknown frontmost application must not trigger activation")
+            }
             editor.previousApplication = previous
             editor.onClose = { [weak editor] in
                 guard let editor else { return }
@@ -334,7 +340,7 @@ struct AnnotationEditorTests {
             #expect(
                 clearedBeforeCallback,
                 "activation state must be cleared before the owner drops its reference")
-            #expect(restored == previous)
+            #expect(checkedAfterCallback)
             editor.close()
         }
         #expect(releasedEditor == nil)

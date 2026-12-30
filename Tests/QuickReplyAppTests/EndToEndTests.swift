@@ -364,6 +364,34 @@ struct EndToEndTests {
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
     }
 
+    @Test(arguments: [249, 250, 251, 369, 370], ["plain", "history", "variables"])
+    func variableFillRemainsCancellableUntilPaste(delay: Int, replacement: String) throws {
+        let h = try Harness()
+        let first = h.store.addNew(content: "{old}", pressEnterAfter: true)
+        let second = h.store.addNew(content: replacement == "variables" ? "{new}" : "新值")
+        h.coordinator.variablePrompt = { _ in ["old": "旧值", "new": "新值"] }
+        h.setClipboard("原值")
+        let version = h.pasteboard.changeCount
+        h.coordinator.statusBar.onQuickFill?(first.id)
+        h.scheduler.advance(by: .milliseconds(delay))
+        if replacement == "history" {
+            h.coordinator.peekVM.onFill?(.clipboard("新值"), nil)
+        } else {
+            h.coordinator.statusBar.onQuickFill?(second.id)
+        }
+        let alreadyPasted = delay == 370
+        if delay > 250 && !alreadyPasted {
+            h.scheduler.advance(by: .milliseconds(370 - delay))
+            #expect(h.pasteboard.changeCount == version)
+        }
+        h.scheduler.advance(by: .seconds(1))
+        let paste = PasteService.commandVKeyCode
+        #expect(h.spy.keys == (alreadyPasted ? [paste, paste] : [paste]))
+        #expect(h.pasteboard.string(forType: .string) == "新值")
+        #expect(h.store.phrase(id: first.id)?.useCount == (alreadyPasted ? 1 : 0))
+        #expect(h.store.phrase(id: second.id)?.useCount == (replacement == "history" ? 0 : 1))
+    }
+
     @Test func supersededReturnNeverSubmitsALaterPhrase() throws {
         let h = try Harness()
         h.settings.allowURLFill = true

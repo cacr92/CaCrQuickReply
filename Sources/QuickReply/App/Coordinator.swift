@@ -512,7 +512,7 @@ final class Coordinator: NSObject {
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(
                 text: finalText, target: target, markers: markers, pressEnter: pressEnter, expectedFocus: expectedFocus,
-                touchId: phrase.id)
+                touchId: phrase.id, variableRequest: requestID)
         }
     }
 
@@ -527,8 +527,9 @@ final class Coordinator: NSObject {
     }
 
     // A nonactivating screenshot overlay can own keyboard input without changing the frontmost PID.
-    private func canPaste(to target: pid_t) -> Bool {
-        !isCaptureUIActive && frontmostPID() == target
+    private func canPaste(to target: pid_t, variableRequest: UUID?) -> Bool {
+        // Only a variable dialog defers a result that a newer fill can supersede.
+        !isCaptureUIActive && frontmostPID() == target && (variableRequest == nil || variableRequest == latestFillID)
     }
 
     private func performPaste(
@@ -539,14 +540,15 @@ final class Coordinator: NSObject {
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
         expectedFocus: CFTypeRef?,
-        touchId: UUID?
+        touchId: UUID?,
+        variableRequest: UUID? = nil
     ) {
         guard !isCaptureUIActive else { return }
         panel.hide()
-        let requestID = latestFillID
+        let requestID = variableRequest ?? latestFillID
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
-            guard let self, self.canPaste(to: target) else { return }
+            guard let self, self.canPaste(to: target, variableRequest: variableRequest) else { return }
             let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
@@ -555,7 +557,9 @@ final class Coordinator: NSObject {
                 pressEnter: pressEnter && requestID == self.latestFillID,
                 targetPID: target,
                 expectedFocus: expectedFocus,
-                targetIsCurrent: { [weak self] in self?.canPaste(to: target) == true },
+                targetIsCurrent: { [weak self] in
+                    self?.canPaste(to: target, variableRequest: variableRequest) == true
+                },
                 returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
             )
             if didPaste, let touchId {

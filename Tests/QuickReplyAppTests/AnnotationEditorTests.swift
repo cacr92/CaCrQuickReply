@@ -877,6 +877,43 @@ struct AnnotationEditorTests {
         #expect(document.undoDepth == afterSpotlight)
     }
 
+    @Test func everyCanvasGripResizesTheCorrespondingImageEdges() {
+        let pairs: [(AnnotationResizeHandle, CaptureSelectionResizeHandle)] = [
+            (.topLeft, .bottomLeft), (.top, .bottom), (.topRight, .bottomRight), (.right, .right),
+            (.bottomRight, .topRight), (.bottom, .top), (.bottomLeft, .topLeft), (.left, .left),
+        ]
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let rect = CGRect(x: 90, y: 65, width: 160, height: 120)
+        for (grip, edge) in pairs {
+            for point in [CGPoint(x: 123, y: 93), CGPoint(x: -90, y: -30), CGPoint(x: 430, y: 250)] {
+                let canvas = AnnotationCanvasView.resizedRect(rect, handle: grip, to: point, within: bounds, minSize: 1)
+                let overlay = CaptureSelectionGeometry.resize(
+                    rect, handle: edge, to: point, in: bounds, minSize: CGSize(width: 1, height: 1))
+                #expect(canvas == overlay)
+            }
+        }
+    }
+
+    @Test func canvasClipsStationaryEdgesButSelectionOnlyClampsTheDraggedEdge() {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let rect = CGRect(x: -10, y: -20, width: 100, height: 300)
+        let point = CGPoint(x: 110, y: 100)
+        #expect(
+            AnnotationCanvasView.resizedRect(rect, handle: .right, to: point, within: bounds, minSize: 1)
+                == CGRect(x: 0, y: 0, width: 110, height: 240))
+        #expect(
+            CaptureSelectionGeometry.resize(
+                rect, handle: .right, to: point, in: bounds, minSize: CaptureSelectionGeometry.minimumSize)
+                == CGRect(x: -10, y: -20, width: 120, height: 300))
+        let outside = CGRect(x: 340, y: 12, width: 80, height: 0)
+        #expect(
+            AnnotationCanvasView.resizedRect(outside, handle: .right, to: point, within: bounds, minSize: 1)
+                == CGRect(x: 320, y: 12, width: 0, height: 1))
+        #expect(
+            AnnotationCanvasView.resizedRect(outside, handle: .left, to: point, within: bounds, minSize: 1)
+                == CGRect(x: 110, y: 12, width: 210, height: 1))
+    }
+
     @Test func smallAnnotationsKeepDistinctGripsAndAMovableCenter() {
         _ = NSApplication.shared
         let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage())

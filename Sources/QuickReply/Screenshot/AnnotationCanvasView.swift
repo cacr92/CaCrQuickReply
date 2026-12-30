@@ -17,10 +17,19 @@ enum AnnotationResizeHandle: CaseIterable, Equatable {
         }
     }
 
-    var affectsLeft: Bool { [.topLeft, .left, .bottomLeft].contains(self) }
-    var affectsRight: Bool { [.topRight, .right, .bottomRight].contains(self) }
-    var affectsTop: Bool { [.topLeft, .top, .topRight].contains(self) }
-    var affectsBottom: Bool { [.bottomLeft, .bottom, .bottomRight].contains(self) }
+    // The selection geometry calls the maxY edge “top”, while image coordinates start at minY.
+    var selectionHandle: CaptureSelectionResizeHandle {
+        switch self {
+        case .topLeft: return .bottomLeft
+        case .top: return .bottom
+        case .topRight: return .bottomRight
+        case .right: return .right
+        case .bottomRight: return .topRight
+        case .bottom: return .top
+        case .bottomLeft: return .topLeft
+        case .left: return .left
+        }
+    }
 }
 
 /// Draws the captured image plus the annotation document, and turns mouse
@@ -416,35 +425,20 @@ final class AnnotationCanvasView: NSView {
         within bounds: CGRect,
         minSize: CGFloat
     ) -> CGRect {
-        var minX = rect.minX
-        var maxX = rect.maxX
-        var minY = rect.minY
-        var maxY = rect.maxY
-        if handle.affectsLeft { minX = point.x }
-        if handle.affectsRight { maxX = point.x }
-        if handle.affectsTop { minY = point.y }
-        if handle.affectsBottom { maxY = point.y }
-
-        minX = min(max(minX, bounds.minX), bounds.maxX)
-        maxX = min(max(maxX, bounds.minX), bounds.maxX)
-        minY = min(max(minY, bounds.minY), bounds.maxY)
-        maxY = min(max(maxY, bounds.minY), bounds.maxY)
-
-        if maxX - minX < minSize {
-            if handle.affectsLeft {
-                minX = max(bounds.minX, maxX - minSize)
-            } else {
-                maxX = min(bounds.maxX, minX + minSize)
-            }
+        // An annotation can start outside the image. A selection only clamps its moving edges.
+        let start = CaptureSelectionGeometry.clamp(CGPoint(x: rect.minX, y: rect.minY), to: bounds)
+        let end = CaptureSelectionGeometry.clamp(CGPoint(x: rect.maxX, y: rect.maxY), to: bounds)
+        var clipped = CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
+        // A line may have zero extent along the axis that isn't being dragged.
+        switch handle {
+        case .left, .right: clipped.size.height = max(minSize, clipped.height)
+        case .top, .bottom: clipped.size.width = max(minSize, clipped.width)
+        default: break
         }
-        if maxY - minY < minSize {
-            if handle.affectsTop {
-                minY = max(bounds.minY, maxY - minSize)
-            } else {
-                maxY = min(bounds.maxY, minY + minSize)
-            }
-        }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        let resized = CaptureSelectionGeometry.resize(
+            clipped, handle: handle.selectionHandle, to: point, in: bounds,
+            minSize: CGSize(width: minSize, height: minSize))
+        return resized.intersection(bounds)
     }
 
     private var spotlightDimActive: Bool {

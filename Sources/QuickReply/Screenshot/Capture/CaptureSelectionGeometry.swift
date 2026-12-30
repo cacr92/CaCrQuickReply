@@ -440,7 +440,7 @@ public enum CaptureSelectionGeometry {
         return nil
     }
 
-    private static func clamp(_ point: CGPoint, to bounds: CGRect) -> CGPoint {
+    static func clamp(_ point: CGPoint, to bounds: CGRect) -> CGPoint {
         CGPoint(
             x: clamp(point.x, min: bounds.minX, max: bounds.maxX),
             y: clamp(point.y, min: bounds.minY, max: bounds.maxY)

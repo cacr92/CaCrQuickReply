@@ -696,6 +696,42 @@ struct ScrollStitcherTests {
         }
     }
 
+    @Test(arguments: [150, 180], [false, true])
+    func tallFixedBarsKeepAllNewRows(height: Int, atBottom: Bool) async throws {
+        let frames = try [0, 60].map { offset in
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 512, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 512, height: 600))
+            for row in 0..<(600 - height) {
+                let index = row + offset
+                for x in stride(from: 0, to: 512, by: 16) {
+                    let tone = ((index * 79 + x * 43) ^ (index * x / 3)) % 211
+                    context.setFillColor(gray: CGFloat(tone) / 255, alpha: 1)
+                    context.fill(CGRect(x: x, y: 599 - row - (atBottom ? 0 : height), width: 16, height: 1))
+                }
+            }
+            return try #require(context.makeImage())
+        }
+        let regions = ScrollFixedRegions.detect(frame1: frames[0], frame2: frames[1])
+        #expect(regions == ScrollFixedRegions(header: atBottom ? 0 : height, footer: atBottom ? height : 0))
+        let controller = ScrollCaptureController(
+            config: ScrollCaptureConfig(
+                captureRect: CGRect(x: 0, y: 0, width: 512, height: 600), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == nil)
+        #expect(!limit)
+        let merged = try #require(image)
+        try #require(merged.height == 660)
+        let seam = atBottom ? 600 - height : 600
+        for y in [seam - 1, seam, seam + 29, seam + 59, 659] {
+            #expect(abs(red(merged, row: y) - red(frames[1], row: y - 60)) < 0.01)
+        }
+    }
+
     @Test(arguments: [false, true])
     func realBlankBarsRemainFixedWhenBodyMovesByTwentyRows(changes: Bool) async throws {
         let positions = [0, 20, 40]
@@ -1118,11 +1154,9 @@ struct HeaderDetectorTests {
         #expect(HeaderDetector.detectFooterHeight(frame1: first, frame2: second) == 10)
     }
 
-    @Test func identicalFramesMatchFullScanRange() {
+    @Test func identicalFramesCannotEstablishFixedBoundaries() {
         let frame = TestSupport.makeRowIndexedImage(height: 100)
-        // The scan is capped at 20% of the image height.
-        #expect(HeaderDetector.detectHeaderHeight(frame1: frame, frame2: frame) == 20)
-        #expect(HeaderDetector.detectFooterHeight(frame1: frame, frame2: frame) == 20)
+        #expect(ScrollFixedRegions.detect(frame1: frame, frame2: frame) == ScrollFixedRegions())
     }
 
     @Test func differentFramesDetectNothing() {

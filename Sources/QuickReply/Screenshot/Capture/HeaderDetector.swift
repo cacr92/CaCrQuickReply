@@ -5,8 +5,6 @@ import CoreGraphics
 /// pixel rows between two consecutive frames. Rows that are identical in
 /// both frames are part of a sticky header and should be excluded from stitching.
 enum HeaderDetector {
-    /// Maximum percentage of image height to scan for headers.
-    private static let maxScanPercent = 0.20
     /// Number of columns to sample per row for comparison.
     private static let sampleColumns = 20
     /// Per-pixel difference tolerance (accounts for sub-pixel rendering differences).
@@ -29,8 +27,7 @@ enum HeaderDetector {
     private static func unchangedRowCount(frame1: CGImage, frame2: CGImage, fromBottom: Bool) -> Int {
         let width = min(frame1.width, frame2.width)
         let height = min(frame1.height, frame2.height)
-        let maxScanRows = Int(Double(height) * maxScanPercent)
-        guard width > sampleColumns, maxScanRows > 0 else { return 0 }
+        guard width > sampleColumns, height > minimumFixedRows else { return 0 }
 
         guard let data1 = frame1.dataProvider?.data,
             let data2 = frame2.dataProvider?.data
@@ -47,11 +44,10 @@ enum HeaderDetector {
         let bpp = frame1.bitsPerPixel / 8
 
         let colStep = max(1, width / sampleColumns)
-        var headerHeight = 0
 
-        for scanned in 0..<maxScanRows {
+        // A height cap leaves tall fixed bars inside Vision's scrolling area.
+        for scanned in 0..<height {
             let row = fromBottom ? height - 1 - scanned : scanned
-            var rowMatches = true
             var col = 0
             while col < width {
                 let offset1 = row * bpr1 + col * bpp
@@ -62,19 +58,12 @@ enum HeaderDetector {
                 let db = abs(Int(ptr1[offset1 + 2]) - Int(ptr2[offset2 + 2]))
 
                 if dr > tolerance || dg > tolerance || db > tolerance {
-                    rowMatches = false
-                    break
+                    return scanned >= minimumFixedRows ? scanned : 0
                 }
                 col += colStep
             }
-
-            if rowMatches {
-                headerHeight = scanned + 1
-            } else {
-                break
-            }
         }
-
-        return headerHeight >= minimumFixedRows ? headerHeight : 0
+        // Without a changed row there is no evidence of a fixed boundary.
+        return 0
     }
 }

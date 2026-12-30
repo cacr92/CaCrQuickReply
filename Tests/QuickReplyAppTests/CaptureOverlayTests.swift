@@ -596,8 +596,12 @@ struct CaptureOverlayTests {
         let text = try #require(overlay.annotations.first as? TextObject)
         // The committed text starts where the clamped field was shown, not at
         // the raw click point outside the selection.
-        #expect(text.origin.x <= 300 * 2)
-        #expect(text.origin.y <= 200 * 2)
+        #expect(
+            text.origin
+                == CGPoint(
+                    x: (field.frame.minX - selection.minX) * 2, y: (field.frame.minY - selection.minY) * 2))
+        #expect(field.textContainerOrigin == CGPoint(x: 2, y: 2))
+        #expect(CGRect(origin: .zero, size: overlay.annotationSize(for: selection)).contains(text.pathBounds))
         window.contentView = nil
     }
 

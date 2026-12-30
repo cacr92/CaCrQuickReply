@@ -56,13 +56,16 @@ enum AnnotationInlineText {
         at point: CGPoint,
         within bounds: CGRect,
         pointSize: CGFloat,
+        displayScale: CGFloat = 1,
         textColor: NSColor,
         onCommit: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) -> AnnotationInlineTextView {
         let font = NSFont.systemFont(ofSize: pointSize, weight: .medium)
-        let frame = fieldFrame(at: point, within: bounds, font: font)
-        let field = AnnotationInlineTextView.make(frame: frame, font: font, textColor: textColor)
+        // The renderer pads every text box in image pixels, while NSTextView lays out in points.
+        let padding = TextObject.boxPadding * displayScale
+        let frame = fieldFrame(at: point, within: bounds, font: font, padding: padding)
+        let field = AnnotationInlineTextView.make(frame: frame, font: font, textColor: textColor, padding: padding)
         field.maxHeight = max(1, bounds.maxY - frame.minY)
         field.onCommit = onCommit
         field.onCancel = onCancel
@@ -70,18 +73,20 @@ enum AnnotationInlineText {
         return field
     }
 
-    fileprivate static func fieldFrame(at point: CGPoint, within bounds: CGRect, font: NSFont) -> CGRect {
+    fileprivate static func fieldFrame(at point: CGPoint, within bounds: CGRect, font: NSFont, padding: CGFloat)
+        -> CGRect
+    {
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         // Near the right/bottom edge the field would otherwise extend past the
         // selection and commit text at a position the user cannot see.
-        let width = min(320, max(1, bounds.width), max(60, bounds.maxX - point.x))
+        let width = min(320 + 2 * padding, max(1, bounds.width), max(60 + 2 * padding, bounds.maxX - point.x))
         let x = min(max(point.x, bounds.minX), max(bounds.minX, bounds.maxX - width))
         let y = min(
             max(point.y, bounds.minY),
-            max(bounds.minY, bounds.maxY - min(lineHeight, bounds.height))
+            max(bounds.minY, bounds.maxY - min(lineHeight + 2 * padding, bounds.height))
         )
         let remainingHeight = max(1, bounds.maxY - y)
-        let height = min(max(lineHeight * 3, lineHeight), remainingHeight)
+        let height = min(lineHeight * 3 + 2 * padding, remainingHeight)
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
@@ -139,7 +144,8 @@ final class InlineTextEditingSession {
         guard let field, displayScale > 0, !bounds.isEmpty, field.font?.pointSize != size else { return }
         let font = NSFont.systemFont(ofSize: size, weight: .medium)
         let point = field.frame.origin
-        let frame = AnnotationInlineText.fieldFrame(at: point, within: bounds, font: font)
+        let frame = AnnotationInlineText.fieldFrame(
+            at: point, within: bounds, font: font, padding: field.textContainerInset.width)
         // A larger first line may move the field up. Keep the committed pixel origin aligned.
         origin.x += (frame.minX - point.x) / displayScale
         origin.y += (frame.minY - point.y) / displayScale
@@ -153,7 +159,7 @@ final class InlineTextEditingSession {
         guard !isFinishing, let field else { return nil }
         isFinishing = true
         let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        let width = field.frame.width
+        let width = max(1, field.frame.width - 2 * field.textContainerInset.width)
         let origin = self.origin
         self.field = nil
         view.window?.makeFirstResponder(view)

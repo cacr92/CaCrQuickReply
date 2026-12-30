@@ -1734,6 +1734,91 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.buttons["撤销"].isEnabled)
     }
 
+    func testInlineTextStaysInPlaceInLightAppearance() throws {
+        try checkInlinePlacement(dark: false)
+    }
+
+    func testInlineTextStaysInPlaceInDarkAppearance() throws {
+        try checkInlinePlacement(dark: true)
+    }
+
+    private func checkInlinePlacement(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let theme = dark ? "Dark" : "Light"
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_EDITOR_TEXT": "位置验证", "QUICKREPLY_UITEST_SCALED_FREEZE": "1",
+        ])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["text"].click()
+        let point = overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
+        point.click()
+        try checkLabel(in: overlay, at: point, name: "InlineCapture-\(theme)") {
+            overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.46)).click()
+        }
+        overlay.rightClick()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+    }
+
+    func testEditorTextStaysInPlaceInLightAppearance() throws {
+        try checkEditorPlacement(dark: false)
+    }
+
+    func testEditorTextStaysInPlaceInDarkAppearance() throws {
+        try checkEditorPlacement(dark: true)
+    }
+
+    private func checkEditorPlacement(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let theme = dark ? "Dark" : "Light"
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "位置验证"])
+        let capture = openCaptureOverlay()
+        dragSelection(in: capture)
+        app.buttons["edit"].click()
+        let window = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -95, dy: -40))
+        origin.click()
+        try checkLabel(in: window, at: origin, name: "InlineEditor-\(theme)") {
+            tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        }
+    }
+
+    private func checkLabel(
+        in container: XCUIElement, at origin: XCUICoordinate, name: String, commit: () -> Void
+    ) throws {
+        let field = app.descendants(matching: .any)["annotationTextEditor"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let frame = container.frame
+        let point = origin.screenPoint
+        func glyphs(_ phase: String) throws -> CGRect {
+            let shot = container.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = "\(name)-\(phase)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: shot.pngRepresentation)?.cgImage)
+            let scale = CGFloat(image.width) / frame.width
+            // Sample the first glyphs only. The blinking caret after the fourth has the same color.
+            let area = CGRect(
+                x: point.x - frame.minX - 4, y: point.y - frame.minY - 4, width: 83, height: 54)
+            let crop = try XCTUnwrap(image.cropping(to: area.applying(.init(scaleX: scale, y: scale))))
+            let ink = annotationInk(in: NSBitmapImageRep(cgImage: crop))
+            XCTAssertGreaterThan(ink.width, 65 * scale)
+            XCTAssertGreaterThan(ink.height, 20 * scale)
+            return ink.applying(.init(scaleX: 1 / scale, y: 1 / scale))
+        }
+        let editing = try glyphs("Typing")
+        commit()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        let saved = try glyphs("Committed")
+        XCTAssertEqual(saved.minX, editing.minX, accuracy: 1)
+        XCTAssertEqual(saved.minY, editing.minY, accuracy: 1)
+    }
+
     func testTextResizeRoundTripInLightAppearance() throws {
         try checkTextResizeRoundTrip(dark: false)
     }
@@ -1742,12 +1827,16 @@ final class QuickReplyUITests: XCTestCase {
         try checkTextResizeRoundTrip(dark: true)
     }
 
-    private func checkTextResizeRoundTrip(dark: Bool) throws {
+    private func selectAnnotationAppearance(dark: Bool) {
         openSettings()
         let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.click()
         app.menuItems[dark ? "深色" : "浅色"].click()
+    }
+
+    private func checkTextResizeRoundTrip(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "缩放验证"])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)

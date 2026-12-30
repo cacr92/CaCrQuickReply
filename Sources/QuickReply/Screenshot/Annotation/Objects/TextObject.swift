@@ -52,7 +52,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font]
         )
-        return CGSize(width: ceil(measured.width) + 8, height: ceil(measured.height) + 8)
+        return CGSize(width: ceil(measured.width) + 2 * boxPadding, height: ceil(measured.height) + 2 * boxPadding)
     }
 
     private var font: NSFont {
@@ -61,7 +61,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
 
     func reflowBox() {
         guard let boxSize else { return }
-        let measured = Self.textBoxSize(text: text, font: font, maxWidth: max(1, boxSize.width - 2 * boxPadding))
+        let measured = Self.textBoxSize(text: text, font: font, maxWidth: max(1, boxSize.width - 2 * Self.boxPadding))
         self.boxSize = CGSize(width: max(boxSize.width, measured.width), height: measured.height)
     }
 
@@ -88,11 +88,11 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
         return CGRect(origin: origin, size: size)
     }
 
-    private var boxPadding: CGFloat { 4 }
+    static let boxPadding: CGFloat = 4
 
     private var effectPadding: CGFloat {
-        let boxEffectPadding = (fillColor != nil || outlineColor != nil) ? boxPadding : 0
-        let glyphStrokePadding = glyphStrokeColor == nil ? 0 : max(boxPadding, ceil(fontSize * 0.03))
+        let boxEffectPadding = (fillColor != nil || outlineColor != nil) ? Self.boxPadding : 0
+        let glyphStrokePadding = glyphStrokeColor == nil ? 0 : max(Self.boxPadding, ceil(fontSize * 0.03))
         return max(boxEffectPadding, glyphStrokePadding)
     }
 
@@ -101,7 +101,7 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
     }
 
     private var boxedTextRect: CGRect {
-        textBounds.insetBy(dx: boxPadding, dy: boxPadding)
+        textBounds.insetBy(dx: Self.boxPadding, dy: Self.boxPadding)
     }
 
     public var bounds: CGRect {

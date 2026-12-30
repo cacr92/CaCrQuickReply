@@ -10,12 +10,12 @@ final class AnnotationInlineTextView: NSTextView {
     var minHeight: CGFloat = 0
     var maxHeight: CGFloat = .greatestFiniteMagnitude
 
-    static func make(frame: CGRect, font: NSFont, textColor: NSColor) -> AnnotationInlineTextView {
+    static func make(frame: CGRect, font: NSFont, textColor: NSColor, padding: CGFloat) -> AnnotationInlineTextView {
         let view = AnnotationInlineTextView(frame: frame)
         view.isRichText = false
         view.allowsUndo = true
         view.drawsBackground = false
-        view.textContainerInset = .zero
+        view.textContainerInset = NSSize(width: padding, height: padding)
         view.textContainer?.lineFragmentPadding = 0
         view.font = font
         view.updateColor(textColor)
@@ -23,7 +23,7 @@ final class AnnotationInlineTextView: NSTextView {
         view.isHorizontallyResizable = false
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.containerSize = NSSize(
-            width: frame.width, height: .greatestFiniteMagnitude)
+            width: max(1, frame.width - 2 * padding), height: .greatestFiniteMagnitude)
         view.minHeight = frame.height
         view.maxHeight = frame.height
         return view
@@ -74,7 +74,7 @@ final class AnnotationInlineTextView: NSTextView {
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
         var frame = self.frame
-        frame.size.height = min(max(minHeight, ceil(used.height) + 2), maxHeight)
+        frame.size.height = min(max(minHeight, ceil(used.height) + 2 * textContainerInset.height + 2), maxHeight)
         self.frame = frame
     }
 }

@@ -580,6 +580,7 @@ final class AnnotationCanvasView: NSView {
             at: origin,
             within: rect,
             pointSize: textPointSize,
+            displayScale: displayScale,
             textColor: drawingStyle.inlineTextColor,
             onCommit: { [weak self] in self?.commitTextEditing() },
             onCancel: { [weak self] in self?.cancelTextEditing() }

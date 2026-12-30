@@ -1383,12 +1383,11 @@ final class CaptureOverlayView: NSView {
             window.level = .statusBar
         }
 
-        // The annotation is stored in image pixels; the inline field lives in
-        // view points, one `scale`-th of a pixel per point.
         let field = AnnotationInlineText.makeField(
             at: point,
             within: selection,
             pointSize: 28,
+            displayScale: 1 / scale,
             textColor: quickBarModel.style.inlineTextColor,
             onCommit: { [weak self] in self?.commitTextEditing() },
             onCancel: { [weak self] in self?.cancelTextEditing() }

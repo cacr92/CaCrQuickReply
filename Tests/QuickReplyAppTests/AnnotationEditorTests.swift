@@ -576,6 +576,56 @@ struct AnnotationEditorTests {
         #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
     }
 
+    @Test(arguments: [320, 384, 640], [false, true])
+    func inlineGlyphsStayAtTheirPreviewPosition(width: Int, nearEdge: Bool) throws {
+        _ = NSApplication.shared
+        let source = TestSupport.makeImage(width: width, height: width / 2, color: .white)
+        let canvas = AnnotationCanvasView(sourceImage: source)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 320, height: 160),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        canvas.tool = .text
+        canvas.beginTextEditing(
+            at: nearEdge ? CGPoint(x: source.width - 1, y: source.height - 1) : CGPoint(x: 25, y: 20))
+        canvas.setTextEditingValue("标注")
+        let field = try #require(canvas.textEditorField)
+        #expect(canvas.imageRect.contains(field.frame))
+
+        let sample = CGRect(origin: field.frame.origin, size: CGSize(width: 72, height: 48))
+            .integral.intersection(canvas.bounds)
+        func inkBounds() throws -> CGRect {
+            canvas.layoutSubtreeIfNeeded()
+            let bitmap = try #require(canvas.bitmapImageRepForCachingDisplay(in: sample))
+            canvas.cacheDisplay(in: sample, to: bitmap)
+            var rect = CGRect.null
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    if let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                        pixel.redComponent - pixel.blueComponent > 0.3
+                    {
+                        rect = rect.union(CGRect(x: x, y: y, width: 1, height: 1))
+                    }
+                }
+            }
+            try #require(!rect.isNull)
+            return rect
+        }
+
+        let preview = try inkBounds()
+        canvas.commitTextEditing()
+        let committed = try inkBounds()
+        #expect(abs(preview.minX - committed.minX) <= 1)
+        #expect(abs(preview.minY - committed.minY) <= 1)
+        let text = try #require(canvas.document.objects.first as? TextObject)
+        #expect(CGRect(origin: .zero, size: canvas.imageSize).contains(text.pathBounds))
+        let exported = try #require(
+            AnnotationRenderer.render(sourceImage: source, objects: [text], expandsCanvas: true))
+        #expect(exported.width == source.width && exported.height == source.height)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func largerInlineFontClampsFirstLineAndCommitsAtVisibleOrigin() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))

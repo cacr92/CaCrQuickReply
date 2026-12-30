@@ -36,10 +36,10 @@ final class CaptureQuickBarView: NSView {
     private var dragStartPoint: CGPoint?
     private var dragOrigin: CGPoint = .zero
 
-    init(model: CaptureQuickBarModel) {
+    init(model: CaptureQuickBarModel, availableWidth: CGFloat = .infinity) {
         self.model = model
         super.init(frame: .zero)
-        build()
+        build(availableWidth: availableWidth)
         // The hidden bar joins a frame-based overlay before the first selection.
         setFrameSize(fittingSize)
     }
@@ -61,16 +61,18 @@ final class CaptureQuickBarView: NSView {
         outline.stroke()
     }
 
-    private func build() {
+    private func build(availableWidth: CGFloat) {
         setAccessibilityIdentifier("captureQuickBar")
 
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 4
-        stack.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        func row() -> NSStackView {
+            let stack = NSStackView()
+            stack.orientation = .horizontal
+            stack.alignment = .centerY
+            stack.spacing = 4
+            return stack
+        }
+        let commands = row()
+        var presets: [NSView] = []
 
         let handle = CaptureQuickBarDragHandle()
         handle.bar = self
@@ -82,37 +84,60 @@ final class CaptureQuickBarView: NSView {
         handle.translatesAutoresizingMaskIntoConstraints = false
         handle.widthAnchor.constraint(equalToConstant: 14).isActive = true
         handle.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        stack.addArrangedSubview(handle)
+        commands.addArrangedSubview(handle)
         dragHandle = handle
-        stack.addArrangedSubview(separator())
+        commands.addArrangedSubview(separator())
 
         for tool in CaptureQuickBarModel.Tool.allCases {
             let button = iconButton(tool)
-            stack.addArrangedSubview(button)
+            commands.addArrangedSubview(button)
             toolButtons[tool] = button
             if tool == .highlighter {
                 for color in AnnotationColor.allCases {
                     let swatch = colorButton(color)
-                    stack.addArrangedSubview(swatch)
+                    presets.append(swatch)
                     colorButtons[color] = swatch
                 }
                 for preset in CaptureQuickBarModel.lineWidthPresets {
                     let button = lineWidthButton(preset)
-                    stack.addArrangedSubview(button)
+                    presets.append(button)
                     widthButtons[preset.width] = button
                 }
-                stack.addArrangedSubview(separator())
+                for preset in presets { commands.addArrangedSubview(preset) }
+                commands.addArrangedSubview(separator())
             }
             if tool == .edit {
-                stack.addArrangedSubview(separator())
+                commands.addArrangedSubview(separator())
             }
         }
 
+        let sidePadding: CGFloat = 8
+        let stack: NSStackView
+        // A display change ends selection, so measure once before installing the bar.
+        if commands.fittingSize.width + 2 * sidePadding > availableWidth {
+            let styles = row()
+            for preset in presets {
+                commands.removeArrangedSubview(preset)
+                preset.removeFromSuperview()
+                styles.addArrangedSubview(preset)
+            }
+            stack = NSStackView()
+            stack.orientation = .vertical
+            stack.alignment = .centerX
+            stack.spacing = 6
+            stack.addArrangedSubview(commands)
+            stack.addArrangedSubview(styles)
+        } else {
+            stack = commands
+        }
+        stack.edgeInsets = NSEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: sidePadding),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -sidePadding),
         ])
         applyTheme()
     }

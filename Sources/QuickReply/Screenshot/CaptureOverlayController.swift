@@ -142,18 +142,27 @@ final class CaptureOverlayController {
                 frame: screen.frame, scale: screen.backingScaleFactor, rotation: rotation)
             let window = CaptureOverlayWindow(screen: screen)
             window.setAccessibilityIdentifier("captureOverlay")
-            let view = CaptureOverlayView(
-                screenFrame: screen.frame,
-                scale: screen.backingScaleFactor,
-                style: style
-            )
-            view.purpose = purpose
-            view.controlInsets = screen.safeAreaInsets
+            var overlayFrame = screen.frame
+            var controlInsets = screen.safeAreaInsets
             #if QUICKREPLY_UI_TEST
+                if UITestMode.isActive(),
+                    let value = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_OVERLAY_WIDTH"],
+                    let width = Int(value), [510, 600, 640].contains(width)
+                {
+                    overlayFrame.size.width = min(CGFloat(width), overlayFrame.width)
+                    window.setFrame(overlayFrame, display: false)
+                }
                 if ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_DISPLAY_CUTOUT"] == "1" {
-                    view.controlInsets = NSEdgeInsets(top: 32, left: 0, bottom: 0, right: 0)
+                    controlInsets = NSEdgeInsets(top: 32, left: 0, bottom: 0, right: 0)
                 }
             #endif
+            let view = CaptureOverlayView(
+                screenFrame: overlayFrame,
+                scale: screen.backingScaleFactor,
+                style: style,
+                controlInsets: controlInsets
+            )
+            view.purpose = purpose
             view.hoverContext = { [weak self] in (self?.views ?? [], NSEvent.mouseLocation) }
             view.onStyleChanged = { [weak self] style in
                 self?.onStyleChanged?(style)
@@ -446,7 +455,7 @@ final class CaptureOverlayView: NSView {
     var purpose: CaptureOverlayPurpose = .screenshot
 
     var isQuickBarVisible: Bool { !quickBar.isHidden }
-    var controlInsets = NSEdgeInsetsZero
+    private let controlInsets: NSEdgeInsets
     var infoLabelFrame: CGRect { infoLabel().background }
 
     // Only controls avoid the cutout. A flipped overlay still maps the entire display to pixels.
@@ -479,7 +488,8 @@ final class CaptureOverlayView: NSView {
     private let regionProvider: any WindowRegionProviding
     private var regionLookup = WindowRegionLookup()
     let quickBarModel = CaptureQuickBarModel()
-    private lazy var quickBar = CaptureQuickBarView(model: quickBarModel)
+    private lazy var quickBar = CaptureQuickBarView(
+        model: quickBarModel, availableWidth: controlBounds.width - 2 * CaptureQuickBarPlacement.margin)
 
     private enum DragMode {
         /// A suggested window was clicked; only a real drag turns this into a
@@ -563,10 +573,12 @@ final class CaptureOverlayView: NSView {
         screenFrame: CGRect,
         scale: CGFloat,
         style: StrokeStyle = StrokeStyle(),
+        controlInsets: NSEdgeInsets = NSEdgeInsetsZero,
         regionProvider: any WindowRegionProviding = AccessibilityWindowRegionProvider()
     ) {
         self.screenFrame = screenFrame
         self.scale = scale
+        self.controlInsets = controlInsets
         self.regionProvider = regionProvider
         super.init(frame: NSRect(origin: .zero, size: screenFrame.size))
         quickBarModel.style = style

@@ -1463,6 +1463,43 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
     }
 
+    func testScreenshotNarrowQuickBarLight() {
+        checkNarrowQuickBar(dark: false, width: 510)
+    }
+
+    func testScreenshotNarrowQuickBarDark() {
+        checkNarrowQuickBar(dark: true, width: 600)
+    }
+
+    private func checkNarrowQuickBar(dark: Bool, width: Int) {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(additionalEnvironment: [
+            "QUICKREPLY_UITEST_OVERLAY_WIDTH": String(width), "QUICKREPLY_UITEST_SCALED_FREEZE": "1",
+        ])
+        let overlay = openCaptureOverlay()
+        XCTAssertEqual(overlay.frame.width, CGFloat(width), accuracy: 1)
+        dragSelection(in: overlay)
+        let handle = app.descendants(matching: .any)["quickBarDragHandle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        keepAppearance(of: overlay, name: dark ? "Narrow-Dark" : "Narrow-Light")
+        for id in ["extractText", "copy", "edit", "close"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.exists && button.isHittable && overlay.frame.contains(button.frame), id)
+        }
+        let before = handle.frame
+        let start = overlay.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: before.midX - overlay.frame.minX, dy: before.midY - overlay.frame.minY))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -before.minX, dy: 60)))
+        XCTAssertGreaterThan(handle.frame.minY, before.minY)
+        let close = app.buttons["close"]
+        guard close.isHittable && overlay.frame.contains(close.frame) else {
+            overlay.rightClick()
+            return XCTFail("the close button must remain accessible after dragging")
+        }
+        close.click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
+    }
+
     /// The floating quick bar must be movable so it cannot block the region
     /// behind it while the selection is being adjusted.
     func testScreenshotQuickBarCanBeDragged() {

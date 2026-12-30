@@ -298,9 +298,9 @@ struct CaptureOverlayTests {
 
     @Test(arguments: [CGFloat(0), 32])
     func displayCutoutInsetsOnlyAffectControls(_ top: CGFloat) throws {
-        let (window, overlay) = makeOverlay()
+        let (window, overlay) = makeOverlay(
+            controlInsets: NSEdgeInsets(top: top, left: 12, bottom: 10, right: 18))
         defer { window.contentView = nil }
-        overlay.controlInsets = NSEdgeInsets(top: top, left: 12, bottom: 10, right: 18)
         var selected: CGRect?
         overlay.onQuickCopy = { rect, _ in selected = rect }
         drag(overlay, from: .zero, to: CGPoint(x: 100, y: 12))
@@ -1935,6 +1935,54 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func quickBarWrapsInsideHorizontalSafeArea() throws {
+        let insets = NSEdgeInsets(top: 32, left: 50, bottom: 12, right: 54)
+        let (window, overlay) = makeOverlay(width: 704, controlInsets: insets)
+        defer { window.contentView = nil }
+        drag(overlay, from: CGPoint(x: 50, y: 80), to: CGPoint(x: 350, y: 290))
+        let bar = try #require(findView("captureQuickBar", in: overlay) as? CaptureQuickBarView)
+        let safe = CGRect(x: 54, y: 36, width: 592, height: overlay.bounds.height - 52)
+        #expect(safe.contains(bar.frame))
+        bar.beginDrag(at: .zero)
+        bar.updateDrag(to: CGPoint(x: 2000, y: 2000))
+        bar.endDrag()
+        #expect(safe.contains(bar.frame))
+    }
+
+    @Test(arguments: [400, 510, 600, 640, 704, 960])
+    func quickBarFitsTheOverlayBeforeAndAfterDragging(width: Int) throws {
+        let (window, overlay) = makeOverlay(width: CGFloat(width))
+        defer { window.contentView = nil }
+        drag(overlay, from: CGPoint(x: 50, y: 100), to: CGPoint(x: 350, y: 300))
+        let bar = try #require(findView("captureQuickBar", in: overlay) as? CaptureQuickBarView)
+        let ids =
+            CaptureQuickBarModel.Tool.allCases.map(\.rawValue)
+            + AnnotationColor.allCases.map { "color:\($0.rawValue)" }
+            + CaptureQuickBarModel.lineWidthPresets.map { "lineWidth:\(Int($0.width))" }
+        try recordOverlay(overlay, name: "NarrowBar\(width)")
+        for offset: CGFloat in [0, -2000, 2000] {
+            bar.beginDrag(at: .zero)
+            bar.updateDrag(to: CGPoint(x: offset, y: offset))
+            bar.endDrag()
+            overlay.layoutSubtreeIfNeeded()
+            #expect(overlay.bounds.insetBy(dx: 4, dy: 4).contains(bar.frame))
+            let handle = try #require(findView("quickBarDragHandle", in: bar))
+            #expect(overlay.bounds.contains(handle.convert(handle.bounds, to: overlay)))
+            #expect(handle.convert(handle.bounds, to: bar).minX >= 8)
+            for id in ids {
+                let button = try #require(findButton(id, in: bar))
+                let frame = button.convert(button.bounds, to: overlay)
+                #expect(
+                    !button.isHiddenOrHasHiddenAncestor && !frame.isEmpty && overlay.bounds.contains(frame), "\(id)")
+                if button.isEnabled {
+                    let target = bar.hitTest(CGPoint(x: frame.midX, y: frame.midY))
+                    #expect(target === button, "\(id)")
+                }
+            }
+        }
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func draggingTheQuickBarMovesItAndPinsIt() throws {
         let (window, overlay) = makeOverlay()
         drag(overlay, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 500, y: 300))
@@ -2147,13 +2195,15 @@ struct CaptureOverlayTests {
     }
 
     private func makeOverlay(
+        width: CGFloat = 1200,
+        controlInsets: NSEdgeInsets = NSEdgeInsetsZero,
         regionProvider: any WindowRegionProviding = RegionProviderStub(result: .noElement)
     ) -> (NSWindow, CaptureOverlayView) {
         _ = NSApplication.shared
         // The view height tracks the primary display so the CG flip matches production.
-        let frame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
+        let frame = CGRect(x: 0, y: 0, width: width, height: WindowDetector.primaryMaxY)
         let overlay = CaptureOverlayView(
-            screenFrame: frame, scale: 2, regionProvider: regionProvider)
+            screenFrame: frame, scale: 2, controlInsets: controlInsets, regionProvider: regionProvider)
         let window = KeyRecordingWindow(
             contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = overlay

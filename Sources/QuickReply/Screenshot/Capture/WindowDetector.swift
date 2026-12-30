@@ -162,9 +162,10 @@ enum WindowDetector {
 /// itself when the screen has no room below. The bar is draggable, so covering
 /// part of the region is recoverable.
 enum CaptureQuickBarPlacement {
+    static let margin: CGFloat = 4
+
     static func frame(barSize: CGSize, selection: CGRect, bounds: CGRect) -> CGRect {
         let gap: CGFloat = 8
-        let margin: CGFloat = 4
         var x = selection.midX - barSize.width / 2
         x = min(max(x, bounds.minX + margin), max(bounds.minX + margin, bounds.maxX - barSize.width - margin))
 
@@ -178,7 +179,6 @@ enum CaptureQuickBarPlacement {
 
     /// Moves the bar by `delta`, keeping it fully on screen.
     static func moved(frame: CGRect, by delta: CGVector, in bounds: CGRect) -> CGRect {
-        let margin: CGFloat = 4
         let maxX = max(bounds.minX + margin, bounds.maxX - frame.width - margin)
         let maxY = max(bounds.minY + margin, bounds.maxY - frame.height - margin)
         let x = min(max(frame.minX + delta.dx, bounds.minX + margin), maxX)

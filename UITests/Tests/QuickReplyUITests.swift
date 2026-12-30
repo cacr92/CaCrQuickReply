@@ -2072,6 +2072,43 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(window.waitForNonExistence(timeout: 3))
     }
 
+    func testStatusFillCannotInterruptScreenshotEditing() throws {
+        try checkStatusFillDuringEditing(access: "denied")
+    }
+
+    func testGrantedStatusFillPreservesScreenshotClipboard() throws {
+        try checkStatusFillDuringEditing(access: "granted")
+    }
+
+    private func checkStatusFillDuringEditing(access: String) throws {
+        relaunch(accessibility: access)
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["edit"].click()
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        let before = try XCTUnwrap(try storedUseCount(of: "稍后回复"))
+        let version = try primePasteboardWithMissingFormat()
+        statusItem().rightClick()
+        for item in ["quickPhrases", "quickGroup_常用", "稍后回复"] {
+            let entry = app.menuItems[item]
+            XCTAssertTrue(entry.waitForExistence(timeout: 5))
+            entry.click()
+        }
+        XCTAssertTrue(app.menuItems["稍后回复"].waitForNonExistence(timeout: 3))
+        let interrupted = app.dialogs.firstMatch.waitForExistence(timeout: 2)
+        let snapshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        snapshot.name = "CaptureFill-\(access)"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        XCTAssertFalse(interrupted)
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(try storedUseCount(of: "稍后回复"), before)
+        XCTAssertTrue(editor.exists)
+        editor.buttons["关闭"].click()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
+    }
+
     /// The annotation editor must be usable right after capture: its toolbar
     /// and close button must respond (a background app used to open it non-key).
     func testScreenshotEditorOpensAndClosesFromItsToolbar() {

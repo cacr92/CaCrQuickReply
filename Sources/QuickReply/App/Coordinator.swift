@@ -395,10 +395,14 @@ final class Coordinator: NSObject {
         showPeek()
     }
 
+    private var isCaptureUIActive: Bool {
+        captureUIActive?() ?? screenshot.isCaptureUIActive
+    }
+
     private func showPeek(searchText: String? = nil) {
         // The screenshot overlay is a higher-level window; making Peek key
         // would leave its local key monitor consuming Esc/Return unseen.
-        guard !(captureUIActive?() ?? screenshot.isCaptureUIActive) else { return }
+        guard !isCaptureUIActive else { return }
         peekVM.reset()
         if let searchText { peekVM.searchText = searchText }
         let pointer = settings.panelPosition == .mouse ? NSEvent.mouseLocation : nil
@@ -419,6 +423,7 @@ final class Coordinator: NSObject {
         case .phrase(let phrase):
             fillPhrase(phrase, pressEnterOverride: pressEnterOverride)
         case .clipboard(let text):
+            guard !isCaptureUIActive else { return }
             latestFillID = UUID()
             guard let target = frontmostPID() else { return }
             performPaste(
@@ -433,6 +438,7 @@ final class Coordinator: NSObject {
     }
 
     private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?, expectedTarget: pid_t? = nil) {
+        guard !isCaptureUIActive else { return }
         let requestID = UUID()
         latestFillID = requestID
         guard let target = frontmostPID(), expectedTarget == nil || expectedTarget == target else { return }
@@ -494,7 +500,7 @@ final class Coordinator: NSObject {
                 else { return }
             }
         }
-        guard let values, latestFillID == requestID else { return }
+        guard let values, latestFillID == requestID, !isCaptureUIActive else { return }
         guard
             let finalText = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText, values: values)?.text
         else {
@@ -520,6 +526,11 @@ final class Coordinator: NSObject {
         return saved
     }
 
+    // A nonactivating screenshot overlay can own keyboard input without changing the frontmost PID.
+    private func canPaste(to target: pid_t) -> Bool {
+        !isCaptureUIActive && frontmostPID() == target
+    }
+
     private func performPaste(
         text: String,
         target: pid_t,
@@ -530,11 +541,12 @@ final class Coordinator: NSObject {
         expectedFocus: CFTypeRef?,
         touchId: UUID?
     ) {
+        guard !isCaptureUIActive else { return }
         panel.hide()
         let requestID = latestFillID
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
-            guard let self, self.frontmostPID() == target else { return }
+            guard let self, self.canPaste(to: target) else { return }
             let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
@@ -543,7 +555,7 @@ final class Coordinator: NSObject {
                 pressEnter: pressEnter && requestID == self.latestFillID,
                 targetPID: target,
                 expectedFocus: expectedFocus,
-                targetIsCurrent: { [weak self] in self?.frontmostPID() == target },
+                targetIsCurrent: { [weak self] in self?.canPaste(to: target) == true },
                 returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
             )
             if didPaste, let touchId {

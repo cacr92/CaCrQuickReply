@@ -1081,6 +1081,56 @@ struct EndToEndTests {
         #expect(harness.coordinator.panel.isVisible == false)
     }
 
+    @Test(arguments: ["status", "shortcut", "url", "history", "variables"], [-1, 60, 119])
+    func screenshotBlocksNewAndPendingFills(source: String, delay: Int) throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: source == "variables" ? "{name}" : "普通", pressEnterAfter: true)
+        h.settings.allowURLFill = true
+        var handler: (() -> Void)?
+        h.coordinator.registerShortcut = { _, action in handler = action }
+        h.coordinator.reconcilePhraseShortcuts([phrase])
+        h.coordinator.variablePrompt = { _ in
+            #expect(delay >= 0)
+            return ["name": "临时值"]
+        }
+        h.setClipboard("截图开始")
+        let version = h.pasteboard.changeCount
+        h.coordinator.captureUIActive = { delay < 0 }
+        switch source {
+        case "shortcut":
+            let shortcut = try #require(handler)
+            shortcut()
+        case "url": h.coordinator.handle(url: try #require(URL(string: "quickreply://fill?id=\(phrase.id)")))
+        case "history": h.coordinator.peekVM.onFill?(.clipboard("历史记录"), nil)
+        default: h.coordinator.statusBar.onQuickFill?(phrase.id)
+        }
+        if delay >= 0 {
+            h.scheduler.advance(by: .milliseconds(delay))
+            h.coordinator.captureUIActive = { true }
+        }
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys.isEmpty)
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+        h.coordinator.captureUIActive = { false }
+        h.coordinator.variablePrompt = { _ in ["name": "临时值"] }
+        h.coordinator.statusBar.onQuickFill?(phrase.id)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode, 36])
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+    }
+
+    @Test func screenshotBetweenPasteAndReturnStopsSubmission() throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
+        h.coordinator.statusBar.onQuickFill?(phrase.id)
+        h.scheduler.advance(by: .milliseconds(120))
+        h.coordinator.captureUIActive = { true }
+        h.scheduler.advance(by: .milliseconds(60))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+    }
+
     @Test func searchURLDoesNotOpenPeekWhileCaptureUIIsActive() throws {
         let harness = try Harness()
         harness.coordinator.captureUIActive = { true }

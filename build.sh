@@ -2,19 +2,25 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-SIGN="$(Scripts/setup-signing.sh --check-only)"
 CONFIG="${1:-release}"
 [[ "$CONFIG" == release || "$CONFIG" == debug ]] || { echo "仅支持 release 或 debug" >&2; exit 2; }
-swift build -c "$CONFIG" --product QuickReply
+source Scripts/swift-workspace.sh ./build.sh "$@"
+SIGN="$(Scripts/setup-signing.sh --check-only)"
+swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --product QuickReply
+products=$(swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --show-bin-path)
+if [[ -z "$products" || ! -f "$products/QuickReply" || ! -d "$products/Sparkle.framework" ]]; then
+    echo "构建目录缺少主程序或 Sparkle.framework" >&2
+    exit 1
+fi
 
 APP="build/CaCrQuickReply.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 EXECUTABLE="$APP/Contents/MacOS/CaCrQuickReply"
 if [[ "$CONFIG" == release ]]; then
-    ./Scripts/release-binary.sh ".build/$CONFIG/QuickReply" "$EXECUTABLE" build/Symbols
+    ./Scripts/release-binary.sh "$products/QuickReply" "$EXECUTABLE" build/Symbols
 else
-    cp ".build/$CONFIG/QuickReply" "$EXECUTABLE"
+    cp "$products/QuickReply" "$EXECUTABLE"
 fi
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
 # Sparkle compares CFBundleVersion, so derive it from the display version
@@ -45,12 +51,12 @@ else
     echo "提示: 未找到 actool，使用 AppIcon.icns（无 Liquid Glass 分层效果）"
 fi
 # SwiftPM resource bundles (e.g. KeyboardShortcuts localizations) resolve from Contents/Resources.
-find -H ".build/$CONFIG" -maxdepth 1 -name "*.bundle" ! -name "*Tests*" \
+find -H "$products" -maxdepth 1 -name "*.bundle" ! -name "*Tests*" \
     -exec cp -R {} "$APP/Contents/Resources/" \;
 
 # Sparkle is a binaryTarget; the executable finds it via @executable_path/../Frameworks.
 mkdir -p "$APP/Contents/Frameworks"
-ditto ".build/$CONFIG/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+ditto "$products/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 
 # Sparkle ships pre-signed with its own identity; re-sign nested code innermost
 # first so the bundle seals validate (--deep is unreliable for this layout).

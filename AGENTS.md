@@ -72,7 +72,7 @@ open build/CaCrQuickReply.app                      # 启动（菜单栏图标，
 swift format --in-place --recursive Sources Tests UITests
 ```
 
-依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只在宿主机的独立构建目录中生成 XCUITest 工程（`brew install xcodegen`），不是运行时依赖。构建产物在 `.build/`、`build/` 与 `dist/`，均已 gitignore。
+依赖只有 KeyboardShortcuts、CoreXLSX、ZIPFoundation（限制 Excel 解压体积）、XMLCoder（补读 Excel 单元格中的分段富文本）、CombineSchedulers（时间调度抽象，测试用 `TestScheduler` 驱动虚拟时间）与 Sparkle（自动更新，binaryTarget），首次构建由 SwiftPM 自动解析（combine-schedulers 1.2.2 与 KeyboardShortcuts 3.1 的清单要求 Swift 6.4+ 工具链，需 Xcode 27 或对应命令行工具）。截图与标注实现已内化为本项目源码，位于 `Sources/QuickReply/Screenshot/Capture|Annotation`（改编自 [Capso](https://github.com/lzhgus/Capso)，MIT；许可与来源见 `THIRD_PARTY_NOTICES.md` 与 `CAPSO-LICENSE.txt`），直接维护、可自由修改，不再以外部包形式引入。XcodeGen 只在宿主机的独立构建目录中生成 XCUITest 工程（`brew install xcodegen`），不是运行时依赖。本机 `Scripts/check.sh`、`build.sh` 和 `Scripts/package.sh` 通过 `Scripts/swift-workspace.sh` 统一进入 `cacr-build` 调度，嵌套调用复用当前名额与 SwiftPM 目录。使用同一组构建参数和 `--show-bin-path` 获取产品目录，禁止写死 `.build/debug` 或 `.build/release`。未安装调度器的 CI 沿用 SwiftPM 默认目录。`.build/`、`build/` 与 `dist/` 均已 gitignore。
 
 ### 诊断工具与性能验证
 

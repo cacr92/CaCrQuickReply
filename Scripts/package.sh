@@ -3,6 +3,7 @@
 # Usage: Scripts/package.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Scripts/swift-workspace.sh ./Scripts/package.sh "$@"
 
 APP="build/CaCrQuickReply.app"
 DIST="dist"

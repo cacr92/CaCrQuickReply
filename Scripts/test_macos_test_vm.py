@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -248,6 +249,79 @@ exit 42
         self.assertEqual(result.returncode, 42)
         args = (self.home / "args").read_text().splitlines()
         self.assertEqual(args[args.index("--scratch-path") + 1], str(scratch))
+
+    def test_local_app_and_package_use_one_scheduled_build_and_swiftpm_output(self):
+        project = self.home / "project"
+        products = self.home / "actual products"
+        cache = self.home / "package cache"
+        scratch = self.home / "swift scratch"
+        for path in (project / "Scripts", project / "Resources", products / "Sparkle.framework",
+                     products / "Localization.bundle", products / "ExampleTests.bundle"):
+            path.mkdir(parents=True)
+        for name in ("build.sh", "Scripts/package.sh", "Resources/Info.plist", "Scripts/swift-workspace.sh"):
+            if Path(name).is_file():
+                shutil.copyfile(name, project / name)
+                (project / name).chmod(0o700)
+        (project / "Resources/AppIcon.icns").touch()
+        (products / "QuickReply").write_text("binary")
+
+        def executable(path, body):
+            path.write_text("#!/bin/bash\nset -eu\n" + body)
+            path.chmod(0o700)
+
+        executable(project / "Scripts/setup-signing.sh", '[[ "$1" == --check-only ]]; echo test')
+        executable(project / "Scripts/release-binary.sh", 'cp "$1" "$2"')
+        executable(self.home / "xcrun", "exit 1")
+        # Stop at the signing boundary, before touching any keychain or creating a disk image.
+        executable(self.home / "codesign", "exit 43")
+        executable(self.home / "swift", """
+[[ $1 == build ]]
+if [[ " $* " == *" --show-bin-path "* ]]; then echo "$HOME/actual products"; exit 0; fi
+printf '%s\\n' "$@" > "$HOME/build-arguments"
+""")
+        scheduler = self.home / "cacr-build"
+        for entry, mode in (("./build.sh", "debug"), ("./Scripts/package.sh", "release"), ("./build.sh", "ci")):
+            with self.subTest(mode=mode):
+                if mode == "ci":
+                    scheduler.unlink()
+                else:
+                    executable(scheduler, """
+if [[ $1 == active ]]; then [[ -n "$ACTIVE" ]]; exit; fi
+[[ "$1 $2" == "run --" && -z "$ACTIVE" ]] || exit 45
+shift 2
+echo "$*" >> "$HOME/queued"
+export ACTIVE=yes CACR_SWIFT_SCRATCH="$HOME/swift scratch" CACR_SWIFT_PACKAGE_CACHE="$HOME/package cache"
+export CARGO_BUILD_JOBS=3 TMPDIR="$HOME"
+exec "$@"
+""")
+                arguments = [entry, "debug"] if mode == "debug" else [entry]
+                result = subprocess.run(arguments, cwd=project, text=True, capture_output=True, env={
+                    "HOME": str(self.home), "ACTIVE": "", "PATH": f"{self.home}:/usr/bin:/bin"})
+                queued = self.home / "queued"
+                if mode != "ci":
+                    self.assertTrue(queued.is_file(), "构建入口未排队")
+                    self.assertEqual(queued.read_text().splitlines(), [" ".join(arguments)])
+                    queued.unlink()
+                self.assertEqual(result.returncode, 43, result.stderr)
+                args = (self.home / "build-arguments").read_text().splitlines()
+                self.assertEqual(args[args.index("-c") + 1], "debug" if mode == "debug" else "release")
+                if mode == "ci":
+                    self.assertNotIn("--scratch-path", args)
+                else:
+                    for flag, value in (("--scratch-path", str(scratch)), ("--cache-path", str(cache)), ("--jobs", "3")):
+                        self.assertEqual(args[args.index(flag) + 1], value)
+                app = project / "build/CaCrQuickReply.app/Contents"
+                self.assertEqual((app / "MacOS/CaCrQuickReply").read_text(), "binary")
+                self.assertTrue((app / "Resources/Localization.bundle").is_dir())
+                self.assertFalse((app / "Resources/ExampleTests.bundle").exists())
+                self.assertTrue((app / "Frameworks/Sparkle.framework").is_dir())
+        executable(scheduler, '[[ $1 == active ]] && exit 1\nexit 42')
+        (self.home / "build-arguments").unlink()
+        for entry in ("./build.sh", "./Scripts/package.sh"):
+            result = subprocess.run([entry], cwd=project, env={"HOME": str(self.home),
+                                    "PATH": f"{self.home}:/usr/bin:/bin"})
+            self.assertEqual(result.returncode, 42)
+            self.assertFalse((self.home / "build-arguments").exists())
 
     def test_guest_is_run_only_and_host_package_is_verified_before_queue(self):
         import ui_vm

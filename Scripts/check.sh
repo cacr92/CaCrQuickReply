@@ -38,20 +38,7 @@ case "${1:-}" in
     *) usage >&2; exit 2 ;;
 esac
 
-scratch=.build
-logs=.build
-options=()
-if command -v cacr-build >/dev/null; then
-    if ! cacr-build active; then
-        exec cacr-build run -- ./Scripts/check.sh "$@"
-    fi
-    scratch="${CACR_SWIFT_SCRATCH:-$(dirname "$CARGO_TARGET_DIR")/swift-tests}"
-    logs="$TMPDIR"
-    options=(--scratch-path "$scratch" --jobs "$CARGO_BUILD_JOBS")
-    if [[ -n "${CACR_SWIFT_PACKAGE_CACHE:-}" ]]; then
-        options+=(--cache-path "$CACR_SWIFT_PACKAGE_CACHE")
-    fi
-fi
+source Scripts/swift-workspace.sh ./Scripts/check.sh "$@"
 echo "==> swift format lint --strict"
 swift format lint --strict --recursive Sources Tests UITests
 

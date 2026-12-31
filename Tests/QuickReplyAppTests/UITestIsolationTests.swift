@@ -96,7 +96,7 @@ struct UITestIsolationTests {
         let mode = scenario == "tsan" ? "tsan" : (scenario == "badMode" ? "asan,tsan" : "asan")
         let scripts = home.appendingPathComponent("Scripts")
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
-        for script in ["check.sh", "diagnostics.sh", "swift-results.py"] {
+        for script in ["check.sh", "diagnostics.sh", "swift-results.py", "swift-workspace.sh"] {
             let file = root.appendingPathComponent("Scripts/\(script)")
             if FileManager.default.fileExists(atPath: file.path) {
                 try FileManager.default.copyItem(at: file, to: scripts.appendingPathComponent(script))

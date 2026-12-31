@@ -134,7 +134,9 @@ open dist   # 双击挂载 DMG，将 CaCrQuickReply 拖入“应用程序”
 3. 在任意 App 的输入框里按 **⌃⌥Space** 试试。
 4. 右键菜单「截图…」首次使用会提示授予 **屏幕录制权限**（系统设置 → 隐私与安全性 → 屏幕录制），授权后重启 CaCrQuickReply 生效。
 
-> 也可以只用 `swift build` 开发调试；`./build.sh` 会把产物打成 `build/CaCrQuickReply.app` 并用固定自签名证书签名（首次构建前先运行一次 `./Scripts/setup-signing.sh` 创建证书）。
+首次在本机构建应用前，运行一次 `./Scripts/setup-signing.sh` 创建固定自签名证书。`./build.sh` 将应用签名并保存到 `build/CaCrQuickReply.app`。
+
+本机安装了 `cacr-build` 时，检查、应用构建和打包入口会自动排队。打包和内部的 Release 构建共用一次调度，复用本工作树的 SwiftPM 编译目录和依赖缓存。只编译时使用 `cacr-build run -- swift build`。没有调度器的 CI 环境沿用 SwiftPM 默认目录。两种环境都通过 `swift build --show-bin-path` 定位主程序、资源包和 Sparkle。
 
 ## 使用说明
 
@@ -224,7 +226,7 @@ Sources/
 ### 常用命令
 
 ```bash
-swift build                                    # 编译
+cacr-build run -- swift build                  # 本机只编译
 swift format lint --strict --recursive Sources Tests UITests   # 严格格式检查
 cacr-build run -- swift test                   # 运行全部单元 / 集成 / 端到端 / 离屏渲染测试（Swift Testing）
 brew install xcodegen                          # 一次性安装 UI 测试工程生成器（必需）

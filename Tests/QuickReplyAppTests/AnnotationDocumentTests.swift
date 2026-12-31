@@ -352,6 +352,24 @@ struct AnnotationObjectTests {
         #expect(freehand.bounds.contains(start))
     }
 
+    @Test func movingACompletedStrokeUpdatesBoundsAndHitTesting() {
+        let start = CGPoint(x: 10, y: 15)
+        let stroke = FreehandObject(points: [start], style: StrokeStyle(lineWidth: 2))
+        stroke.addPoint(CGPoint(x: 40, y: 25))
+        stroke.addPoint(CGPoint(x: 70, y: 15))
+        #expect(stroke.isDrawing)
+        #expect(stroke.bounds.contains(start))
+        stroke.finishDrawing()
+        #expect(stroke.draftPath == nil)
+        let bounds = stroke.bounds
+        #expect(stroke.hitTest(point: start, threshold: 1))
+        stroke.move(by: CGSize(width: 100, height: 30))
+        #expect(!stroke.isDrawing)
+        #expect(stroke.bounds == bounds.offsetBy(dx: 100, dy: 30))
+        #expect(!stroke.hitTest(point: start, threshold: 1))
+        #expect(stroke.hitTest(point: CGPoint(x: 110, y: 45), threshold: 1))
+    }
+
     @Test func freehandAccumulatesPoints() {
         let freehand = FreehandObject(
             points: [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10)],

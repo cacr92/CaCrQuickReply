@@ -2139,6 +2139,22 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(ink.width, 123, accuracy: 3)
     }
 
+    func testEditorMovesCompletedFreehandStroke() throws {
+        let window = openDrawingEditor(tool: 5)
+        drawCenteredShape(in: window)
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 48, dy: 0)))
+        keepAppearance(of: window, name: "MovedStroke")
+        let image = try copyDrawing(in: window)
+        let ink = annotationInk(in: image)
+        XCTAssertFalse(ink.isNull)
+        XCTAssertEqual(ink.midX, CGFloat(image.pixelsWide) / 2 + 48, accuracy: 4)
+        XCTAssertEqual(ink.width, 123, accuracy: 5)
+        XCTAssertEqual(ink.height, 83, accuracy: 5)
+    }
+
     func testEditorExportsEllipse() throws {
         let window = openDrawingEditor(tool: 2)
         drawCenteredShape(in: window)

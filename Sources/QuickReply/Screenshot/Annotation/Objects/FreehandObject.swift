@@ -77,9 +77,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
 
     /// Switches from the cheap drag path to the final smoothed path.
     public func finishDrawing() {
-        _draftPath = nil
-        _draftBounds = nil
-        _cachedPath = nil
+        invalidateCache()
     }
 
     /// Invalidate cached smoothed path after external point mutations.
@@ -136,9 +134,7 @@ public final class FreehandObject: AnnotationObject, @unchecked Sendable {
             points[i].x += delta.width
             points[i].y += delta.height
         }
-        _cachedPath = nil
-        _draftPath = nil
-        _draftBounds = nil
+        invalidateCache()
     }
 
     public func resize(to newBounds: CGRect) {

@@ -13,7 +13,11 @@ enum UITestMode {
         // An empty value is not a usable isolated directory; PhraseStore falls
         // back to the real support folder in that case, so tests must not be
         // treated as active while they write production data.
-        environment["QUICKREPLY_SUPPORT_DIR"]?.isEmpty == false
+        #if QUICKREPLY_DISTRIBUTION
+            false
+        #else
+            environment["QUICKREPLY_SUPPORT_DIR"]?.isEmpty == false
+        #endif
     }
 
     // The runner opens the same uniquely named board and releases it after app termination.
@@ -26,8 +30,7 @@ enum UITestMode {
     /// toggle left on by one run leaks into the next. Deriving the suite from the
     /// per-run support dir gives every run factory settings.
     static func defaultsSuite(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        guard let dir = environment["QUICKREPLY_SUPPORT_DIR"], !dir.isEmpty else { return nil }
-        return defaultsSuitePrefix + URL(fileURLWithPath: dir).lastPathComponent
+        savePanelDirectory(environment: environment).map { defaultsSuitePrefix + $0.lastPathComponent }
     }
 
     // Only the test app can remove the sandboxed runner's data. The lock
@@ -157,40 +160,42 @@ enum UITestMode {
     }
 }
 
-/// Local destination for the UI-test app only. Consume the same paste command
-/// and private item as a native field, without dispatching any system events.
-@MainActor
-final class UITestPasteTarget: NSPanel {
-    // The field accepts only the injected local command, never keyboard input from the desktop.
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-    let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 84))
-    private let board: NSPasteboard
+#if !QUICKREPLY_DISTRIBUTION
+    /// Local destination for the UI-test app only. Consume the same paste command
+    /// and private item as a native field, without dispatching any system events.
+    @MainActor
+    final class UITestPasteTarget: NSPanel {
+        // The field accepts only the injected local command, never keyboard input from the desktop.
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 84))
+        private let board: NSPasteboard
 
-    init(board: NSPasteboard) {
-        self.board = board
-        super.init(
-            contentRect: field.frame, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "填入测试"
-        ignoresMouseEvents = true
-        isReleasedWhenClosed = false
-        hidesOnDeactivate = false
-        field.isRichText = false
-        field.setAccessibilityIdentifier("isolatedPasteTarget")
-        contentView = field
-        makeFirstResponder(field)
-        if let frame = NSScreen.main?.visibleFrame {
-            setFrameTopLeftPoint(NSPoint(x: frame.minX + 20, y: frame.maxY - 20))
+        init(board: NSPasteboard) {
+            self.board = board
+            super.init(
+                contentRect: field.frame, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            title = "填入测试"
+            ignoresMouseEvents = true
+            isReleasedWhenClosed = false
+            hidesOnDeactivate = false
+            field.isRichText = false
+            field.setAccessibilityIdentifier("isolatedPasteTarget")
+            contentView = field
+            makeFirstResponder(field)
+            if let frame = NSScreen.main?.visibleFrame {
+                setFrameTopLeftPoint(NSPoint(x: frame.minX + 20, y: frame.maxY - 20))
+            }
+        }
+
+        func receive(_ key: CGKeyCode, flags: CGEventFlags) -> Bool {
+            guard firstResponder === field else { return false }
+            if key == PasteService.commandVKeyCode, flags == .maskCommand {
+                return field.readSelection(from: board, type: .string)
+            }
+            guard key == 36, flags.isEmpty else { return false }
+            field.insertNewline(nil)
+            return true
         }
     }
-
-    func receive(_ key: CGKeyCode, flags: CGEventFlags) -> Bool {
-        guard firstResponder === field else { return false }
-        if key == PasteService.commandVKeyCode, flags == .maskCommand {
-            return field.readSelection(from: board, type: .string)
-        }
-        guard key == 36, flags.isEmpty else { return false }
-        field.insertNewline(nil)
-        return true
-    }
-}
+#endif

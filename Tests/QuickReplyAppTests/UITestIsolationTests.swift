@@ -37,7 +37,10 @@ struct UITestIsolationTests {
         return (process.terminationStatus, String(decoding: log, as: UTF8.self))
     }
 
-    @Test(arguments: ["release", "missingDSYM", "differentUUID", "plain", "stripFailure", "unstripped"])
+    @Test(arguments: [
+        "release", "missingDSYM", "differentUUID", "plain", "stripFailure", "unstripped",
+        "supportOverride", "testAccess", "testPanel", "testRuntime", "buildPath", "toolchain", "failedRemoval",
+    ])
     func releaseKeepsMatchingSymbolsOutsideTheBundle(_ scenario: String) throws {
         let home = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -67,9 +70,25 @@ struct UITestIsolationTests {
                 if [[ $mode == plain ]]; then echo '_$s14QuickReplyCore'
                 elif [[ $3 == */CaCrQuickReply && $mode != unstripped ]]; then echo __mh_execute_header
                 else printf '%s\n' '_$s3K7t' '_$s3X4n'; fi ;;
+              otool)
+                if [[ $mode == toolchain || $mode == failedRemoval ]]; then
+                  printf 'cmd LC_RPATH\ncmdsize 120\npath /Applications/Xcode Beta.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx (offset 12)\n'
+                fi
+                printf 'cmd LC_RPATH\ncmdsize 48\npath @executable_path/../Frameworks (offset 12)\n' ;;
+              install_name_tool)
+                [[ $mode != failedRemoval && $2 == -delete_rpath && $3 == "/Applications/Xcode Beta.app/"* ]] || exit 9
+                printf stripped > "$4" ;;
               strip)
                 [[ $mode != stripFailure ]] || exit 9
-                printf stripped > "$3" ;;
+                case "$mode" in
+                  supportOverride) printf 'binary\0QUICKREPLY_SUPPORT_DIR\0' ;;
+                  testAccess) printf 'binary\0QUICKREPLY_UITEST_SCREEN_RECORDING\0' ;;
+                  testPanel) printf 'binary\0UITestPasteTarget\0' ;;
+                  testRuntime) printf 'binary\0XCTestBundlePath\0' ;;
+                  buildPath) printf 'binary\0/Volumes/data/CaCrBuild/trees/fixture/checkouts/lib/Source.swift\0' ;;
+                  toolchain|failedRemoval) printf 'binary\0/Applications/Xcode Beta.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx\0' ;;
+                  *) printf stripped ;;
+                esac > "$3" ;;
               *) exit 2 ;;
             esac
             """#
@@ -77,9 +96,10 @@ struct UITestIsolationTests {
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
         let (status, output) = try run(
             "release-binary.sh", [source.path, destination.path, symbols.path], home: home)
-        #expect((status == 0) == (scenario == "release"), Comment(rawValue: output))
+        let accepted = scenario == "release" || scenario == "toolchain"
+        #expect((status == 0) == accepted, Comment(rawValue: output))
         #expect(try Data(contentsOf: source) == Data(scenario.utf8))
-        if scenario == "release" {
+        if accepted {
             let saved = symbols.appendingPathComponent("00000000-1111-2222-3333-444444444444/" + debugInfo)
             #expect(try Data(contentsOf: saved) == Data("symbols".utf8))
             #expect(try Data(contentsOf: destination) == Data("stripped".utf8))

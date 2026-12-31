@@ -3,13 +3,20 @@
 // (combine-schedulers 1.2.2, KeyboardShortcuts 3.1) require a Swift 6.4 toolchain.
 import PackageDescription
 
+// Only build.sh packages the app. Release-mode tests still require the injectable scheduler.
+let distribution = Context.environment["QUICKREPLY_DISTRIBUTION"] == "1"
+
 // Rename only our linked modules. Codable keys, Objective-C selectors and dependency ABIs stay intact.
 func releaseSettings(abiName: String) -> [SwiftSetting] {
-    [
+    var settings: [SwiftSetting] = [
         .unsafeFlags(
             ["-module-abi-name", abiName, "-Xfrontend", "-disable-reflection-names"],
             .when(configuration: .release))
     ]
+    if distribution {
+        settings.append(.define("QUICKREPLY_DISTRIBUTION", .when(configuration: .release)))
+    }
+    return settings
 }
 
 let package = Package(
@@ -41,9 +48,8 @@ let package = Package(
             dependencies: [
                 "QuickReplyCore",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
-                .product(name: "CombineSchedulers", package: "combine-schedulers"),
                 .product(name: "Sparkle", package: "Sparkle"),
-            ],
+            ] + (distribution ? [] : [.product(name: "CombineSchedulers", package: "combine-schedulers")]),
             path: "Sources/QuickReply",
             swiftSettings: releaseSettings(abiName: "X4n"),
             // The framework is embedded in Contents/Frameworks by build.sh.

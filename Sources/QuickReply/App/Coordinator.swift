@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import CombineSchedulers
 import KeyboardShortcuts
 import QuickReplyCore
 import SwiftUI
@@ -41,7 +40,7 @@ final class Coordinator: NSObject {
     /// can run deterministically. Production keeps the defaults.
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     var variablePrompt: (([String]) -> [String: String]?)?
-    var scheduler: AnySchedulerOf<DispatchQueue> = .main
+    var scheduler: AppScheduler = .main
     /// Test seam; production checks the real screenshot coordinator.
     var captureUIActive: (() -> Bool)?
     /// Test seam; production asks for accessibility authoritatively because

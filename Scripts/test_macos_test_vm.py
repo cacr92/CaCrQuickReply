@@ -278,6 +278,7 @@ exit 42
 [[ $1 == build ]]
 if [[ " $* " == *" --show-bin-path "* ]]; then echo "$HOME/actual products"; exit 0; fi
 printf '%s\\n' "$@" > "$HOME/build-arguments"
+printenv QUICKREPLY_DISTRIBUTION > "$HOME/distribution" || true
 """)
         scheduler = self.home / "cacr-build"
         for entry, mode in (("./build.sh", "debug"), ("./Scripts/package.sh", "release"), ("./build.sh", "ci")):
@@ -305,6 +306,7 @@ exec "$@"
                 self.assertEqual(result.returncode, 43, result.stderr)
                 args = (self.home / "build-arguments").read_text().splitlines()
                 self.assertEqual(args[args.index("-c") + 1], "debug" if mode == "debug" else "release")
+                self.assertEqual((self.home / "distribution").read_text().strip(), "" if mode == "debug" else "1")
                 if mode == "ci":
                     self.assertNotIn("--scratch-path", args)
                 else:

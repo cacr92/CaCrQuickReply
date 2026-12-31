@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
-import CombineSchedulers
+import Combine
 import CoreGraphics
 import QuickReplyCore
 
@@ -31,7 +31,7 @@ final class PasteService {
     private let requestAccess: () -> Bool
     private let postKey: (CGKeyCode, CGEventFlags) -> Bool
     private let write: (NSPasteboard, [NSPasteboardItem]) -> Bool
-    private let scheduler: AnySchedulerOf<DispatchQueue>
+    private let scheduler: AppScheduler
 
     var hasPostEventAccess: Bool { checkAccess() }
 
@@ -55,7 +55,7 @@ final class PasteService {
             return PasteService.postKeyToSystem(keyCode, flags)
         },
         write: @escaping (NSPasteboard, [NSPasteboardItem]) -> Bool = { $0.writeObjects($1) },
-        scheduler: AnySchedulerOf<DispatchQueue> = .main
+        scheduler: AppScheduler = .main
     ) {
         self.pasteboard = pasteboard
         self.checkAccess = checkAccess

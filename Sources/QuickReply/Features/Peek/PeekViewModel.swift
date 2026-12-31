@@ -1,5 +1,4 @@
 import Combine
-import CombineSchedulers
 import Foundation
 import QuickReplyCore
 import SwiftUI
@@ -102,7 +101,7 @@ final class PeekViewModel: ObservableObject {
 
     init(
         store: PhraseStore, history: ClipboardHistory, settings: SettingsStore,
-        scheduler: AnySchedulerOf<DispatchQueue> = .main
+        scheduler: AppScheduler = .main
     ) {
         self.store = store
         self.history = history

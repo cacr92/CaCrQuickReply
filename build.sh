@@ -6,6 +6,9 @@ CONFIG="${1:-release}"
 [[ "$CONFIG" == release || "$CONFIG" == debug ]] || { echo "仅支持 release 或 debug" >&2; exit 2; }
 source Scripts/swift-workspace.sh ./build.sh "$@"
 SIGN="$(Scripts/setup-signing.sh --check-only)"
+if [[ "$CONFIG" == release ]]; then
+    export QUICKREPLY_DISTRIBUTION=1
+fi
 swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --product QuickReply
 products=$(swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --show-bin-path)
 if [[ -z "$products" || ! -f "$products/QuickReply" || ! -d "$products/Sparkle.framework" ]]; then

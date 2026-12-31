@@ -14,24 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // whole-file phrase saves; the kernel lock picks one winner even when
         // both copies launch at the same moment.
         guard acquireInstanceLock() else { return }
-        // The sandboxed runner cannot delete the previous run's temp data.
-        UITestMode.cleanUpPreviousRuns()
+        #if !QUICKREPLY_DISTRIBUTION
+            // The sandboxed runner cannot delete the previous run's temp data.
+            UITestMode.cleanUpPreviousRuns()
+        #endif
         // Large libraries (image/RTF attachments) decode at launch and encode
         // on save; neither should block the main thread.
         let store = PhraseStore(loadsAsynchronously: true)
-        let paste: PasteService
-        if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
-            ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_RECEIVER"] == "1"
-        {
-            // The service owns the receiver for this launch. It never targets another app.
-            let target = UITestPasteTarget(board: UITestMode.pasteboard)
-            target.orderFrontRegardless()
-            paste = PasteService(postKey: { key, flags in target.receive(key, flags: flags) })
-        } else {
-            paste = PasteService()
-            if !UITestMode.isActive() { paste.focusedElement = PasteService.currentFocus(in:) }
-        }
-        let coordinator = Coordinator(store: store, paste: paste, presentation: .system)
+        let coordinator = Coordinator(store: store, paste: makePasteService(), presentation: .system)
         if !UITestMode.isActive() {
             // HIToolbox's process-wide secure input query is not thread-safe.
             coordinator.history.isSecureInputEnabled = { !Thread.isMainThread || IsSecureEventInputEnabled() }
@@ -74,6 +64,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSUpdateDynamicServices()
             }
         }
+    }
+
+    @MainActor
+    private func makePasteService() -> PasteService {
+        #if !QUICKREPLY_DISTRIBUTION
+            if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+                ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_RECEIVER"] == "1"
+            {
+                // The service owns the receiver for this launch. It never targets another app.
+                let target = UITestPasteTarget(board: UITestMode.pasteboard)
+                target.orderFrontRegardless()
+                return PasteService(postKey: { key, flags in target.receive(key, flags: flags) })
+            }
+        #endif
+        let paste = PasteService()
+        if !UITestMode.isActive() { paste.focusedElement = PasteService.currentFocus(in:) }
+        return paste
     }
 
     private func acquireInstanceLock() -> Bool {

@@ -1,5 +1,5 @@
 import AppKit
-import CombineSchedulers
+import Combine
 import SwiftUI
 
 final class FloatingPanel: NSPanel {
@@ -81,7 +81,7 @@ final class PanelController {
 
     init(
         contentSize: NSSize, rootView: some View, presentation: WindowPresentation,
-        layoutScheduler: AnySchedulerOf<DispatchQueue> = .main
+        layoutScheduler: AppScheduler = .main
     ) {
         self.presentation = presentation
         panel = FloatingPanel(contentSize: contentSize)

@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import CombineSchedulers
 import Foundation
 import ImageIO
 import KeyboardShortcuts
@@ -77,7 +76,7 @@ final class ManagerViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     /// Store-change refreshes are scheduled here so tests can drive them with
     /// virtual time instead of waiting on the main queue.
-    var scheduler: AnySchedulerOf<DispatchQueue> = .main
+    var scheduler: AppScheduler = .main
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: [Phrase]?

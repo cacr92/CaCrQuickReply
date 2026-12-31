@@ -90,7 +90,12 @@ public final class PhraseStore: ObservableObject {
         let fm = FileManager.default
         // XCUITest runs a separate build; this keeps its data out of the real folder.
         let dir: URL
-        if let override = environment["QUICKREPLY_SUPPORT_DIR"], !override.isEmpty {
+        #if QUICKREPLY_DISTRIBUTION
+            let override: String? = nil
+        #else
+            let override = environment["QUICKREPLY_SUPPORT_DIR"]
+        #endif
+        if let override, !override.isEmpty {
             dir = URL(fileURLWithPath: override, isDirectory: true)
         } else {
             let base =

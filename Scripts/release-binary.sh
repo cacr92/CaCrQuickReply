@@ -28,6 +28,25 @@ ditto "$binary.dSYM" "$symbols/$id/QuickReply.dSYM"
 [[ "$(uuid "$symbols/$id/QuickReply.dSYM")" == "$id" ]] || exit 1
 
 xcrun strip -o "$destination" "$binary"
+# SwiftPM adds the build toolchain's Swift runtime path alongside the system and bundle paths.
+toolchain_paths=$(xcrun otool -l "$destination" | awk '
+    $1 == "cmd" { rpath = ($2 == "LC_RPATH") }
+    rpath && $1 == "path" && /\.xctoolchain\// {
+        sub(/^[[:space:]]*path /, "")
+        sub(/ \(offset [0-9]+\)$/, "")
+        print
+    }')
+while IFS= read -r path; do
+    [[ -z "$path" ]] || xcrun install_name_tool -delete_rpath "$path" "$destination"
+done <<< "$toolchain_paths"
+
+if LC_ALL=C grep -aEq -e 'QUICKREPLY_(SUPPORT_DIR|UITEST_)|com\.cacr92\.quickreply\.uitest|UITestPasteTarget|XCTestBundlePath' \
+    -e '\.xctoolchain/|/(Volumes|Users)/[^/]+/[^[:cntrl:]]*\.swift' "$destination"; then
+    echo "发布程序中残留测试开关或本机构建路径" >&2
+    exit 1
+else
+    [[ $? == 1 ]] || exit 1
+fi
 if [[ "$(uuid "$destination")" != "$id" ]] ||
     ! xcrun nm -jU "$destination" | awk '/\$s(3K7t|3X4n|10QuickReply|14QuickReplyCore)/ { found=1 } END { exit found }'; then
     echo "发布程序符号未正确剥离" >&2

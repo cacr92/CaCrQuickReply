@@ -266,7 +266,7 @@ swift format --in-place --recursive Sources Tests UITests
 
 ## 版本号规则（最高优先级）
 
-- `Resources/Info.plist` 的 `CFBundleShortVersionString` 只能由用户明确要求时修改；当前软件版本保持 `1.0.2`。
+- `Resources/Info.plist` 的 `CFBundleShortVersionString` 只能由用户明确要求时修改；当前软件版本保持 `1.0.3`。
 - 禁止根据 `CHANGELOG.md` 的版本标题或条目、提交记录、发布说明、最新 release 自行提升、同步或回退软件版本号。
 - 需要发版时，先得到用户明确指定的版本号，再修改 plist；`CHANGELOG.md` 只记录变更，不驱动版本号。
 

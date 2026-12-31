@@ -134,11 +134,14 @@ struct ScreenshotTextTests {
         }
     }
 
+    // At 72 pt Vision on macOS 27.3.1 returns the correct text with only 0.3 confidence.
+    private func visionSample(at origin: CGPoint) -> TextObject {
+        TextObject(text: "订单 Reply 5827", origin: origin, fontSize: 74, style: StrokeStyle(color: .black))
+    }
+
     @Test func realVisionReadsOnlyTheMaskedTilesAfterAnEmptyWholePass() async throws {
         let base = TestSupport.makeImage(width: 2401, height: 220, color: .white)
-        let label = TextObject(
-            text: "订单 Reply 5827", origin: CGPoint(x: 1360, y: 46), fontSize: 72,
-            style: StrokeStyle(color: .black))
+        let label = visionSample(at: CGPoint(x: 1360, y: 46))
         let cover = PixelateObject(rect: CGRect(x: 40, y: 40, width: 200, height: 120), blockSize: 12) {
             @Sendable _, _ in
             TestSupport.makeImage(width: 1, height: 1, color: .black)
@@ -157,13 +160,12 @@ struct ScreenshotTextTests {
             }
         }
         #expect(text.contains("5827") && text.contains("订单"))
+        #expect(text.localizedCaseInsensitiveContains("reply"))
     }
 
     @Test func recognizesTextOnSyntheticPixelsUsingVision() async throws {
         let blank = TestSupport.makeImage(width: 960, height: 196, color: .white)
-        let label = TextObject(
-            text: "订单 Reply 5827", origin: CGPoint(x: 32, y: 44), fontSize: 74,
-            style: StrokeStyle(color: .black))
+        let label = visionSample(at: CGPoint(x: 32, y: 44))
         let image = try #require(ScreenshotCoordinator.flatten(blank, [label]))
         let text = try await ScreenshotText.recognize(image)
         #expect(text.contains("5827"))

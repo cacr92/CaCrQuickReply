@@ -1570,6 +1570,52 @@ struct ScreenshotTests {
         #expect(canvas.document.objects.isEmpty)
     }
 
+    @Test(arguments: [true, false])
+    func editorHistoryNotifiesOnceAndRefreshesControls(keyboard: Bool) throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 100, height: 80))
+        defer { editor.close() }
+        let canvas = editor.canvas
+        let toolbar = try #require(editor.window.contentView?.subviews.first)
+        let undo = try #require(button(titled: "撤销", in: toolbar))
+        let redo = try #require(button(titled: "重做", in: toolbar))
+        canvas.document.addObject(RectangleObject(rect: CGRect(x: 2, y: 3, width: 20, height: 20)))
+        let refresh = try #require(canvas.onDocumentChanged)
+        refresh()
+        var changes = 0
+        canvas.onDocumentChanged = {
+            refresh()
+            changes += 1
+        }
+
+        func perform(_ button: NSButton) throws {
+            if keyboard {
+                let modifiers: NSEvent.ModifierFlags = button === undo ? .command : [.command, .shift]
+                let event = keyEvent(editor.window, characters: "z", keyCode: 6, modifiers: modifiers)
+                #expect(canvas.performKeyEquivalent(with: event))
+            } else {
+                let action = try #require(button.action)
+                #expect(button.sendAction(action, to: button.target))
+            }
+        }
+
+        #expect(undo.isEnabled && !redo.isEnabled)
+        canvas.isLocked = true
+        try perform(undo)
+        #expect(changes == 0)
+        #expect(canvas.document.objects.count == 1)
+        canvas.isLocked = false
+        try perform(undo)
+        #expect(changes == 1)
+        #expect(canvas.document.objects.isEmpty)
+        #expect(!undo.isEnabled && redo.isEnabled)
+        try perform(redo)
+        #expect(changes == 2)
+        #expect(canvas.document.objects.count == 1)
+        #expect(undo.isEnabled && !redo.isEnabled)
+        #expect(!editor.window.isVisible)
+    }
+
     @Test func canvasUndoRedoShortcutsRestoreObjects() throws {
         let (canvas, window) = makeCanvasWindow()
         canvas.document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 40, height: 40)))
@@ -1750,7 +1796,7 @@ struct ScreenshotTests {
     /// 200×120 image centered in a 400×300 canvas: image point (x, y) maps to
     /// view point (x + 100, y + 90).
     private func button(titled title: String, in view: NSView) -> NSButton? {
-        if let button = view as? NSButton, button.title == title {
+        if let button = view as? NSButton, button.title == title || button.toolTip == title {
             return button
         }
         for subview in view.subviews {

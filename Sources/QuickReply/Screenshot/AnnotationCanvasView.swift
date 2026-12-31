@@ -440,27 +440,34 @@ final class AnnotationCanvasView: NSView {
         wasSpotlightDimActive != isActive
     }
 
+    enum HistoryAction { case undo, redo }
+
+    func performHistoryAction(_ action: HistoryAction) {
+        guard !isLocked, !isInteractionInProgress else { return }
+        switch action {
+        case .undo: document.undo()
+        case .redo: document.redo()
+        }
+        onDocumentChanged?()
+        needsDisplay = true
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // While typing, ⌘C/⌘S/⌘Z belong to the text editor, not the canvas.
         guard !isEditingText, let key = ScreenshotKey.commandKey(event)
         else {
             return super.performKeyEquivalent(with: event)
         }
+        if key == "z" {
+            performHistoryAction(event.modifierFlags.contains(.shift) ? .redo : .undo)
+            return true
+        }
         // The export snapshot froze the document; swallow the shortcuts this
         // canvas owns so it cannot mutate or start a second export while locked.
         if isLocked || isInteractionInProgress {
-            return ["z", "c", "s", "]", "}", "[", "{"].contains(key)
+            return ["c", "s", "]", "}", "[", "{"].contains(key)
         }
         switch key {
-        case "z":
-            if event.modifierFlags.contains(.shift) {
-                document.redo()
-            } else {
-                document.undo()
-            }
-            onDocumentChanged?()
-            needsDisplay = true
-            return true
         case "c":
             onCopy?()
             return true

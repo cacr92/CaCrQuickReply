@@ -863,21 +863,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             && (canvas.tool != .arrow || canvas.currentStyle.arrowHead != .tapered)
     }
 
-    @objc private func undoTapped() {
-        guard !canvas.isLocked, !canvas.isInteractionInProgress else { return }
-        canvas.document.undo()
-        canvas.needsDisplay = true
-        refreshUndoButtons()
-        refreshStyleControls()
-    }
+    @objc private func undoTapped() { canvas.performHistoryAction(.undo) }
 
-    @objc private func redoTapped() {
-        guard !canvas.isLocked, !canvas.isInteractionInProgress else { return }
-        canvas.document.redo()
-        canvas.needsDisplay = true
-        refreshUndoButtons()
-        refreshStyleControls()
-    }
+    @objc private func redoTapped() { canvas.performHistoryAction(.redo) }
 
     private func refreshUndoButtons() {
         undoButton?.isEnabled = canvas.document.canUndo

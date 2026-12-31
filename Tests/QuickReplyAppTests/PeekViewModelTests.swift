@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CombineSchedulers
 import Foundation
 import QuickReplyCore
@@ -505,6 +506,83 @@ struct PeekViewModelTests {
             return
         }
         #expect(text == within)
+    }
+
+    @Test func resetPublishesOnlyChangedFields() throws {
+        let vm = PeekViewModel(
+            store: try TestSupport.makeStore(), history: pasteboards.makeHistory(), settings: TestSupport.makeSettings()
+        )
+        var changes = 0
+        var selections = [Int]()
+        var hovered = [Int?]()
+        var subscriptions = Set<AnyCancellable>()
+        vm.objectWillChange.sink { changes += 1 }.store(in: &subscriptions)
+        vm.$selectionIndex.dropFirst().sink { selections.append($0) }.store(in: &subscriptions)
+        vm.$hoveredIndex.dropFirst().sink { hovered.append($0) }.store(in: &subscriptions)
+
+        withExtendedLifetime(subscriptions) {
+            vm.reset()
+            #expect(changes == 0)
+            vm.searchText = "x"
+            vm.filter = .favorites
+            vm.selectionIndex = 1
+            vm.hoveredIndex = 1
+            changes = 0
+            selections.removeAll()
+            hovered.removeAll()
+            vm.reset()
+            #expect(changes == 4)
+            #expect(selections == [0])
+            #expect(hovered == [nil])
+            changes = 0
+            vm.reset()
+            #expect(changes == 0)
+        }
+    }
+
+    @Test func resetAtFirstRowCancelsScheduledSelectionRestore() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(content: "A")
+        let b = store.addNew(content: "B")
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        #expect(vm.entries.first?.phraseValue?.id == a.id)
+        store.toggleFavorite(id: b.id)
+        var changes = 0
+        let subscription = vm.objectWillChange.sink { changes += 1 }
+        withExtendedLifetime(subscription) {
+            vm.reset()
+            scheduler.advance()
+            #expect(changes == 1)
+        }
+        #expect(vm.selectionIndex == 0)
+        #expect(vm.entries.first?.phraseValue?.id == b.id)
+    }
+
+    @Test func resetRefreshesHiddenChangesOnceEvenWithDefaultFields() throws {
+        let store = try TestSupport.makeStore()
+        let vm = PeekViewModel(
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        vm.isPresented = { false }
+        var changes = 0
+        let subscription = vm.objectWillChange.sink { changes += 1 }
+        withExtendedLifetime(subscription) {
+            #expect(vm.entries.isEmpty)
+            store.addNew(content: "A")
+            store.addNew(content: "B")
+            #expect(changes == 0)
+            vm.reset()
+            #expect(changes == 1)
+            #expect(vm.entries.count == 2)
+            vm.settings.panelPosition = .mouse
+            #expect(changes == 1)
+            vm.reset()
+            #expect(changes == 2)
+            vm.reset()
+            #expect(changes == 2)
+        }
     }
 
     @Test func resetClearsSearchFilterAndSelection() throws {

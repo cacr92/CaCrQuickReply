@@ -50,16 +50,10 @@ enum PeekEntry {
 
 final class PeekViewModel: ObservableObject {
     @Published var searchText = "" {
-        didSet {
-            selectionIndex = 0
-            hoveredIndex = nil
-        }
+        didSet { if !isResetting { clearSelection() } }
     }
     @Published var filter: PeekFilter = .all {
-        didSet {
-            selectionIndex = 0
-            hoveredIndex = nil
-        }
+        didSet { if !isResetting { clearSelection() } }
     }
     @Published var selectionIndex = 0 {
         didSet { pendingSelection = nil }
@@ -69,6 +63,8 @@ final class PeekViewModel: ObservableObject {
     @Published var hoveredIndex: Int?
 
     var isPresented: () -> Bool = { true }
+    private var isResetting = false
+    private var needsRefreshOnReset = false
     private var pendingSelection: (key: PeekEntry.SelectionKey?, index: Int)?
 
     enum EscapeAction: Equatable {
@@ -115,7 +111,7 @@ final class PeekViewModel: ObservableObject {
             .merge(with: history.objectWillChange.map { true })
             .sink { [weak self] historyChanged in
                 guard let self else { return }
-                guard self.isPresented() else {
+                guard self.canRefreshNow() else {
                     self.entriesCache = nil
                     self.pendingSelection = nil
                     return
@@ -140,9 +136,9 @@ final class PeekViewModel: ObservableObject {
             .store(in: &cancellables)
         settings.objectWillChange
             .sink { [weak self] _ in
-                guard self?.isPresented() == true else { return }
+                guard self?.canRefreshNow() == true else { return }
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.isPresented() else { return }
+                    guard let self, self.canRefreshNow() else { return }
                     self.objectWillChange.send()
                 }
             }
@@ -357,14 +353,39 @@ final class PeekViewModel: ObservableObject {
     }
 
     func reset() {
-        searchText = ""
-        filter = .all
-        selectionIndex = 0
+        // The panel reuses its hosting view. Hidden changes still need one update on reopening.
+        let refresh = needsRefreshOnReset || pendingSelection != nil
+        needsRefreshOnReset = false
+        if refresh && searchText.isEmpty && filter == .all && selectionIndex == 0 && hoveredIndex == nil {
+            objectWillChange.send()
+        }
+        isResetting = true
+        if !searchText.isEmpty { searchText = "" }
+        if filter != .all { filter = .all }
+        isResetting = false
+        clearSelection()
+    }
+
+    private func clearSelection() {
+        if selectionIndex != 0 {
+            selectionIndex = 0
+        } else {
+            pendingSelection = nil
+        }
+        if hoveredIndex != nil { hoveredIndex = nil }
+    }
+
+    private func canRefreshNow() -> Bool {
+        guard isPresented() else {
+            needsRefreshOnReset = true
+            return false
+        }
+        return true
     }
 
     private func restorePendingSelection() {
         guard let pendingSelection else { return }
-        guard isPresented() else {
+        guard canRefreshNow() else {
             self.pendingSelection = nil
             return
         }

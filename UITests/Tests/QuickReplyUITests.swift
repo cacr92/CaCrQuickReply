@@ -699,6 +699,12 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(
             peekEntry("稍后回复").waitForNonExistence(timeout: 1),
             "favorites filter should hide non-favorite phrases")
+
+        statusItem().click()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 3))
+        openPeek()
+        XCTAssertTrue(count.waitForExistence(timeout: 3), "reopening must restore the all-phrases count")
+        XCTAssertTrue(peekEntry("稍后回复").waitForExistence(timeout: 3))
     }
 
     @discardableResult

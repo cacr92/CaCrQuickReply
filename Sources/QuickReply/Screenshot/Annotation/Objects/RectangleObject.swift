@@ -28,22 +28,7 @@ public final class RectangleObject: RectBasedAnnotation, @unchecked Sendable {
     }
 
     public func render(in ctx: CGContext) {
-        ctx.saveGState()
-        ctx.setAlpha(style.opacity)
-        if style.filled {
-            ctx.setFillColor(style.color.cgColor)
-            ctx.addPath(path)
-            ctx.fillPath()
-        } else {
-            ctx.setStrokeColor(style.color.cgColor)
-            ctx.setLineWidth(style.lineWidth)
-            // Dotted uses zero-length dashes; a butt cap draws nothing for them.
-            ctx.setLineCap(style.pattern == .dotted ? .round : .butt)
-            style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
-            ctx.addPath(path)
-            ctx.strokePath()
-        }
-        ctx.restoreGState()
+        AnnotationRenderer.drawClosedShape(path, style: style, in: ctx)
     }
 
     public func copy() -> any AnnotationObject {

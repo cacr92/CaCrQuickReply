@@ -6,6 +6,24 @@ public enum AnnotationRenderer {
     /// Room kept around annotations that stick out of the image.
     public static let canvasMargin: CGFloat = 12
 
+    static func drawClosedShape(_ path: CGPath, style: StrokeStyle, in context: CGContext) {
+        context.saveGState()
+        context.setAlpha(style.opacity)
+        context.addPath(path)
+        if style.filled {
+            context.setFillColor(style.color.cgColor)
+            context.fillPath()
+        } else {
+            context.setStrokeColor(style.color.cgColor)
+            context.setLineWidth(style.lineWidth)
+            // Dotted uses zero-length dashes; a butt cap draws nothing for them.
+            context.setLineCap(style.pattern == .dotted ? .round : .butt)
+            style.pattern.apply(to: context, lineWidth: style.lineWidth)
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+
     /// The image rect grown to hold every annotation that sticks out of it, in image coordinates.
     public static func canvasRect(imageSize: CGSize, objects: [any AnnotationObject]) -> CGRect {
         let image = CGRect(origin: .zero, size: imageSize)

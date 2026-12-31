@@ -17,27 +17,15 @@ public final class EllipseObject: RectBasedAnnotation, @unchecked Sendable {
         AnnotationGeometry.strokeBounds(rect, lineWidth: style.lineWidth, filled: style.filled)
     }
 
+    private var path: CGPath { CGPath(ellipseIn: rect, transform: nil) }
+
     public func hitTest(point: CGPoint, threshold: CGFloat) -> Bool {
         guard !rect.isEmpty else { return false }
-        return AnnotationGeometry.hits(
-            CGPath(ellipseIn: rect, transform: nil), at: point, threshold: threshold, style: style)
+        return AnnotationGeometry.hits(path, at: point, threshold: threshold, style: style)
     }
 
     public func render(in ctx: CGContext) {
-        ctx.saveGState()
-        ctx.setAlpha(style.opacity)
-        if style.filled {
-            ctx.setFillColor(style.color.cgColor)
-            ctx.fillEllipse(in: rect)
-        } else {
-            ctx.setStrokeColor(style.color.cgColor)
-            ctx.setLineWidth(style.lineWidth)
-            // Dotted uses zero-length dashes; a butt cap draws nothing for them.
-            ctx.setLineCap(style.pattern == .dotted ? .round : .butt)
-            style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
-            ctx.strokeEllipse(in: rect)
-        }
-        ctx.restoreGState()
+        AnnotationRenderer.drawClosedShape(path, style: style, in: ctx)
     }
 
     public func copy() -> any AnnotationObject {

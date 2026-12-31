@@ -141,6 +141,34 @@ struct AnnotationRendererTests {
         }
     }
 
+    @Test(arguments: [(StrokePattern.solid, false), (.dashed, false), (.dotted, false), (.solid, true)])
+    func closedShapesRespectOpacityAndFill(pattern: StrokePattern, filled: Bool) throws {
+        let background = TestSupport.makeImage(width: 300, height: 80, color: .white)
+        let style = StrokeStyle(color: .black, lineWidth: 4, opacity: 0.5, filled: filled, pattern: pattern)
+        let rect = CGRect(x: 10, y: 10, width: 80, height: 60)
+        let rounded = RectangleObject(rect: rect.offsetBy(dx: 100, dy: 0), style: style)
+        rounded.cornerRadius = 16
+        let objects: [any AnnotationObject] = [
+            RectangleObject(rect: rect, style: style), rounded,
+            EllipseObject(rect: rect.offsetBy(dx: 200, dy: 0), style: style),
+        ]
+        let image = try #require(AnnotationRenderer.render(sourceImage: background, objects: objects))
+        Attachment.record(try #require(pngData(of: image)), named: "Closed-\(filled ? "fill" : pattern.rawValue).png")
+        let pixels = NSBitmapImageRep(cgImage: image)
+        for center in [50, 150, 250] {
+            let inside = try #require(pixels.colorAt(x: center, y: 40)?.usingColorSpace(.deviceRGB))
+            if filled {
+                #expect((0.4...0.6).contains(inside.redComponent))
+            } else {
+                #expect(inside.redComponent > 0.95)
+                let edge = (center - 20...center + 20).compactMap { x in
+                    pixels.colorAt(x: x, y: 10)?.usingColorSpace(.deviceRGB)?.redComponent
+                }
+                #expect((0.4...0.6).contains(try #require(edge.min())))
+            }
+        }
+    }
+
     @Test func filledRectangleChangesPixelsInsideOnly() throws {
         let rectangle = RectangleObject(
             rect: CGRect(x: 10, y: 10, width: 20, height: 20),

@@ -7,9 +7,19 @@ source Scripts/swift-workspace.sh ./Scripts/package.sh "$@"
 
 APP="build/CaCrQuickReply.app"
 DIST="dist"
-VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
 
 ./build.sh release
+
+# Name the artifacts from the signed app, not the build host or Sparkle's bundled slices.
+VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
+ARCH=$(xcrun lipo -archs "$APP/Contents/MacOS/CaCrQuickReply")
+if [[ "$ARCH" != arm64 ]]; then
+    echo "正式安装包要求主程序仅包含 arm64，实际为 $ARCH" >&2
+    exit 1
+fi
+BASE="$DIST/CaCrQuickReply-$VERSION-macOS-$ARCH"
+DMG="$BASE.dmg"
+ZIP="$BASE.zip"
 
 mkdir -p "$DIST"
 STAGE=$(mktemp -d)
@@ -18,7 +28,6 @@ trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/CaCrQuickReply.app"
 ln -s /Applications "$STAGE/Applications"
 
-DMG="$DIST/CaCrQuickReply-$VERSION.dmg"
 rm -f "$DMG"
 # diskutil is the current tool (hdiutil prints a deprecation warning); fall back
 # for macOS releases that predate `diskutil image create`.
@@ -29,9 +38,12 @@ else
 fi
 
 # Sparkle updates ship as a zip so the framework's symlinks and signature survive.
-ZIP="$DIST/CaCrQuickReply-$VERSION.zip"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'dmg=%s\nzip=%s\n' "$DMG" "$ZIP" >> "$GITHUB_OUTPUT"
+fi
 
 echo "安装包: $DMG"
 echo "更新包: $ZIP"

@@ -112,7 +112,7 @@ CaCrQuickReply 常驻菜单栏，记录你的常用短语（问候语、地址�
 | 场景 | 命令 | 产物 |
 | --- | --- | --- |
 | 开发版（功能测试） | `./build.sh debug` | `build/CaCrQuickReply.app`（debug 配置，断言开启，便于排查问题） |
-| 生产版（安装包） | `./Scripts/package.sh` | `dist/CaCrQuickReply-<版本>.dmg` + `CaCrQuickReply-<版本>.zip`（Sparkle 更新包） |
+| 生产版（安装包） | `./Scripts/package.sh` | `dist/CaCrQuickReply-<版本>-macOS-arm64.dmg` 和 `dist/CaCrQuickReply-<版本>-macOS-arm64.zip`（Sparkle 更新包） |
 
 ```bash
 git clone https://github.com/cacr92/CaCrQuickReply.git
@@ -238,7 +238,7 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 ./Scripts/ui-test.sh testPeekFavoriteFilterShowsFavoritesOnly   # 只跑指定用例（开发迭代用；不传参跑全量）
 ./build.sh debug                               # 开发版 .app（debug 配置）→ build/CaCrQuickReply.app
 ./build.sh                                     # release 版 .app → build/CaCrQuickReply.app
-./Scripts/package.sh                           # 生产安装包 → dist/CaCrQuickReply-<版本>.dmg + .zip
+./Scripts/package.sh                           # 生产安装包 → dist/CaCrQuickReply-<版本>-macOS-arm64.dmg 和 .zip
 ```
 
 ### 测试
@@ -328,9 +328,13 @@ Release 构建会替换项目两个 Swift 模块的二进制名称，隐藏存�
 
 本地和 CI 的 macOS 构建、诊断与验收只针对原生 `arm64`。每个版本只发布一套适用于 Apple 芯片的 DMG 和 Sparkle 更新包。打包前运行 `xcrun lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply`，主程序的输出应仅为 `arm64`。
 
+测试、诊断和发布共用 `Scripts/ci-toolchain.sh`，固定 Xcode 27.3（27C47）、Swift 6.4.4 和 macOS SDK 27.3。GitHub 托管机通过 `DEVELOPER_DIR` 选用该工具链，校验失败时在编译或导入签名证书前停止。本地可运行同一脚本核对当前工具链。两端的 macOS 系统版本单独记录，由各自的系统镜像决定。
+
 **普通推送和 PR 不会自动启动 CI 或 Release。** 只有推送到 `main` 且改动了 `Resources/Info.plist` 时，GitHub 才会自动启动 Release。它先比较整次推送前后的 `CFBundleShortVersionString`。只改其他字段或回退版本时，流程在这一步结束。
 
 当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 调用 CI 执行 `./Scripts/check.sh --coverage` 以及 ASan、TSan、actor 和 Release 性能检查，通过后再打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+
+打包脚本读取已签名应用的版本号和主程序架构，只接受 Apple 芯片版 `arm64`。生成更新清单和上传附件时，工作流直接使用打包步骤输出的文件路径。更新入口仍为 `releases/latest/download/appcast.xml`，历史版本保留原下载地址。
 
 需要单独验证时，在 GitHub Actions 中手动运行 **CI**。若发布失败，可以修复后手动运行 **Release** 重试。手动运行 Release 会执行检查，只有版本高于最新发布版本或尚无发布记录时才会发布。
 

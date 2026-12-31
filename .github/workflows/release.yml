@@ -94,6 +94,8 @@ jobs:
       SPARKLE_TOOLS_SHA256: "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Select and verify the macOS toolchain
+        run: ./Scripts/ci-toolchain.sh
 
       - name: Import self-signed identity
         env:
@@ -126,10 +128,12 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" "${ORIGINAL[@]}"
 
       - name: Package
+        id: package
         run: ./Scripts/package.sh
 
       - name: Generate appcast
         env:
+          UPDATE_ZIP: ${{ steps.package.outputs.zip }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
@@ -142,9 +146,8 @@ jobs:
           echo "$SPARKLE_TOOLS_SHA256  $RUNNER_TEMP/sparkle.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/sparkle.zip" -d "$TOOLS"
 
-          FEED="dist/feed"
-          mkdir -p "$FEED"
-          cp "dist/CaCrQuickReply-$VERSION.zip" "$FEED/"
+          FEED=$(mktemp -d "$RUNNER_TEMP/feed.XXXXXXXX")
+          cp "$UPDATE_ZIP" "$FEED/"
           # Keep history: reuse the previous appcast so older entries stay in
           # the feed. Only a genuinely first release may proceed without one;
           # any other failure must abort rather than publish a feed that has
@@ -168,6 +171,9 @@ jobs:
           mv "$FEED/appcast.xml" dist/appcast.xml
 
       - name: Publish release
+        env:
+          INSTALLER_DMG: ${{ steps.package.outputs.dmg }}
+          UPDATE_ZIP: ${{ steps.package.outputs.zip }}
         run: |
           # --target alone cannot protect against an existing tag on a different commit.
           ref="refs/tags/$TAG"
@@ -182,8 +188,8 @@ jobs:
             fi
           fi
           gh release create "$TAG" --verify-tag \
-            "dist/CaCrQuickReply-$VERSION.dmg" \
-            "dist/CaCrQuickReply-$VERSION.zip" \
+            "$INSTALLER_DMG" \
+            "$UPDATE_ZIP" \
             dist/appcast.xml \
             --target "$GITHUB_SHA" \
             --title "CaCrQuickReply $VERSION" \

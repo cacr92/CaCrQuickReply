@@ -37,6 +37,67 @@ struct UITestIsolationTests {
         return (process.terminationStatus, String(decoding: log, as: UTF8.self))
     }
 
+    @Test(arguments: ["local", "actions", "wrongArchitecture"])
+    func packagesIdentifyTheBuiltAppAndExportExactPaths(_ scenario: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: home) }
+        for directory in ["Scripts", "Resources"] {
+            try fm.createDirectory(at: home.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        for file in ["Scripts/package.sh", "Scripts/swift-workspace.sh", "Resources/Info.plist"] {
+            try fm.copyItem(at: root.appendingPathComponent(file), to: home.appendingPathComponent(file))
+        }
+        func stub(_ name: String, _ script: String) throws {
+            let file = home.appendingPathComponent(name)
+            try ("#!/bin/bash\nset -eu\n" + script).write(to: file, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+        }
+        try stub(
+            "build.sh",
+            """
+            [[ "$1" == release ]]
+            dir=build/CaCrQuickReply.app/Contents
+            mkdir -p "$dir/MacOS"
+            cp Resources/Info.plist "$dir/Info.plist"
+            plutil -replace CFBundleShortVersionString -string 1.2.3 "$dir/Info.plist"
+            echo app > "$dir/MacOS/CaCrQuickReply"
+            """)
+        try stub(
+            "xcrun",
+            """
+            [[ "$*" == 'lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply' ]]
+            echo "$ARCHS"
+            """)
+        try stub("diskutil", #"echo image > "${!#}""#)
+        try stub("hdiutil", "exit 1")
+        let output = home.appendingPathComponent("actions-output")
+        let process = Process()
+        process.executableURL = home.appendingPathComponent("Scripts/package.sh")
+        process.environment = [
+            "PATH": "\(home.path):/usr/bin:/bin", "HOME": home.path, "TMPDIR": home.path,
+            "ARCHS": scenario == "wrongArchitecture" ? "x86_64 arm64" : "arm64",
+        ]
+        if scenario != "local" { process.environment?["GITHUB_OUTPUT"] = output.path }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        let dist = home.appendingPathComponent("dist")
+        if scenario == "wrongArchitecture" {
+            #expect(process.terminationStatus != 0)
+            #expect(!fm.fileExists(atPath: output.path))
+            #expect((try? fm.contentsOfDirectory(atPath: dist.path))?.isEmpty != false)
+            return
+        }
+        try #require(process.terminationStatus == 0)
+        let name = "CaCrQuickReply-1.2.3-macOS-arm64"
+        #expect(try fm.contentsOfDirectory(atPath: dist.path).sorted() == [name + ".dmg", name + ".zip"])
+        if scenario == "actions" {
+            #expect(try String(contentsOf: output, encoding: .utf8) == "dmg=dist/\(name).dmg\nzip=dist/\(name).zip\n")
+        }
+    }
+
     @Test(arguments: [
         "release", "missingDSYM", "differentUUID", "plain", "stripFailure", "unstripped",
         "supportOverride", "testAccess", "testPanel", "testRuntime", "buildPath", "toolchain", "failedRemoval",

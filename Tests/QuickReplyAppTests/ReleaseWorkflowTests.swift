@@ -27,6 +27,65 @@ struct ReleaseWorkflowTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    @Test func allMacJobsSelectTheSameToolchainBeforeBuildingOrImportingKeys() throws {
+        for (file, job) in [("ci", "test"), ("ci", "diagnostics"), ("release", "release")] {
+            let jobs = try #require(workflow(file)["jobs"] as? [String: [String: Any]])
+            let config = try #require(jobs[job])
+            #expect(config["runs-on"] as? String == "xcode-27")
+            let steps = try #require(config["steps"] as? [[String: Any]])
+            #expect(steps.first?["uses"] as? String != nil)
+            #expect(steps.dropFirst().first?["run"] as? String == "./Scripts/ci-toolchain.sh")
+        }
+    }
+
+    @Test(arguments: ["matching", "wrongBuild", "wrongSwift", "wrongSDK", "wrongArch"])
+    func ciExportsOnlyTheVerifiedDeveloperDirectory(_ scenario: String) throws {
+        let dir = try TestSupport.makeTempDirectory()
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: dir) }
+        let output = dir.appendingPathComponent("env")
+        let tool = """
+            #!/bin/bash
+            set -eu
+            [[ "$DEVELOPER_DIR" == /Applications/Xcode_27.3.app/Contents/Developer ]] || exit 2
+            case "${0##*/} $*" in
+                'uname -m') echo "$ARCH" ;;
+                'xcodebuild -version') printf 'Xcode 27.3\\nBuild version %s\\n' "$BUILD" ;;
+                'xcrun swiftc --version') echo "Apple Swift version $SWIFT_VERSION (test)" ;;
+                'xcrun --sdk macosx --show-sdk-version') echo "$SDK" ;;
+                *) exit 2 ;;
+            esac
+            """
+        for name in ["uname", "xcodebuild", "xcrun"] {
+            let url = dir.appendingPathComponent(name)
+            try tool.write(to: url, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        }
+        let process = Process()
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        process.executableURL = root.appendingPathComponent("Scripts/ci-toolchain.sh")
+        process.environment = [
+            "PATH": "\(dir.path):/usr/bin:/bin", "GITHUB_ACTIONS": "true", "GITHUB_ENV": output.path,
+            "ARCH": scenario == "wrongArch" ? "x86_64" : "arm64",
+            "BUILD": scenario == "wrongBuild" ? "27A9275" : "27C47",
+            "SWIFT_VERSION": scenario == "wrongSwift" ? "6.4.40" : "6.4.4",
+            "SDK": scenario == "wrongSDK" ? "27.0" : "27.3",
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        #expect((process.terminationStatus == 0) == (scenario == "matching"))
+        if scenario == "matching" {
+            #expect(
+                try String(contentsOf: output, encoding: .utf8)
+                    == "DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer\n")
+        } else {
+            #expect(!fm.fileExists(atPath: output.path))
+        }
+    }
+
     @Test func ciSeparatesRuntimeChecksFromReleaseMeasurements() throws {
         let jobs = try #require(workflow("ci")["jobs"] as? [String: [String: Any]])
         let job = try #require(jobs["diagnostics"])
@@ -60,17 +119,35 @@ struct ReleaseWorkflowTests {
         #expect(jobs["release"]?["if"] as? String == "needs.check.outputs.version != ''")
     }
 
+    @Test func feedAndReleaseUseTheSamePackagedZip() throws {
+        let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
+        let steps = try #require(jobs["release"]?["steps"] as? [[String: Any]])
+        let package = try #require(steps.first { $0["run"] as? String == "./Scripts/package.sh" })
+        let id = try #require(package["id"] as? String)
+        let feed = try #require(steps.first { $0["name"] as? String == "Generate appcast" })
+        let publish = try #require(steps.first { $0["name"] as? String == "Publish release" })
+        for step in [feed, publish] {
+            let env = try #require(step["env"] as? [String: String])
+            #expect(env["UPDATE_ZIP"] == "${{ steps.\(id).outputs.zip }}")
+        }
+        #expect((publish["env"] as? [String: String])?["INSTALLER_DMG"] == "${{ steps.\(id).outputs.dmg }}")
+        let script = try #require(feed["run"] as? String)
+        #expect(script.contains(#"cp "$UPDATE_ZIP" "$FEED/""#))
+    }
+
     @Test(arguments: ["absent", "matching", "annotated", "different", "lookup-failed", "push-conflict"])
     func releaseOnlyUsesTheBuiltCommit(_ scenario: String) throws {
         let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
         let steps = try #require(jobs["release"]?["steps"] as? [[String: Any]])
         let script = try #require(steps.first { $0["name"] as? String == "Publish release" }?["run"] as? String)
         let dir = try TestSupport.makeTempDirectory()
+        let base = "dist/CaCrQuickReply-1.2.3-macOS-arm64"
         let process = Process()
         process.currentDirectoryURL = dir
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.environment = [
             "PATH": dir.path, "TAG": "v1.2.3", "GITHUB_SHA": "built", "VERSION": "1.2.3", "CASE": scenario,
+            "INSTALLER_DMG": base + ".dmg", "UPDATE_ZIP": base + ".zip",
         ]
         process.arguments = [
             "-ec",
@@ -108,6 +185,7 @@ struct ReleaseWorkflowTests {
         if publish {
             let arguments = try String(contentsOf: published, encoding: .utf8)
             #expect(arguments.hasPrefix("release create v1.2.3 "))
+            #expect(arguments.contains("\(base).dmg \(base).zip dist/appcast.xml "))
             #expect(arguments.contains("--verify-tag"))
             #expect(arguments.contains("--target built"))
         }

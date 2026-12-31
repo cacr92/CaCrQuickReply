@@ -270,7 +270,7 @@ brew install xcodegen                          # 一次性安装 UI 测试工程
 
 另有两个单独运行的入口。`./Scripts/check.sh --diagnostic strict` 检查完整并发约束，保留 Swift 5 语言模式。`./Scripts/check.sh --diagnostic profile` 使用 Instruments Time Profiler 记录隔离的性能用例。采样最多运行 25 秒，无有效基准输出时检查失败。终端会打印本次日志或分析记录位置。比较性能时用相同机器、工具链和负载下的 `performance` 结果，诊断插桩和采样记录只用于定位原因。
 
-手动 CI 和发版检查在常规覆盖率检查后分别运行 ASan、TSan、actor 检查与 Release 性能用例。真实窗口仍由 `./Scripts/test-all.sh` 验收，宿主机构建在投递前核对 Xcode 主线程检查和线程性能检查。参见 [Apple 运行时检查说明](https://developer.apple.com/documentation/xcode/diagnosing-memory-thread-and-crash-issues-early) 和 [线程性能检查说明](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)。
+本地检查可按需分别运行 ASan、TSan、actor 检查与 Release 性能用例。真实窗口仍由 `./Scripts/test-all.sh` 验收，宿主机构建在投递前核对 Xcode 主线程检查和线程性能检查。GitHub 工作流不重复这些测试和质量检查。参见 [Apple 运行时检查说明](https://developer.apple.com/documentation/xcode/diagnosing-memory-thread-and-crash-issues-early) 和 [线程性能检查说明](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)。
 
 #### 跨项目共享的测试环境
 
@@ -305,7 +305,7 @@ macos-test-vm run --project example-app --script Scripts/test-in-vm.sh --input t
 
 #### 查看结果
 
-本机覆盖率见检查脚本输出的 `coverage.txt` 路径。每次界面测试默认在 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/` 下创建独立目录，保留预期用例、构建摘要 `build.json`、构建命令原始输出 `build-log.json`、运行日志、应用与 Runner 控制台 `console-*.log`、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例以及 Xcode 构建或运行时警告均会导致检查失败，警告详情保存在 `warnings` 和原始日志中。GitHub Actions 的手动检查和发版检查只运行本机覆盖率流程。
+本机覆盖率见检查脚本输出的 `coverage.txt` 路径。每次界面测试默认在 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/` 下创建独立目录，保留预期用例、构建摘要 `build.json`、构建命令原始输出 `build-log.json`、运行日志、应用与 Runner 控制台 `console-*.log`、Xcode 结果包和 `summary.json`。退出码 `0` 表示所选用例全部通过，`3` 表示存在跳过且无其他失败，其余非零状态表示运行异常或校验失败。漏跑、重复、意外执行的用例以及 Xcode 构建或运行时警告均会导致检查失败，警告详情保存在 `warnings` 和原始日志中。GitHub Actions 只执行版本校验、构建、签名和发布。
 
 ### 技术要点
 
@@ -326,17 +326,17 @@ Release 构建会替换项目两个 Swift 模块的二进制名称，隐藏存�
 
 ### 发布流程
 
-本地和 CI 的 macOS 构建、诊断与验收只针对原生 `arm64`。每个版本只发布一套适用于 Apple 芯片的 DMG 和 Sparkle 更新包。打包前运行 `xcrun lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply`，主程序的输出应仅为 `arm64`。
+本地构建、诊断、验收和 CI 发布只针对原生 `arm64`。每个版本只发布一套适用于 Apple 芯片的 DMG 和 Sparkle 更新包。打包前运行 `xcrun lipo -archs build/CaCrQuickReply.app/Contents/MacOS/CaCrQuickReply`，主程序的输出应仅为 `arm64`。
 
-测试、诊断和发布共用 `Scripts/ci-toolchain.sh`，固定 Xcode 27.3（27C47）、Swift 6.4.4 和 macOS SDK 27.3。GitHub 托管机通过 `DEVELOPER_DIR` 选用该工具链，校验失败时在编译或导入签名证书前停止。本地可运行同一脚本核对当前工具链。两端的 macOS 系统版本单独记录，由各自的系统镜像决定。
+发布流程通过 `Scripts/ci-toolchain.sh` 固定 Xcode 27.3（27C47）、Swift 6.4.4 和 macOS SDK 27.3。GitHub 托管机通过 `DEVELOPER_DIR` 选用该工具链，校验失败时在编译或导入签名证书前停止。本地可运行同一脚本核对当前工具链。两端的 macOS 系统版本单独记录，由各自的系统镜像决定。
 
-**普通推送和 PR 不会自动启动 CI 或 Release。** 只有推送到 `main` 且改动了 `Resources/Info.plist` 时，GitHub 才会自动启动 Release。它先比较整次推送前后的 `CFBundleShortVersionString`。只改其他字段或回退版本时，流程在这一步结束。
+**普通推送和 PR 不会自动启动 Release。** 只有推送到 `main` 且改动了 `Resources/Info.plist` 时，GitHub 才会自动启动 Release。它先比较整次推送前后的 `CFBundleShortVersionString`。只改其他字段或回退版本时，流程在这一步结束。
 
-当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 调用 CI 执行 `./Scripts/check.sh --coverage` 以及 ASan、TSan、actor 和 Release 性能检查，通过后再打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml）。
+测试和质量检查在本地推送前完成。当版本号提升且高于最新发布版本（或尚无发布记录）时，Release 直接打包、签名并为本次提交创建 GitHub Release（`v<版本>`，附带 DMG、更新 zip 与 appcast.xml），不重复执行测试、覆盖率、诊断或性能检查。
 
 打包脚本读取已签名应用的版本号和主程序架构，只接受 Apple 芯片版 `arm64`。生成更新清单和上传附件时，工作流直接使用打包步骤输出的文件路径。更新入口仍为 `releases/latest/download/appcast.xml`，历史版本保留原下载地址。
 
-需要单独验证时，在 GitHub Actions 中手动运行 **CI**。若发布失败，可以修复后手动运行 **Release** 重试。手动运行 Release 会执行检查，只有版本高于最新发布版本或尚无发布记录时才会发布。
+若发布失败，可以修复后在 GitHub Actions 中手动运行 **Release** 重试。手动运行 Release 直接构建发布，只有版本高于最新发布版本或尚无发布记录时才会发布。
 
 首次使用需在仓库 Secrets 中配置：
 

@@ -238,7 +238,7 @@ swift format --in-place --recursive Sources Tests UITests
 - 需要 UI 目视验证时，Swift Testing 层用注入的临时数据离屏渲染（`NSHostingView`）；真实交互验证交给 XCUITest，不得为验证而启动或替换用户正在使用的生产实例。
 - **视觉验收必须在最终回复中直接展示修改前后的图片**。修改前留存原图，修改后按同一界面、数据、窗口尺寸、主题和操作状态复拍，逐组标明「修改前」「修改后」并内嵌图片。不得只给文件路径、下载链接、文字描述或测试通过结论。缺少原图时，从修改前的代码快照在隔离环境补拍。逐项检查文案、换行、截断、对齐、间距、对比度和控件可达性，覆盖相关的浅色、深色和最小窗口，发现问题后修正并重新拍摄。使用真实渲染结果，注明离屏或虚拟机来源，遵守上述隔离与零权限要求。
 - 新增持有 Timer / 监听 / observer / 状态栏项 / 窗口的对象时，必须在 `MemoryTests.swift` 补「释放即销毁」测试。
-- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 或测试基础设施时跑全量 `./Scripts/test-all.sh`。普通推送和 PR 不触发 CI 或 Release。自动发版和手动 CI 共用 `./Scripts/check.sh --coverage` 及独立的 `asan`、`tsan`、`actors` 和 `performance` 检查，结果仅代表宿主机检查。
+- 提交门槛：`./Scripts/check.sh` 全绿（严格格式检查 + 构建 + `swift test`）+ 本次改动相关的 XCUITest 用例全绿；改动共享 UI 或测试基础设施时跑全量 `./Scripts/test-all.sh`。测试与诊断只在本地或明确授权的专用环境执行，GitHub 工作流不重复这些检查。普通推送和 PR 不触发 Release。
 - 覆盖率下限：全量测试行覆盖率不得低于 65%（`./Scripts/check.sh --coverage` 强制）；新增或修改逻辑应补测试，而不是调低 `MIN_COVERAGE`。
 
 ### 功能 → 测试清单（新增功能时同步扩充）
@@ -280,8 +280,9 @@ swift format --in-place --recursive Sources Tests UITests
 
 - 自动更新用 Sparkle（`Sources/QuickReply/App/AppUpdater.swift` 是唯一接触 Sparkle 的地方）；信息源是 `Resources/Info.plist` 的 `SUFeedURL`（`releases/latest/download/appcast.xml`）与 `SUPublicEDKey`。Bundle 没有 `SUFeedURL` 时更新器不启动。
 - `CFBundleVersion` 由 `build.sh` 从 `CFBundleShortVersionString` 推导（1.2.3 → 1002003）；版本号修改必须遵守上面的「版本号规则」。
-- `.github/workflows/release.yml` 仅在推送到 `main` 且改动 `Resources/Info.plist` 时自动启动。版本号必须比本次推送前更高，且高于最新 release tag（或尚无发布记录），才调用 `ci.yml` 测试，随后打包、签名并发布 DMG、zip 与 appcast.xml。版本查询失败时中止。
-- 手动运行 CI 只做检查。手动运行 Release 可重试发布，仍需通过检查并满足高于最新 release 或首次发布的条件。
+- `.github/workflows/release.yml` 仅在推送到 `main` 且改动 `Resources/Info.plist` 时自动启动。版本号必须比本次推送前更高，且高于最新 release tag（或尚无发布记录），才直接打包、签名并发布 DMG、zip 与 appcast.xml。版本查询失败时中止。
+- 所有 GitHub 工作流只负责版本校验、正式构建、签名、打包和发布，不重复运行测试、覆盖率、Sanitizer、性能测量或静态检查。这些检查在推送前于本地完成，结果仅代表本地验证。
+- 手动运行 Release 可重试发布，仍需满足高于最新 release 或首次发布的条件。
 - 所需 secrets：`SPARKLE_PRIVATE_KEY`（EdDSA 私钥，`generate_keys -x` 导出）、`SIGNING_CERT_P12` + `SIGNING_CERT_PASSWORD`（`QuickReply Self-Signed` 身份）。私钥与证书绝不入库；缺失时 CI 明确失败或警告，不回退 ad-hoc 交付更新包。
 - 更新包必须是 zip（`ditto`），保留 `Sparkle.framework` 符号链接与签名；`build.sh` 从内到外重签嵌套代码（XPC services → Updater.app → Autoupdate → framework → App），不要用 `--deep`。
 

@@ -27,15 +27,17 @@ struct ReleaseWorkflowTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func allMacJobsSelectTheSameToolchainBeforeBuildingOrImportingKeys() throws {
-        for (file, job) in [("ci", "test"), ("ci", "diagnostics"), ("release", "release")] {
-            let jobs = try #require(workflow(file)["jobs"] as? [String: [String: Any]])
-            let config = try #require(jobs[job])
-            #expect(config["runs-on"] as? String == "xcode-27")
-            let steps = try #require(config["steps"] as? [[String: Any]])
-            #expect(steps.first?["uses"] as? String != nil)
-            #expect(steps.dropFirst().first?["run"] as? String == "./Scripts/ci-toolchain.sh")
-        }
+    private func jobNeeds(_ job: [String: Any]) -> [String] {
+        job["needs"] as? [String] ?? (job["needs"] as? String).map { [$0] } ?? []
+    }
+
+    @Test func releaseSelectsThePinnedToolchainBeforeBuildingOrImportingKeys() throws {
+        let jobs = try #require(workflow("release")["jobs"] as? [String: [String: Any]])
+        let config = try #require(jobs["release"])
+        #expect(config["runs-on"] as? String == "xcode-27")
+        let steps = try #require(config["steps"] as? [[String: Any]])
+        #expect(steps.first?["uses"] as? String != nil)
+        #expect(steps.dropFirst().first?["run"] as? String == "./Scripts/ci-toolchain.sh")
     }
 
     @Test(arguments: ["matching", "wrongBuild", "wrongSwift", "wrongSDK", "wrongArch"])
@@ -86,24 +88,32 @@ struct ReleaseWorkflowTests {
         }
     }
 
-    @Test func ciSeparatesRuntimeChecksFromReleaseMeasurements() throws {
-        let jobs = try #require(workflow("ci")["jobs"] as? [String: [String: Any]])
-        let job = try #require(jobs["diagnostics"])
-        let strategy = try #require(job["strategy"] as? [String: Any])
-        let matrix = try #require(strategy["matrix"] as? [String: [String]])
-        #expect(matrix["mode"] == ["asan", "tsan", "actors", "performance"])
-        #expect(strategy["max-parallel"] as? Int == 1)
-        #expect(strategy["fail-fast"] as? Bool == false)
-        let steps = try #require(job["steps"] as? [[String: Any]])
-        let script = try #require(steps.last?["run"] as? String)
-        #expect(script == #"./Scripts/check.sh --diagnostic "${{ matrix.mode }}""#)
-        #expect(job["continue-on-error"] == nil && steps.last?["continue-on-error"] == nil)
+    @Test func remoteWorkflowsDoNotRepeatLocalTestingOrQualityChecks() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let workflows = root.appendingPathComponent(".github/workflows")
+        let files = try FileManager.default.contentsOfDirectory(atPath: workflows.path).sorted()
+        #expect(files == ["release.yml"])
+
+        let flow = try workflow("release")
+        let jobs = try #require(flow["jobs"] as? [String: [String: Any]])
+        #expect(Set(jobs.keys) == ["check", "release"])
+        let release = try #require(jobs["release"])
+        #expect(jobNeeds(release) == ["check"])
+        let steps = try #require(release["steps"] as? [[String: Any]])
+        let commands = steps.compactMap { $0["run"] as? String }
+        #expect(commands.contains("./Scripts/package.sh"))
+        for command in commands {
+            for forbidden in ["check.sh", "swift test", "xcodebuild test", "--diagnostic", "--coverage", "ui-test.sh"] {
+                #expect(!command.contains(forbidden), "远程发布不应运行本地验证：\(forbidden)")
+            }
+        }
+        let actionSteps = steps.compactMap { $0["uses"] as? String }
+        #expect(actionSteps.count == 1)
+        #expect(actionSteps.first?.hasPrefix("actions/checkout@") == true)
     }
 
     @Test func onlyReleaseListensForVersionFilePushesToMain() throws {
-        let ci = try #require(workflow("ci")["on"] as? [String: Any])
-        #expect(Set(ci.keys) == ["workflow_call", "workflow_dispatch"])
-
         let flow = try workflow("release")
         let release = try #require(flow["on"] as? [String: Any])
         #expect(Set(release.keys) == ["push", "workflow_dispatch"])
@@ -111,11 +121,8 @@ struct ReleaseWorkflowTests {
         #expect(push == ["branches": ["main"], "paths": ["Resources/Info.plist"]])
 
         let jobs = try #require(flow["jobs"] as? [String: [String: Any]])
-        #expect(jobs["verify"]?["uses"] as? String == "./.github/workflows/ci.yml")
-        #expect(
-            jobs["verify"]?["if"] as? String
-                == "needs.check.outputs.version != '' || github.event_name == 'workflow_dispatch'")
-        #expect(jobs["release"]?["needs"] as? [String] == ["check", "verify"])
+        #expect(jobs["verify"] == nil)
+        #expect(jobNeeds(try #require(jobs["release"])) == ["check"])
         #expect(jobs["release"]?["if"] as? String == "needs.check.outputs.version != ''")
     }
 

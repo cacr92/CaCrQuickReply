@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 # Least privilege: the version check only reads releases; only the release job
-# needs to create releases and upload assets.
+# needs to create releases and upload assets. Verification runs locally before push.
 permissions:
   contents: read
 
@@ -71,13 +71,8 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"version={version}", file=output)
 
-  verify:
-    needs: check
-    if: needs.check.outputs.version != '' || github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/ci.yml
-
   release:
-    needs: [check, verify]
+    needs: check
     if: needs.check.outputs.version != ''
     permissions:
       contents: write

@@ -36,3 +36,21 @@ struct ScreenshotPalette {
         infoText: NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1)
     )
 }
+
+/// Resolves its color in `updateLayer` so a theme switch does not leave a
+/// frozen CGColor behind.
+final class PaletteSeparatorView: NSView {
+    convenience init(height: CGFloat) {
+        self.init(frame: .zero)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 1).isActive = true
+        heightAnchor.constraint(equalToConstant: height).isActive = true
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = ScreenshotPalette.resolve(for: effectiveAppearance).separator.cgColor
+    }
+}

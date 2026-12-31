@@ -31,7 +31,6 @@ final class CaptureQuickBarView: NSView {
         .withSymbolConfiguration(.init(pointSize: 11, weight: .bold))
     private var widthButtons: [CGFloat: NSButton] = [:]
     private var widthIcons: [CGFloat: (normal: NSImage, selected: NSImage)] = [:]
-    private var separatorViews: [NSView] = []
     private var dragHandle: CaptureQuickBarDragHandle?
     private var dragStartPoint: CGPoint?
     private var dragOrigin: CGPoint = .zero
@@ -86,7 +85,7 @@ final class CaptureQuickBarView: NSView {
         handle.heightAnchor.constraint(equalToConstant: 20).isActive = true
         commands.addArrangedSubview(handle)
         dragHandle = handle
-        commands.addArrangedSubview(separator())
+        commands.addArrangedSubview(PaletteSeparatorView(height: 18))
 
         for tool in CaptureQuickBarModel.Tool.allCases {
             let button = iconButton(tool)
@@ -104,10 +103,10 @@ final class CaptureQuickBarView: NSView {
                     widthButtons[preset.width] = button
                 }
                 for preset in presets { commands.addArrangedSubview(preset) }
-                commands.addArrangedSubview(separator())
+                commands.addArrangedSubview(PaletteSeparatorView(height: 18))
             }
             if tool == .edit {
-                commands.addArrangedSubview(separator())
+                commands.addArrangedSubview(PaletteSeparatorView(height: 18))
             }
         }
 
@@ -210,16 +209,6 @@ final class CaptureQuickBarView: NSView {
         }
     }
 
-    private func separator() -> NSView {
-        let view = NSView()
-        view.wantsLayer = true
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        view.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        separatorViews.append(view)
-        return view
-    }
-
     // MARK: - Appearance
 
     override func viewDidMoveToWindow() {
@@ -236,9 +225,6 @@ final class CaptureQuickBarView: NSView {
     /// keeps the same contrast in light and dark themes.
     private func applyTheme() {
         let palette = ScreenshotPalette.resolve(for: effectiveAppearance)
-        for view in separatorViews {
-            view.layer?.backgroundColor = palette.separator.cgColor
-        }
         normalIcons.removeAll()
         selectedIcons.removeAll()
         widthIcons.removeAll()

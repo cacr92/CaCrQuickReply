@@ -487,7 +487,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         }
         toolbar.addArrangedSubview(tools)
 
-        toolbar.addArrangedSubview(separator())
+        toolbar.addArrangedSubview(PaletteSeparatorView(height: 20))
 
         let colorWell = AnnotationColorWell()
         colorWell.color = NSColor(cgColor: canvas.currentStyle.color.cgColor) ?? .systemRed
@@ -526,7 +526,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         propertiesButton = properties
         toolbar.addArrangedSubview(properties)
 
-        toolbar.addArrangedSubview(separator())
+        toolbar.addArrangedSubview(PaletteSeparatorView(height: 20))
 
         let undo = iconButton(
             "arrow.uturn.backward", name: "撤销", action: #selector(undoTapped))
@@ -641,15 +641,6 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         slider.isContinuous = false
         slider.setAccessibilityIdentifier(identifier)
         return slider
-    }
-
-    private func separator() -> NSView {
-        let view = PaletteSeparatorView()
-        view.wantsLayer = true
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.widthAnchor.constraint(equalToConstant: 1).isActive = true
-        view.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        return view
     }
 
     private func iconButton(_ symbol: String, name: String, action: Selector) -> NSButton {
@@ -909,15 +900,5 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         return formatter.string(from: Date())
-    }
-}
-
-/// Resolves its color in `updateLayer` so a theme switch does not leave a
-/// frozen CGColor behind.
-final class PaletteSeparatorView: NSView {
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = ScreenshotPalette.resolve(for: effectiveAppearance).separator.cgColor
     }
 }

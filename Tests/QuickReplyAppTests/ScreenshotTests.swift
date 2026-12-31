@@ -1305,22 +1305,31 @@ struct ScreenshotTests {
         editor.close()
     }
 
-    /// The toolbar must fit the minimum window width without clipping.
-    @Test func editorSeparatorRecolorsWhenAppearanceChanges() {
-        let view = PaletteSeparatorView()
-        view.wantsLayer = true
-        view.appearance = NSAppearance(named: .aqua)
-        view.updateLayer()
-        let light = view.layer?.backgroundColor
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.updateLayer()
-        let dark = view.layer?.backgroundColor
+    @Test func bothToolbarsKeepSeparatorSizesAndRefreshColors() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage())
+        defer { editor.close() }
+        let toolbar = try #require(editor.window.contentView?.subviews.first as? NSStackView)
+        let bar = CaptureQuickBarView(model: CaptureQuickBarModel())
+        let commands = try #require(bar.subviews.first as? NSStackView)
 
-        #expect(light != nil)
-        #expect(dark != nil)
-        #expect(light != dark)
+        for (stack, count, height) in [(toolbar, 2, CGFloat(20)), (commands, 3, CGFloat(18))] {
+            let separators = stack.arrangedSubviews.compactMap { $0 as? PaletteSeparatorView }
+            try #require(separators.count == count)
+            for name in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+                let appearance = try #require(NSAppearance(named: name))
+                stack.appearance = appearance
+                for view in separators {
+                    #expect(view.fittingSize == NSSize(width: 1, height: height))
+                    view.updateLayer()
+                    #expect(view.layer?.backgroundColor == ScreenshotPalette.resolve(for: appearance).separator.cgColor)
+                }
+            }
+        }
+        #expect(!editor.window.isVisible)
     }
 
+    /// The toolbar must fit the minimum window width without clipping.
     @Test func editorToolbarFitsMinimumWindowWidth() throws {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(

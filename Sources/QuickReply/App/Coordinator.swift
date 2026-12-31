@@ -159,6 +159,15 @@ final class Coordinator: NSObject {
         history.start()
         wireFlows(installSystemIntegrations: true)
         showOnboardingIfNeeded()
+        #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(),
+                ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_UPDATE_PROMPT"] == "1"
+            {
+                Task { @MainActor in
+                    _ = UpdateInstallPrompt.present(version: "1.0.3")
+                }
+            }
+        #endif
     }
 
     // Saved combinations can outlive a failed or disabled registration.

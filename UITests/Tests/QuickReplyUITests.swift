@@ -2900,6 +2900,27 @@ final class QuickReplyUITests: XCTestCase {
         dismissStatusMenu()
     }
 
+    func testAutomaticUpdatePromptOffersRestartOrInstallOnQuit() {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_UPDATE_PROMPT": "1"])
+        let alert = app.dialogs.containing(.staticText, identifier: "更新已下载完成").firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "a ready automatic update should prompt the user")
+        XCTAssertTrue(
+            alert.staticTexts[
+                "新版本 1.0.3 已下载并准备好安装。立即重新启动可马上完成更新；选择“退出时安装”后，将在下次退出 \(appDisplayName) 时自动安装。"
+            ].exists)
+
+        let restart = alert.buttons["立即重新启动"]
+        let installOnQuit = alert.buttons["退出时安装"]
+        XCTAssertTrue(restart.waitForExistence(timeout: 3))
+        XCTAssertTrue(installOnQuit.waitForExistence(timeout: 3))
+        XCTAssertTrue(restart.isHittable)
+        XCTAssertTrue(installOnQuit.isHittable)
+
+        installOnQuit.click()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+        XCTAssertNotEqual(app.state, .notRunning, "declining an immediate restart should keep the app running")
+    }
+
     /// Permission state is environment-dependent, but the settings page must
     /// expose one unambiguous check/request action instead of two identical ones.
     func testSettingsShowsSinglePermissionAction() {

@@ -283,19 +283,30 @@ struct MemoryTests {
         #expect(weakColorWell == nil)
     }
 
-    @Test func updateCheckReleasesItsCapturedDependencies() {
+    @Test func updaterReleasesItsBackendAndPromptDependencies() {
         final class Probe { var count = 0 }
         weak var captured: Probe?
+        weak var weakBackend: TestUpdaterBackend?
         do {
             let probe = Probe()
             captured = probe
-            let updater = AppUpdater(feedURL: "https://example.invalid/appcast.xml") {
-                { probe.count += 1 }
-            }
+            let backend = TestUpdaterBackend()
+            weakBackend = backend
+            let updater = AppUpdater(
+                feedURL: "https://example.invalid/appcast.xml",
+                makeBackend: { backend },
+                prompt: { _ in
+                    probe.count += 1
+                    return .installOnQuit
+                })
             updater?.checkForUpdates()
+            #expect(backend.checkCount == 1)
+            #expect(probe.count == 0)
+            #expect(backend.readyToInstall(version: "1.0.3", immediateInstall: {}) == false)
             #expect(probe.count == 1)
         }
         #expect(captured == nil)
+        #expect(weakBackend == nil)
     }
 
     @Test(arguments: [true, false]) func scrollCaptureHUDControllerDeallocates(cancel: Bool) {

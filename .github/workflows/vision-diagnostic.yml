@@ -1,0 +1,165 @@
+name: Vision diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Inspect hardware and toolchain
+        run: |
+          uname -a
+          sysctl -n hw.model hw.machine machdep.cpu.brand_string || true
+          sw_vers
+          xcodebuild -version
+          xcrun swiftc --version
+          ls -d /Applications/Xcode*.app
+      - name: Build Vision probe
+        run: |
+          cat > "$RUNNER_TEMP/vision-probe.swift" <<'SWIFT'
+          import AppKit
+          import CoreML
+          import Foundation
+          import Metal
+          import Vision
+
+          func sample() -> CGImage {
+              let width = 960
+              let height = 196
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32)!
+              NSGraphicsContext.saveGraphicsState()
+              NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+              NSColor.white.setFill()
+              NSRect(x: 0, y: 0, width: width, height: height).fill()
+              ("订单 Reply 5827" as NSString).draw(at: CGPoint(x: 32, y: 44), withAttributes: [.font: NSFont.systemFont(ofSize: 74, weight: .medium), .foregroundColor: NSColor.black])
+              NSGraphicsContext.restoreGraphicsState()
+              return rep.cgImage!
+          }
+
+          func describe(_ error: Error) -> String {
+              var result = String(reflecting: error)
+              var current: NSError? = error as NSError
+              var seen: Set<Int> = []
+              while let e = current, seen.insert(ObjectIdentifier(e).hashValue).inserted {
+                  result += " | \(e.domain) \(e.code): \(e.localizedDescription) userInfo=\(e.userInfo)"
+                  current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+              }
+              return result
+          }
+
+          @main
+          struct VisionProbe {
+              static func main() async {
+                  print("environment", ProcessInfo.processInfo.operatingSystemVersionString, MTLCopyAllDevices().map(\.name))
+                  if CommandLine.arguments.count == 1 {
+                      let request = VNRecognizeTextRequest()
+                      print("VN supportedRevisions", VNRecognizeTextRequest.supportedRevisions)
+                      for revision in VNRecognizeTextRequest.supportedRevisions {
+                          let old = VNRecognizeTextRequest()
+                          old.revision = revision
+                          for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+                              old.recognitionLevel = level
+                              let languages = (try? old.supportedRecognitionLanguages()) ?? []
+                              print("VN", revision, level.rawValue == 0 ? "accurate" : "fast", languages)
+                          }
+                      }
+                      print("VN devices", request.supportedComputeStageDevices)
+                      var new = RecognizeTextRequest()
+                      print("new supportedRevisions", RecognizeTextRequest.supportedRevisions)
+                      for level in RecognizeTextRequest.RecognitionLevel.allCases {
+                          new.recognitionLevel = level
+                          print("new", level, new.supportedRecognitionLanguages, new.supportedComputeStageDevices)
+                      }
+                      let doc = RecognizeDocumentsRequest()
+                      print("doc devices", doc.supportedComputeStageDevices)
+                      return
+                  }
+                  let args = CommandLine.arguments
+                  let mode = args[1]
+                  let level = args.count > 2 ? args[2] : "accurate"
+                  let revision = args.count > 3 ? Int(args[3]) ?? 0 : 0
+                  let langs = args.count > 4 ? args[4] : "both"
+                  let correction = args.count > 5 ? args[5] == "true" : false
+                  let image = sample()
+                  var start = Date()
+                  do {
+                      var texts: [String] = []
+                      if mode == "old" {
+                          let request = VNRecognizeTextRequest()
+                          if revision != 0 { request.revision = revision }
+                          request.recognitionLevel = level == "accurate" ? .accurate : .fast
+                          request.usesLanguageCorrection = correction
+                          switch langs {
+                          case "both": request.recognitionLanguages = ["zh-Hans", "en-US"]
+                          case "en": request.recognitionLanguages = ["en-US"]
+                          case "zh": request.recognitionLanguages = ["zh-Hans"]
+                          case "auto": request.automaticallyDetectsLanguage = true
+                          default: break
+                          }
+                          try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+                          texts = (request.results ?? []).compactMap { observation in
+                              guard let candidate = observation.topCandidates(1).first else { return nil }
+                              return "\(candidate.string) [\(candidate.confidence)]"
+                          }
+                      } else if mode == "new" {
+                          var request = RecognizeTextRequest()
+                          request.recognitionLevel = level == "accurate" ? .accurate : .fast
+                          request.usesLanguageCorrection = correction
+                          switch langs {
+                          case "both": request.recognitionLanguages = ["zh-Hans", "en-US"]
+                          case "en": request.recognitionLanguages = ["en-US"]
+                          case "zh": request.recognitionLanguages = ["zh-Hans"]
+                          case "auto": request.automaticallyDetectsLanguage = true
+                          default: break
+                          }
+                          let observations = try await request.perform(on: image, orientation: .up)
+                          texts = observations.compactMap { observation in
+                              guard let candidate = observation.topCandidates(1).first else { return nil }
+                              return "\(candidate.string) [\(candidate.confidence)]"
+                          }
+                      } else if mode == "doc" {
+                          var request = RecognizeDocumentsRequest()
+                          request.recognitionLevel = level == "accurate" ? .accurate : .fast
+                          request.usesLanguageCorrection = correction
+                          let observations = try await request.perform(on: image, orientation: .up)
+                          texts = observations.map { String(describing: $0) }
+                      }
+                      start = Date.distantPast
+                      print("RESULT", mode, level, revision, langs, correction, texts)
+                  } catch {
+                      print("ERROR", mode, level, revision, langs, correction, describe(error))
+                  }
+                  if start != Date.distantPast { print("elapsed", Date().timeIntervalSince(start)) }
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library -O "$RUNNER_TEMP/vision-probe.swift" -o "$RUNNER_TEMP/vision-probe"
+      - name: Probe Vision configurations
+        run: |
+          "$RUNNER_TEMP/vision-probe"
+          for config in \
+            "old accurate 0 both false" \
+            "old accurate 2 both false" \
+            "old accurate 3 both false" \
+            "old accurate 0 en false" \
+            "old accurate 0 zh false" \
+            "old accurate 0 auto false" \
+            "old accurate 0 both true" \
+            "old fast 0 both false" \
+            "new accurate 0 both false" \
+            "new fast 0 both false" \
+            "doc accurate 0 both false"
+          do
+            echo "CONFIG $config"
+            "$RUNNER_TEMP/vision-probe" $config || true
+          done

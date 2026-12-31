@@ -402,17 +402,19 @@ public enum ExcelImporter {
     /// `workbookPr@date1904` moves the serial epoch to 1904-01-01; such
     /// workbooks store every date 1462 days later than the 1900 system.
     private static func uses1904DateSystem(archive: Archive) -> Bool {
-        guard let entry = archive["xl/workbook.xml"] else { return false }
+        let workbook = decodePart(WorkbookDateSystem.self, path: "xl/workbook.xml", archive: archive)
+        return workbook?.properties?.date1904 ?? false
+    }
+
+    private static func decodePart<T: Decodable>(_ type: T.Type, path: String, archive: Archive) -> T? {
+        guard let entry = archive[path] else { return nil }
         var xml = Data()
         guard (try? archive.extract(entry, bufferSize: 16 * 1024) { xml.append($0) }) != nil
-        else { return false }
+        else { return nil }
         let decoder = XMLDecoder()
         decoder.trimValueWhitespaces = false
         decoder.shouldProcessNamespaces = true
-        guard let workbook = try? decoder.decode(WorkbookDateSystem.self, from: xml) else {
-            return false
-        }
-        return workbook.properties?.date1904 ?? false
+        return try? decoder.decode(type, from: xml)
     }
 
     private struct WorkbookDateSystem: Decodable {
@@ -438,18 +440,11 @@ public enum ExcelImporter {
         let hasRunOnlyCells = (worksheet.data?.rows ?? []).contains { row in
             row.cells.contains { $0.type == .inlineStr && $0.inlineString?.text == nil }
         }
+        guard hasRunOnlyCells else { return [:] }
         // CoreXLSX returns root-relative paths ("/xl/..."); archive entries have no leading slash.
         let entryPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        guard hasRunOnlyCells, let entry = archive[entryPath] else { return [:] }
-
-        var xml = Data()
-        guard (try? archive.extract(entry, bufferSize: 16 * 1024) { xml.append($0) }) != nil
+        guard let sheet = decodePart(RichTextSheet.self, path: entryPath, archive: archive)
         else { return [:] }
-
-        let decoder = XMLDecoder()
-        decoder.trimValueWhitespaces = false
-        decoder.shouldProcessNamespaces = true
-        guard let sheet = try? decoder.decode(RichTextSheet.self, from: xml) else { return [:] }
 
         var runs: [String: String] = [:]
         for row in sheet.data?.rows ?? [] {

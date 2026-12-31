@@ -559,12 +559,19 @@ struct ExcelImporterTests {
 
     /// Workbooks saved with the 1904 date system store serials 1462 days later
     /// than the default 1900 system; reading them as 1900 shifts dates by years.
-    @Test func datesInThe1904SystemAreShiftedBack() throws {
+    @Test(arguments: [false, true])
+    func datesInThe1904SystemAreShiftedBack(withRichText: Bool) throws {
+        let row = """
+            <row r="4"><c r="A4" t="inlineStr"><is>
+            <r><t xml:space="preserve"> 甲</t></r><r><t xml:space="preserve">乙 </t></r>
+            </is></c></row>
+            """
         let sheet = """
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
             <row r="1"><c r="A1" t="inlineStr"><is><t>内容</t></is></c></row>
             <row r="2"><c r="A2" s="1"><v>0</v></c></row>
             <row r="3"><c r="A3" s="1"><v>1</v></c></row>
+            \(withRichText ? row : "")
             </sheetData></worksheet>
             """
         let styles = """
@@ -583,7 +590,10 @@ struct ExcelImporterTests {
         let data = try replacingEntry("xl/workbook.xml", in: withSheet, with: workbookXML)
 
         let result = try ExcelImporter.parse(data: data)
-        try #require(result.phrases.count == 2)
+        try #require(result.phrases.count == (withRichText ? 3 : 2))
+        if withRichText {
+            #expect(result.phrases[2].content == " 甲乙 ")
+        }
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current

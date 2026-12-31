@@ -1025,6 +1025,34 @@ struct ScrollStitcherTests {
         #expect(stitcher.totalHeight == 100)
     }
 
+    @Test(arguments: [1, 35, 69])
+    func detectedAndExplicitStripsPreserveEveryRow(_ offset: Int) throws {
+        let first = TestSupport.makeRowIndexedImage(height: 100)
+        let next = TestSupport.makeRowIndexedImage(height: 100, firstRow: offset)
+        let strip = CGRect(x: 0, y: 90 - offset, width: next.width, height: offset)
+        for detected in [true, false] {
+            let stitcher = ScrollStitcher()
+            stitcher.setInitialFrame(first)
+            stitcher.setFixedHeights(header: 20, footer: 10)
+            let result =
+                detected
+                ? stitcher.stitch(newFrame: next, detectedOffset: offset)
+                : stitcher.appendFrame(next, scrollingArea: strip)
+            guard case .stitched(let delta) = result else {
+                Issue.record("Expected a strip, got \(result)")
+                return
+            }
+            #expect(delta == offset)
+            #expect(stitcher.frameCount == 2)
+            #expect(stitcher.totalHeight == 100 + offset)
+            let image = try #require(stitcher.mergedImage)
+            try #require(image.height == 100 + offset)
+            for row in 0..<image.height {
+                #expect(abs(red(image, row: row) * 255 - CGFloat(row)) < 0.5)
+            }
+        }
+    }
+
     @Test func rebasedFrameAppendsItsWholeScrollingArea() throws {
         let stitcher = ScrollStitcher()
         stitcher.setInitialFrame(TestSupport.makeRowIndexedImage(height: 100, firstRow: 0))

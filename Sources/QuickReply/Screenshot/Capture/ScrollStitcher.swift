@@ -75,9 +75,8 @@ public final class ScrollStitcher: @unchecked Sendable {
         setFixedHeights(footer: height)
     }
 
-    /// Append a whole scrolling area after alignment failed. The overlap with
-    /// the previous segment is unknown, so this may duplicate rows; skipping
-    /// the frame instead would silently drop content the user captured.
+    /// Append the detected strip or, after alignment fails, the entire scrolling area.
+    /// A rebase can repeat rows, but skipping the frame would silently drop content.
     func appendFrame(_ frame: CGImage, scrollingArea: CGRect) -> StitchResult {
         guard !segments.isEmpty else {
             setInitialFrame(frame)
@@ -104,21 +103,13 @@ public final class ScrollStitcher: @unchecked Sendable {
         guard detectedOffset > 0 else { return .noChange }
 
         let regions = fixedRegions ?? ScrollFixedRegions()
-        guard let rows = regions.scrollingRows(in: newFrame.height), detectedOffset < rows.count,
-            let newRows = newFrame.cropping(
-                to: CGRect(
-                    x: 0, y: rows.upperBound - detectedOffset,
-                    width: newFrame.width, height: detectedOffset
-                )),
-            let segment = Self.snapshot(newRows)
-        else {
+        guard let rows = regions.scrollingRows(in: newFrame.height), detectedOffset < rows.count else {
             return .alignmentFailed
         }
-
-        segments.append(segment)
-        lastFrame = newFrame
-        bodyHeight += segment.height
-        return .stitched(yOffset: detectedOffset)
+        let strip = CGRect(
+            x: 0, y: rows.upperBound - detectedOffset,
+            width: newFrame.width, height: detectedOffset)
+        return appendFrame(newFrame, scrollingArea: strip)
     }
 
     private func trimTail(by offset: Int, newFrame: CGImage) -> StitchResult {

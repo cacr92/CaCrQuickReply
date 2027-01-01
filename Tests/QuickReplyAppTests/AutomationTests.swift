@@ -51,27 +51,42 @@ struct AutomationTests {
         #expect(UITestMode.defaultsSuite(environment: ["QUICKREPLY_SUPPORT_DIR": ""]) == nil)
     }
 
-    @Test func cleanupCannotDeleteUnrelatedSiblingsOfAnOverride() throws {
-        let parent = try TestSupport.makeTempDirectory()
-        let unrelated = parent.appendingPathComponent("QuickReplyUITest-\(UUID())")
-        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
-        let current = parent.appendingPathComponent("QuickReplyUITest-\(UUID())")
-        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path])
-        #expect(FileManager.default.fileExists(atPath: unrelated.path))
-    }
-
-    @Test func uiTestModeCleansUpPreviousRunDataOnLaunch() throws {
-        let parent = try TestSupport.makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
-        let old = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
-        let current = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
-        let unrelated = parent.appendingPathComponent("OtherFolder", isDirectory: true)
-        let active = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
-        let unowned = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
-        for dir in [old, current, unrelated, active, unowned] {
+    private func cleanupRuns() throws -> (root: URL, current: URL, old: URL) {
+        let root = try TestSupport.makeTempDirectory()
+        let current = root.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        let old = root.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        for dir in [old, current] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         try Data().write(to: old.appendingPathComponent(".instance.lock"))
+        return (root, current, old)
+    }
+
+    @Test func cleanupCannotDeleteUnrelatedSiblingsOfAnOverride() throws {
+        let allowed = try cleanupRuns()
+        let outside = try cleanupRuns()
+        let environment = ["QUICKREPLY_SUPPORT_DIR": outside.current.path]
+        UITestMode.cleanUpPreviousRuns(environment: environment, root: allowed.root)
+        try #require(FileManager.default.fileExists(atPath: outside.old.path))
+        try #require(FileManager.default.fileExists(atPath: allowed.old.path))
+
+        // Only the approved parent changes. The same candidate must now be removable.
+        UITestMode.cleanUpPreviousRuns(environment: environment, root: outside.root)
+        #expect(!FileManager.default.fileExists(atPath: outside.old.path))
+        #expect(FileManager.default.fileExists(atPath: allowed.old.path))
+        #expect(FileManager.default.fileExists(atPath: outside.current.path))
+    }
+
+    @Test func uiTestModeCleansUpPreviousRunDataOnLaunch() throws {
+        let (parent, current, old) = try cleanupRuns()
+        let malformed = parent.appendingPathComponent("QuickReplyUITest-LEFT", isDirectory: true)
+        let unrelated = parent.appendingPathComponent("OtherFolder", isDirectory: true)
+        let active = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        let unowned = parent.appendingPathComponent("QuickReplyUITest-\(UUID())", isDirectory: true)
+        for dir in [malformed, unrelated, active, unowned] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        try Data().write(to: malformed.appendingPathComponent(".instance.lock"))
         guard case .acquired(let lock) = SingleInstanceLock.acquire(at: active.appendingPathComponent(".instance.lock"))
         else {
             Issue.record("Could not acquire test lock")
@@ -91,20 +106,19 @@ struct AutomationTests {
 
         #expect(!FileManager.default.fileExists(atPath: old.path))
         #expect(FileManager.default.fileExists(atPath: current.path))
+        #expect(FileManager.default.fileExists(atPath: malformed.path))
         #expect(FileManager.default.fileExists(atPath: unrelated.path))
         #expect(UserDefaults(suiteName: oldSuite)?.object(forKey: "leaked") == nil)
     }
 
-    @Test func uiTestModeCleanupSkipsRunsWithoutASupportDir() throws {
-        let parent = try TestSupport.makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: parent) }
-        let leftover = parent.appendingPathComponent("QuickReplyUITest-LEFT", isDirectory: true)
-        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
-
-        UITestMode.cleanUpPreviousRuns(environment: [:])
-        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": ""])
-
-        #expect(FileManager.default.fileExists(atPath: leftover.path))
+    @Test(arguments: [[String: String](), ["QUICKREPLY_SUPPORT_DIR": ""]])
+    func uiTestModeCleanupSkipsRunsWithoutASupportDir(_ environment: [String: String]) throws {
+        let (root, current, old) = try cleanupRuns()
+        UITestMode.cleanUpPreviousRuns(environment: environment, root: root)
+        try #require(FileManager.default.fileExists(atPath: old.path))
+        UITestMode.cleanUpPreviousRuns(environment: ["QUICKREPLY_SUPPORT_DIR": current.path], root: root)
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(FileManager.default.fileExists(atPath: current.path))
     }
 
     @Test func uiTestModePinsSavePanelDirectory() {

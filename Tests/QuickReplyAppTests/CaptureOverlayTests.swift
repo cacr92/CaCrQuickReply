@@ -1050,6 +1050,8 @@ struct CaptureOverlayTests {
         let overlay = CaptureOverlayView(screenFrame: frame, scale: 1)
         let window = KeyRecordingWindow(
             contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        // Match the synthetic primaries instead of converting through the host display profile.
+        window.colorSpace = .sRGB
         window.contentView = overlay
         overlay.layoutSubtreeIfNeeded()
         overlay.setFrozenSnapshot(makeTopRedBottomBlueImage(width: 100, height: 100))

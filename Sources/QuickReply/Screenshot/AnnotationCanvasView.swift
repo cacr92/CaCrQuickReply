@@ -299,13 +299,6 @@ final class AnnotationCanvasView: NSView {
         let point = imagePoint(for: event)
 
         if let resizeHandle, let resizeStartBounds, let resizedObjectID {
-            if !dragUndoStarted {
-                // One undo step for the whole resize gesture.
-                document.beginDrag()
-                dragUndoStarted = true
-                onDocumentChanged?()
-            }
-            let oldBounds = document.selectedObject?.bounds ?? resizeStartBounds
             let newBounds = Self.resizedRect(
                 resizeStartBounds,
                 handle: resizeHandle,
@@ -313,12 +306,23 @@ final class AnnotationCanvasView: NSView {
                 within: CGRect(origin: .zero, size: imageSize),
                 minSize: 1
             )
+            guard let target = document.selectedObject, target.id == resizedObjectID,
+                target.pathBounds != newBounds
+            else { return }
+            if !dragUndoStarted {
+                // Clamping can consume the entire drag without changing the annotation.
+                document.beginDrag()
+                dragUndoStarted = true
+                onDocumentChanged?()
+            }
+            let oldBounds = target.bounds
             document.resizeObject(id: resizedObjectID, to: newBounds)
             repaint(image: oldBounds.union(newBounds))
             return
         }
 
         if let objectDrag {
+            guard point != objectDrag.last else { return }
             if !dragUndoStarted {
                 // Push the snapshot only once a real drag starts, so a plain
                 // click does not add an invisible undo step.

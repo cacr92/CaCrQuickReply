@@ -2319,6 +2319,37 @@ final class QuickReplyUITests: XCTestCase {
         return CGFloat(first) - ink.minX
     }
 
+    func testEdgeResizeKeepsRedoInLightAppearance() throws {
+        try checkEdgeResizeKeepsRedo(dark: false)
+    }
+
+    func testEdgeResizeKeepsRedoInDarkAppearance() throws {
+        try checkEdgeResizeKeepsRedo(dark: true)
+    }
+
+    private func checkEdgeResizeKeepsRedo(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let window = openDrawingEditor(tool: 1)
+        let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // The right edge of the 384-pixel image is 192 points from the center.
+        center.withOffset(CGVector(dx: 100, dy: -24)).click(
+            forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 220, dy: 24)))
+        drawCenteredShape(in: window)
+        window.buttons["撤销"].click()
+        let tools = window.descendants(matching: .any)["annotationToolPicker"]
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        center.withOffset(CGVector(dx: 100, dy: 0)).click()
+        let redo = window.buttons["重做"]
+        XCTAssertTrue(redo.isEnabled)
+        let edge = center.withOffset(CGVector(dx: 192, dy: 0))
+        edge.click(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 36, dy: 0)))
+        keepAppearance(of: window, name: dark ? "Edge-Dark" : "Edge-Light")
+        guard redo.isEnabled else { return XCTFail("Dragging past the image edge must keep redo") }
+        redo.click()
+        let ink = annotationInk(in: try copyDrawing(in: window))
+        XCTAssertGreaterThan(ink.width, 245, "both rectangles must be in the export")
+    }
+
     func testRecoverAnnotationFromMarginInLightAppearance() throws {
         try recoverAnnotationFromMargin(dark: false)
     }

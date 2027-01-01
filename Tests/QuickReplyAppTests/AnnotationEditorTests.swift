@@ -1228,6 +1228,51 @@ struct AnnotationEditorTests {
         #expect(!window.isVisible && !window.isKeyWindow)
     }
 
+    @Test func clampedResizeKeepsRedoUntilTheObjectChanges() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless,
+            backing: .buffered, defer: false)
+        let canvas = AnnotationCanvasView(sourceImage: TestSupport.makeImage(width: 200, height: 120))
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        let first = CGRect(x: 130, y: 20, width: 70, height: 40)
+        let document = canvas.document
+        document.addObject(RectangleObject(rect: first))
+        document.addObject(RectangleObject(rect: CGRect(x: 20, y: 20, width: 30, height: 30)))
+        canvas.performHistoryAction(.undo)
+        document.selectObject(id: try #require(document.objects.first?.id))
+        let grip = CGPoint(x: canvas.imageRect.maxX, y: canvas.imageRect.minY + 40)
+        try #require(canvas.resizeHandle(atViewPoint: grip) == .right)
+        let stroke = CGPoint(x: grip.x - 20, y: grip.y - 20)
+        try #require(canvas.resizeHandle(atViewPoint: stroke) == nil)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: stroke, in: canvas))
+        try #require(canvas.isInteractionInProgress)
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: stroke, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: stroke, in: canvas))
+        #expect(document.canRedo)
+        try #require(document.selectedObject != nil)
+        let outside = CGPoint(x: grip.x + 20, y: grip.y)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: grip, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: outside, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: outside, in: canvas))
+        #expect(document.selectedObject?.pathBounds == first)
+        #expect(document.undoDepth == 1)
+        #expect(document.canRedo)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: grip, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: outside, in: canvas))
+        #expect(document.canRedo)
+        let inside = CGPoint(x: grip.x - 20, y: grip.y)
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: inside, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: inside, in: canvas))
+        #expect(document.selectedObject?.pathBounds.width == 50)
+        #expect(document.undoDepth == 2)
+        #expect(!document.canRedo)
+        canvas.performHistoryAction(.undo)
+        #expect(document.objects.first?.pathBounds == first)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func canvasResizeGripDragsTheSelectedObject() {
         _ = NSApplication.shared
         let window = NSWindow(

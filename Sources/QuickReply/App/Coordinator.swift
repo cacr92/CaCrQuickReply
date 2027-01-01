@@ -524,14 +524,15 @@ final class Coordinator: NSObject {
         }
     }
 
-    /// Flushes a debounced draft write before the process exits.
-    func flushPendingWrites() async -> Bool {
+    /// Check the editor last so a failed phrase save leaves the drawing untouched.
+    func prepareForTermination() async -> Bool {
         guard !isFinishingWrites else { return false }
         isFinishingWrites = true
         defer { isFinishingWrites = false }
         let saved = await store.saveBeforeTermination()
         if !saved, let message = store.saveError { showSaveError(message) }
-        return saved
+        guard saved else { return false }
+        return await screenshot.allowsTermination()
     }
 
     // A nonactivating screenshot overlay can own keyboard input without changing the frontmost PID.

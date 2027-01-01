@@ -56,6 +56,24 @@ final class QuickReplyUITests: XCTestCase {
         // previous run's support dirs (and defaults suites) on its next launch.
     }
 
+    func testQuittingFromMenuConfirmsUnsavedAnnotation() {
+        let editor = openDrawingEditor(tool: 1)
+        drawCenteredShape(in: editor)
+        keepAppearance(of: editor, name: "QuitEditedDrawing")
+        statusMenuItem("quitClicked", name: "quit").click()
+        let resume = app.buttons["继续编辑"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        keepAppearance(of: editor, name: "QuitConfirmation")
+        resume.click()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(editor.buttons["撤销"].isEnabled)
+        statusMenuItem("quitClicked", name: "quit-again").click()
+        let discard = app.buttons["放弃修改"]
+        XCTAssertTrue(discard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        discard.click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    }
+
     func testQuittingFromMenuFinishesSavingBeforeExit() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_PENDING_WRITE": "1"])
         let file = supportDir.appendingPathComponent("phrases.json")

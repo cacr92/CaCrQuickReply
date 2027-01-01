@@ -7,24 +7,29 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
-    @Test func closingAnEditedWindowRequiresConfirmationUntilUndo() {
+    @Test func closingAnEditedWindowRequiresConfirmationUntilUndo() async {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))
         defer { editor.close() }
         let canvas = editor.canvas
         editor.window.contentView?.layoutSubtreeIfNeeded()
         #expect(editor.windowShouldClose(editor.window))
+        #expect(await editor.allowsTermination())
         canvas.beginTextEditing(at: CGPoint(x: 80, y: 60))
         canvas.setTextEditingValue("  ")
         #expect(editor.windowShouldClose(editor.window))
+        #expect(await editor.allowsTermination())
         canvas.setTextEditingValue("请保留标注")
         #expect(!editor.windowShouldClose(editor.window))
+        #expect(await editor.allowsTermination() == false)
         #expect(canvas.isEditingText)
         canvas.commitTextEditing()
         #expect(canvas.document.objects.count == 1)
         #expect(!editor.windowShouldClose(editor.window))
+        #expect(await editor.allowsTermination() == false)
         canvas.document.undo()
         #expect(editor.windowShouldClose(editor.window))
+        #expect(await editor.allowsTermination())
         #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
     }
 
@@ -139,6 +144,7 @@ struct AnnotationEditorTests {
         _ = await startedIterator.next()
         #expect(editor.canvas.isLocked)
         #expect(editor.window.ignoresMouseEvents)
+        #expect(await editor.allowsTermination() == false)
 
         // A delete key during the export must not change the frozen snapshot.
         editor.canvas.document.addObject(
@@ -235,6 +241,7 @@ struct AnnotationEditorTests {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let task = editor.writePNG(Data([1, 2, 3]), to: url)
+        #expect(await editor.allowsTermination() == false)
         editor.close()
         #expect(editor.window.contentView != nil, "the write completion owns the close")
 

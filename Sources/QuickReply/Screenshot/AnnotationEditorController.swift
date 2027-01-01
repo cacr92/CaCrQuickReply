@@ -418,28 +418,49 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         return true
     }
 
-    /// A close during export or PNG writing would drop the pending completion
-    /// or file write, so the window stays open until the work finishes.
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard !isExporting, !isWriting, !canvas.isInteractionInProgress, sender.attachedSheet == nil else {
-            return false
+    private enum CloseDecision {
+        case immediate(Bool)
+        case confirm(NSAlert)
+    }
+
+    private var closeDecision: CloseDecision {
+        guard !isExporting, !isWriting, !canvas.isInteractionInProgress, window.attachedSheet == nil else {
+            return .immediate(false)
         }
         let draft = canvas.textEditorField?.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !canvas.document.objects.isEmpty || draft?.isEmpty == false else { return true }
-        guard sender.isVisible else { return false }
-        let alert = AppAlert.make(
-            message: "放弃截图标注？",
-            informative: "关闭后，尚未保存或复制的标注将丢失。",
-            buttons: ["放弃修改", "继续编辑"], destructive: true)
-        alert.beginSheetModal(for: sender) { [weak self] response in
-            guard let self else { return }
-            if response == .alertFirstButtonReturn {
-                self.close()
-            } else {
-                self.window.makeFirstResponder((self.canvas.textEditorField as NSView?) ?? self.canvas)
-            }
-        }
+        guard !canvas.document.objects.isEmpty || draft?.isEmpty == false else { return .immediate(true) }
+        guard window.isVisible else { return .immediate(false) }
+        return .confirm(
+            AppAlert.make(
+                message: "放弃截图标注？",
+                informative: "关闭后，尚未保存或复制的标注将丢失。",
+                buttons: ["放弃修改", "继续编辑"], destructive: true))
+    }
+
+    private func confirmedDiscard(_ response: NSApplication.ModalResponse) -> Bool {
+        if response == .alertFirstButtonReturn { return true }
+        window.makeFirstResponder((canvas.textEditorField as NSView?) ?? canvas)
         return false
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        switch closeDecision {
+        case .immediate(let allowed): return allowed
+        case .confirm(let alert):
+            alert.beginSheetModal(for: sender) { [weak self] response in
+                guard let self, self.confirmedDiscard(response) else { return }
+                self.close()
+            }
+            return false
+        }
+    }
+
+    func allowsTermination() async -> Bool {
+        switch closeDecision {
+        case .immediate(let allowed): return allowed
+        case .confirm(let alert):
+            return confirmedDiscard(await alert.beginSheetModal(for: window))
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

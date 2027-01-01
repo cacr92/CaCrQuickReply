@@ -39,6 +39,11 @@ final class ScreenshotCoordinator {
     /// opening Peek on top would steal key status and consume Esc/Return.
     var isCaptureUIActive: Bool { isBusy }
 
+    func allowsTermination() async -> Bool {
+        guard let editor else { return true }
+        return await editor.allowsTermination()
+    }
+
     static func isBusy(
         overlay: Bool, editor: Bool, hud: Bool, capturing: Bool, postProcessing: Bool = false
     ) -> Bool {

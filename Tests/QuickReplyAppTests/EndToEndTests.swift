@@ -627,13 +627,13 @@ struct EndToEndTests {
         harness.coordinator.showSaveError = { alerts.append($0) }
         draft.content = "新"
         store.update(draft, persist: false)
-        let failedAttempt = await harness.coordinator.flushPendingWrites()
+        let failedAttempt = await harness.coordinator.prepareForTermination()
         #expect(!failedAttempt)
         #expect(store.saveError != nil)
         #expect(alerts.count == 1)
         await store.waitForPendingWrites()
         try FileManager.default.removeItem(at: url)
-        let saved = await harness.coordinator.flushPendingWrites()
+        let saved = await harness.coordinator.prepareForTermination()
         #expect(saved)
         #expect(store.saveError == nil)
         #expect(try PhraseStore.decodeJSON(Data(contentsOf: url)).first?.content == "新")
@@ -648,7 +648,7 @@ struct EndToEndTests {
         await harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
 
-        let saved = await harness.coordinator.flushPendingWrites()
+        let saved = await harness.coordinator.prepareForTermination()
         #expect(saved)
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
     }

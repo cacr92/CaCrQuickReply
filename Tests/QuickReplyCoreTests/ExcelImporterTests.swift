@@ -377,6 +377,35 @@ struct ExcelImporterTests {
     }
 
     @Test(arguments: [
+        ("hh:mm:ss.00", "00:01:05.10", "00:01:05.40"),
+        ("mm:ss.000", "01:05.100", "01:05.400"),
+        ("hh:mm:ss.0 AM/PM", "12:01:05.1 AM", "12:01:05.4 AM"),
+        ("[h]:mm:ss.000", "0:01:05.100", "0:01:05.400"),
+        ("[m]:ss.0", "1:05.1", "1:05.4"),
+        ("[ss].00", "65.10", "65.40"),
+    ])
+    func fractionalSecondsSurviveImport(code: String, first: String, second: String) throws {
+        let data = try numericWorkbook([65.1 / 86_400, 65.4 / 86_400], code: code)
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.map(\.content) == [first, second])
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 2)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        #expect(restored.phrases.map(\.content) == [first, second])
+    }
+
+    @Test(arguments: [
+        ("hh:mm:ss.00", "00:01:00.00", "00:00:00.00"),
+        ("[h]:mm:ss.00", "0:01:00.00", "24:00:00.00"),
+        ("[ss].00", "60.00", "86400.00"),
+    ])
+    func fractionalSecondsRoundBeforeCarry(code: String, minute: String, day: String) throws {
+        let data = try numericWorkbook([59.999 / 86_400, 86_399.999 / 86_400], code: code)
+        let result = try ExcelImporter.parse(data: data)
+        #expect(result.phrases.map(\.content) == [minute, day])
+    }
+
+    @Test(arguments: [
         ("mm:ss", 164, "01:05", "01:25"), ("hh:mm:ss", 164, "00:01:05", "00:01:25"),
         ("[m]:ss", 164, "1:05", "1:25"), ("", 45, "01:05", "01:25"),
         ("", 21, "0:01:05", "0:01:25"), ("", 19, "12:01:05 AM", "12:01:25 AM"),

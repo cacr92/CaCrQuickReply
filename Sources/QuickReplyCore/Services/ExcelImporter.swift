@@ -669,26 +669,41 @@ public enum ExcelImporter {
 
     private static let builtinClocks = [19: "h:mm:ss am/pm", 21: "h:mm:ss", 45: "mm:ss", 47: "mmss.0"]
 
+    // Round once at the displayed precision, before splitting hours, minutes and seconds.
+    private static func roundedSeconds(_ seconds: Double, code: String) -> (whole: Int, fraction: String, code: String)
+    {
+        guard let range = code.range(of: #"s\]?\.0{1,3}(?!0)"#, options: .regularExpression),
+            let dot = code[range].firstIndex(of: ".")
+        else { return (Int(seconds.rounded()), "", code) }
+        let digits = code[dot..<range.upperBound].count - 1
+        let scale = digits == 1 ? 10 : (digits == 2 ? 100 : 1_000)
+        let ticks = Int((seconds * Double(scale)).rounded())
+        let fraction = String(format: ".%0*d", digits, ticks % scale)
+        return (ticks / scale, fraction, code.replacingCharacters(in: dot..<range.upperBound, with: ""))
+    }
+
     // Excel clocks have no time zone. CoreXLSX rounds to whole seconds, including for mmss.0.
     private static func formatClock(serial: Double, code: String?, formatId: Int) -> String? {
+        guard let tokens = code.map(strippedLiterals) ?? builtinClocks[formatId] else { return nil }
+        let time = roundedSeconds((serial - floor(serial)) * 86_400, code: tokens)
         let pattern: String
-        switch code.map(strippedLiterals) ?? builtinClocks[formatId] {
+        switch time.code {
         case "mm:ss": pattern = "mm:ss"
         case "m:ss": pattern = "m:ss"
         case "h:mm:ss": pattern = "H:mm:ss"
         case "hh:mm:ss": pattern = "HH:mm:ss"
         case "h:mm:ss am/pm": pattern = "h:mm:ss a"
         case "hh:mm:ss am/pm": pattern = "hh:mm:ss a"
-        case "mmss.0": pattern = "mmss.S"
+        case "mmss": pattern = "mmss"
         default: return nil
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = pattern
-        let scale = pattern.hasSuffix(".S") ? 10.0 : 1.0
-        let seconds = (serial - floor(serial)) * 86_400
-        return formatter.string(from: Date(timeIntervalSince1970: (seconds * scale).rounded() / scale))
+        formatter.dateFormat =
+            time.fraction.isEmpty
+            ? pattern : pattern.replacingOccurrences(of: "ss", with: "ss'\(time.fraction)'")
+        return formatter.string(from: Date(timeIntervalSince1970: Double(time.whole)))
     }
 
     private static func formatDate(
@@ -728,18 +743,19 @@ public enum ExcelImporter {
             let range = Range(match.range(at: 1), in: code),
             let unit = code[range].lowercased().first
         else { return nil }
-        let totalSeconds = Int((serial * 86_400).rounded())
+        let time = roundedSeconds(serial * 86_400, code: code.lowercased())
+        let totalSeconds = time.whole
         let tokens = strippedLiterals(code)
-        let seconds = totalSeconds % 60
+        let seconds = String(format: ":%02d", totalSeconds % 60) + time.fraction
         switch unit {
-        case "s": return String(totalSeconds)
+        case "s": return String(totalSeconds) + time.fraction
         case "m":
             let minutes = String(totalSeconds / 60)
-            return tokens.contains("s") ? minutes + String(format: ":%02d", seconds) : minutes
+            return tokens.contains("s") ? minutes + seconds : minutes
         default:
             var hours = String(totalSeconds / 3_600)
             if tokens.contains("m") { hours += String(format: ":%02d", totalSeconds % 3_600 / 60) }
-            if tokens.contains("s") { hours += String(format: ":%02d", seconds) }
+            if tokens.contains("s") { hours += seconds }
             return hours
         }
     }

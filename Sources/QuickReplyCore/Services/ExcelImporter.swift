@@ -81,14 +81,7 @@ public enum ExcelImporter {
             throw ExcelImportError.unreadable
         }
 
-        // Styles are optional and CoreXLSX rejects some valid empty style
-        // containers; without them formatted cells fall back to their raw values.
-        let styles: Styles?
-        do {
-            styles = try file.parseStyles()
-        } catch {
-            styles = nil
-        }
+        let styles = decodePart(NumericStyles.self, path: "xl/styles.xml", archive: archive)
         let date1904 = uses1904DateSystem(archive: archive)
 
         // A workbook may lead with a cover or notes sheet that also contains
@@ -175,7 +168,7 @@ public enum ExcelImporter {
     private static func parse(
         worksheet: Worksheet,
         sharedStrings: SharedStrings?,
-        styles: Styles?,
+        styles: NumericStyles?,
         inlineRuns: [String: String],
         date1904: Bool
     ) throws -> SheetCandidate? {
@@ -387,7 +380,7 @@ public enum ExcelImporter {
     private static func cellsByColumn(
         _ row: Row,
         sharedStrings: SharedStrings?,
-        styles: Styles?,
+        styles: NumericStyles?,
         inlineRuns: [String: String],
         date1904: Bool
     ) throws -> [String: String] {
@@ -517,7 +510,7 @@ public enum ExcelImporter {
     private static func text(
         of cell: Cell,
         sharedStrings: SharedStrings?,
-        styles: Styles?,
+        styles: NumericStyles?,
         date1904: Bool
     ) throws -> String {
         if cell.type == .sharedString {
@@ -533,17 +526,16 @@ public enum ExcelImporter {
         }
         if let inline = cell.inlineString?.text { return inline }
         guard let raw = cell.value else { return "" }
-        // CoreXLSX subscripts cellXfs with the raw style index; a malformed
-        // workbook can point past it, so validate before asking for the format.
-        guard let styles, hasValidStyleIndex(cell, styles: styles),
-            let format = cell.format(in: styles)
+        guard let index = cell.styleIndex, let styles,
+            let formats = styles.cellXfs?.items, formats.indices.contains(index)
         else { return raw }
-        return formattedText(raw: raw, format: format, styles: styles, date1904: date1904) ?? raw
+        return formattedText(raw: raw, format: formats[index], styles: styles, date1904: date1904) ?? raw
     }
 
-    private static func hasValidStyleIndex(_ cell: Cell, styles: Styles) -> Bool {
-        guard let index = cell.styleIndex, let formats = styles.cellFormats else { return true }
-        return formats.items.indices.contains(index)
+    // Decode only CoreXLSX's numeric tables. Its full Styles model requires patternType even on an empty fill.
+    private struct NumericStyles: Decodable {
+        let cellXfs: CellFormats?
+        let numFmts: NumberFormats?
     }
 
     // Built-in number format ids from the OOXML spec.
@@ -564,10 +556,10 @@ public enum ExcelImporter {
     private static func formattedText(
         raw: String,
         format: Format,
-        styles: Styles,
+        styles: NumericStyles,
         date1904: Bool
     ) -> String? {
-        let rawCode = styles.numberFormats?.items.first { $0.id == format.numberFormatId }?.formatCode
+        let rawCode = styles.numFmts?.items.first { $0.id == format.numberFormatId }?.formatCode
         let code = rawCode.map { numericSection($0, for: raw) }
         // Recognize durations before date detection strips bracketed units.
         if let duration = code ?? (format.numberFormatId == 46 ? "[h]:mm:ss" : nil),

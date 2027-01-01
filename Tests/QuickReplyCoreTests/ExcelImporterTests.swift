@@ -744,6 +744,39 @@ struct ExcelImporterTests {
         #expect(result.phrases[1].content == formatter.string(from: second))
     }
 
+    @Test(arguments: [false, true])
+    func emptyPatternFillPreservesNumberFormats(custom: Bool) throws {
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="C1" s="1"><v>45292.5</v></c></row>
+            <row r="2"><c r="C2" s="2"><v>0.5</v></c></row>
+            <row r="3"><c r="C3" s="3"><v>0.75</v></c></row>
+            </sheetData></worksheet>
+            """
+        let formats =
+            custom
+            ? #"<numFmts count="1"><numFmt numFmtId="164" formatCode="0.00%"/></numFmts>"#
+            : #"<numFmts count="0"/>"#
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            \(formats)
+            <fills count="2"><fill><patternFill/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+            <cellXfs count="3">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="22" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            <xf numFmtId="\(custom ? 164 : 10)" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs></styleSheet>
+            """
+        let explicit = styles.replacingOccurrences(of: "<patternFill/>", with: #"<patternFill patternType="none"/>"#)
+        let reference = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: explicit))
+        let result = try ExcelImporter.parse(data: workbook(sheetXML: sheet, stylesXML: styles))
+        try #require(reference.phrases.count == 3)
+        #expect(reference.phrases[0].content != "45292.5")
+        #expect(reference.phrases[1].content != "0.5")
+        #expect(reference.phrases[2].content == "0.75")
+        #expect(result.phrases.map(\.content) == reference.phrases.map(\.content))
+    }
+
     @Test func corruptStylesFallBackToRawValuesInsteadOfFailingImport() throws {
         let data = try replacingEntry("xl/styles.xml", in: try fixture("phrases"), with: "not xml")
         let result = try ExcelImporter.parse(data: data)

@@ -247,6 +247,24 @@ struct ManagerViewModelTests {
         #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
     }
 
+    @Test(arguments: [false, true])
+    func undoDeleteKeepsManualNeighborsAfterReorder(moveToFront: Bool) throws {
+        let (viewModel, store) = try makeViewModel()
+        let rows = ["A", "B", "C", "D", "E"].map { store.addNew(title: $0, content: $0) }
+        viewModel.delete(id: rows[1].id)
+        viewModel.move(fromOffsets: IndexSet(integer: 3), toOffset: moveToFront ? 0 : 2)
+        let expected = moveToFront ? ["E", "A", "B", "C", "D"] : ["A", "B", "C", "E", "D"]
+        #expect(viewModel.visiblePhrases.map(\.title) == expected.filter { $0 != "B" })
+        viewModel.undoDelete()
+        #expect(viewModel.selectedId == rows[1].id)
+        #expect(viewModel.visiblePhrases.map(\.title) == expected)
+        for snapshot in [store, PhraseStore(fileURL: store.fileURL)] {
+            #expect(snapshot.sortedPhrases().map(\.title) == expected)
+            #expect(Set(snapshot.phrases.map(\.sortOrder)).count == rows.count)
+            #expect(snapshot.phrases.map(\.id) == rows.map(\.id))
+        }
+    }
+
     @Test func editingAfterReorderKeepsOrder() throws {
         let (viewModel, store) = try makeViewModel()
         let a = store.addNew(title: "a")

@@ -176,10 +176,10 @@ public final class PhraseStore: ObservableObject {
         return phrases.count
     }
 
-    private func assignSortOrders(_ ordered: [UUID]) {
+    private func assignSortOrders(_ ordered: [UUID], in source: [Phrase]? = nil) {
+        var updated = source ?? phrases
         var indexByID: [UUID: Int] = [:]
-        for (index, phrase) in phrases.enumerated() { indexByID[phrase.id] = index }
-        var updated = phrases
+        for (index, phrase) in updated.enumerated() { indexByID[phrase.id] = index }
         for (order, id) in ordered.enumerated() {
             if let index = indexByID[id] { updated[index].sortOrder = order }
         }
@@ -308,11 +308,29 @@ public final class PhraseStore: ObservableObject {
     }
 
     /// Re-inserts a deleted phrase (used by undo); the original order is kept.
-    public func restore(_ phrase: Phrase, at index: Int? = nil) {
+    public func restore(
+        _ phrase: Phrase, at index: Int? = nil, after previous: UUID? = nil, before next: UUID? = nil
+    ) {
         guard permitWrite() else { return }
         guard !phrases.contains(where: { $0.id == phrase.id }) else { return }
         let position = min(max(index ?? phrases.count, 0), phrases.count)
-        phrases.insert(phrase, at: position)
+        var restored = phrases
+        restored.insert(phrase, at: position)
+        // A drag may renumber every surviving row. Keep the backing array and manual order independent.
+        let ordered = sortedPhrases()
+        let slot =
+            next.flatMap { id in ordered.firstIndex { $0.id == id } }
+            ?? previous.flatMap { id in ordered.firstIndex { $0.id == id }.map { $0 + 1 } }
+        if let slot,
+            (slot > 0 && ordered[slot - 1].sortOrder >= phrase.sortOrder)
+                || (slot < ordered.count && ordered[slot].sortOrder <= phrase.sortOrder)
+        {
+            var ids = ordered.map(\.id)
+            ids.insert(phrase.id, at: slot)
+            assignSortOrders(ids, in: restored)
+        } else {
+            phrases = restored
+        }
         save()
     }
 

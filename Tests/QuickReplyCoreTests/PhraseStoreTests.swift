@@ -637,6 +637,23 @@ struct PhraseStoreTests {
         #expect(PhraseStore.isOrderedBefore(older, newer))
     }
 
+    @Test func restoringTheLastRowAfterReorderPublishesOnlyTheFinalOrder() throws {
+        let store = try TestSupport.makeStore()
+        let a = store.addNew(title: "A")
+        let b = store.addNew(title: "B")
+        let c = store.addNew(title: "C")
+        store.delete(id: c.id)
+        store.move(fromOffsets: [1], toOffset: 0, within: [a.id, b.id])
+        var published: [[UUID]] = []
+        let observation = store.$phrases.dropFirst().sink {
+            published.append(PhraseStore.manualOrdered($0).map(\.id))
+        }
+        defer { observation.cancel() }
+        store.restore(c, at: 2, after: b.id)
+        #expect(published == [[b.id, c.id, a.id]])
+        #expect(PhraseStore(fileURL: store.fileURL).sortedPhrases().map(\.id) == [b.id, c.id, a.id])
+    }
+
     @Test func restoreReinsertsDeletedPhraseAtItsIndex() throws {
         let store = try TestSupport.makeStore()
         let a = store.addNew(title: "a")

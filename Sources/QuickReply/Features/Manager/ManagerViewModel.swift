@@ -80,7 +80,14 @@ final class ManagerViewModel: ObservableObject {
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
     private var visibleCache: (phrases: [Phrase], matches: [UUID: FuzzySearch.Match])?
-    private var deleted: (phrase: Phrase, index: Int, shortcut: KeyboardShortcuts.Shortcut?)?
+    private struct DeletedPhrase {
+        var phrase: Phrase
+        let index: Int
+        let previous: UUID?
+        let next: UUID?
+        let shortcut: KeyboardShortcuts.Shortcut?
+    }
+    private var deleted: DeletedPhrase?
 
     var deletedPhraseID: UUID? { deleted?.phrase.id }
 
@@ -526,12 +533,15 @@ final class ManagerViewModel: ObservableObject {
 
     func delete(id: UUID) {
         persistDraftIfNeeded()
-        guard let phrase = store.phrase(id: id),
-            let index = store.phrases.firstIndex(where: { $0.id == id })
+        let ordered = store.sortedPhrases()
+        guard let index = store.phrases.firstIndex(where: { $0.id == id }),
+            let rank = ordered.firstIndex(where: { $0.id == id })
         else { return }
         // Only this in-memory undo record owns the binding while the row is absent.
         let name = KeyboardShortcuts.Name.phrase(id)
-        deleted = (phrase, index, getShortcut(name))
+        deleted = DeletedPhrase(
+            phrase: ordered[rank], index: index, previous: ordered.prefix(rank).last?.id,
+            next: ordered.dropFirst(rank + 1).first?.id, shortcut: getShortcut(name))
         setShortcut(nil, name)
         store.delete(id: id)
         // A stale id would keep counting toward batch actions after the row is gone.
@@ -562,7 +572,7 @@ final class ManagerViewModel: ObservableObject {
             return
         }
         let taken = restoreShortcut(deleted.shortcut, for: id)
-        store.restore(deleted.phrase, at: deleted.index)
+        store.restore(deleted.phrase, at: deleted.index, after: deleted.previous, before: deleted.next)
         self.deleted = nil
         // A favorite/group/search filter may hide the restored row; `select`
         // clears them so the editor and the list agree.

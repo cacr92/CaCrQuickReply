@@ -1123,6 +1123,43 @@ struct AnnotationEditorTests {
         #expect(!window.isVisible && !window.isKeyWindow)
     }
 
+    @Test func verticalTextResizeKeepsAllLinesInTheRenderedImage() throws {
+        _ = NSApplication.shared
+        let image = TestSupport.makeImage(width: 320, height: 240, color: .white)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        let canvas = AnnotationCanvasView(sourceImage: image)
+        window.contentView = canvas
+        defer { window.contentView = nil }
+        canvas.beginTextEditing(at: CGPoint(x: 20, y: 20))
+        canvas.setTextEditingValue("安全检查验收编号")
+        canvas.commitTextEditing()
+        let label = try #require(canvas.document.selectedObject as? TextObject)
+        let start = label.pathBounds
+        let font = label.fontSize
+        let grip = CGPoint(x: start.midX, y: start.maxY)
+        let end = CGPoint(x: grip.x, y: grip.y + start.height)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: grip, in: canvas))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end, in: canvas))
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end, in: canvas))
+        #expect(label.fontSize == 2 * font)
+        #expect(label.pathBounds.width == start.width)
+        #expect(label.pathBounds.height > 2 * start.height)
+        let reference = TextObject(
+            text: "安全检查验收编号", origin: start.origin, boxSize: CGSize(width: start.width, height: 210),
+            fontSize: 2 * font, fontName: label.fontName, style: label.style)
+        let expected = try #require(AnnotationRenderer.render(sourceImage: image, objects: [reference]))
+        let output = try #require(AnnotationRenderer.render(sourceImage: image, objects: canvas.document.objects))
+        let expectedPNG = try #require(ScreenshotService.pngData(from: expected))
+        #expect(ScreenshotService.pngData(from: output) == expectedPNG)
+        canvas.document.undo()
+        #expect(canvas.document.objects.first?.pathBounds == start)
+        canvas.document.redo()
+        #expect(canvas.document.objects.first?.pathBounds == label.pathBounds)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func horizontalTextResizeWrapsOnReleaseAndUndoesInOneStep() throws {
         _ = NSApplication.shared
         let frame = NSRect(x: 0, y: 0, width: 320, height: 240)

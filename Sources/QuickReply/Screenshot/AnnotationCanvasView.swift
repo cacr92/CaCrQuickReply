@@ -362,11 +362,11 @@ final class AnnotationCanvasView: NSView {
         }
         if dragUndoStarted, let start = resizeStartBounds,
             let text = document.selectedObject as? TextObject, text.id == resizedObjectID,
-            text.pathBounds.width != start.width
+            text.pathBounds.width != start.width || text.pathBounds.height > start.height
         {
             // Reflow once so a wrapped height never feeds back into font scaling during the drag.
             let old = text.bounds
-            text.reflowBox()
+            text.reflowBox(expandOnly: text.pathBounds.width == start.width)
             repaint(image: old.union(text.bounds))
             onDocumentChanged?()
         }

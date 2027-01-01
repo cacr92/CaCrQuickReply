@@ -2037,7 +2037,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertGreaterThan(ink.width, 3.6 * ink.height, "all four characters must remain visible on one line")
     }
 
-    func testNarrowingAnnotationTextWrapsTheExportedLabel() throws {
+    private func openTextForResize() -> (XCUIElement, XCUICoordinate) {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_EDITOR_TEXT": "安全检查验收编号"])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
@@ -2055,6 +2055,31 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
         XCTAssertTrue(window.descendants(matching: .any)["annotationColorWell"].isEnabled)
         XCTAssertFalse(window.descendants(matching: .any)["annotationLineWidth"].isEnabled)
+        return (window, origin)
+    }
+
+    func testTallerAnnotationTextExportsAllLinesInLightAppearance() throws {
+        try checkTallerText(dark: false)
+    }
+
+    func testTallerAnnotationTextExportsAllLinesInDarkAppearance() throws {
+        try checkTallerText(dark: true)
+    }
+
+    private func checkTallerText(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let (window, origin) = openTextForResize()
+        let bottom = origin.withOffset(CGVector(dx: 111, dy: 39))
+        bottom.click(forDuration: 0.1, thenDragTo: bottom.withOffset(CGVector(dx: 0, dy: 43)))
+        keepAppearance(of: window, name: dark ? "Taller-Dark" : "Taller-Light")
+        let image = try copyDrawing(in: window)
+        let ink = annotationInk(in: image)
+        XCTAssertFalse(ink.isNull)
+        XCTAssertGreaterThan(ink.height, ink.width * 0.4, "the enlarged label must wrap in the PNG")
+    }
+
+    func testNarrowingAnnotationTextWrapsTheExportedLabel() throws {
+        let (window, origin) = openTextForResize()
         let left = origin.withOffset(CGVector(dx: 0, dy: 19))
         left.click(forDuration: 0.1, thenDragTo: left.withOffset(CGVector(dx: 120, dy: 0)))
         window.buttons["复制"].click()

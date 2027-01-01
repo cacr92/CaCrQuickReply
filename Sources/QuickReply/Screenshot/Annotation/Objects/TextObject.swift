@@ -59,9 +59,11 @@ public final class TextObject: AnnotationObject, @unchecked Sendable {
         NSFont(name: fontName, size: fontSize) ?? NSFont.safeSystemFont(ofSize: fontSize, weight: .medium)
     }
 
-    func reflowBox() {
+    func reflowBox(expandOnly: Bool = false) {
         guard let boxSize else { return }
         let measured = Self.textBoxSize(text: text, font: font, maxWidth: max(1, boxSize.width - 2 * Self.boxPadding))
+        // Preserve the grip and scale reference when a vertical drag already fits the text.
+        if expandOnly && measured.height <= boxSize.height && measured.width <= boxSize.width { return }
         self.boxSize = CGSize(width: max(boxSize.width, measured.width), height: measured.height)
     }
 

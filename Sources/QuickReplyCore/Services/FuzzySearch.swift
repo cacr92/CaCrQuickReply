@@ -16,7 +16,7 @@ public enum FuzzySearch {
     // dictionary can retain pinyin for every edited phrase version forever.
     private static let pinyinCache: NSCache<NSString, PinyinIndex> = {
         let cache = NSCache<NSString, PinyinIndex>()
-        cache.countLimit = 512
+        // A low entry cap evicts the next phrase on every pass through a larger list.
         cache.totalCostLimit = 2_000_000
         return cache
     }()

@@ -44,7 +44,34 @@ struct Benchmarks {
                 expansion.append(end - middle)
             }
         }
-        return [Measurement(name: "search-1000", times: search), Measurement(name: "expand-200", times: expansion)]
+        let direct = [
+            Measurement(name: "search-1000", times: search), Measurement(name: "expand-200", times: expansion),
+        ]
+        return try direct + [512, 513, 1_000].map(measurePinyin)
+    }
+
+    private static func measurePinyin(count: Int) throws -> Measurement {
+        let phrases = (0..<count).map { index in
+            let id = String(format: "%04d", index)
+            return Phrase(
+                title: "订单确认 \(id)",
+                content: "您好，您的订单编号为 \(id)，我们已收到您提交的申请，稍后会通过短信通知处理结果。",
+                group: "售后")
+        }
+        guard let initials = FuzzySearch.prepare("nh"), let full = FuzzySearch.prepare("nihao")
+        else { throw Failure.unexpectedResult }
+        var times: [UInt64] = []
+        for sample in 0..<32 {
+            let query = sample.isMultiple(of: 2) ? initials : full
+            let start = DispatchTime.now().uptimeNanoseconds
+            let matches = PhraseSearch.ranked(phrases, query: query)
+            let elapsed = DispatchTime.now().uptimeNanoseconds - start
+            guard matches.count == count, matches.allSatisfy({ $0.score == 30 }) else {
+                throw Failure.unexpectedResult
+            }
+            if sample >= 2 { times.append(elapsed) }
+        }
+        return Measurement(name: "pinyin-\(count)", times: times)
     }
 
     static func main() throws {

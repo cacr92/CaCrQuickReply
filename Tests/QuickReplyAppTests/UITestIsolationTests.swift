@@ -381,6 +381,74 @@ struct UITestIsolationTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).isEmpty)
     }
 
+    @Test(arguments: ["success", "sign", "verify"])
+    func guestTestsSigningOnACopyBeforeTouchingEitherBundle(_ failure: String) throws {
+        let home = try TestSupport.makeTempDirectory()
+        let fm = FileManager.default
+        // Exercise just the bundle operations. No guest launch, identity setup or host keychain access.
+        let guest = try String(contentsOf: root.appendingPathComponent("Scripts/ui-test-guest.sh"), encoding: .utf8)
+        let start = try #require(guest.range(of: "APP=\"$PWD/Debug/")).lowerBound
+        let end = try #require(guest.range(of: "ONLY_TESTING=()")).lowerBound
+        let process = Process()
+        process.currentDirectoryURL = home
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.environment = ["PATH": home.path, "FAIL": failure, "KEYCHAIN": "isolated"]
+        for command in ["mktemp", "ditto", "rm"] {
+            try fm.createSymbolicLink(
+                atPath: home.appendingPathComponent(command).path,
+                withDestinationPath: command == "rm" ? "/bin/rm" : "/usr/bin/" + command)
+        }
+        for name in ["QuickReplyUITestApp", "QuickReplyUITests-Runner"] {
+            let bundle = home.appendingPathComponent("Debug/\(name).app")
+            try fm.createDirectory(at: bundle, withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: bundle.appendingPathComponent("fixture"))
+        }
+        process.arguments = [
+            "-eu", "-c",
+            #"""
+            codesign() {
+                local bundle="${!#}" target
+                target=$(<"$bundle/fixture")
+                if [[ "$bundle" != "$APP" && "$bundle" != "$RUNNER" ]]; then
+                    [[ "$target" == QuickReplyUITestApp ]] || exit 10
+                    target=probe
+                fi
+                if [[ "$1" == --force ]]; then
+                    [[ "$*" == *'--keychain isolated --sign QuickReply Self-Signed '* ]] || exit 11
+                    echo "sign $target"
+                    [[ "$FAIL:$target" != sign:probe ]] || exit 12
+                    : > "$bundle/signed"
+                else
+                    [[ "$1 $2" == '--verify --strict' ]] || exit 13
+                    if [[ -f "$bundle/signed" ]]; then
+                        echo "verify $target"
+                        [[ "$FAIL:$target" != verify:probe ]] || exit 14
+                    fi
+                fi
+            }
+            \#(guest[start..<end])
+            """#,
+        ]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        let calls = output.split(separator: "\n").filter { $0.hasPrefix("sign ") || $0.hasPrefix("verify ") }
+        var expected = ["sign probe"]
+        if failure != "sign" { expected.append("verify probe") }
+        if failure == "success" {
+            expected += ["sign QuickReplyUITestApp", "verify QuickReplyUITestApp"]
+            expected += ["sign QuickReplyUITests-Runner", "verify QuickReplyUITests-Runner"]
+        }
+        #expect(
+            process.terminationStatus == (failure == "success" ? 0 : (failure == "sign" ? 12 : 14)),
+            Comment(rawValue: output))
+        #expect(calls.map(String.init) == expected)
+        #expect(try fm.contentsOfDirectory(atPath: home.path).allSatisfy { !$0.hasPrefix("signing-probe.") })
+    }
+
     @Test func listsAndFiltersExistingTestsWithoutLaunchingTheVM() throws {
         let home = try TestSupport.makeTempDirectory()
         let (status, output) = try run("ui-test.sh", ["--list"], home: home)

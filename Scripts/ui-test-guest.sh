@@ -42,12 +42,23 @@ unset KEYCHAIN_PASSWORD
 # 客户机只给已编译的测试包换用自己的稳定身份，不转移宿主机私钥。
 APP="$PWD/Debug/QuickReplyUITestApp.app"
 RUNNER="$PWD/Debug/QuickReplyUITests-Runner.app"
-for bundle in "$APP" "$RUNNER"; do
+sign_bundle() {
+    local bundle="$1"
     codesign --verify --strict "$bundle"
     codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "QuickReply Self-Signed" \
         --preserve-metadata=identifier,entitlements,flags "$bundle"
     codesign --verify --strict "$bundle"
-done
+}
+# Verify private-key access on a disposable copy before changing either test bundle.
+(
+    probe=$(mktemp -d "$PWD/signing-probe.XXXXXX")
+    trap 'rm -rf "$probe"' EXIT
+    ditto "$APP" "$probe/Trial.app"
+    sign_bundle "$probe/Trial.app"
+)
+echo "客户机测试应用副本试签和校验通过。"
+sign_bundle "$APP"
+sign_bundle "$RUNNER"
 ONLY_TESTING=()
 for arg in "$@"; do
     [[ "$arg" =~ ^QuickReplyUITests/QuickReplyUITests/test[A-Za-z0-9_]+$ ]] || exit 2

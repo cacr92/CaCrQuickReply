@@ -538,8 +538,7 @@ public enum ExcelImporter {
         guard let styles, hasValidStyleIndex(cell, styles: styles),
             let format = cell.format(in: styles)
         else { return raw }
-        return formattedText(
-            of: cell, raw: raw, format: format, styles: styles, date1904: date1904) ?? raw
+        return formattedText(raw: raw, format: format, styles: styles, date1904: date1904) ?? raw
     }
 
     private static func hasValidStyleIndex(_ cell: Cell, styles: Styles) -> Bool {
@@ -563,7 +562,6 @@ public enum ExcelImporter {
     /// form lives in the cell style; reproduce that form instead of importing
     /// `45292` or `0.5`.
     private static func formattedText(
-        of cell: Cell,
         raw: String,
         format: Format,
         styles: Styles,
@@ -579,22 +577,16 @@ public enum ExcelImporter {
             return elapsed
         }
         if builtinDateFormatIds.contains(format.numberFormatId) || (code.map(isDateCode) ?? false) {
-            // CoreXLSX converts the serial with `Int(floor(...))`, which traps
-            // on non-finite or out-of-range values from a malformed workbook.
             guard let serial = Double(raw), serial.isFinite,
-                (-1_000_000...10_000_000).contains(serial),
-                let date = cell.dateValue
+                (-1_000_000...10_000_000).contains(serial)
             else { return nil }
             if let clock = formatClock(serial: serial, code: code, formatId: format.numberFormatId) {
                 return clock
             }
-            // The 1904 system's serial 0 is the 1900 system's serial 1462;
-            // elapsed-time formats above use the unshifted serial.
-            let shifted =
-                date1904
-                ? Calendar.current.date(byAdding: .day, value: 1462, to: date) ?? date
-                : date
-            return formatDate(shifted, code: code, formatId: format.numberFormatId)
+            // Excel days are always 24 hours. CoreXLSX's local calendar shifts wall times at DST transitions.
+            let unixEpochSerial = date1904 ? 24_107.0 : 25_569.0
+            let date = Date(timeIntervalSince1970: ((serial - unixEpochSerial) * 86_400).rounded())
+            return formatDate(date, code: code, formatId: format.numberFormatId)
         }
         if builtinPercentFormatIds.contains(format.numberFormatId)
             || (code.map { strippedLiterals($0).contains("%") } ?? false)
@@ -686,7 +678,7 @@ public enum ExcelImporter {
         guard hasDate || hasTime else { return nil }
         let formatter = DateFormatter()
         formatter.locale = .current
-        formatter.timeZone = .current
+        formatter.timeZone = .gmt
         formatter.dateStyle = hasDate ? .short : .none
         let includesSeconds = tokens?.contains("s") == true
         formatter.timeStyle = hasTime ? (includesSeconds ? .medium : .short) : .none

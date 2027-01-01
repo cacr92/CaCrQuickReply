@@ -210,6 +210,50 @@ struct ExcelImporterTests {
         #expect(result.phrases[0].content == "您好")
     }
 
+    private func numericWorkbook(_ values: [Double], code: String, id: Int = 164) throws -> Data {
+        let rows = values.enumerated().map { offset, value in
+            #"<row r="\#(offset + 1)"><c r="C\#(offset + 1)" s="1"><v>\#(value)</v></c></row>"#
+        }.joined()
+        let sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            \(rows)
+            </sheetData></worksheet>
+            """
+        let styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+            <numFmts count="1"><numFmt numFmtId="164" formatCode="\(xmlEscaped(code))"/></numFmts>
+            <cellXfs count="2">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+            <xf numFmtId="\(id)" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/>
+            </cellXfs></styleSheet>
+            """
+        return try workbook(sheetXML: sheet, stylesXML: styles)
+    }
+
+    @Test(arguments: [22, 164])
+    func daylightSavingDoesNotShiftWorkbookTimes(id: Int) throws {
+        let data = try numericWorkbook(
+            [45360.5, 45361.5, 45361.979166666664, 45362.020833333336, 45599.5],
+            code: "yyyy-mm-dd hh:mm:ss", id: id)
+        let result = try ExcelImporter.parse(data: data)
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateStyle = .short
+        formatter.timeStyle = id == 22 ? .short : .medium
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(formatter.timeZone)
+        let expected = try [(3, 9, 12, 0), (3, 10, 12, 0), (3, 10, 23, 30), (3, 11, 0, 30), (11, 3, 12, 0)].map {
+            month, day, hour, minute in
+            let components = DateComponents(year: 2024, month: month, day: day, hour: hour, minute: minute)
+            return formatter.string(from: try #require(calendar.date(from: components)))
+        }
+        #expect(result.phrases.map(\.content) == expected)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == expected.count)
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.map(\.content) == expected)
+    }
+
     @Test func formatsDatePercentAndCurrencyCells() throws {
         let sheet = """
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>

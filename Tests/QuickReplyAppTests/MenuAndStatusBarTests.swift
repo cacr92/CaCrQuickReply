@@ -15,6 +15,11 @@ struct MenuAndStatusBarTests {
         let short = Coordinator.variableAccessory(["a"], defaults: ["a": "默认值"], previous: [:], maxHeight: 260)
         #expect(short.view is NSStackView)
         #expect(short.fields.first?.1.stringValue == "默认值")
+        let protected = Coordinator.variableAccessory(
+            ["客户"], defaults: ["客户": "来宾"], previous: ["客户": "隐私"], maxHeight: 260, excluded: ["客户"])
+        #expect(protected.fields.first?.1.stringValue == "来宾")
+        #expect(protected.exclusions["客户"]?.state == .on)
+        #expect(short.exclusions["a"]?.state == .off)
         let names = (1...30).map { "field\($0)" }
         let long = Coordinator.variableAccessory(
             names, defaults: ["field1": "默认值"], previous: ["field1": "上次"], maxHeight: 260)

@@ -179,6 +179,17 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testLongVariableDialogKeepsActionsReachable() throws {
+        try checkLongVariableDialog()
+    }
+
+    func testExportAndVariableChoicesInDarkAppearance() throws {
+        selectAnnotationAppearance(dark: true)
+        relaunch()
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "分享全部短语…")
+        try checkLongVariableDialog()
+    }
+
+    private func checkLongVariableDialog() throws {
         let template = (1...30).map { "{field\($0)}" }.joined(separator: " ")
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": template])
         statusItem().rightClick()
@@ -195,7 +206,9 @@ final class QuickReplyUITests: XCTestCase {
         let cancel = dialog.buttons["取消"]
         XCTAssertTrue(cancel.isHittable)
         keepAppearance(of: dialog, name: "Variables")
-        XCTAssertTrue(dialog.staticTexts["短语将填入原输入框。下次使用时会沿用这些值。"].exists)
+        XCTAssertTrue(dialog.staticTexts["短语将填入原输入框。勾选“不记忆”可清除该项旧值并停止记忆。"].exists)
+        XCTAssertTrue(dialog.checkBoxes["记住此次填写"].isHittable)
+        XCTAssertTrue(dialog.checkBoxes["field1 不记忆"].isHittable)
         XCTAssertTrue(dialog.textFields["field1"].isHittable)
         cancel.click()
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
@@ -1062,6 +1075,62 @@ final class QuickReplyUITests: XCTestCase {
         // The receiver itself is an AX dialog. Only an actual permission guide should fail this check.
         XCTAssertFalse(app.staticTexts["需要“辅助功能”权限"].exists)
         XCTAssertFalse(app.staticTexts["填入失败"].exists)
+    }
+
+    func testVariableMemoryCanBeDisabledAndClearedWithoutChangingFill() throws {
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1", "QUICKREPLY_UITEST_TEMPLATE": "{称呼=来宾} {订单=甲}",
+            ])
+        func form() -> XCUIElement {
+            statusItem().rightClick()
+            app.menuItems["quickPhrases"].click()
+            app.menuItems["quickGroup_模板验证"].click()
+            app.menuItems["多变量模板"].click()
+            let dialog = app.dialogs.containing(.staticText, identifier: "填写短语变量").firstMatch
+            XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+            return dialog
+        }
+        func submit(_ dialog: XCUIElement, count: Int) {
+            dialog.buttons["填入"].click()
+            XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
+            let saved = XCTNSPredicateExpectation(
+                predicate: NSPredicate { [weak self] _, _ in
+                    (try? self?.storedUseCount(of: "多变量模板")) == count
+                }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        }
+        let first = form()
+        first.checkBoxes["记住此次填写"].click()
+        submit(first, count: 1)
+        XCTAssertEqual(app.textViews["isolatedPasteTarget"].value as? String, "来宾 甲")
+        XCTAssertNil(try storedPhrases().first { $0["title"] as? String == "多变量模板" }?["lastVariables"])
+        let second = form()
+        second.checkBoxes["订单 不记忆"].click()
+        submit(second, count: 2)
+        let row = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "多变量模板" })
+        XCTAssertEqual(row["lastVariables"] as? [String: String], ["称呼": "来宾"])
+        XCTAssertEqual(row["neverRememberVariables"] as? [String], ["订单"])
+        let third = form()
+        XCTAssertTrue(isOn(third.checkBoxes["订单 不记忆"]))
+        third.buttons["取消"].click()
+        XCTAssertTrue(third.waitForNonExistence(timeout: 3))
+        openManager()
+        let menu = app.windows["\(appDisplayName) · 短语管理"].menuButtons["exportMenu"]
+        for action in ["取消", "清除"] {
+            menu.click()
+            let clear = menu.menuItems["清除变量记忆…"]
+            XCTAssertTrue(clear.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            clear.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            let dialog = app.dialogs.containing(.staticText, identifier: "清除所有短语的变量记忆？").firstMatch
+            XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+            dialog.buttons[action].click()
+            XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
+            let saved = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "多变量模板" })
+            XCTAssertEqual(saved["lastVariables"] == nil, action == "清除")
+            XCTAssertEqual(saved["neverRememberVariables"] as? [String], ["订单"])
+        }
     }
 
     func testTemplateDefaultsReachIsolatedNativeReceiver() throws {
@@ -3150,7 +3219,15 @@ final class QuickReplyUITests: XCTestCase {
 
     /// Export entry: the save panel must open; encoding is covered by unit tests.
     func testManagerExportMenuShowsSavePanel() {
-        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "导出全部…")
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "分享全部短语…")
+    }
+
+    func testManagerShareFilterShowsSavePanel() {
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "分享当前筛选（3 条）…")
+    }
+
+    func testManagerBackupShowsSavePanel() {
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "完整备份…")
     }
 
     private func openAndCancelFilePanel(menuID: String, itemTitle: String) {
@@ -3165,12 +3242,14 @@ final class QuickReplyUITests: XCTestCase {
         // XCUITest's automatic menu hover can leave the item highlighted without dismissing the menu.
         let item = menu.menuItems.matching(NSPredicate(format: "title == %@", itemTitle)).firstMatch
         XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 3), "\(itemTitle) must be hittable")
+        if menuID == "exportMenu" { keepAppearance(of: menu.menus.firstMatch, name: "ExportOptions") }
         item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         XCTAssertTrue(item.waitForNonExistence(timeout: 3), "\(itemTitle) must dismiss the menu")
 
         let panel = app.dialogs.firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(itemTitle) must open its file panel")
         XCTAssertTrue(panel.buttons[menuID == "importMenu" ? "导入" : "导出"].exists)
+        if menuID == "exportMenu" { keepAppearance(of: panel, name: "ExportPanel") }
         let cancel = panel.buttons.matching(
             NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")
         ).firstMatch

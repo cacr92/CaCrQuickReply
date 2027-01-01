@@ -897,10 +897,43 @@ final class ManagerViewModel: ObservableObject {
         }
     }
 
-    /// Exports all phrases by default, or an explicit subset (current filter).
+    var hasVariableHistory: Bool {
+        deleted?.phrase.lastVariables != nil || store.phrases.contains { $0.lastVariables != nil }
+    }
+
+    func clearVariableHistory() {
+        guard canWriteLibrary() else { return }
+        deleted?.phrase.lastVariables = nil
+        let saved = store.clearVariableHistory()
+        editing?.lastVariables = nil
+        if saved { showStatus("已清除变量记忆，已有备份未更改") }
+    }
+
+    static func exportSummary(_ phrases: [Phrase], mode: PhraseStore.ExportMode) -> String {
+        var count = 0
+        var bytes: Int64 = 0
+        for phrase in phrases {
+            for case let data? in [phrase.imageData, phrase.rtfData] {
+                count += 1
+                bytes += Int64(data.count)
+            }
+        }
+        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let detail = count == 0 ? "无附件" : "\(count) 个附件，原始大小 \(size)"
+        let warning =
+            mode == .share
+            ? "不含变量记忆、使用记录和收藏，已关闭自动回车。请检查正文、默认值和附件。"
+            : "包含历史填写内容和使用记录，请妥善保管。"
+        return "\(phrases.count) 条短语，\(detail)。\(warning)"
+    }
+
+    /// Only an explicitly selected backup may carry personal data.
     @MainActor
     @discardableResult
-    func exportFile(to url: URL, phrases: [Phrase]? = nil, maxBytes: Int = ManagerViewModel.maxJSONImportBytes) async
+    func exportFile(
+        to url: URL, phrases: [Phrase]? = nil, mode: PhraseStore.ExportMode = .share,
+        maxBytes: Int = ManagerViewModel.maxJSONImportBytes
+    ) async
         -> Bool
     {
         guard beginExport() else { return false }
@@ -934,7 +967,8 @@ final class ManagerViewModel: ObservableObject {
                         remaining -= payload.count
                     }
                 }
-                let data = try PhraseStore.encodeJSON(subset, preservingArrayOrder: isSubset)
+                let data = try PhraseStore.encodeJSON(
+                    subset, preservingArrayOrder: isSubset && mode == .share, mode: mode)
                 guard data.count <= limit else { return tooLarge }
                 try data.write(to: url, options: .atomic)
                 return nil

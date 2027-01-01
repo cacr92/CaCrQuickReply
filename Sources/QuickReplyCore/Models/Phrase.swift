@@ -24,6 +24,8 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var useCount: Int
     /// Values typed into the custom-variable form last time, keyed by variable name.
     public var lastVariables: [String: String]?
+    /// Local field names excluded from future form history, even when the user remembers a submission.
+    public var neverRememberVariables: [String]?
     /// Optional formatted payloads captured from the pasteboard. Plain `content`
     /// stays the editable fallback.
     public var rtfData: Data? {
@@ -45,6 +47,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         lastUsedAt: Date? = nil,
         useCount: Int = 0,
         lastVariables: [String: String]? = nil,
+        neverRememberVariables: [String]? = nil,
         rtfData: Data? = nil,
         imageData: Data? = nil
     ) {
@@ -59,7 +62,14 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.lastUsedAt = lastUsedAt
         self.lastUsedAtFraction = Self.fraction(of: lastUsedAt)
         self.useCount = useCount
-        self.lastVariables = lastVariables
+        self.neverRememberVariables = neverRememberVariables
+        if let neverRememberVariables, let lastVariables {
+            let excluded = Set(neverRememberVariables)
+            let allowed = lastVariables.filter { !excluded.contains($0.key) }
+            self.lastVariables = allowed.isEmpty ? nil : allowed
+        } else {
+            self.lastVariables = lastVariables
+        }
         self.rtfData = rtfData?.isEmpty == false ? rtfData : nil
         self.imageData = imageData?.isEmpty == false ? imageData : nil
     }
@@ -87,9 +97,21 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
             lastUsedAt: lastUse,
             useCount: values.decode(Int.self, forKey: .useCount),
             lastVariables: values.decodeIfPresent([String: String].self, forKey: .lastVariables),
+            neverRememberVariables: values.decodeIfPresent([String].self, forKey: .neverRememberVariables),
             rtfData: values.decodeIfPresent(Data.self, forKey: .rtfData),
             imageData: values.decodeIfPresent(Data.self, forKey: .imageData)
         )
+    }
+
+    public var sharingCopy: Phrase {
+        var copy = self
+        copy.lastVariables = nil
+        copy.neverRememberVariables = nil
+        copy.lastUsedAt = nil
+        copy.useCount = 0
+        copy.isFavorite = false
+        copy.pressEnterAfter = false
+        return copy
     }
 
     /// An untitled phrase uses a short preview without an ellipsis.

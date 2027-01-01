@@ -308,12 +308,25 @@ struct ManagerView: View {
                 .accessibilityIdentifier("importMenu")
 
                 Menu {
-                    Button("导出全部…") { chooseExportFile(phrases: nil) }
+                    Button("分享全部短语…") { chooseExportFile(phrases: nil, mode: .share) }
                         .disabled(viewModel.isExporting)
-                    Button("导出当前筛选（\(viewModel.visiblePhrases.count) 条）…") {
-                        chooseExportFile(phrases: viewModel.visiblePhrases)
+                    Button("分享当前筛选（\(viewModel.visiblePhrases.count) 条）…") {
+                        chooseExportFile(phrases: viewModel.visiblePhrases, mode: .share)
                     }
                     .disabled(viewModel.visiblePhrases.isEmpty || viewModel.isExporting)
+                    Divider()
+                    Button("完整备份…") { chooseExportFile(phrases: nil, mode: .backup) }
+                        .disabled(viewModel.isExporting)
+                    Button("清除变量记忆…", role: .destructive) {
+                        if AppAlert.run(
+                            message: "清除所有短语的变量记忆？",
+                            informative: "将删除本机短语库中上次填写的变量值。模板、默认值和不记忆的设置会保留。之前生成的备份和导出文件不会改变。",
+                            buttons: ["清除", "取消"], destructive: true
+                        ) == .alertFirstButtonReturn {
+                            viewModel.clearVariableHistory()
+                        }
+                    }
+                    .disabled(!viewModel.hasVariableHistory || viewModel.store.isReadOnly)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                         .frame(width: 26, height: 28)
@@ -322,8 +335,8 @@ struct ManagerView: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("导出 JSON")
-                .accessibilityLabel("导出 JSON")
+                .help("分享短语、完整备份或清除变量记忆")
+                .accessibilityLabel("分享与备份")
                 .accessibilityIdentifier("exportMenu")
                 Button {
                     viewModel.newPhrase()
@@ -864,16 +877,17 @@ struct ManagerView: View {
         Task { @MainActor in await viewModel.importFile(at: url) }
     }
 
-    private func chooseExportFile(phrases: [Phrase]?) {
+    private func chooseExportFile(phrases: [Phrase]?, mode: PhraseStore.ExportMode) {
+        let snapshot = phrases ?? viewModel.store.sortedPhrases()
         let panel = NSSavePanel()
-        panel.title = "导出短语"
-        panel.message = "将 \(phrases?.count ?? viewModel.store.phrases.count) 条短语保存为 JSON 文件。"
+        panel.title = mode == .share ? "分享短语" : "完整备份"
+        panel.message = ManagerViewModel.exportSummary(snapshot, mode: mode)
         panel.prompt = "导出"
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue =
-            phrases == nil ? "\(AppInfo.displayName) 短语.json" : "\(AppInfo.displayName) 筛选短语.json"
+        let name = mode == .backup ? "完整备份" : (phrases == nil ? "分享短语" : "筛选短语")
+        panel.nameFieldStringValue = "\(AppInfo.displayName) \(name).json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { @MainActor in await viewModel.exportFile(to: url, phrases: phrases) }
+        Task { @MainActor in await viewModel.exportFile(to: url, phrases: snapshot, mode: mode) }
     }
 }
 

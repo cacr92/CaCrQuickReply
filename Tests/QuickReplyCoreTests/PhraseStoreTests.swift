@@ -927,6 +927,28 @@ struct PhraseStoreTests {
         #expect(store.phrase(id: a.id)?.group == nil)
     }
 
+    @Test func rememberingIsIndependentOfTheValuesUsedForThisFill() throws {
+        let store = try TestSupport.makeStore()
+        let id = store.addNew(content: "{姓名} {地址}").id
+        store.setLastVariables(id: id, values: ["姓名": "原名", "地址": "旧址"])
+        store.setLastVariables(id: id, values: ["姓名": "临时", "地址": "新址"], remember: false, excluding: ["地址"])
+        let loaded = PhraseStore(fileURL: store.fileURL)
+        #expect(loaded.phrase(id: id)?.lastVariables == ["姓名": "原名"])
+        #expect(loaded.phrase(id: id)?.neverRememberVariables == ["地址"])
+        loaded.setLastVariables(id: id, values: ["姓名": "新名", "地址": "隐私"])
+        #expect(loaded.phrase(id: id)?.lastVariables == ["姓名": "新名"])
+        var conflicting = try #require(loaded.phrase(id: id))
+        conflicting.lastVariables = ["地址": "不可回填"]
+        let decoded = try PhraseStore.decodeJSON(PhraseStore.encodeJSON([conflicting]))
+        #expect(decoded.first?.lastVariables == nil)
+        loaded.setLastVariables(id: id, values: ["地址": "允许"], excluding: [])
+        #expect(loaded.phrase(id: id)?.lastVariables == ["地址": "允许"])
+        #expect(loaded.phrase(id: id)?.neverRememberVariables == nil)
+        #expect(loaded.clearVariableHistory())
+        #expect(loaded.clearVariableHistory())
+        #expect(PhraseStore(fileURL: loaded.fileURL).phrase(id: id)?.lastVariables == nil)
+    }
+
     @Test func setLastVariablesSkipsEmptyValuesAndPersists() throws {
         let store = try TestSupport.makeStore()
         let phrase = store.addNew(title: "a", content: "{称呼}")

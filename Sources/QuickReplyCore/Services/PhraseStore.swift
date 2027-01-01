@@ -409,12 +409,32 @@ public final class PhraseStore: ObservableObject {
     }
 
     /// Remembers the values typed into a phrase's custom-variable form.
-    public func setLastVariables(id: UUID, values: [String: String]) {
+    public func setLastVariables(
+        id: UUID, values: [String: String], remember: Bool = true, excluding: Set<String>? = nil
+    ) {
         guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
-        let cleaned = values.filter { !$0.value.isEmpty }
-        phrases[index].lastVariables = cleaned.isEmpty ? nil : cleaned
+        var phrase = phrases[index]
+        let excluded = excluding ?? Set(phrase.neverRememberVariables ?? [])
+        let candidates = remember ? values : (phrase.lastVariables ?? [:])
+        let cleaned = candidates.filter { !$0.value.isEmpty && !excluded.contains($0.key) }
+        let fields = excluded.isEmpty ? nil : excluded.sorted()
+        let saved = cleaned.isEmpty ? nil : cleaned
+        guard phrase.lastVariables != saved || phrase.neverRememberVariables != fields else { return }
+        phrase.neverRememberVariables = fields
+        phrase.lastVariables = saved
+        phrases[index] = phrase
         save()
+    }
+
+    @discardableResult
+    public func clearVariableHistory() -> Bool {
+        guard permitWrite() else { return false }
+        guard phrases.contains(where: { $0.lastVariables != nil }) else { return true }
+        var updated = phrases
+        for index in updated.indices { updated[index].lastVariables = nil }
+        phrases = updated
+        return save()
     }
 
     public func toggleFavorite(id: UUID) {
@@ -486,10 +506,18 @@ public final class PhraseStore: ObservableObject {
         try decoder.decode([Phrase].self, from: data)
     }
 
-    public static func encodeJSON(_ phrases: [Phrase], preservingArrayOrder: Bool = false) throws -> Data {
-        guard preservingArrayOrder else { return try encoder.encode(phrases) }
+    public enum ExportMode: Sendable {
+        case share
+        case backup
+    }
+
+    public static func encodeJSON(
+        _ phrases: [Phrase], preservingArrayOrder: Bool = false, mode: ExportMode = .backup
+    ) throws -> Data {
+        let snapshot = mode == .share ? phrases.map(\.sharingCopy) : phrases
+        guard preservingArrayOrder else { return try encoder.encode(snapshot) }
         // A filtered export can be in search or usage order, unlike a library snapshot.
-        var ordered = phrases
+        var ordered = snapshot
         for index in ordered.indices { ordered[index].sortOrder = index + 1 }
         return try encoder.encode(ordered)
     }

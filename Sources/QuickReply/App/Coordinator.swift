@@ -516,18 +516,21 @@ final class Coordinator: NSObject {
 
         // A custom-variable form needs a real focused dialog, which activates
         // the app; remember the target app so we can hand focus back before pasting.
-        let values: [String: String]?
+        let submission: VariableSubmission?
         if let variablePrompt {
-            values = variablePrompt(result.customVariables)
+            submission = variablePrompt(result.customVariables).map {
+                VariableSubmission(values: $0, remember: true, excluded: Set(phrase.neverRememberVariables ?? []))
+            }
         } else {
             guard let previousApp = NSWorkspace.shared.frontmostApplication,
                 previousApp.processIdentifier == target
             else { return }
             activateApp()
-            values = promptForVariables(
+            submission = promptForVariables(
                 result.customVariables,
                 defaults: result.defaults,
-                previous: phrase.lastVariables ?? [:]
+                previous: phrase.lastVariables ?? [:],
+                excluded: Set(phrase.neverRememberVariables ?? [])
             )
             // Don't take focus back from an app the user switched to during the dialog.
             guard !previousApp.isTerminated else { return }
@@ -537,14 +540,16 @@ final class Coordinator: NSObject {
                 else { return }
             }
         }
-        guard let values, latestFillID == requestID, !isCaptureUIActive else { return }
+        guard let submission, latestFillID == requestID, !isCaptureUIActive else { return }
         guard
-            let finalText = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText, values: values)?.text
+            let finalText = TemplateEngine.expandForFill(
+                phrase.content, clipboard: clipboardText, values: submission.values)?.text
         else {
             paste.onPasteFailed?(.templateTooLarge)
             return
         }
-        store.setLastVariables(id: phrase.id, values: values)
+        store.setLastVariables(
+            id: phrase.id, values: submission.values, remember: submission.remember, excluding: submission.excluded)
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(
@@ -613,8 +618,9 @@ final class Coordinator: NSObject {
     }
 
     static func variableAccessory(
-        _ names: [String], defaults: [String: String], previous: [String: String], maxHeight: CGFloat
-    ) -> (view: NSView, fields: [(String, NSTextField)]) {
+        _ names: [String], defaults: [String: String], previous: [String: String], maxHeight: CGFloat,
+        excluded: Set<String> = []
+    ) -> (view: NSView, fields: [(String, NSTextField)], exclusions: [String: NSButton]) {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -622,26 +628,37 @@ final class Coordinator: NSObject {
         stack.edgeInsets = NSEdgeInsets(top: 4, left: 5, bottom: 5, right: 5)
 
         var fields: [(String, NSTextField)] = []
+        var exclusions: [String: NSButton] = [:]
         for name in names {
             let label = NSTextField(labelWithString: name)
             label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
             label.lineBreakMode = .byTruncatingMiddle
             label.toolTip = name
-            label.widthAnchor.constraint(equalToConstant: 240).isActive = true
+            let never = NSButton(checkboxWithTitle: "不记忆", target: nil, action: nil)
+            never.controlSize = .small
+            never.state = excluded.contains(name) ? .on : .off
+            never.setAccessibilityLabel("\(name) 不记忆")
+            never.toolTip = "确认填入后清除这个变量的旧值，以后也不再记住。"
+            exclusions[name] = never
+            label.widthAnchor.constraint(equalToConstant: 155).isActive = true
+            let heading = NSStackView(views: [label, never])
+            heading.orientation = .horizontal
+            heading.alignment = .centerY
+            heading.widthAnchor.constraint(equalToConstant: 240).isActive = true
             let field = NSTextField()
             field.setAccessibilityLabel(name)
             field.placeholderString = defaults[name] ?? "输入\(name)"
-            field.stringValue = previous[name] ?? defaults[name] ?? ""
+            field.stringValue = (excluded.contains(name) ? nil : previous[name]) ?? defaults[name] ?? ""
             field.translatesAutoresizingMaskIntoConstraints = false
             field.widthAnchor.constraint(equalToConstant: 240).isActive = true
-            stack.addArrangedSubview(label)
+            stack.addArrangedSubview(heading)
             stack.addArrangedSubview(field)
             stack.setCustomSpacing(10, after: field)
             fields.append((name, field))
         }
         let height = max(ceil(stack.fittingSize.height), CGFloat(names.count) * 52)
         stack.frame = NSRect(x: 0, y: 0, width: 260, height: height)
-        guard height > maxHeight else { return (stack, fields) }
+        guard height > maxHeight else { return (stack, fields, exclusions) }
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 260, height: maxHeight))
         scroll.hasVerticalScroller = true
@@ -649,23 +666,34 @@ final class Coordinator: NSObject {
         scroll.documentView = stack
         stack.layoutSubtreeIfNeeded()
         // NSStackView may have its origin at the bottom of the document.
-        if let first = fields.first?.1 { first.scrollToVisible(first.bounds) }
-        return (scroll, fields)
+        if let first = stack.arrangedSubviews.first { first.scrollToVisible(first.bounds) }
+        return (scroll, fields, exclusions)
+    }
+
+    private struct VariableSubmission {
+        let values: [String: String]
+        let remember: Bool
+        let excluded: Set<String>
     }
 
     private func promptForVariables(
         _ names: [String],
         defaults: [String: String] = [:],
-        previous: [String: String] = [:]
-    ) -> [String: String]? {
+        previous: [String: String] = [:],
+        excluded: Set<String>
+    ) -> VariableSubmission? {
         let alert = AppAlert.make(
             message: "填写短语变量",
-            informative: "短语将填入原输入框。下次使用时会沿用这些值。",
+            informative: "短语将填入原输入框。勾选“不记忆”可清除该项旧值并停止记忆。",
             buttons: ["填入", "取消"])
 
-        let (accessory, fields) = Self.variableAccessory(
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "记住此次填写"
+        alert.suppressionButton?.state = .on
+        alert.suppressionButton?.toolTip = "关闭后不更新上次填写的值。"
+        let (accessory, fields, exclusions) = Self.variableAccessory(
             names, defaults: defaults, previous: previous,
-            maxHeight: min(312, (NSScreen.main?.visibleFrame.height ?? 780) * 0.4)
+            maxHeight: min(312, (NSScreen.main?.visibleFrame.height ?? 780) * 0.4), excluded: excluded
         )
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = fields.first?.1
@@ -675,7 +703,10 @@ final class Coordinator: NSObject {
         for (name, field) in fields {
             values[name] = field.stringValue
         }
-        return values
+        let hidden = Set(exclusions.compactMap { $0.value.state == .on ? $0.key : nil })
+        return VariableSubmission(
+            values: values, remember: alert.suppressionButton?.state == .on,
+            excluded: excluded.subtracting(names).union(hidden))
     }
 
     // MARK: - Windows

@@ -275,6 +275,79 @@ struct ManagerViewModelTests {
         #expect(store.sortedPhrases().map(\.id) == [b.id, c.id, a.id])
     }
 
+    @Test(arguments: [true, false])
+    func sharingRemovesOnlyPrivateFields(_ filtered: Bool) async throws {
+        let (vm, store) = try makeViewModel()
+        var phrase = store.addNew(title: "回复", content: "客户甲 {姓名}", group: "工作", pressEnterAfter: true)
+        phrase.isFavorite = true
+        phrase.neverRememberVariables = ["地址"]
+        phrase.lastVariables = ["姓名": "客户甲", "订单": "单独的机密"]
+        phrase.useCount = 43
+        phrase.lastUsedAt = Date(timeIntervalSince1970: 100.125)
+        phrase.rtfData = Data("客户甲".utf8)
+        phrase.imageData = Data([3, 4, 5])
+        store.update(phrase)
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("分享.json")
+        #expect(await vm.exportFile(to: url, phrases: filtered ? [phrase] : nil))
+        let data = try Data(contentsOf: url)
+        let result = try #require(PhraseStore.decodeJSON(data).first)
+        #expect(result.lastVariables == nil)
+        #expect(result.neverRememberVariables == nil)
+        #expect(result.lastUsedAt == nil)
+        #expect(result.useCount == 0)
+        #expect(!result.pressEnterAfter && !result.isFavorite)
+        #expect(result.rtfData == phrase.rtfData && result.imageData == phrase.imageData)
+        #expect(result.id == phrase.id && result.group == phrase.group && result.content == phrase.content)
+        let raw = String(decoding: data, as: UTF8.self)
+        #expect(!raw.contains("lastUsedAtFraction") && !raw.contains("单独的机密"))
+        #expect(store.phrase(id: phrase.id) == phrase)
+        let summary = ManagerViewModel.exportSummary([phrase], mode: .share)
+        #expect(summary.contains("2 个附件") && summary.contains("原始大小"))
+        #expect(!summary.contains("客户甲"))
+        #expect(ManagerViewModel.exportSummary([], mode: .backup).contains("包含历史填写内容"))
+    }
+
+    @Test func backupRestoresPrivateValuesAndProtectsLibrary() async throws {
+        let (vm, store) = try makeViewModel()
+        var phrase = Phrase(
+            title: "完整", content: "{客户}", isFavorite: true, pressEnterAfter: true, sortOrder: 3,
+            createdAt: Date(timeIntervalSince1970: 1), lastUsedAt: Date(timeIntervalSince1970: 100.125),
+            useCount: 8, lastVariables: ["客户": "甲"], neverRememberVariables: ["电话"])
+        phrase.rtfData = Data([42])
+        store.add(phrase)
+        let original = try #require(store.phrases.first)
+        let url = try TestSupport.makeTempDirectory().appendingPathComponent("完整.json")
+        #expect(await vm.exportFile(to: store.fileURL, mode: .backup) == false)
+        #expect(await vm.exportFile(to: url, phrases: store.sortedPhrases(), mode: .backup))
+        let data = try Data(contentsOf: url)
+        #expect(try PhraseStore.decodeJSON(data) == [original])
+        let (restored, other) = try makeViewModel()
+        #expect(await restored.importFile(at: url))
+        #expect(other.phrases.first?.lastVariables == ["客户": "甲"])
+        #expect(other.phrases.first?.neverRememberVariables == ["电话"])
+        #expect(other.phrases.first?.pressEnterAfter == true)
+    }
+
+    @Test func clearingMemoryCannotBeUndoneByRestoringADeletedPhraseOrEditing() throws {
+        let (vm, store) = try makeViewModel()
+        let first = store.addNew(content: "{name}")
+        let second = store.addNew(content: "{name}")
+        for id in [first.id, second.id] {
+            store.setLastVariables(id: id, values: ["name": "旧值"], excluding: ["地址"])
+        }
+        vm.delete(id: first.id)
+        vm.select(id: second.id)
+        #expect(vm.hasVariableHistory)
+        vm.clearVariableHistory()
+        #expect(!vm.hasVariableHistory)
+        vm.editing?.title = "修改标题"
+        vm.undoDelete()
+        let reloaded = PhraseStore(fileURL: store.fileURL)
+        #expect(reloaded.phrases.count == 2)
+        #expect(reloaded.phrases.allSatisfy { $0.lastVariables == nil && $0.neverRememberVariables == ["地址"] })
+        #expect(reloaded.phrase(id: second.id)?.title == "修改标题")
+    }
+
     @Test func importAndExportFiles() async throws {
         let (viewModel, store) = try makeViewModel()
         store.addNew(title: "一", content: "1")

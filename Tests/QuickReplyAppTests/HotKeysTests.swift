@@ -253,8 +253,45 @@ struct HotKeysTests {
                 previousCapsLock: false, previousFunctionKey: false))
     }
 
+    @Test(arguments: [NSEvent.ModifierFlags.capsLock, .function, [.capsLock, .function], []])
+    func firstDoubleTapUsesFlagsAtEveryStart(_ initial: NSEvent.ModifierFlags) {
+        let monitor = DoubleTapModifierMonitor(interval: 0.4)
+        var flags = initial
+        monitor.readModifierFlags = { flags }
+        var handle: ((NSEvent) -> Void)?
+        monitor.installGlobal = { handler in
+            handle = handler
+            return TestSupport.installLocalKeyMonitor(handler)
+        }
+        var fired: [DoubleTapDetector.Modifier] = []
+        monitor.onDoubleTap = { fired.append($0) }
+        defer { monitor.stop() }
+        func tap(_ time: TimeInterval) {
+            handle?(TestSupport.keyEvent(59, modifiers: flags.union(.control), type: .flagsChanged, timestamp: time))
+            handle?(TestSupport.keyEvent(59, modifiers: flags, type: .flagsChanged, timestamp: time + 0.05))
+        }
+        monitor.start()
+        tap(2)
+        tap(2.1)
+        #expect(fired == [.control])
+        monitor.stop()
+        flags.formSymmetricDifference(.capsLock)
+        monitor.start()
+        tap(3)
+        tap(3.1)
+        #expect(fired == [.control, .control])
+        tap(4)
+        flags.formSymmetricDifference(.capsLock)
+        handle?(TestSupport.keyEvent(57, modifiers: flags, type: .flagsChanged, timestamp: 4.08))
+        tap(4.1)
+        #expect(fired == [.control, .control])
+        tap(4.2)
+        #expect(fired == [.control, .control, .control])
+    }
+
     @Test func modifierShortcutWaitsForReleaseAndResetsAcrossRestart() {
         let monitor = DoubleTapModifierMonitor(interval: 0.4)
+        monitor.readModifierFlags = { [] }
         var handle: ((NSEvent) -> Void)?
         monitor.installGlobal = { handler in
             handle = handler
@@ -288,6 +325,7 @@ struct HotKeysTests {
     @Test func startingTwiceKeepsOneMonitorPair() {
         _ = NSApplication.shared
         let monitor = DoubleTapModifierMonitor()
+        monitor.readModifierFlags = { [] }
         monitor.installGlobal = TestSupport.installLocalKeyMonitor
         monitor.start()
         #expect(monitor.installedEventMonitorCount == 2)
@@ -376,6 +414,7 @@ struct HotKeysTests {
             paste: pasteboards.makePasteService(), presentation: TestSupport.offscreenPresentation()
         )
         coordinator.doubleTapMonitor.installGlobal = TestSupport.installLocalKeyMonitor
+        coordinator.doubleTapMonitor.readModifierFlags = { [] }
         defer { coordinator.doubleTapMonitor.stop() }
         coordinator.settings.hotKeyTrigger = .doubleTapModifier
         coordinator.ensureDoubleTapAccess = { false }

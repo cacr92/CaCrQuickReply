@@ -147,6 +147,7 @@ struct MemoryTests {
         weak var weakMonitor: DoubleTapModifierMonitor?
         do {
             let monitor = DoubleTapModifierMonitor()
+            monitor.readModifierFlags = { [] }
             monitor.installGlobal = TestSupport.installLocalKeyMonitor
             monitor.onDoubleTap = { _ in }
             monitor.start()

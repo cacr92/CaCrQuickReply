@@ -58,6 +58,7 @@ final class DoubleTapModifierMonitor {
     var onDoubleTap: ((DoubleTapDetector.Modifier) -> Void)?
 
     private var detector = DoubleTapDetector()
+    var readModifierFlags: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
     var installGlobal: (@escaping (NSEvent) -> Void) -> Any? = { handler in
         NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: handler)
     }
@@ -83,6 +84,9 @@ final class DoubleTapModifierMonitor {
     func start() {
         guard globalMonitor == nil else { return }
         detector.reset()
+        let flags = readModifierFlags()
+        capsLock = flags.contains(.capsLock)
+        functionKey = flags.contains(.function)
         // A start without accessibility can leave the local monitor installed;
         // replace it instead of stacking a second one after the grant.
         if let localMonitor {

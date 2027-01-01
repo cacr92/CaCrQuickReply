@@ -603,22 +603,53 @@ public enum ExcelImporter {
         return nil
     }
 
-    /// Excel separates positive, negative and zero formats with unquoted semicolons.
+    /// Conditions take precedence over the usual positive, negative and zero sections.
     private static func numericSection(_ code: String, for raw: String) -> String {
-        guard code.contains(";"), let value = Double(raw),
+        guard code.contains(";") || code.contains("["), let value = Double(raw),
             let tokens = try? NSRegularExpression(pattern: #""[^"]*"|\\.|;"#)
         else { return code }
         let separators = tokens.matches(in: code, range: NSRange(code.startIndex..., in: code))
             .compactMap { Range($0.range, in: code) }
             .filter { code[$0] == ";" }
-        guard let first = separators.first else { return code }
-        if value < 0 {
-            return String(code[first.upperBound..<(separators.dropFirst().first?.lowerBound ?? code.endIndex)])
+        var sections: [String] = []
+        var start = code.startIndex
+        for separator in separators.prefix(3) {
+            sections.append(String(code[start..<separator.lowerBound]))
+            start = separator.upperBound
         }
-        if value == 0, separators.count >= 2 {
-            return String(code[separators[1].upperBound..<(separators.dropFirst(2).first?.lowerBound ?? code.endIndex)])
+        if sections.count < 3 { sections.append(String(code[start...])) }
+        if code.contains("[") {
+            var conditional = false
+            for section in sections {
+                if let matches = matchesCondition(in: section, value: value) {
+                    if matches { return section }
+                    conditional = true
+                } else if conditional {
+                    return section
+                }
+            }
+            if conditional { return "" }
         }
-        return String(code[..<first.lowerBound])
+        if value < 0, sections.count > 1 { return sections[1] }
+        if value == 0, sections.count > 2 { return sections[2] }
+        return sections[0]
+    }
+
+    private static func matchesCondition(in section: String, value: Double) -> Bool? {
+        let text = unquotedFormat(section)
+        guard let range = text.range(of: #"\[[<>=][^\]]+\]"#, options: .regularExpression) else { return nil }
+        let condition = text[range].dropFirst().dropLast()
+        let comparison = condition.prefix { "<>=".contains($0) }
+        guard let limit = Double(condition.dropFirst(comparison.count)), limit.isFinite else { return nil }
+        switch comparison {
+        case "<": return value < limit
+        case "<=": return value <= limit
+        case ">": return value > limit
+        case ">=": return value >= limit
+        case "=": return value == limit
+        case "<>": return value != limit
+        default: return nil
+        }
     }
 
     private static func unquotedFormat(_ code: String) -> String {

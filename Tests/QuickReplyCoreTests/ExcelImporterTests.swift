@@ -472,6 +472,39 @@ struct ExcelImporterTests {
         #expect(result.phrases.first?.content == expected.string(from: NSNumber(value: value)))
     }
 
+    @Test(arguments: ["[>=1]0%;[<1]0.000%", "[Blue][<1]0.000%;[Red][>=1]0%", "[>=1]0%;0.000%"])
+    func conditionalFormatsKeepDistinctPercentages(code: String) throws {
+        let values = [0.502, 0.504, 1, 1.5, 1.72]
+        let result = try ExcelImporter.parse(data: numericWorkbook(values, code: code))
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .percent
+        let expected = try values.map { value in
+            formatter.minimumFractionDigits = value < 1 ? 3 : 0
+            formatter.maximumFractionDigits = value < 1 ? 3 : 0
+            return try #require(formatter.string(from: NSNumber(value: value)))
+        }
+        #expect(result.phrases.map(\.content) == expected)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == values.count)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        let exported = try PhraseStore.decodeJSON(restored.exportJSON())
+        #expect(exported.map(\.content) == expected)
+    }
+
+    @Test(arguments: [
+        ("[>=1]¥0.00;[<1]0.00%", 0.5), ("[Red][<=0.5]0.00%;¥0.00", 0.5),
+        ("[>2]¥0.00;[=1]0.00%;[h]", 1.0), ("[<>0]¥0.00;0.00%", 0.0),
+        ("[>0]¥0.00;[<-1]0.00%;[h]", -2.0), ("[>1]¥0.00;[<0]¥0;0.00%;@", 1.0),
+    ])
+    func conditionsSelectTheMatchingUnit(code: String, value: Double) throws {
+        let result = try ExcelImporter.parse(data: numericWorkbook([value], code: code))
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .percent
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        #expect(result.phrases.first?.content == formatter.string(from: NSNumber(value: value)))
+    }
+
     @Test func elapsedFormatSectionsDoNotLeakAcrossSigns() throws {
         let sheet = """
             <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>

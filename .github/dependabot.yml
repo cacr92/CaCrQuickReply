@@ -5,8 +5,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-  # Package.swift / Package.resolved pins; UITests/project.yml is checked
-  # in the guest by Scripts/ui-test-guest.sh and must match these versions.
+  # Scripts/ui-test-build.sh runs Scripts/check-ui-dependencies.rb on the host
+  # to match UITests/project.yml against Package.swift and Package.resolved.
   - package-ecosystem: "swift"
     directory: "/"
     schedule:

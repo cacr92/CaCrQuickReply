@@ -31,11 +31,21 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [], at: release + 0.04) == nil)
     }
 
+    // A press alone never fires. Verify both the suppressed release and the next valid pair.
+    private func expectReleaseThenValidTap(
+        _ detector: inout DoubleTapDetector, _ modifier: DoubleTapDetector.Modifier, releaseAt time: Double
+    ) {
+        #expect(detector.handle(modifiersDown: [], at: time) == nil)
+        #expect(detector.handle(modifiersDown: [modifier], at: time + 0.05) == nil)
+        #expect(detector.handle(modifiersDown: [], at: time + 0.1) == modifier)
+    }
+
     @Test func ignoresSlowSecondPress() {
         var detector = DoubleTapDetector(interval: 0.4)
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.1) == nil)
         #expect(detector.handle(modifiersDown: [.control], at: 0.5) == nil)
+        expectReleaseThenValidTap(&detector, .control, releaseAt: 0.55)
     }
 
     @Test func holdingTheModifierDoesNotRetrigger() {
@@ -43,6 +53,7 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
         #expect(detector.handle(modifiersDown: [.control], at: 0.2) == nil)
+        expectReleaseThenValidTap(&detector, .control, releaseAt: 0.25)
     }
 
     @Test func ignoresModifierCombinations() {
@@ -53,6 +64,7 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.15) == nil)
         #expect(detector.handle(modifiersDown: [.control], at: 0.2) == nil)
+        expectReleaseThenValidTap(&detector, .control, releaseAt: 0.25)
     }
 
     @Test func otherKeyPressCancelsPendingTap() {
@@ -60,7 +72,8 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         detector.invalidatePendingTap()  // ⌃C
         #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
-        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)  // ⌃V starts over
+        #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)  // Start a fresh pair.
+        expectReleaseThenValidTap(&detector, .control, releaseAt: 0.15)
     }
 
     @Test func aThirdTapStartsAFreshPair() {
@@ -70,6 +83,7 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [.control], at: 0.1) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.15) == .control)
         #expect(detector.handle(modifiersDown: [.control], at: 0.2) == nil)
+        expectReleaseThenValidTap(&detector, .control, releaseAt: 0.25)
     }
 
     @Test func differentModifierDoesNotFire() {
@@ -77,6 +91,7 @@ struct DoubleTapDetectorTests {
         #expect(detector.handle(modifiersDown: [.control], at: 0) == nil)
         #expect(detector.handle(modifiersDown: [], at: 0.05) == nil)
         #expect(detector.handle(modifiersDown: [.option], at: 0.1) == nil)
+        expectReleaseThenValidTap(&detector, .option, releaseAt: 0.15)
     }
 
     @Test func resetCancelsThePendingTapAndHeldState() {

@@ -12,6 +12,53 @@ import Testing
 struct MemoryTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func formModelReleasesClipboardProviderAndIgnoresHiddenValues() throws {
+        weak var released: TemplateFormViewModel?
+        weak var releasedAction: FormFieldButton.FieldAction?
+        let button = FormFieldButton.exclusion(for: "内容", excluded: ["内容"])
+        var reads = 0
+        let form = try TemplateEngine.Form("{#表单}{#可选:附言}{内容}{clipboard}{#结束}")
+        do {
+            let model = TemplateFormViewModel(
+                form: form, previous: ["内容": "历史"], excluded: ["内容"],
+                readClipboard: {
+                    reads += 1
+                    return .init(text: "剪", markers: [PasteboardMarkers.concealedType], version: 17)
+                })
+            released = model
+            #expect(model.state.text.isEmpty && reads == 0)
+            model.update("不应写入", for: "内容")
+            model.update("是", for: "附言")
+            #expect(model.state.text == "剪")
+            model.update("新", for: "内容")
+            #expect(model.state.text == "新剪")
+            #expect(model.activeInput?.version == 17)
+            let action = FormFieldButton(name: "内容", model: model).makeCoordinator()
+            releasedAction = action
+            action.model = model
+            action.name = "内容"
+            button.target = action
+            button.action = #selector(FormFieldButton.FieldAction.changed(_:))
+            #expect(button.state == .on && button.accessibilityLabel() == "内容 不记忆")
+            button.state = .off
+            action.changed(button)
+            #expect(model.submittedExclusions.isEmpty)
+            button.state = .on
+            action.changed(button)
+            #expect(model.submittedExclusions == ["内容"])
+            button.state = .off
+            action.changed(button)
+            model.update("否", for: "附言")
+            button.state = .on
+            action.changed(button)
+            #expect(!model.excluded.contains("内容"))
+            #expect(model.submittedExclusions == ["内容"])
+            #expect(model.activeInput == nil && reads == 1)
+            #expect(TemplateFormViewModel.feedback(model.state) != nil)
+        }
+        #expect(released == nil && releasedAction == nil && button.target == nil)
+    }
+
     @Test func windowDiscoveryDoesNotRetainCompletedQueries() async throws {
         final class Probe: Sendable { let value = 42 }
         weak var released: WindowDiscovery?

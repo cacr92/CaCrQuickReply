@@ -110,6 +110,84 @@ struct ViewRenderingTests {
         #expect(try snapshot() == search)
     }
 
+    @Test func formFieldButtonsReceiveTheirOwnClickInsideTheAlert() throws {
+        _ = NSApplication.shared
+        let source = "{#表单}{#选择:状态|待处理|已发货}{#如果:状态=已发货}{单号=AX2}{#结束}{#可选:提醒}查收{#结束}"
+        let model = TemplateFormViewModel(
+            form: try TemplateEngine.Form(source), previous: [:], excluded: [], readClipboard: { nil })
+        let alert = AppAlert.make(message: "填写回复表单", informative: "请确认", buttons: ["填入", "取消"])
+        let host = NSHostingView(rootView: TemplateFormView(model: model).frame(width: 440, height: 400))
+        host.frame.size = NSSize(width: 440, height: 400)
+        alert.accessoryView = host
+        alert.layout()
+        let root = try #require(alert.window.contentView)
+        root.layoutSubtreeIfNeeded()
+        var buttons: [NSButton] = []
+        var picker: NSPopUpButton?
+        func walk(_ view: NSView) {
+            if let choice = view as? NSPopUpButton { picker = choice }
+            if let button = view as? NSButton, button.title == "不记忆" { buttons.append(button) }
+            view.subviews.forEach(walk)
+        }
+        walk(host)
+        #expect(buttons.count == 2)
+        let choice = try #require(picker)
+        #expect(choice.itemTitles == ["待处理", "已发货"])
+        #expect(choice.titleOfSelectedItem == "待处理")
+        choice.selectItem(at: 1)
+        TestSupport.click(choice)
+        #expect(model.state.values["状态"] == "已发货")
+        host.layoutSubtreeIfNeeded()
+        buttons.removeAll()
+        walk(host)
+        #expect(buttons.count == 3)
+        for button in buttons {
+            let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+            let point = button.convert(center, to: root.superview)
+            let hit = root.hitTest(point)
+            #expect(hit === button || hit?.isDescendant(of: button) == true, "\(point) \(String(describing: hit))")
+            #expect(button.target != nil)
+        }
+        let tracking = try #require(buttons.first { $0.accessibilityLabel() == "单号 不记忆" })
+        tracking.state = .on
+        TestSupport.click(tracking)
+        #expect(model.submittedExclusions == ["单号"])
+        model.update("是", for: "提醒")
+        host.layoutSubtreeIfNeeded()
+        #expect(tracking.state == .on)
+        #expect(model.submittedExclusions == ["单号"])
+        #expect(!alert.window.isVisible && !alert.window.isKeyWindow && !alert.window.isMainWindow)
+    }
+
+    @Test func formRendersEachOrderBranchWithTheFinalPreview() throws {
+        let source = TemplateEngine.Form.prefix + FormInsertion.order.source
+        let form = try TemplateEngine.Form(source, date: Date(timeIntervalSince1970: 1_700_000_000))
+        let model = TemplateFormViewModel(
+            form: form, previous: ["金额": "18.50", "快递公司": "示例快递", "单号": "AX2"], excluded: [],
+            readClipboard: {
+                Issue.record("No clipboard token")
+                return nil
+            })
+        for (index, status) in ["未发货", "已发货", "已退款"].enumerated() {
+            model.update(status, for: "状态")
+            #expect(model.state.text.contains(status))
+            #expect(TemplateFormViewModel.feedback(model.state) == nil)
+            for theme in [AppTheme.light, .dark] {
+                let bitmap = try #require(
+                    renderOffscreen(
+                        TemplateFormView(model: model).background(Color(nsColor: .windowBackgroundColor)),
+                        size: NSSize(width: 440, height: 400),
+                        appearance: theme.appearance))
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                Attachment.record(png, named: "Order\(index)-\(theme.rawValue).png")
+            }
+        }
+        model.update("错误", for: "金额")
+        #expect(TemplateFormViewModel.feedback(model.state)?.contains("金额") == true)
+        model.update("已发货", for: "状态")
+        #expect(TemplateFormViewModel.feedback(model.state) == nil)
+    }
+
     @Test func deepSearchContextInBothLists() throws {
         let settings = TestSupport.makeSettings()
         let store = try TestSupport.makeStore()

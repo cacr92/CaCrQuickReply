@@ -31,6 +31,42 @@ enum ManagerSort: String, CaseIterable, Identifiable {
     }
 }
 
+enum FormInsertion: String, CaseIterable, Identifiable {
+    case order = "订单进度示例"
+    case text = "单行文本"
+    case multiline = "多行文本"
+    case choice = "下拉选项"
+    case toggle = "复选框"
+    case date = "日期"
+    case time = "时间"
+    case number = "数值"
+    case optional = "可选段落"
+    case equal = "条件段落（等于）"
+    case different = "条件段落（不等于）"
+
+    var id: String { rawValue }
+
+    var source: String {
+        switch self {
+        case .order:
+            return "订单状态：" + Self.choice.source + "。"
+                + "{#如果:状态=未发货}预计{#日期:发货日期}发货。{#多行:延迟原因}{#结束}"
+                + "{#如果:状态=已发货}物流：{快递公司}，单号：{单号}。{#结束}"
+                + "{#如果:状态=已退款}退款金额：{#数值:金额} 元，预计{#时间:到账时间}到账。{#结束}"
+        case .text: return "{#单行:称呼=朋友}"
+        case .multiline: return "{#多行:说明}"
+        case .choice: return "{#选择:状态|未发货|已发货|已退款}"
+        case .toggle: return "{#勾选:加急}"
+        case .date: return "{#日期:日期}"
+        case .time: return "{#时间:时间}"
+        case .number: return "{#数值:金额}"
+        case .optional: return "{#可选:提醒}请留意通知。{#结束}"
+        case .equal: return "{#如果:状态=已发货}单号：{单号}。{#结束}"
+        case .different: return "{#如果:状态!=已发货}进度：{进度}。{#结束}"
+        }
+    }
+}
+
 final class ManagerViewModel: ObservableObject {
     @Published var searchText = "" {
         didSet {
@@ -1022,6 +1058,18 @@ final class ManagerViewModel: ObservableObject {
     }
 
     // MARK: - Draft bindings
+
+    func appendField(_ item: FormInsertion) {
+        guard let phrase = editing, !phrase.hasAttachments, canWriteLibrary() else { return }
+        let prefix = TemplateEngine.Form.prefix
+        var content = phrase.content.hasPrefix(prefix) ? phrase.content : prefix + phrase.content
+        if item == .equal || item == .different,
+            let form = try? TemplateEngine.Form(content), !form.defines("状态")
+        {
+            content += FormInsertion.choice.source
+        }
+        contentBinding.wrappedValue = content + item.source
+    }
 
     var titleBinding: Binding<String> {
         Binding(get: { self.editing?.title ?? "" }, set: { self.editing?.title = $0 })

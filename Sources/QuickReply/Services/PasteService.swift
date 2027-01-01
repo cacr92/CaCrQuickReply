@@ -14,6 +14,8 @@ final class PasteService {
     var focusedElement: (pid_t) -> CFTypeRef? = { _ in nil }
     enum Failure: String {
         case templateTooLarge = "模板展开后超过 1 MiB，未填入。请缩短变量、剪贴板内容或模板正文后重试。"
+        case invalidForm = "表单无法展开。请检查字段类型、选项、条件引用和结束标记。"
+        case changedTemplateInput = "填写期间剪贴板发生变化，已保留新内容。请重新打开短语。"
         case clipboard = "无法写入剪贴板。请稍后重新填入。"
         case pasteKey = "内容已复制到剪贴板。请回到原输入框，按 ⌘V 粘贴。"
         case returnKey = "已发送粘贴指令。请先检查输入框中的内容，再决定是否按回车。"
@@ -36,12 +38,20 @@ final class PasteService {
     var hasPostEventAccess: Bool { checkAccess() }
 
     /// Clipboard text for `{clipboard}` templates, read before the fill clears the board.
-    var clipboardTemplate: (text: String?, markers: Set<NSPasteboard.PasteboardType>)? {
+    struct TemplateInput {
+        let text: String?
+        let markers: Set<NSPasteboard.PasteboardType>
+        let version: Int
+    }
+
+    func templateIsCurrent(_ version: Int) -> Bool { pasteboard.changeCount == version }
+
+    var clipboardTemplate: TemplateInput? {
         let version = pasteboard.changeCount
         let text = pasteboard.string(forType: .string)
         let markers = ClipboardPrivacy.templateMarkers(for: pasteboard.types ?? [])
         guard pasteboard.changeCount == version else { return nil }
-        return (text, text?.isEmpty == false ? markers : [])
+        return TemplateInput(text: text, markers: text?.isEmpty == false ? markers : [], version: version)
     }
 
     init(
@@ -75,6 +85,7 @@ final class PasteService {
         requireVerifiedFocus: Bool = false,
         targetPID: pid_t? = nil,
         expectedFocus: CFTypeRef? = nil,
+        templateVersion: Int? = nil,
         targetIsCurrent: @escaping () -> Bool = { true },
         returnIsCurrent: @escaping () -> Bool = { true }
     ) -> Bool {
@@ -120,6 +131,10 @@ final class PasteService {
             if let current, !CFEqual(current, expectedFocus) { return false }
             if current == nil { confirmedFocus = false }
             guard targetIsCurrent(), pasteboard.changeCount == version else { return false }
+        }
+        if let templateVersion, !templateIsCurrent(templateVersion) {
+            onPasteFailed?(.changedTemplateInput)
+            return false
         }
         let writtenVersion: Int
         switch PasteboardTransaction.replace(pasteboard, with: [item], write: write) {

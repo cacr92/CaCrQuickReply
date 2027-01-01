@@ -21,6 +21,45 @@ struct ManagerViewModelTests {
         return (viewModel, store)
     }
 
+    @Test(arguments: FormInsertion.allCases)
+    func insertingFormControlsKeepsTheOriginalBodyAndProducesValidFields(_ item: FormInsertion) throws {
+        let (vm, store) = try makeViewModel()
+        let phrase = store.addNew(title: "原文", content: "你好。")
+        vm.select(id: phrase.id)
+        vm.appendField(item)
+        let content = try #require(store.phrase(id: phrase.id)?.content)
+        #expect(content.hasPrefix("{#表单}你好。"))
+        let form = try TemplateEngine.Form(content)
+        let state = form.evaluate([:])
+        #expect(!state.fields.isEmpty && state.problem == nil)
+        if item == .order {
+            #expect(state.fields.map(\.name) == ["状态", "发货日期", "延迟原因"])
+            #expect(form.evaluate(["状态": "已发货"]).fields.map(\.name) == ["状态", "快递公司", "单号"])
+            #expect(form.evaluate(["状态": "已退款"]).fields.map(\.name) == ["状态", "金额", "到账时间"])
+        }
+        vm.appendField(.optional)
+        #expect(vm.contentBinding.wrappedValue.components(separatedBy: TemplateEngine.Form.prefix).count == 2)
+        let rich = Phrase(content: "原附件", rtfData: Data([1]))
+        store.add(rich)
+        vm.select(id: rich.id)
+        vm.appendField(item)
+        #expect(store.phrase(id: rich.id)?.rtfData == rich.rtfData)
+        #expect(store.phrase(id: rich.id)?.content == rich.content)
+    }
+
+    @Test(arguments: [FormInsertion.equal, .different])
+    func insertingFormControlsReusesEditedChoice(_ condition: FormInsertion) throws {
+        let (vm, store) = try makeViewModel()
+        let original = "{#表单}{#选择:状态|处理中|已发货|已关闭}"
+        let phrase = store.addNew(content: original)
+        vm.select(id: phrase.id)
+        vm.appendField(condition)
+        let edited = try #require(store.phrase(id: phrase.id)?.content)
+        #expect(edited == original + condition.source)
+        let form = try TemplateEngine.Form(edited)
+        #expect(form.evaluate(["状态": "已发货"]).fields.map(\.name) == (condition == .equal ? ["状态", "单号"] : ["状态"]))
+    }
+
     @Test func newPhraseCreatesSelectedDraft() throws {
         let (viewModel, store) = try makeViewModel()
         viewModel.newPhrase()

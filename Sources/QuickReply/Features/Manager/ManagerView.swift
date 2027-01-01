@@ -560,6 +560,18 @@ struct ManagerView: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text("内容")
                                     .font(.callout.weight(.medium))
+                                if !phrase.hasAttachments {
+                                    Menu("表单") {
+                                        ForEach(FormInsertion.allCases) { item in
+                                            Button(item.rawValue) { viewModel.appendField(item) }
+                                        }
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .fixedSize()
+                                    .controlSize(.small)
+                                    .accessibilityIdentifier("appendForm")
+                                    .help("在正文末尾追加示例字段，可直接修改名称、选项和条件。保留开头的 {#表单} 标记。")
+                                }
                                 Spacer()
                                 Text("\(phrase.content.count) 字")
                                     .font(.caption)

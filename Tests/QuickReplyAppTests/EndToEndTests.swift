@@ -898,6 +898,115 @@ struct EndToEndTests {
         #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
     }
 
+    @Test(arguments: [false, true])
+    func formUsesOnlyTheVisibleClipboardMarkers(visible: Bool) throws {
+        let h = try Harness()
+        h.store.addNew(content: "{#表单}回复{#可选:引用}{clipboard}{#结束}")
+        let secret = NSPasteboardItem()
+        secret.setString("密文", forType: .string)
+        secret.setData(Data(), forType: PasteboardMarkers.concealedType)
+        h.pasteboard.clearContents()
+        #expect(h.pasteboard.writeObjects([secret]))
+        h.coordinator.formPrompt = { model in
+            model.update("是", for: "引用")
+            #expect(model.state.text == "回复密文")
+            if !visible { model.update("否", for: "引用") }
+            return true
+        }
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.pasteboard.string(forType: .string) == (visible ? "回复密文" : "回复"))
+        #expect((h.pasteboard.types?.contains(PasteboardMarkers.concealedType) == true) == visible)
+    }
+
+    @Test func formClearedDefaultsSurviveStorageWithoutHiddenAnswers() throws {
+        let h = try Harness()
+        let source = "{#表单}您好{#单行:称呼=老师}。{#可选:备注}{#多行:补充=明天}{#结束}"
+        let phrase = h.store.addNew(content: source)
+        h.coordinator.formPrompt = { model in
+            #expect(model.state.values["称呼"] == "老师")
+            model.update("", for: "称呼")
+            #expect(model.state.text == "您好。")
+            return true
+        }
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .seconds(1))
+        let saved = try #require(PhraseStore(fileURL: h.store.fileURL).phrase(id: phrase.id)?.lastVariables)
+        #expect(saved == ["称呼": "", "备注": "否"])
+        let form = try TemplateEngine.Form(source)
+        #expect(form.evaluate(form.restoredValues(saved)).text == "您好。")
+    }
+
+    @Test func formUsesOnePreviewAndOnlyRemembersVisibleValues() throws {
+        let h = try Harness()
+        let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+        var dates = 0
+        h.coordinator.templateDate = {
+            dates += 1
+            return stamp.addingTimeInterval(Double(dates - 1) * 86400)
+        }
+        let phrase = h.store.addNew(
+            content: "{#表单}{datetime} {#选择:处理|寄出|退款}{#如果:处理=寄出}{单号}{#结束}"
+                + "{#如果:处理!=寄出}{#数值:金额=12.00}{#结束}{#可选:附言}{clipboard}{#结束}")
+        h.store.setLastVariables(id: phrase.id, values: ["单号": "旧单号"])
+        h.setClipboard("不应包含")
+        let expected = TemplateEngine.expand("{datetime}", date: stamp).text + " 退款12.00"
+        h.coordinator.formPrompt = { model in
+            #expect(model.state.values["单号"] == "旧单号")
+            model.update("退款", for: "处理")
+            model.excluded.insert("金额")
+            #expect(model.state.values["单号"] == nil)
+            #expect(model.activeInput == nil)
+            #expect(model.state.text == expected)
+            return true
+        }
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .milliseconds(369))
+        #expect(h.spy.keys.isEmpty)
+        h.scheduler.advance(by: .milliseconds(1))
+        #expect(h.pasteboard.string(forType: .string) == expected)
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(dates == 1)
+        let saved = try #require(h.store.phrase(id: phrase.id))
+        #expect(saved.lastVariables == ["处理": "退款", "附言": "否"])
+        #expect(saved.neverRememberVariables == ["金额"])
+        #expect(saved.useCount == 1)
+    }
+
+    @Test(arguments: ["cancel", "empty", "invalid", "amount", "size", "switch", "during", "after"])
+    func formFailuresProtectDraftAndNewCopies(_ scenario: String) throws {
+        let h = try Harness()
+        let source =
+            switch scenario {
+            case "invalid": "{#表单}{#可选:提示}"
+            case "empty": "{#表单}{#可选:提示}说明{#结束}"
+            case "amount": "{#表单}{#数值:金额}"
+            default: "{#表单}{内容=模板}{clipboard}"
+            }
+        let phrase = h.store.addNew(content: source, pressEnterAfter: true)
+        h.setClipboard("原文")
+        var failures: [PasteService.Failure] = []
+        h.paste.onPasteFailed = { failures.append($0) }
+        h.coordinator.formPrompt = { [weak h] model in
+            if scenario == "amount" { model.update("不合法", for: "金额") }
+            if scenario == "size" { model.update(String(repeating: "大", count: 360_000), for: "内容") }
+            if scenario == "during" { h?.setClipboard("新复制") }
+            return scenario != "cancel"
+        }
+        h.confirmPeekSelection()
+        if scenario == "after" { h.setClipboard("新复制") }
+        if scenario == "switch" { h.coordinator.frontmostPID = { 202 } }
+        h.scheduler.advance(by: .seconds(1))
+        let copied = scenario == "after" || scenario == "during"
+        #expect(h.pasteboard.string(forType: .string) == (copied ? "新复制" : "原文"))
+        #expect(h.spy.keys.isEmpty)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+        if copied { #expect(failures == [.changedTemplateInput]) }
+        if scenario == "invalid" { #expect(failures == [.invalidForm]) }
+        if scenario != "switch" && scenario != "after" { #expect(h.store.phrase(id: phrase.id)?.lastVariables == nil) }
+    }
+
     @Test func customVariablesPromptThenPasteExpandedText() throws {
         let harness = try Harness()
         harness.store.addNew(content: "您好 {name}，今天是 {day}")

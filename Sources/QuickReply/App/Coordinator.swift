@@ -41,6 +41,8 @@ final class Coordinator: NSObject {
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     var bundleIDForPID: (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
     var variablePrompt: (([String]) -> [String: String]?)?
+    var formPrompt: ((TemplateFormViewModel) -> Bool)?
+    var templateDate: () -> Date = { Date() }
     var scheduler: AppScheduler = .main
     /// Test seam; production checks the real screenshot coordinator.
     var captureUIActive: (() -> Bool)?
@@ -494,6 +496,13 @@ final class Coordinator: NSObject {
             )
             return
         }
+        let date = templateDate()
+        if phrase.content.hasPrefix(TemplateEngine.Form.prefix) {
+            fillForm(
+                phrase, date: date, target: target, pressEnter: pressEnter, expectedFocus: expectedFocus,
+                requestID: requestID)
+            return
+        }
         let usesClipboard = TemplateEngine.usesClipboard(phrase.content)
         let input = usesClipboard ? paste.clipboardTemplate : nil
         guard !usesClipboard || input != nil else {
@@ -502,7 +511,7 @@ final class Coordinator: NSObject {
         }
         let clipboardText = input?.text
         let markers = input?.markers ?? []
-        guard let result = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText) else {
+        guard let result = TemplateEngine.expandForFill(phrase.content, clipboard: clipboardText, date: date) else {
             paste.onPasteFailed?(.templateTooLarge)
             return
         }
@@ -522,40 +531,102 @@ final class Coordinator: NSObject {
                 VariableSubmission(values: $0, remember: true, excluded: Set(phrase.neverRememberVariables ?? []))
             }
         } else {
-            guard let previousApp = NSWorkspace.shared.frontmostApplication,
-                previousApp.processIdentifier == target
-            else { return }
-            activateApp()
-            submission = promptForVariables(
-                result.customVariables,
-                defaults: result.defaults,
-                previous: phrase.lastVariables ?? [:],
-                excluded: Set(phrase.neverRememberVariables ?? [])
-            )
-            // Don't take focus back from an app the user switched to during the dialog.
-            guard !previousApp.isTerminated else { return }
-            if frontmostPID() != target {
-                guard frontmostPID() == NSRunningApplication.current.processIdentifier,
-                    previousApp.activate()
-                else { return }
+            submission = withVariableFocus(target: target) {
+                promptForVariables(
+                    result.customVariables,
+                    defaults: result.defaults,
+                    previous: phrase.lastVariables ?? [:],
+                    excluded: Set(phrase.neverRememberVariables ?? []))
             }
         }
         guard let submission, latestFillID == requestID, !isCaptureUIActive else { return }
         guard
             let finalText = TemplateEngine.expandForFill(
-                phrase.content, clipboard: clipboardText, values: submission.values)?.text
+                phrase.content, clipboard: clipboardText, values: submission.values, date: date)?.text
         else {
             paste.onPasteFailed?(.templateTooLarge)
             return
         }
+        completeVariables(
+            submission, text: finalText, defaults: result.defaults, phrase: phrase, markers: markers, target: target,
+            pressEnter: pressEnter, expectedFocus: expectedFocus, requestID: requestID)
+    }
+
+    private func withVariableFocus<T>(target: pid_t, prompt: () -> T?) -> T? {
+        guard let previousApp = NSWorkspace.shared.frontmostApplication, previousApp.processIdentifier == target else {
+            return nil
+        }
+        activateApp()
+        let result = prompt()
+        // Don't take focus back from an app the user switched to during the dialog.
+        guard !previousApp.isTerminated else { return nil }
+        if frontmostPID() != target {
+            guard frontmostPID() == NSRunningApplication.current.processIdentifier, previousApp.activate()
+            else { return nil }
+        }
+        return result
+    }
+
+    private func fillForm(
+        _ phrase: Phrase, date: Date, target: pid_t, pressEnter: Bool, expectedFocus: CFTypeRef?, requestID: UUID
+    ) {
+        guard let form = try? TemplateEngine.Form(phrase.content, date: date) else {
+            paste.onPasteFailed?(.invalidForm)
+            return
+        }
+        let model = TemplateFormViewModel(
+            form: form, previous: phrase.lastVariables ?? [:], excluded: Set(phrase.neverRememberVariables ?? []),
+            readClipboard: { [weak paste] in paste?.clipboardTemplate })
+        let accepted: Bool
+        if let formPrompt {
+            accepted = formPrompt(model)
+        } else {
+            accepted = withVariableFocus(target: target) { presentForm(model) } == true
+        }
+        guard accepted, latestFillID == requestID, !isCaptureUIActive else { return }
+        guard TemplateFormViewModel.feedback(model.state) == nil else { return }
+        let input = model.activeInput
+        if let input, !paste.templateIsCurrent(input.version) {
+            paste.onPasteFailed?(.changedTemplateInput)
+            return
+        }
+        let submission = VariableSubmission(
+            values: model.state.values, remember: model.remember, excluded: model.submittedExclusions)
+        let defaults = Dictionary(uniqueKeysWithValues: model.state.fields.map { ($0.name, $0.initial) })
+        completeVariables(
+            submission, text: model.state.text, defaults: defaults, phrase: phrase,
+            markers: input?.markers ?? [], target: target,
+            pressEnter: pressEnter, expectedFocus: expectedFocus, requestID: requestID, templateVersion: input?.version)
+    }
+
+    private func presentForm(_ model: TemplateFormViewModel) -> Bool {
+        let alert = AppAlert.make(
+            message: "填写回复表单", informative: "确认预览后填入原输入框。隐藏的字段不会写入回复。",
+            buttons: ["填入", "取消"])
+        let height = min(400, (NSScreen.main?.visibleFrame.height ?? 780) * 0.52)
+        let host = NSHostingView(rootView: TemplateFormView(model: model).frame(width: 440, height: height))
+        host.frame.size = NSSize(width: 440, height: height)
+        alert.accessoryView = host
+        let subscription = model.$state.sink { [weak button = alert.buttons.first] state in
+            button?.isEnabled = TemplateFormViewModel.feedback(state) == nil
+        }
+        defer { subscription.cancel() }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func completeVariables(
+        _ submission: VariableSubmission, text finalText: String, defaults: [String: String], phrase: Phrase,
+        markers: Set<NSPasteboard.PasteboardType>,
+        target: pid_t, pressEnter: Bool, expectedFocus: CFTypeRef?, requestID: UUID, templateVersion: Int? = nil
+    ) {
         store.setLastVariables(
-            id: phrase.id, values: submission.values, defaults: result.defaults,
+            id: phrase.id, values: submission.values, defaults: defaults,
             remember: submission.remember, excluding: submission.excluded)
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(
                 text: finalText, target: target, markers: markers, pressEnter: pressEnter, expectedFocus: expectedFocus,
-                touchId: phrase.id, variableRequest: requestID)
+                touchId: phrase.id, variableRequest: requestID, templateVersion: templateVersion)
         }
     }
 
@@ -585,7 +656,8 @@ final class Coordinator: NSObject {
         pressEnter: Bool,
         expectedFocus: CFTypeRef?,
         touchId: UUID?,
-        variableRequest: UUID? = nil
+        variableRequest: UUID? = nil,
+        templateVersion: Int? = nil
     ) {
         guard !isCaptureUIActive else { return }
         panel.hide()
@@ -603,6 +675,7 @@ final class Coordinator: NSObject {
                 requireVerifiedFocus: rule.returnPolicy == .verifiedFocus,
                 targetPID: target,
                 expectedFocus: expectedFocus,
+                templateVersion: templateVersion,
                 targetIsCurrent: { [weak self] in
                     self?.canPaste(to: target, variableRequest: variableRequest) == true
                 },
@@ -635,11 +708,7 @@ final class Coordinator: NSObject {
             label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
             label.lineBreakMode = .byTruncatingMiddle
             label.toolTip = name
-            let never = NSButton(checkboxWithTitle: "不记忆", target: nil, action: nil)
-            never.controlSize = .small
-            never.state = excluded.contains(name) ? .on : .off
-            never.setAccessibilityLabel("\(name) 不记忆")
-            never.toolTip = "确认填入后清除这个变量的旧值，以后也不再记住。"
+            let never = FormFieldButton.exclusion(for: name, excluded: excluded)
             exclusions[name] = never
             label.widthAnchor.constraint(equalToConstant: 155).isActive = true
             let heading = NSStackView(views: [label, never])

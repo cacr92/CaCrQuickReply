@@ -30,7 +30,11 @@ public enum TemplateEngine {
         values: [String: String] = [:],
         locale: Locale = Locale(identifier: "zh_CN")
     ) -> TemplateResult {
-        render(template, date: date, clipboard: clipboard, values: values, locale: locale) { _, _ in }
+        if template.hasPrefix(Form.prefix) {
+            return (try? Form(template, date: date, locale: locale).result(values: values, clipboard: clipboard))
+                ?? TemplateResult(text: template, customVariables: [])
+        }
+        return render(template, date: date, clipboard: clipboard, values: values, locale: locale) { _, _ in }
     }
 
     public static let maximumFillBytes = 1_048_576
@@ -39,12 +43,15 @@ public enum TemplateEngine {
     /// A nil result stops the entire fill. With no values, collect prompts without
     /// charging their placeholder syntax or prefill defaults to the final output.
     public static func expandForFill(
-        _ template: String, clipboard: String? = nil, values: [String: String]? = nil
+        _ template: String, clipboard: String? = nil, values: [String: String]? = nil, date: Date = Date()
     ) -> TemplateResult? {
+        if template.hasPrefix(Form.prefix) {
+            return try? Form(template, date: date).result(values: values ?? [:], clipboard: clipboard)
+        }
         var used = 0
         var hasSubstitution = false
         return try? render(
-            template, date: Date(), clipboard: clipboard, values: values,
+            template, date: date, clipboard: clipboard, values: values,
             locale: Locale(identifier: "zh_CN")
         ) { part, substitution in
             hasSubstitution = hasSubstitution || substitution
@@ -58,82 +65,95 @@ public enum TemplateEngine {
         _ template: String, date: Date, clipboard: String?, values: [String: String]?, locale: Locale,
         check: (String, Bool) throws -> Void
     ) rethrows -> TemplateResult {
-        guard let regex = tokenPattern else {
-            return TemplateResult(text: template, customVariables: [])
-        }
-        let nsTemplate = template as NSString
-        let matches = regex.matches(in: template, range: NSRange(location: 0, length: nsTemplate.length))
-
         var text = ""
         func append(_ part: String, substitution: Bool = false) throws {
             try check(part, substitution)
             text += part
         }
-        enum Brace { case literal, escaped }
-        var openings: [Brace] = []
-        var cursor = 0
         var custom: [String] = []
         var defaults: [String: String] = [:]
-        for match in matches {
-            guard match.range.location >= cursor else { continue }
-            try append(
-                nsTemplate.substring(
-                    with: NSRange(location: cursor, length: match.range.location - cursor)))
-            cursor = match.range.location + match.range.length
-            let token = nsTemplate.substring(with: match.range)
+        try visit(template) { token in
             switch token {
-            case "{{":
-                openings.append(.escaped)
-                try append("{")
-            case "{":
-                openings.append(.literal)
-                try append("{")
-            case "}":
-                // Adjacent closers can belong to distinct nested objects, even around a placeholder.
-                if openings.popLast() != .literal, cursor < nsTemplate.length, nsTemplate.character(at: cursor) == 125 {
-                    cursor += 1
-                }
-                try append("}")
-            default:
-                let rawName = nsTemplate.substring(with: match.range(at: 1))
-                if let builtin = parseBuiltin(rawName) {
-                    try append(
-                        builtinReplacement(
-                            builtin.name,
-                            format: builtin.format,
-                            date: date,
-                            clipboard: clipboard,
-                            locale: locale
-                        ) ?? "", substitution: true)
-                    continue
-                }
-                let variable = parseCustom(rawName)
-                // Not every `{...}` is a placeholder; `{"a": 1}` and
-                // `{ return x; }` are literal text.
+            case .literal(let part):
+                try append(part)
+            case .builtin(let name, let format):
+                try append(
+                    builtinReplacement(name, format: format, date: date, clipboard: clipboard, locale: locale) ?? "",
+                    substitution: true)
+            case .placeholder(let raw):
+                let variable = parseCustom(raw)
                 guard isValidVariableName(variable.name) else {
-                    try append(token)
-                    continue
+                    try append("{" + raw + "}")
+                    return
                 }
                 if let value = values?[variable.name] {
                     try append(value, substitution: true)
                 } else {
                     if !custom.contains(variable.name) { custom.append(variable.name) }
-                    if let defaultValue = variable.defaultValue {
-                        defaults[variable.name] = defaultValue
-                    }
-                    try append(values == nil ? "" : token, substitution: true)
+                    if let defaultValue = variable.defaultValue { defaults[variable.name] = defaultValue }
+                    try append(values == nil ? "" : "{" + raw + "}", substitution: true)
                 }
             }
         }
-        try append(nsTemplate.substring(from: cursor))
         return TemplateResult(text: text, customVariables: custom, defaults: defaults)
+    }
+
+    enum Token {
+        case literal(String)
+        case builtin(String, String?)
+        case placeholder(String)
+    }
+
+    /// Both syntaxes share one traversal so escaped directives and literal JSON remain data.
+    static func visit(_ template: String, emit: (Token) throws -> Void) rethrows {
+        guard let regex = tokenPattern else { return try emit(.literal(template)) }
+        let nsTemplate = template as NSString
+        let matches = regex.matches(in: template, range: NSRange(location: 0, length: nsTemplate.length))
+        enum Brace { case literal, escaped }
+        var openings: [Brace] = []
+        var cursor = 0
+        for match in matches {
+            guard match.range.location >= cursor else { continue }
+            if cursor < match.range.location {
+                try emit(
+                    .literal(
+                        nsTemplate.substring(with: NSRange(location: cursor, length: match.range.location - cursor))))
+            }
+            cursor = match.range.location + match.range.length
+            let token = nsTemplate.substring(with: match.range)
+            switch token {
+            case "{{":
+                openings.append(.escaped)
+                try emit(.literal("{"))
+            case "{":
+                openings.append(.literal)
+                try emit(.literal("{"))
+            case "}":
+                // Adjacent closers can belong to distinct nested objects, even around a placeholder.
+                if openings.popLast() != .literal, cursor < nsTemplate.length, nsTemplate.character(at: cursor) == 125 {
+                    cursor += 1
+                }
+                try emit(.literal("}"))
+            default:
+                let rawName = nsTemplate.substring(with: match.range(at: 1))
+                if let builtin = parseBuiltin(rawName) {
+                    try emit(.builtin(builtin.name, builtin.format))
+                } else {
+                    try emit(.placeholder(rawName))
+                }
+            }
+        }
+        if cursor < nsTemplate.length { try emit(.literal(nsTemplate.substring(from: cursor))) }
     }
 
     /// Cheap check so callers do not read the whole pasteboard for templates
     /// that never use `{clipboard}`. `{clipboard:…}` is accepted by `expand`,
     /// so it must count too or the placeholder silently expands to nothing.
-    public static func usesClipboard(_ template: String) -> Bool {
+    public static func usesClipboard(_ template: String, values: [String: String] = [:]) -> Bool {
         guard template.contains("{clipboard"), let regex = tokenPattern else { return false }
+        if template.hasPrefix(Form.prefix) {
+            return (try? Form(template).evaluate(values).usesClipboard) == true
+        }
         let source = template as NSString
         return regex.matches(in: template, range: NSRange(location: 0, length: source.length)).contains { match in
             let name = match.range(at: 1)
@@ -150,7 +170,7 @@ public enum TemplateEngine {
         return (name, format)
     }
 
-    private static func parseCustom(_ raw: String) -> (name: String, defaultValue: String?) {
+    static func parseCustom(_ raw: String) -> (name: String, defaultValue: String?) {
         let parts = raw.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
         let name = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
         let defaultValue = parts.count > 1 ? String(parts[1]) : nil
@@ -159,12 +179,12 @@ public enum TemplateEngine {
 
     /// Only plain names can be placeholders; quotes, spaces, punctuation and
     /// path separators all indicate literal braces from JSON or code.
-    private static func isValidVariableName(_ name: String) -> Bool {
+    static func isValidVariableName(_ name: String) -> Bool {
         !name.isEmpty
             && name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
     }
 
-    private static func builtinReplacement(
+    static func builtinReplacement(
         _ name: String,
         format: String?,
         date: Date,

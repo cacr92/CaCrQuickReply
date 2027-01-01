@@ -1156,6 +1156,133 @@ final class QuickReplyUITests: XCTestCase {
         }
     }
 
+    func testOrderFormInLightAppearance() throws { try checkOrderForm(dark: false) }
+
+    func testOrderFormInDarkAppearance() throws { try checkOrderForm(dark: true) }
+
+    private func checkOrderForm(dark: Bool) throws {
+        if dark { selectAnnotationAppearance(dark: true) }
+        let template =
+            "{#表单}状态：{#选择:状态|待处理|已发货}"
+            + "{#如果:状态=已发货}，单号{单号=AX2}{#结束}{#可选:提醒}，请查收{#结束}"
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1", "QUICKREPLY_UITEST_TEMPLATE": template,
+            ])
+        let target = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        statusItem().rightClick()
+        app.menuItems["quickPhrases"].click()
+        app.menuItems["quickGroup_模板验证"].click()
+        app.menuItems["多变量模板"].click()
+        let dialog = app.dialogs.containing(.staticText, identifier: "填写回复表单").firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        keepAppearance(of: dialog, name: "OrderForm")
+        XCTAssertEqual(target.value as? String, "")
+        let picker = dialog.popUpButtons["formField_状态"]
+        let tracking = dialog.textFields["formField_单号"]
+        XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(tracking.exists)
+        XCTAssertTrue(dialog.staticTexts["状态：待处理"].exists)
+        picker.click()
+        app.menuItems["已发货"].click()
+        XCTAssertTrue(tracking.waitForExistence(timeout: 3))
+        XCTAssertEqual(tracking.value as? String, "AX2")
+        let privateField = dialog.checkBoxes["单号 不记忆"]
+        XCTAssertTrue(privateField.isHittable)
+        XCTAssertFalse(isOn(privateField))
+        privateField.click()
+        XCTAssertTrue(isOn(privateField))
+        dialog.checkBoxes["formField_提醒"].click()
+        let expected = "状态：已发货，单号AX2，请查收"
+        XCTAssertTrue(dialog.staticTexts[expected].waitForExistence(timeout: 3))
+        XCTAssertTrue(isOn(privateField))
+        XCTAssertFalse(isOn(dialog.checkBoxes["提醒 不记忆"]))
+        XCTAssertFalse(isOn(dialog.checkBoxes["状态 不记忆"]))
+        keepAppearance(of: dialog, name: "OrderChoice")
+        if dark {
+            dialog.checkBoxes["记住此次填写"].click()
+            XCTAssertFalse(isOn(dialog.checkBoxes["记住此次填写"]))
+            dialog.buttons["取消"].click()
+            XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
+            XCTAssertEqual(target.value as? String, "")
+            return
+        }
+        XCTAssertTrue(isOn(privateField))
+        dialog.buttons["填入"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: target)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        let row = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "多变量模板" })
+        XCTAssertEqual(row["useCount"] as? Int, 1)
+        XCTAssertEqual(row["lastVariables"] as? [String: String], ["状态": "已发货", "提醒": "是"])
+        XCTAssertEqual(row["neverRememberVariables"] as? [String], ["单号"])
+    }
+
+    func testManagerAppendsFormExamplesAndKeepsBody() throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        let menu = window.menuButtons["appendForm"]
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let title = try XCTUnwrap(window.textFields["给短语起个名字（可留空）"].value as? String)
+        func stored() throws -> String {
+            try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == title }?["content"] as? String)
+        }
+        let original = try stored()
+        let items = [
+            "订单进度示例", "单行文本", "多行文本", "下拉选项", "复选框", "日期", "时间", "数值", "可选段落",
+            "条件段落（等于）", "条件段落（不等于）",
+        ]
+        for label in items {
+            menu.click()
+            let choice = menu.menuItems[label]
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 3), label)
+            choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            XCTAssertTrue(choice.waitForNonExistence(timeout: 3))
+        }
+        window.buttons["保存"].click()
+        XCTAssertTrue(window.staticTexts["已保存"].waitForExistence(timeout: 5))
+        let saved = try stored()
+        XCTAssertTrue(saved.hasPrefix("{#表单}" + original))
+        for code in ["#选择:", "#单行:", "#多行:", "#勾选:", "#日期:", "#时间:", "#数值:", "#可选:", "#如果:状态=", "#如果:状态!="] {
+            XCTAssertTrue(saved.contains(code), code)
+        }
+        XCTAssertEqual(saved.components(separatedBy: "{#表单}").count, 2)
+    }
+
+    func testEmptyFormBlocksSubmissionUntilOptionalSectionIsEnabled() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_TEMPLATE": "{#表单}{#可选:备注}{#多行:说明=收到}{#结束}"])
+        statusItem().rightClick()
+        app.menuItems["quickPhrases"].click()
+        app.menuItems["quickGroup_模板验证"].click()
+        app.menuItems["多变量模板"].click()
+        let dialog = app.dialogs.containing(.staticText, identifier: "填写回复表单").firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        let submit = dialog.buttons["填入"]
+        XCTAssertFalse(submit.isEnabled)
+        let optionalPrivacy = dialog.checkBoxes["备注 不记忆"]
+        XCTAssertFalse(isOn(optionalPrivacy))
+        optionalPrivacy.click()
+        XCTAssertTrue(isOn(optionalPrivacy))
+        dialog.checkBoxes["formField_备注"].click()
+        XCTAssertTrue(submit.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        XCTAssertTrue(isOn(optionalPrivacy))
+        let notePrivacy = dialog.checkBoxes["说明 不记忆"]
+        XCTAssertFalse(isOn(notePrivacy))
+        notePrivacy.click()
+        XCTAssertTrue(isOn(notePrivacy))
+        optionalPrivacy.click()
+        XCTAssertFalse(isOn(optionalPrivacy))
+        XCTAssertTrue(isOn(notePrivacy))
+        XCTAssertTrue(dialog.textViews.firstMatch.isHittable)
+        dialog.textViews.firstMatch.click()
+        dialog.buttons["取消"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
+    }
+
     func testTemplateDefaultsReachIsolatedNativeReceiver() throws {
         let template = (1...8).map { "{field\($0)=值\($0)}" }.joined(separator: " ")
         let expected = (1...8).map { "值\($0)" }.joined(separator: " ")

@@ -860,44 +860,38 @@ struct ManagerViewModelTests {
         let (viewModel, store) = try makeViewModel()
         let deleted = store.addNew(title: "删除", content: "a")
         let other = store.addNew(title: "占用", content: "b")
-        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
-        var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
-        viewModel.getShortcut = { shortcuts[$0] }
-        viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
-
-        viewModel.delete(id: deleted.id)
-        shortcuts[.phrase(deleted.id)] = combo
-        shortcuts[.phrase(other.id)] = combo
-        viewModel.undoDelete()
-
-        #expect(shortcuts[.phrase(deleted.id)] == nil)
-        #expect(shortcuts[.phrase(other.id)] == combo)
-        #expect(store.phrase(id: deleted.id) != nil)
-        #expect(viewModel.statusMessage.contains("已清除"))
+        try checkShortcutConflictOnUndo(viewModel, deleted: deleted, newOwner: .phrase(other.id))
     }
 
-    /// The built-in hotkeys live in the same global namespace. A deleted
-    /// phrase whose combo was reassigned to Peek or Screenshot must not be
-    /// restored with that combo, or one key press runs both actions.
-    @Test func undoDeleteClearsShortcutThatConflictsWithBuiltInHotKey() throws {
-        for builtIn in [KeyboardShortcuts.Name.togglePeek, .screenshot] {
-            let (viewModel, store) = try makeViewModel()
-            let deleted = store.addNew(title: "删除", content: "a")
-            let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
-            var shortcuts: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]
-            viewModel.getShortcut = { shortcuts[$0] }
-            viewModel.setShortcut = { shortcut, name in shortcuts[name] = shortcut }
+    @Test(arguments: [KeyboardShortcuts.Name.togglePeek, .screenshot])
+    func undoDeleteClearsShortcutThatConflictsWithBuiltInHotKey(_ builtIn: KeyboardShortcuts.Name) throws {
+        let (viewModel, store) = try makeViewModel()
+        let deleted = store.addNew(title: "删除", content: "a")
+        try checkShortcutConflictOnUndo(viewModel, deleted: deleted, newOwner: builtIn)
+    }
 
-            viewModel.delete(id: deleted.id)
-            shortcuts[.phrase(deleted.id)] = combo
-            shortcuts[builtIn] = combo
-            viewModel.undoDelete()
+    private func checkShortcutConflictOnUndo(
+        _ viewModel: ManagerViewModel, deleted: Phrase, newOwner: KeyboardShortcuts.Name
+    ) throws {
+        let name = KeyboardShortcuts.Name.phrase(deleted.id)
+        let combo = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        viewModel.setShortcut(combo, name)
+        try #require(viewModel.getShortcut(name) == combo)
+        viewModel.delete(id: deleted.id)
+        try #require(viewModel.store.phrase(id: deleted.id) == nil)
+        try #require(viewModel.getShortcut(name) == nil)
+        try #require(viewModel.shortcutConflict(for: combo, excluding: newOwner) != nil)
 
-            #expect(shortcuts[.phrase(deleted.id)] == nil)
-            #expect(shortcuts[builtIn] == combo)
-            #expect(store.phrase(id: deleted.id) != nil)
-            #expect(viewModel.statusMessage.contains("已清除"))
-        }
+        // The recorder reserves the pending key. Simulate an external change to the backing store.
+        viewModel.setShortcut(combo, newOwner)
+        try #require(viewModel.getShortcut(name) == nil)
+        try #require(viewModel.getShortcut(newOwner) == combo)
+        viewModel.undoDelete()
+
+        #expect(viewModel.getShortcut(name) == nil)
+        #expect(viewModel.getShortcut(newOwner) == combo)
+        #expect(viewModel.store.phrase(id: deleted.id) != nil)
+        #expect(viewModel.statusMessage.contains("已清除"))
     }
 
     @Test(arguments: [false, true])

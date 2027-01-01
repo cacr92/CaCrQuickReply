@@ -549,7 +549,8 @@ final class Coordinator: NSObject {
             return
         }
         store.setLastVariables(
-            id: phrase.id, values: submission.values, remember: submission.remember, excluding: submission.excluded)
+            id: phrase.id, values: submission.values, defaults: result.defaults,
+            remember: submission.remember, excluding: submission.excluded)
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(

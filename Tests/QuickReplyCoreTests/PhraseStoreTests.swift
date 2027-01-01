@@ -966,6 +966,20 @@ struct PhraseStoreTests {
         #expect(PhraseStore(fileURL: loaded.fileURL).phrase(id: id)?.lastVariables == nil)
     }
 
+    @Test func blankOverridesRespectVariablePrivacyAndClearing() throws {
+        let store = try TestSupport.makeStore()
+        let id = store.addNew(content: "{称呼=老师}{姓名}{地址=家}").id
+        let defaults = ["称呼": "老师", "地址": "家"]
+        store.setLastVariables(
+            id: id, values: ["称呼": "", "姓名": "", "地址": ""], defaults: defaults, excluding: ["地址"])
+        let loaded = PhraseStore(fileURL: store.fileURL)
+        #expect(loaded.phrase(id: id)?.lastVariables == ["称呼": ""])
+        loaded.setLastVariables(id: id, values: ["称呼": "临时"], remember: false)
+        #expect(loaded.phrase(id: id)?.lastVariables == ["称呼": ""])
+        loaded.setLastVariables(id: id, values: ["称呼": ""], defaults: defaults, excluding: ["称呼"])
+        #expect(PhraseStore(fileURL: loaded.fileURL).phrase(id: id)?.lastVariables == nil)
+    }
+
     @Test func setLastVariablesSkipsEmptyValuesAndPersists() throws {
         let store = try TestSupport.makeStore()
         let phrase = store.addNew(title: "a", content: "{称呼}")

@@ -919,6 +919,30 @@ struct EndToEndTests {
         #expect(harness.pasteboard.string(forType: .string) == "您好 小明，今天是 周一")
     }
 
+    @Test func clearingATemplateDefaultSurvivesTheNextFill() throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "您好{称呼=老师}，我是{姓名}")
+        let template = try #require(TemplateEngine.expandForFill(phrase.content))
+        func formValues(_ previous: [String: String]) -> [String: String] {
+            let form = Coordinator.variableAccessory(
+                template.customVariables, defaults: template.defaults, previous: previous, maxHeight: 300)
+            return Dictionary(uniqueKeysWithValues: form.fields.map { ($0.0, $0.1.stringValue) })
+        }
+        #expect(formValues([:])["称呼"] == "老师")
+        h.coordinator.variablePrompt = { _ in ["称呼": "", "姓名": "小李"] }
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .milliseconds(400))
+        #expect(h.pasteboard.string(forType: .string) == "您好，我是小李")
+        let restored = PhraseStore(fileURL: h.store.fileURL)
+        let values = formValues(try #require(restored.phrase(id: phrase.id)?.lastVariables))
+        #expect(values == ["称呼": "", "姓名": "小李"])
+        h.coordinator.variablePrompt = { _ in values }
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .milliseconds(400))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode, PasteService.commandVKeyCode])
+        #expect(h.pasteboard.string(forType: .string) == "您好，我是小李")
+    }
+
     @Test func cancelledVariablePromptFillsNothing() throws {
         let harness = try Harness()
         harness.store.addNew(content: "您好 {name}")

@@ -428,14 +428,18 @@ public final class PhraseStore: ObservableObject {
 
     /// Remembers the values typed into a phrase's custom-variable form.
     public func setLastVariables(
-        id: UUID, values: [String: String], remember: Bool = true, excluding: Set<String>? = nil
+        id: UUID, values: [String: String], defaults: [String: String] = [:],
+        remember: Bool = true, excluding: Set<String>? = nil
     ) {
         guard permitWrite() else { return }
         guard let index = phrases.firstIndex(where: { $0.id == id }) else { return }
         var phrase = phrases[index]
         let excluded = excluding ?? Set(phrase.neverRememberVariables ?? [])
         let candidates = remember ? values : (phrase.lastVariables ?? [:])
-        let cleaned = candidates.filter { !$0.value.isEmpty && !excluded.contains($0.key) }
+        let cleaned = candidates.filter { name, value in
+            // An explicit blank overrides a nonempty default. Opting out keeps the previous override.
+            !excluded.contains(name) && (!remember || !value.isEmpty || defaults[name]?.isEmpty == false)
+        }
         let fields = excluded.isEmpty ? nil : excluded.sorted()
         let saved = cleaned.isEmpty ? nil : cleaned
         guard phrase.lastVariables != saved || phrase.neverRememberVariables != fields else { return }

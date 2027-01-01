@@ -618,15 +618,13 @@ struct ScrollStitcherTests {
                 displayID: 1
             ))
         frameQueue.replayUntilDone(on: controller)
-        controller.captureFrameOverride = { await frameQueue.next() }
         setOffsets(on: controller, frames: frames, positions: positions)
 
         let result = await captureResult(controller)
 
         #expect(result.1 == nil)
         #expect(result.2 == false)
-        let merged = try #require(result.0)
-        #expect(merged.height == 140)
+        try checkFixedFooter(result.0, finalValue: 230)
     }
 
     @Test func changingToolbarDuringScrollKeepsCapturing() async throws {
@@ -827,25 +825,25 @@ struct ScrollStitcherTests {
 
         #expect(result.1 == nil)
         #expect(result.2 == false)
-        #expect(result.0 != nil)
+        try checkFixedFooter(result.0, finalValue: 240)
+    }
+
+    private func checkFixedFooter(_ image: CGImage?, finalValue: Int) throws {
+        let merged = try #require(image)
+        try #require(merged.height == 140)
+        let rows = (0..<merged.height).map { Int((red(merged, row: $0) * 255).rounded()) }
+        #expect(Array(rows.prefix(130)) == Array(0..<130))
+        #expect(Array(rows.suffix(10)) == Array(repeating: finalValue, count: 10))
     }
 
     private func fixedRegionFrames(footerChanges: Bool) -> ([CGImage], [Int]) {
-        let base = (0..<100).map { UInt8($0) }
-        let footer = Array(base[90...])
-        var body: [UInt8] = []
-        for index in 0..<90 {
-            body.append(UInt8((Int(base[index]) + 10) % 256))
+        let positions = [0, 20, 40]
+        let frames = positions.map { start in
+            let body = (start..<(start + 90)).map { UInt8($0) }
+            let footer: UInt8 = footerChanges && start == positions.last ? 230 : 240
+            return TestSupport.makeRowImage(rowValues: body + Array(repeating: footer, count: 10))
         }
-        var secondBody: [UInt8] = []
-        for index in 0..<90 {
-            secondBody.append(UInt8((Int(base[index]) + 20) % 256))
-        }
-        let first = TestSupport.makeRowImage(rowValues: base)
-        let second = TestSupport.makeRowImage(rowValues: body + footer)
-        let thirdFooter = footerChanges ? Array(base[0..<10]) : footer
-        let third = TestSupport.makeRowImage(rowValues: secondBody + thirdFooter)
-        return ([first, second, third], [0, 20, 40])
+        return (frames, positions)
     }
 
     @Test func pixelBudgetCapsWideCaptures() {

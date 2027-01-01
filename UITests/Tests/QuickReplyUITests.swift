@@ -586,6 +586,8 @@ final class QuickReplyUITests: XCTestCase {
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
 
+        let original = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "稍后回复" })
+        let originalID = try XCTUnwrap(original["id"] as? String)
         window.staticTexts["稍后回复"].click()
         let delete = app.buttons["删除短语"]
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
@@ -602,6 +604,62 @@ final class QuickReplyUITests: XCTestCase {
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         XCTAssertFalse(titles.contains("稍后回复"))
         XCTAssertEqual(titles.count, 2)
+
+        let undo = window.buttons["撤销"]
+        XCTAssertTrue(undo.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        undo.click()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(window.staticTexts["稍后回复"].waitForExistence(timeout: 3))
+        XCTAssertEqual(window.textFields["给短语起个名字（可留空）"].value as? String, "稍后回复")
+        let restored = try XCTUnwrap(try waitForStoredGroup(of: "稍后回复", toEqual: "常用"))
+        XCTAssertEqual(restored["id"] as? String, originalID)
+        XCTAssertEqual(restored["content"] as? String, original["content"] as? String)
+        XCTAssertEqual(try storedPhrases().count, 3)
+    }
+
+    func testManagerDuplicatesFromEditorToolbar() throws {
+        try checkDuplicate(of: "问候开场") { window in
+            let duplicate = window.buttons["创建副本"]
+            XCTAssertTrue(duplicate.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            duplicate.click()
+        }
+    }
+
+    func testManagerDuplicatesFromRowMenu() throws {
+        try checkDuplicate(of: "稍后回复") { window in
+            window.staticTexts["稍后回复"].rightClick()
+            let duplicate = app.menuItems["创建副本"]
+            XCTAssertTrue(duplicate.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            duplicate.click()
+            XCTAssertTrue(duplicate.waitForNonExistence(timeout: 3))
+        }
+    }
+
+    private func checkDuplicate(of title: String, perform: (XCUIElement) -> Void) throws {
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.staticTexts[title].waitForExistence(timeout: 5))
+        let field = window.textFields["给短语起个名字（可留空）"]
+        XCTAssertEqual(field.value as? String, "问候开场")
+        let before = try storedPhrases()
+        let source = try XCTUnwrap(before.first { $0["title"] as? String == title })
+        let originalID = try XCTUnwrap(source["id"] as? String)
+        let content = try XCTUnwrap(source["content"] as? String)
+
+        perform(window)
+
+        let name = "\(title) 副本"
+        XCTAssertTrue(window.staticTexts[name].waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, name)
+        let copy = try XCTUnwrap(try waitForStoredGroup(of: name, toEqual: "常用"))
+        XCTAssertNotEqual(try XCTUnwrap(copy["id"] as? String), originalID)
+        XCTAssertEqual(copy["content"] as? String, content)
+        XCTAssertEqual(copy["isFavorite"] as? Bool, false)
+        let after = try storedPhrases()
+        XCTAssertEqual(after.count, before.count + 1)
+        let original = try XCTUnwrap(after.first { $0["id"] as? String == originalID })
+        XCTAssertEqual(original["title"] as? String, title)
+        XCTAssertEqual(original["isFavorite"] as? Bool, source["isFavorite"] as? Bool)
     }
 
     /// Persistence must survive a cold start, not just a window reopen: the
@@ -3517,17 +3575,24 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testManagerShareFilterShowsSavePanel() {
-        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "分享当前筛选（3 条）…")
+        openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "分享当前筛选（1 条）…", favoritesOnly: true)
     }
 
     func testManagerBackupShowsSavePanel() {
         openAndCancelFilePanel(menuID: "exportMenu", itemTitle: "完整备份…")
     }
 
-    private func openAndCancelFilePanel(menuID: String, itemTitle: String) {
+    private func openAndCancelFilePanel(menuID: String, itemTitle: String, favoritesOnly: Bool = false) {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]
         XCTAssertTrue(window.waitForExistence(timeout: 5))
+        if favoritesOnly {
+            let favorites = app.descendants(matching: .any)["sidebarFilter_favorites"]
+            XCTAssertTrue(favorites.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            favorites.click()
+            XCTAssertTrue(window.staticTexts["稍后回复"].waitForNonExistence(timeout: 3))
+            XCTAssertTrue(window.staticTexts["问候开场"].exists)
+        }
 
         let menu = window.menuButtons[menuID]
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
@@ -3543,6 +3608,10 @@ final class QuickReplyUITests: XCTestCase {
         let panel = app.dialogs.firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "\(itemTitle) must open its file panel")
         XCTAssertTrue(panel.buttons[menuID == "importMenu" ? "导入" : "导出"].exists)
+        if favoritesOnly {
+            let summary = panel.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@", "1 条短语，"))
+            XCTAssertTrue(summary.firstMatch.waitForExistence(timeout: 3))
+        }
         if menuID == "exportMenu" { keepAppearance(of: panel, name: "ExportPanel") }
         let cancel = panel.buttons.matching(
             NSPredicate(format: "title == %@ OR title == %@", "取消", "Cancel")

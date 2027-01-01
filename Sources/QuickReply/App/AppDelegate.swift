@@ -70,6 +70,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 {
                     store.addNew(title: "多变量模板", content: template, group: "模板验证")
                 }
+                #if QUICKREPLY_UI_TEST
+                    // Seed a real URL search without asking the system input method to accept synthetic typing.
+                    if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+                        ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SEARCH_CONTEXT"] == "1",
+                        let url = URL(string: "quickreply://search?q=tk%20%E4%B8%89%E5%A4%A9")
+                    {
+                        store.add(
+                            Phrase(
+                                title: "售后进度", searchAliases: "/tk，退款查询",
+                                content: String(repeating: "请核对订单信息。", count: 34) + "退款预计三天内到账，请留意通知。"))
+                        coordinator.handle(url: url)
+                    }
+                #endif
                 coordinator.start()
                 NSApp.servicesProvider = coordinator
                 NSUpdateDynamicServices()

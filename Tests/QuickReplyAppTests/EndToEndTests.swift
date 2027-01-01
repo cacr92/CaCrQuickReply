@@ -78,6 +78,46 @@ struct EndToEndTests {
         }
     }
 
+    @Test func aliasesAndDeepMatchesCarryOriginalContentThroughBothListsAndFill() throws {
+        let h = try Harness()
+        let manager = h.coordinator.managerVM
+        let peek = h.coordinator.peekVM
+        let body = String(repeating: "收到。", count: 100) + "预计三天内到账。"
+        let order = h.store.addNew(title: "退款进度", content: body, group: "客服")
+        h.store.addNew(title: "tk", content: "另一个结果")
+        manager.select(id: order.id)
+        manager.aliasesBinding.wrappedValue = "/tk，退款查询，"
+        #expect(manager.aliasesBinding.wrappedValue == "/tk，退款查询，")
+        manager.save()
+        let reloaded = PhraseStore(fileURL: h.store.fileURL)
+        #expect(reloaded.phrase(id: order.id)?.searchAliases == "/tk，退款查询，")
+        let query = "tk 三天 客服"
+        manager.searchText = query
+        #expect(manager.visiblePhrases.map(\.id) == [order.id])
+        #expect(manager.searchMatch(for: order.id)?.hits.map(\.field) == [.alias, .content, .group])
+        h.coordinator.handleReopen()
+        peek.searchText = query
+        #expect(peek.entries.compactMap { $0.phraseValue?.id } == [order.id])
+        let match = try #require(peek.searchMatch(for: order.id))
+        let labels = PhraseRowLabels(phrase: order, query: query, layout: .peek, match: match)
+        #expect(labels.preview.contains("三天"))
+        #expect(labels.preview.hasPrefix("…"))
+        peek.confirmSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.pasteboard.string(forType: .string) == body)
+        h.coordinator.handleReopen()
+        #expect(peek.searchMatch(for: order.id) == nil)
+        manager.searchText = "/tk 三天 客服"
+        #expect(manager.searchMatch(for: order.id)?.hits.first?.field == .alias)
+        manager.aliasesBinding.wrappedValue = ""
+        #expect(manager.searchMatch(for: order.id) == nil)
+        manager.searchText = query
+        #expect(manager.searchMatch(for: order.id)?.hits.map(\.field) == [.pinyin, .content, .group])
+        #expect(h.store.phrase(id: order.id)?.searchAliases == nil)
+        #expect(h.store.phrase(id: order.id)?.useCount == 1)
+    }
+
     @Test func hiddenPeekIgnoresQueuedAndNewSelectionRestoresUntilReopened() throws {
         let h = try Harness()
         let peek = h.coordinator.peekVM

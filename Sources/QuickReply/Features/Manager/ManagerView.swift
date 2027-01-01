@@ -355,8 +355,9 @@ struct ManagerView: View {
             HStack(spacing: 9) {
                 HStack(spacing: 6) {
                     PhraseSearchControls(text: $viewModel.searchText, iconFont: .callout, clearFont: .caption) {
-                        TextField("搜索标题、内容或拼音", text: $0)
+                        TextField("搜索短语、别名或拼音", text: $0)
                             .font(.callout)
+                            .help("用空格分隔关键词，可同时匹配标题、别名、分组和正文")
                     }
                 }
                 .padding(.horizontal, 10)
@@ -439,7 +440,8 @@ struct ManagerView: View {
     }
 
     private func phraseRow(_ phrase: Phrase) -> some View {
-        let labels = PhraseRowLabels(phrase: phrase, query: viewModel.searchText, layout: .manager)
+        let labels = PhraseRowLabels(
+            phrase: phrase, query: viewModel.searchText, layout: .manager, match: viewModel.searchMatch(for: phrase.id))
         return HStack(spacing: 8) {
             if viewModel.isBatchMode {
                 Button {
@@ -467,7 +469,7 @@ struct ManagerView: View {
             labels.details(among: viewModel.groups, lines: 1, showUseCount: viewModel.sort == .mostUsed)
         }
         .padding(.vertical, 8)
-        .help(TextPreview.singleLine(phrase.displayTitle))
+        .help(labels.match == nil ? TextPreview.singleLine(phrase.displayTitle) : labels.preview)
     }
 
     private var emptyListState: some View {
@@ -544,6 +546,15 @@ struct ManagerView: View {
                                 .help("选择分组，当前为\(groupTitle(phrase.group))")
                             }
                             .frame(width: 124, alignment: .leading)
+                        }
+                        HStack(spacing: 10) {
+                            Text("搜索别名")
+                                .font(.callout.weight(.medium))
+                            TextField("如 tk，退款查询（逗号分隔）", text: viewModel.aliasesBinding)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel("搜索别名")
+                                .accessibilityIdentifier("phraseAliases")
+                                .help("输入常用简称或多音字读法，别名不会写入回复")
                         }
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(alignment: .firstTextBaseline) {
@@ -731,7 +742,7 @@ struct ManagerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.primary.opacity(0.035))
         }
-        .containerRelativeFrame(.vertical) { height, _ in max(205, height - 242) }
+        .containerRelativeFrame(.vertical) { height, _ in max(165, height - 282) }
         .background(
             Color(nsColor: .textBackgroundColor),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)

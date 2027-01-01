@@ -98,7 +98,10 @@ final class PeekViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     // The view reads `entries` several times per render; recomputing the
     // filtered, sorted list for each access is the hot path while typing.
-    private var entriesCache: (searchText: String, filter: PeekFilter, entries: [PeekEntry])?
+    private var entriesCache:
+        (
+            searchText: String, filter: PeekFilter, entries: [PeekEntry], matches: [UUID: FuzzySearch.Match]
+        )?
 
     init(
         store: PhraseStore, history: ClipboardHistory, settings: SettingsStore,
@@ -225,9 +228,15 @@ final class PeekViewModel: ObservableObject {
         if let cache = entriesCache, cache.searchText == searchText, cache.filter == filter {
             return cache.entries
         }
-        let entries = makeEntries()
-        entriesCache = (searchText, filter, entries)
+        var matches: [UUID: FuzzySearch.Match] = [:]
+        let entries = makeEntries(matches: &matches)
+        entriesCache = (searchText, filter, entries, matches)
         return entries
+    }
+
+    func searchMatch(for id: UUID) -> FuzzySearch.Match? {
+        _ = entries
+        return entriesCache?.matches[id]
     }
 
     var selectionPressesReturn: Bool {
@@ -242,7 +251,7 @@ final class PeekViewModel: ObservableObject {
         TextPreview.singleLine(text, limit: limit)
     }
 
-    private func makeEntries() -> [PeekEntry] {
+    private func makeEntries(matches: inout [UUID: FuzzySearch.Match]) -> [PeekEntry] {
         if filter == .clipboard {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             return history.items
@@ -290,7 +299,10 @@ final class PeekViewModel: ObservableObject {
                     return (a.phrase.lastUsedAt ?? .distantPast)
                         > (b.phrase.lastUsedAt ?? .distantPast)
                 }
-                .map(\.phrase)
+                .map {
+                    matches[$0.phrase.id] = $0.match
+                    return $0.phrase
+                }
         }
 
         if case .recent = filter {

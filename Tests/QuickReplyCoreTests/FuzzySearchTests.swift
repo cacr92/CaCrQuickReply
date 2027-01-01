@@ -2,6 +2,74 @@ import QuickReplyCore
 import Testing
 
 struct FuzzySearchTests {
+    @Test func aliasesRankByExactThenPrefixBeforeDirectTitle() throws {
+        let exact = Phrase(title: "进度", searchAliases: "tx，/tk22，/Tk、退款查询, chongqing")
+        let prefix = Phrase(searchAliases: "tks")
+        let title = Phrase(title: "tk")
+        let query = try #require(FuzzySearch.prepare("ＴＫ"))
+        let ranked = PhraseSearch.ranked([title, prefix, exact], query: query).sorted { $0.score > $1.score }
+        #expect(ranked.map(\.phrase.id) == [exact.id, prefix.id, title.id])
+        let hit = try #require(ranked.first?.match.hits.first)
+        #expect(hit.field == .alias)
+        #expect(hit.literal == "Tk")
+        #expect(FuzzySearch.score(query: "/tk", phrase: exact) == ranked.first?.score)
+        #expect(FuzzySearch.score(query: "退款查询 chongqing", phrase: exact) != nil)
+        #expect(FuzzySearch.score(query: "k22", phrase: exact) == nil)
+    }
+
+    @Test func originalRangesAndPreviewSurviveWidthEmojiAndChineseConversion() throws {
+        let lead = String(repeating: "👩🏾‍💻e\u{301}，", count: 103)
+        let phrase = Phrase(title: "訂單", content: lead + "服務Ａ１２，三天到账", group: "售后")
+        let query = try #require(FuzzySearch.prepare("订单 服务 A12 售後 a12"))
+        let match = try #require(FuzzySearch.match(query, phrase: phrase))
+        #expect(match.hits.map(\.field) == [.title, .content, .content, .group])
+        #expect(match.hits.compactMap(\.literal) == ["訂單", "服務", "Ａ１２", "售后"])
+        #expect(match.hits.first(where: { $0.field == .content })?.literal?.startIndex == lead.endIndex)
+        #expect(match.preview(.content, fallback: phrase.content) == "…👩🏾‍💻e\u{301}，👩🏾‍💻e\u{301}，服務Ａ１２，三天到账")
+        #expect(match.preview(.title, fallback: phrase.title) == "訂單")
+        let latin = try #require(FuzzySearch.prepare("dingdan"))
+        let phonetic = try #require(FuzzySearch.match(latin, phrase: phrase))
+        #expect(phonetic.hits.map(\.field) == [.pinyin])
+        #expect(phonetic.hits.first?.literal == nil)
+    }
+
+    @Test func documentLengthQueriesRemainLiteralAndDoNotDropTerms() {
+        let document = (1...35).map(String.init).joined(separator: " ")
+        #expect(FuzzySearch.score(query: document, phrase: Phrase(title: document)) == 120)
+        #expect(FuzzySearch.score(query: document, phrase: Phrase(title: String(document.dropLast()))) == nil)
+    }
+
+    @Test func allTermsMaySpanTitleGroupAndBody() {
+        let order = Phrase(title: "退款进度", content: "预计三天内到账", group: "客服")
+        #expect(FuzzySearch.score(query: "客服 退款 三天", phrase: order) != nil)
+        #expect(FuzzySearch.score(query: "三天\t退款  三天\n", phrase: order) != nil)
+        #expect(FuzzySearch.score(query: "三天 退款 超时", phrase: order) == nil)
+    }
+
+    @Test func compactPinyinOutranksLooseSubsequences() throws {
+        let exact = Phrase(title: "退款")
+        let loose = Phrase(title: "天气预报更新提醒客户")
+        for query in ["tk", "ＴＫ"] {
+            let strong = try #require(FuzzySearch.score(query: query, phrase: exact))
+            let weak = try #require(FuzzySearch.score(query: query, phrase: loose))
+            #expect(strong > weak)
+        }
+    }
+
+    @Test func shortPinyinGapInsideGreetingRetainsTheEstablishedScore() {
+        let greeting = Phrase(title: "订单确认 0001", content: "您好，您的订单编号为 0001。", group: "售后")
+        for query in ["nh", "nihao", "ninhao"] {
+            #expect(FuzzySearch.score(query: query, phrase: greeting) == 30)
+        }
+        #expect(FuzzySearch.score(query: "nihao", phrase: Phrase(content: "您昨天下单的商品已备好")) == 25)
+    }
+
+    @Test func foldedWidthAndAccentsWorkInsideMixedText() {
+        let phrase = Phrase(title: "客户Ｃａｆé", content: "👩🏾‍💻 Ａ１２")
+        #expect(FuzzySearch.score(query: "cafe", phrase: phrase) == 100)
+        #expect(FuzzySearch.score(query: "A12 👩🏾‍💻", phrase: phrase) != nil)
+    }
+
     private let phrase = Phrase(title: "问候开场", content: "您好，请问有什么可以帮您？")
 
     @Test func preparedQueryMatchesTheRawScore() throws {

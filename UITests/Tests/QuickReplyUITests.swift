@@ -320,6 +320,29 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(saved.waitForNonExistence(timeout: 3), "A new edit invalidates the previous save feedback")
     }
 
+    func testAliasAndBodySearchShowsContextThenEditsTheSamePhrase() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SEARCH_CONTEXT": "1"])
+        let entry = peekEntry("售后进度")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 条"].exists)
+        XCTAssertTrue(peekEntry("退款预计三天内到账").exists)
+        XCTAssertTrue(peekEntry("别名 /tk").exists)
+        entry.rightClick()
+        let edit = app.menuItems["在管理中编辑…"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 3))
+        edit.click()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        let field = window.textFields["phraseAliases"]
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        field.click()
+        XCTAssertEqual(field.value as? String, "/tk，退款查询")
+        XCTAssertEqual(window.textFields["给短语起个名字（可留空）"].value as? String, "售后进度")
+        window.buttons["保存"].click()
+        XCTAssertTrue(window.staticTexts["已保存"].waitForExistence(timeout: 5))
+        let saved = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "售后进度" })
+        XCTAssertEqual(saved["searchAliases"] as? String, "/tk，退款查询")
+    }
+
     func testManagerRowClickSelectsPhrase() throws {
         openManager()
         let window = app.windows["\(appDisplayName) · 短语管理"]

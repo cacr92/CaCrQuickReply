@@ -43,11 +43,25 @@ struct PhraseRowLabels {
     let phrase: Phrase
     let query: String
     let layout: Layout
+    var match: FuzzySearch.Match?
 
     var title: some View {
-        Text.highlighted(TextPreview.singleLine(phrase.displayTitle), query: query)
+        let text = match?.preview(.title, fallback: phrase.displayTitle) ?? TextPreview.singleLine(phrase.displayTitle)
+        return Text.highlighted(text, query: query, match: match)
             .font(.headline)
             .lineLimit(1)
+    }
+
+    var preview: String {
+        let text = phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
+        return match?.preview(.content, fallback: text) ?? TextPreview.singleLine(text)
+    }
+
+    private var matchLabel: String? {
+        if let alias = match?.hits.first(where: { $0.field == .alias })?.literal {
+            return "别名 " + TextPreview.singleLine(alias.base, limit: 12)
+        }
+        return match?.hits.contains(where: { $0.field == .pinyin }) == true ? "拼音" : nil
     }
 
     func details(among groups: [String], lines: Int, showUseCount: Bool = false) -> some View {
@@ -56,6 +70,16 @@ struct PhraseRowLabels {
                 title
                 favoriteBadge
                 autoReturn
+                if let matchLabel {
+                    Text(matchLabel)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                        .foregroundStyle(.primary.opacity(0.8))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(.primary.opacity(0.08), in: .capsule)
+                        .frame(maxWidth: 86)
+                }
                 Spacer(minLength: 0)
                 if showUseCount && phrase.useCount > 0 {
                     Text("\(phrase.useCount) 次")
@@ -73,7 +97,7 @@ struct PhraseRowLabels {
     @ViewBuilder private func summary(lines: Int) -> some View {
         let content = phrase.displayContent
         if !content.isEmpty && content != phrase.displayTitle {
-            Text.highlighted(TextPreview.singleLine(content), query: query)
+            Text.highlighted(preview, query: query, match: match)
                 .font(.callout)
                 .foregroundStyle(.primary.opacity(0.78))
                 .lineLimit(lines)
@@ -120,7 +144,7 @@ struct PhraseRowLabels {
     @ViewBuilder private func group(among groups: [String]) -> some View {
         if let group = PhraseStore.normalizedGroup(phrase.group) {
             let name = PhraseStore.groupTitle(group, among: groups)
-            Text(name)
+            Text.highlighted(name, query: query, match: match)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .font(.subheadline.weight(.medium))

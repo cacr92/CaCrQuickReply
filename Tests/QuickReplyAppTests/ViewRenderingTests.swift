@@ -110,6 +110,45 @@ struct ViewRenderingTests {
         #expect(try snapshot() == search)
     }
 
+    @Test func deepSearchContextInBothLists() throws {
+        let settings = TestSupport.makeSettings()
+        let store = try TestSupport.makeStore()
+        let order = store.addNew(
+            title: "售后进度", content: String(repeating: "请核对订单信息。", count: 34) + "退款预计三天内到账，请留意通知。",
+            group: "客服")
+        let manager = ManagerViewModel(store: store, settings: settings)
+        manager.select(id: order.id)
+        let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: settings)
+        manager.searchText = "三天"
+        peek.searchText = "三天"
+        #expect(manager.visiblePhrases.first?.id == order.id)
+        #expect(peek.entries.first?.phraseValue?.id == order.id)
+        for match in [manager.searchMatch(for: order.id), peek.searchMatch(for: order.id)] {
+            let preview = try #require(match?.preview(.content, fallback: order.content))
+            #expect(preview.hasPrefix("…退款预计三天"))
+            #expect(preview.contains("退款预计三天内到账"))
+            #expect(SearchHighlight.ranges(of: "三天", in: preview, match: match).count == 1)
+        }
+        for theme in [AppTheme.light, .dark] {
+            func capture(_ view: some View, _ size: NSSize, _ name: String) throws {
+                let bitmap = try #require(renderOffscreen(view, size: size, appearance: theme.appearance))
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                Attachment.record(png, named: "\(name)-\(theme.rawValue).png")
+            }
+            try capture(PeekView(viewModel: peek), PeekView.panelSize, "Context")
+            try capture(ManagerView(viewModel: manager), ManagerView.minimumContentSize, "ContextManager")
+        }
+        manager.aliasesBinding.wrappedValue = "/tk，退款查询"
+        peek.searchText = "tk 三天"
+        #expect(peek.searchMatch(for: order.id)?.hits.first?.field == .alias)
+        for theme in [AppTheme.light, .dark] {
+            let bitmap = try #require(
+                renderOffscreen(PeekView(viewModel: peek), size: PeekView.panelSize, appearance: theme.appearance))
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            Attachment.record(png, named: "Alias-\(theme.rawValue).png")
+        }
+    }
+
     @Test func windowRootsFollowTheHostAppearance() throws {
         let settings = TestSupport.makeSettings()
         let store = try TestSupport.makeStore()

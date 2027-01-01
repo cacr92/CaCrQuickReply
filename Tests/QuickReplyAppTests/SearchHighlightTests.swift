@@ -6,6 +6,17 @@ import Testing
 
 @Suite("SearchHighlight")
 struct SearchHighlightTests {
+    @Test func originalLabelsMergeOverlappingTermsAndPreserveGraphemes() throws {
+        let text = "👩🏾‍💻 退款进度，Ａbc e\u{301} 👩🏾‍💻"
+        let raw = "退款 款进度 abc e 👩🏾‍💻"
+        let query = try #require(FuzzySearch.prepare(raw))
+        let match = try #require(FuzzySearch.match(query, phrase: Phrase(content: text)))
+        let ranges = SearchHighlight.ranges(of: raw, in: text, match: match)
+        #expect(ranges.map { String(text[$0]) } == ["👩🏾‍💻", "退款进度", "Ａbc", "e\u{301}", "👩🏾‍💻"])
+        let emoji = SearchHighlight.ranges(of: "👩", in: text)
+        #expect(emoji.allSatisfy { text[$0] == "👩🏾‍💻" })
+    }
+
     @Test func emptyQueryMatchesNothing() {
         #expect(SearchHighlight.ranges(of: "", in: "您好").isEmpty)
         #expect(SearchHighlight.ranges(of: "   ", in: "您好").isEmpty)

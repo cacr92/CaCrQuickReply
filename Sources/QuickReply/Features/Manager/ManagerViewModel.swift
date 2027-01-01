@@ -79,7 +79,7 @@ final class ManagerViewModel: ObservableObject {
     var scheduler: AppScheduler = .main
     // The view reads `visiblePhrases` several times per render (list, empty
     // state, count); cache the filtered/sorted result until something changes.
-    private var visibleCache: [Phrase]?
+    private var visibleCache: (phrases: [Phrase], matches: [UUID: FuzzySearch.Match])?
     private var deleted: (phrase: Phrase, index: Int, shortcut: KeyboardShortcuts.Shortcut?)?
 
     var deletedPhraseID: UUID? { deleted?.phrase.id }
@@ -171,13 +171,19 @@ final class ManagerViewModel: ObservableObject {
     }
 
     var visiblePhrases: [Phrase] {
-        if let visibleCache { return visibleCache }
-        let phrases = makeVisiblePhrases()
-        visibleCache = phrases
+        if let visibleCache { return visibleCache.phrases }
+        var matches: [UUID: FuzzySearch.Match] = [:]
+        let phrases = makeVisiblePhrases(matches: &matches)
+        visibleCache = (phrases, matches)
         return phrases
     }
 
-    private func makeVisiblePhrases() -> [Phrase] {
+    func searchMatch(for id: UUID) -> FuzzySearch.Match? {
+        _ = visiblePhrases
+        return visibleCache?.matches[id]
+    }
+
+    private func makeVisiblePhrases(matches: inout [UUID: FuzzySearch.Match]) -> [Phrase] {
         let scope: PhraseScope =
             switch filter {
             case .all: .all
@@ -198,7 +204,10 @@ final class ManagerViewModel: ObservableObject {
                     }
                     return a.phrase.sortOrder < b.phrase.sortOrder
                 }
-                .map(\.phrase)
+                .map {
+                    matches[$0.phrase.id] = $0.match
+                    return $0.phrase
+                }
         }
 
         switch sort {
@@ -763,6 +772,7 @@ final class ManagerViewModel: ObservableObject {
         let contentChanged = draft.content != stored.content
         guard
             draft.title != stored.title
+                || draft.searchAliases != stored.searchAliases
                 || contentChanged
                 || draft.group != stored.group
                 || draft.pressEnterAfter != stored.pressEnterAfter
@@ -771,6 +781,7 @@ final class ManagerViewModel: ObservableObject {
         if saveFeedback == .saving || saveFeedback == .saved { showStatus("") }
         var merged = stored
         merged.title = draft.title
+        merged.searchAliases = draft.searchAliases
         merged.content = draft.content
         merged.group = PhraseStore.normalizedGroup(draft.group)
         merged.pressEnterAfter = draft.pressEnterAfter
@@ -1004,6 +1015,12 @@ final class ManagerViewModel: ObservableObject {
 
     var titleBinding: Binding<String> {
         Binding(get: { self.editing?.title ?? "" }, set: { self.editing?.title = $0 })
+    }
+
+    var aliasesBinding: Binding<String> {
+        Binding(
+            get: { self.editing?.searchAliases ?? "" },
+            set: { self.editing?.searchAliases = $0.isEmpty ? nil : $0 })
     }
 
     var contentBinding: Binding<String> {

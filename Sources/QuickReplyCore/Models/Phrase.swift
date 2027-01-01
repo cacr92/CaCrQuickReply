@@ -3,6 +3,8 @@ import Foundation
 public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var id: UUID
     public var title: String
+    /// Keep separators as typed so live edits never rewrite the input or move its caret.
+    public var searchAliases: String?
     public var content: String
     public var group: String?
     public var isFavorite: Bool
@@ -38,6 +40,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     public init(
         id: UUID = UUID(),
         title: String = "",
+        searchAliases: String? = nil,
         content: String = "",
         group: String? = nil,
         isFavorite: Bool = false,
@@ -53,6 +56,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
     ) {
         self.id = id
         self.title = title
+        self.searchAliases = searchAliases
         self.content = content
         self.group = group
         self.isFavorite = isFavorite
@@ -88,6 +92,7 @@ public struct Phrase: Identifiable, Codable, Equatable, Hashable, Sendable {
         try self.init(
             id: values.decode(UUID.self, forKey: .id),
             title: values.decode(String.self, forKey: .title),
+            searchAliases: values.decodeIfPresent(String.self, forKey: .searchAliases),
             content: values.decode(String.self, forKey: .content),
             group: values.decodeIfPresent(String.self, forKey: .group),
             isFavorite: values.decode(Bool.self, forKey: .isFavorite),

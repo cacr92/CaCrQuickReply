@@ -36,10 +36,10 @@ public enum PhraseSearch {
     public static func ranked(
         _ phrases: [Phrase],
         query: FuzzySearch.PreparedQuery
-    ) -> [(phrase: Phrase, score: Int)] {
+    ) -> [(phrase: Phrase, score: Int, match: FuzzySearch.Match)] {
         phrases.compactMap { phrase in
-            guard let score = FuzzySearch.score(query, phrase: phrase) else { return nil }
-            return (phrase, score)
+            guard let match = FuzzySearch.match(query, phrase: phrase) else { return nil }
+            return (phrase, match.score, match)
         }
     }
 }

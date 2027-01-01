@@ -51,7 +51,8 @@ struct PeekView: View {
                 text: $viewModel.searchText, iconFont: .title2.weight(.medium), clearFont: .title3,
                 searchLabel: isClipboard ? "搜索剪贴板历史" : "搜索短语", onClear: focusSearch
             ) {
-                TextField(isClipboard ? "搜索剪贴板历史" : "搜索短语、拼音或首字母", text: $0)
+                TextField(isClipboard ? "搜索剪贴板历史" : "搜索短语、别名或拼音", text: $0)
+                    .help(isClipboard ? "搜索剪贴板历史" : "支持拼音首字母，用空格分隔多个关键词")
                     .font(.title2)
                     .focused($searchFocused)
             }
@@ -349,8 +350,13 @@ struct PeekView: View {
         .help(helpText(for: entry))
     }
 
+    private func labels(for phrase: Phrase) -> PhraseRowLabels {
+        PhraseRowLabels(
+            phrase: phrase, query: viewModel.searchText, layout: .peek, match: viewModel.searchMatch(for: phrase.id))
+    }
+
     private func phraseContent(_ phrase: Phrase, selected: Bool) -> some View {
-        let labels = PhraseRowLabels(phrase: phrase, query: viewModel.searchText, layout: .peek)
+        let labels = labels(for: phrase)
         return HStack(spacing: 10) {
             labels.symbol
             labels.details(among: viewModel.groups, lines: selected ? 2 : 1)
@@ -374,8 +380,7 @@ struct PeekView: View {
     private func helpText(for entry: PeekEntry) -> String {
         switch entry {
         case .phrase(let phrase):
-            let text = phrase.displayContent.isEmpty ? phrase.displayTitle : phrase.displayContent
-            return TextPreview.singleLine(text)
+            return labels(for: phrase).preview
         case .clipboard(let text): return PeekViewModel.clipboardPreview(text)
         }
     }

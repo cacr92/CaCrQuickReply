@@ -484,7 +484,9 @@ final class ManagerViewModel: ObservableObject {
     func createPhraseFromPasteboard(
         _ pasteboard: NSPasteboard = UITestMode.pasteboard,
         readString: (NSPasteboard) -> String? = { $0.string(forType: .string) },
-        encodeImage: @MainActor (Data) async -> Data? = { await ManagerViewModel.pngAttachment(fromImageData: $0) }
+        encodeImage: @MainActor (Data) async -> Data? = { await ManagerViewModel.pngAttachment(fromImageData: $0) },
+        confirmPrivate: @MainActor () -> Bool = { false },
+        permitsRead: (NSPasteboard) -> Bool = ClipboardPrivacy.allowsManualRead
     ) async -> UUID? {
         guard !isCreatingFromClipboard, canWriteLibrary() else { return nil }
         isCreatingFromClipboard = true
@@ -495,7 +497,29 @@ final class ManagerViewModel: ObservableObject {
         let group = currentGroupName
         let pressEnter = settings.pressEnterByDefault
         let version = pasteboard.changeCount
+        guard permitsRead(pasteboard) else {
+            showStatus("当前剪贴板访问设置不允许读取，未创建短语", isError: true)
+            return nil
+        }
+        let marked = ClipboardPrivacy.isMarked(pasteboard.types ?? [])
+        if marked && !confirmPrivate() {
+            showStatus("已取消保存私密内容")
+            return nil
+        }
+        // The alert and image conversion can both yield to another clipboard owner.
+        func stillAllowed() -> Bool {
+            guard pasteboard.changeCount == version, permitsRead(pasteboard),
+                marked || !ClipboardPrivacy.isMarked(pasteboard.types ?? []),
+                pasteboard.changeCount == version
+            else {
+                showStatus("读取期间剪贴板已变化，请重试", isError: true)
+                return false
+            }
+            return true
+        }
+        guard stillAllowed() else { return nil }
         let text = readString(pasteboard) ?? ""
+        guard stillAllowed() else { return nil }
         let rawRTF = pasteboard.data(forType: .rtf)
         let rtf = Self.acceptedRTFAttachment(rawRTF)
         let rtfRejected = rawRTF?.isEmpty == false && rtf == nil
@@ -503,11 +527,9 @@ final class ManagerViewModel: ObservableObject {
         var imageFailure: String?
         // Read a fallback representation only when needed and from the same pasteboard version.
         for type in [NSPasteboard.PasteboardType.tiff, .png] {
+            guard stillAllowed() else { return nil }
             let raw = pasteboard.data(forType: type)
-            guard pasteboard.changeCount == version else {
-                showStatus("读取期间剪贴板已变化，请重试", isError: true)
-                return nil
-            }
+            guard stillAllowed() else { return nil }
             guard let raw, !raw.isEmpty else { continue }
             guard raw.count <= Self.maxClipboardImageBytes else {
                 imageFailure = "剪贴板图片超过 \(Self.maxClipboardImageBytes / 1024 / 1024) MB 解码上限"
@@ -525,6 +547,7 @@ final class ManagerViewModel: ObservableObject {
             imageFailure = nil
             break
         }
+        guard stillAllowed() else { return nil }
         // Some apps publish RTF without a plain-string companion; keep a
         // readable fallback so the phrase is not blank in lists and plain apps.
         let plainText = text.isEmpty ? Self.plainText(fromRTF: rtf) : text

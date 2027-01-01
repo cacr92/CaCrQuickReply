@@ -736,6 +736,132 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertFalse(window.staticTexts["设置失败"].exists)
     }
 
+    func testClipboardPrivacyMenuInLightAppearance() { checkClipboardMenu(dark: false) }
+    func testClipboardPrivacyMenuInDarkAppearance() { checkClipboardMenu(dark: true) }
+
+    private func checkClipboardMenu(dark: Bool) {
+        selectAnnotationAppearance(dark: dark)
+        relaunch()
+        _ = statusMenuItem("manageClicked", name: "manager")
+        let menu = app.menus.containing(.menuItem, identifier: "quickPhrases").firstMatch
+        keepAppearance(of: menu, name: "PrivacyMenu")
+        XCTAssertTrue(menu.menuItems["clipboardPrivacy"].isHittable)
+        menu.menuItems["clipboardPrivacy"].click()
+        let pause = app.menuItems[dark ? "暂停 1 小时" : "暂停 5 分钟"]
+        XCTAssertTrue(pause.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        keepAppearance(of: menu.menuItems["clipboardPrivacy"].menus.firstMatch, name: "PrivacyOptions")
+        pause.click()
+        relaunch()
+        openSettings()
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let toggle = settings.switches["clipboardHistoryPausedToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertTrue(isOn(toggle))
+        let control = settings.menuButtons["clipboardPrivacyButton"]
+        XCTAssertTrue(control.waitForExistence(timeout: 3))
+        control.click()
+        app.menuItems["恢复记录"].click()
+        XCTAssertFalse(isOn(toggle))
+        control.click()
+        app.menuItems["暂停 15 分钟"].click()
+        XCTAssertTrue(isOn(toggle))
+        toggle.click()
+        XCTAssertFalse(isOn(toggle))
+        control.click()
+        app.menuItems["按应用排除…"].click()
+        XCTAssertTrue(app.switches["ruleHistory"].waitForExistence(timeout: 4))
+        app.buttons["ruleDone"].click()
+    }
+
+    func testPeekIgnoresOnlyOneExternalCopyAndOpensApplicationRules() throws {
+        let board = try XCTUnwrap(testPasteboard)
+        openPeek()
+        app.buttons["剪贴板"].click()
+        let control = app.menuButtons["clipboardPrivacyButton"]
+        let armed = app.staticTexts["将忽略下一次复制"]
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        control.click()
+        app.menuItems["忽略下一次复制"].click()
+        XCTAssertTrue(armed.waitForExistence(timeout: 3))
+        control.click()
+        app.menuItems["取消忽略下一次复制"].click()
+        XCTAssertTrue(armed.waitForNonExistence(timeout: 3))
+        control.click()
+        app.menuItems["忽略下一次复制"].click()
+        XCTAssertTrue(armed.waitForExistence(timeout: 3))
+        board.clearContents()
+        XCTAssertTrue(board.setString("跳过的副本", forType: .string))
+        XCTAssertTrue(armed.waitForNonExistence(timeout: 5))
+        board.clearContents()
+        XCTAssertTrue(board.setString("保留的副本", forType: .string))
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "保留的副本")).firstMatch.waitForExistence(
+                timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "跳过的副本")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["1 条"].exists)
+        control.click()
+        app.menuItems["按应用排除…"].click()
+        XCTAssertTrue(app.switches["ruleHistory"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["搜索剪贴板历史"].exists)
+        app.buttons["ruleDone"].click()
+    }
+
+    func testClipboardPrivacyFiltersPersistWithoutReadingRichCopies() throws {
+        let board = try XCTUnwrap(testPasteboard)
+        openSettings()
+        let control = app.windows["\(appDisplayName) 设置"].menuButtons["clipboardPrivacyButton"]
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        control.click()
+        app.menuItems["仅记录纯文本"].click()
+        control.click()
+        app.menuItems["忽略疑似敏感内容"].click()
+        relaunch()
+        let mixed = NSPasteboardItem()
+        mixed.setString("格式文本副本", forType: .string)
+        mixed.setData(Data(#"{\rtf1 rich}"#.utf8), forType: .rtf)
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([mixed]))
+        openPeek()
+        app.buttons["剪贴板"].click()
+        XCTAssertTrue(app.staticTexts["仅记录纯文本"].waitForExistence(timeout: 3))
+        board.clearContents()
+        XCTAssertTrue(board.setString("验证码：123456", forType: .string))
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "验证码：123456")).firstMatch.waitForExistence(
+                timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 条"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "格式文本副本")).firstMatch.exists)
+    }
+
+    func testManagerRequiresConfirmationBeforeSavingMarkedClipboard() throws {
+        let board = try XCTUnwrap(testPasteboard)
+        let item = NSPasteboardItem()
+        item.setString("私密测试副本", forType: .string)
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([item]))
+        let version = board.changeCount
+        openManager()
+        let control = app.windows["\(appDisplayName) · 短语管理"].menuButtons["importMenu"]
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        for action in ["取消", "仍然保存"] {
+            control.click()
+            let command = app.menuItems["从剪贴板新建（保留格式）…"]
+            XCTAssertTrue(command.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            command.click()
+            let alert = app.dialogs.containing(.staticText, identifier: "将带隐私标记的内容保存为短语？").firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertFalse(alert.staticTexts["私密测试副本"].exists)
+            XCTAssertFalse(try storedPhrases().contains { $0["content"] as? String == "私密测试副本" })
+            keepAppearance(of: alert, name: "SensitiveSave")
+            alert.buttons[action].click()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(testPasteboard.changeCount, version)
+            let stored = try storedPhrases().filter { $0["content"] as? String == "私密测试副本" }
+            XCTAssertEqual(stored.count, action == "取消" ? 0 : 1)
+        }
+    }
+
     func testSettingsClipboardPauseToggleSurvivesRelaunch() {
         assertToggleSurvivesRelaunch("clipboardHistoryPausedToggle")
     }

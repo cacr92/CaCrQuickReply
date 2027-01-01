@@ -287,9 +287,14 @@ struct ManagerView: View {
                         Task {
                             guard !viewModel.isCreatingFromClipboard else { return }
                             // Keep the view model's specific rejection message.
-                            if await viewModel.createPhraseFromPasteboard() == nil,
-                                !viewModel.statusIsError
-                            {
+                            let created = await viewModel.createPhraseFromPasteboard(confirmPrivate: {
+                                AppAlert.run(
+                                    message: "将带隐私标记的内容保存为短语？",
+                                    informative: "来源应用标记了私密、临时或自动生成的内容。保存后，文字和附件会写入本机短语库，也可能出现在备份和导出文件中。",
+                                    buttons: ["仍然保存", "取消"], destructive: true
+                                ) == .alertFirstButtonReturn
+                            })
+                            if created == nil, !viewModel.statusIsError, viewModel.statusMessage.isEmpty {
                                 viewModel.showStatus("剪贴板里没有可保存的内容")
                             }
                         }

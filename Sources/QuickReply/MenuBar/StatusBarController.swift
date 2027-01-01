@@ -17,6 +17,8 @@ final class StatusBarController: NSObject {
     var onToggle: (() -> Void)?
     var onManage: (() -> Void)?
     var onSettings: (() -> Void)?
+    weak var clipboardSettings: SettingsStore?
+    var onClipboardRules: (() -> Void)?
     var onOpenDataFolder: (() -> Void)?
     var onAbout: (() -> Void)?
     var onCheckForUpdates: (() -> Void)?
@@ -103,6 +105,36 @@ final class StatusBarController: NSObject {
         return quick
     }
 
+    private func clipboardItem(_ settings: SettingsStore) -> NSMenuItem {
+        let item = menuItem("剪贴板隐私", symbol: "hand.raised")
+        item.setAccessibilityIdentifier("clipboardPrivacy")
+        if settings.clipboardHistoryPaused || settings.ignoreNextCopy {
+            item.badge = NSMenuItemBadge(string: settings.clipboardStatus)
+        }
+        let menu = NSMenu()
+        for (index, commands) in settings.clipboardCommands.enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            for command in commands {
+                let entry = NSMenuItem(
+                    title: command.rawValue, action: #selector(clipboardClicked(_:)), keyEquivalent: "")
+                entry.target = self
+                if settings.clipboardCheckmark(command) == true { entry.state = .on }
+                entry.representedObject = command.rawValue
+                menu.addItem(entry)
+            }
+        }
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func clipboardClicked(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let command = ClipboardCommand(rawValue: name) else {
+            return
+        }
+        if command == .applications { onClipboardRules?() }
+        clipboardSettings?.performClipboardCommand(command)
+    }
+
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.minimumWidth = 244
@@ -113,6 +145,7 @@ final class StatusBarController: NSObject {
         menu.addItem(search)
         if !quickGroups.isEmpty { menu.addItem(quickPhrasesItem()) }
         menu.addItem(menuItem(.manage, #selector(manageClicked)))
+        if let clipboardSettings { menu.addItem(clipboardItem(clipboardSettings)) }
 
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "截图工具"))

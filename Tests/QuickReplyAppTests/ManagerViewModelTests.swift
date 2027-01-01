@@ -174,6 +174,72 @@ struct ManagerViewModelTests {
         #expect(viewModel.groups.isEmpty)
     }
 
+    @Test(arguments: ["confirm", "deny", "cancel", "changed", "encode", "revoked"])
+    func privateClipboardConfirmationIsBoundToOneVersion(_ phase: String) async throws {
+        let (model, store) = try makeViewModel()
+        let board = pasteboards.make()
+        let marker = NSPasteboard.PasteboardType("com.agilebits.onepassword")
+        board.declareTypes([.string, marker, .png], owner: nil)
+        try #require(board.setString("仅此一次", forType: .string))
+        let png = try #require(ScreenshotService.pngData(from: TestSupport.makeImage()))
+        try #require(board.setData(png, forType: .png))
+        var reads = 0
+        var confirms = 0
+        var encoded = 0
+        let created = await model.createPhraseFromPasteboard(
+            board,
+            readString: { board in
+                reads += 1
+                #expect(confirms == 1)
+                return board.string(forType: .string)
+            },
+            encodeImage: { data in
+                encoded += 1
+                // AppKit can synthesize the preferred TIFF representation even if only PNG was declared.
+                #expect(data == (board.data(forType: .tiff) ?? png))
+                #expect(NSBitmapImageRep(data: data)?.pixelsWide == 64)
+                #expect(NSBitmapImageRep(data: data)?.pixelsHigh == 48)
+                if phase == "encode" { board.clearContents() }
+                return png
+            },
+            confirmPrivate: {
+                confirms += 1
+                #expect(reads == 0)
+                if phase == "changed" { board.clearContents() }
+                return phase != "cancel"
+            },
+            permitsRead: { _ in phase != "deny" && (phase != "revoked" || confirms == 0) })
+        #expect(confirms == (phase == "deny" ? 0 : 1))
+        #expect(reads == (["confirm", "encode"].contains(phase) ? 1 : 0))
+        #expect(encoded == reads)
+        #expect((created != nil) == (phase == "confirm"))
+        #expect(!model.isCreatingFromClipboard)
+        if phase == "confirm" {
+            #expect(store.phrases.map(\.content) == ["仅此一次"])
+            #expect(store.phrases.first?.imageData == png)
+        } else {
+            #expect(store.phrases.isEmpty)
+            #expect(!model.statusMessage.contains("仅此一次"))
+        }
+    }
+
+    @Test func privateClipboardCannotBecomeAPhraseWithoutPermission() async throws {
+        let (model, store) = try makeViewModel()
+        let board = pasteboards.make()
+        let item = NSPasteboardItem()
+        item.setString("私密内容", forType: .string)
+        item.setData(Data(), forType: PasteboardMarkers.concealedType)
+        board.clearContents()
+        try #require(board.writeObjects([item]))
+        var reads = 0
+        let created = await model.createPhraseFromPasteboard(board) { board in
+            reads += 1
+            return board.string(forType: .string)
+        }
+        #expect(reads == 0)
+        #expect(created == nil && store.phrases.isEmpty)
+    }
+
     @Test func clipboardPhraseClearsFilterThatWouldHideIt() async throws {
         let (viewModel, store) = try makeViewModel()
         let pasteboard = pasteboards.make()

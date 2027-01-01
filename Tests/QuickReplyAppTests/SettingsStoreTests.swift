@@ -1,3 +1,4 @@
+import CombineSchedulers
 import Foundation
 import QuickReplyCore
 import Testing
@@ -5,6 +6,59 @@ import Testing
 @testable import QuickReply
 
 struct SettingsStoreTests {
+    @Test(arguments: [ClipboardCommand.fiveMinutes, .fifteenMinutes, .oneHour])
+    func clipboardPauseResumesOnceAndSurvivesRelaunch(_ command: ClipboardCommand) {
+        let defaults = TestSupport.makeDefaults()
+        let queue = DispatchQueue.test
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let seconds = command == .fiveMinutes ? 300 : (command == .fifteenMinutes ? 900 : 3600)
+        do {
+            let settings = SettingsStore(defaults: defaults, scheduler: queue.eraseToAnyScheduler(), now: { clock })
+            #expect(!settings.clipboardPlainTextOnly && settings.skipSensitiveCopies)
+            settings.performClipboardCommand(.ignore)
+            settings.performClipboardCommand(.plainText)
+            settings.performClipboardCommand(.sensitive)
+            settings.performClipboardCommand(command)
+            #expect(settings.clipboardHistoryPaused)
+            #expect(settings.clipboardPauseUntil == clock.addingTimeInterval(Double(seconds)))
+            #expect(settings.clipboardStatus.contains("暂停至"))
+            #expect(settings.clipboardCommands.flatMap { $0 }.contains(.resume))
+        }
+        clock.addTimeInterval(20)
+        let restored = SettingsStore(defaults: defaults, scheduler: queue.eraseToAnyScheduler(), now: { clock })
+        #expect(restored.clipboardHistoryPaused && restored.clipboardPlainTextOnly && !restored.skipSensitiveCopies)
+        #expect(!restored.ignoreNextCopy)
+        queue.advance(by: .seconds(seconds - 21))
+        #expect(restored.clipboardHistoryPaused)
+        queue.advance(by: .seconds(1))
+        #expect(!restored.clipboardHistoryPaused && restored.clipboardPauseUntil == nil)
+        #expect(defaults.object(forKey: "clipboardPauseUntil") == nil)
+        #expect(!SettingsStore(defaults: defaults).clipboardHistoryPaused)
+    }
+
+    @Test func clipboardPauseCanBeReplacedCancelledOrExpiredDuringSleep() {
+        let defaults = TestSupport.makeDefaults()
+        let queue = DispatchQueue.test
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let settings = SettingsStore(defaults: defaults, scheduler: queue.eraseToAnyScheduler(), now: { clock })
+        settings.performClipboardCommand(.fiveMinutes)
+        settings.performClipboardCommand(.oneHour)
+        queue.advance(by: .seconds(301))
+        #expect(settings.clipboardHistoryPaused)
+        settings.performClipboardCommand(.resume)
+        settings.clipboardHistoryPaused = true
+        queue.advance(by: .seconds(7200))
+        #expect(settings.clipboardHistoryPaused && settings.clipboardPauseUntil == nil)
+        settings.performClipboardCommand(.fiveMinutes)
+        clock.addTimeInterval(301)
+        settings.refreshClipboardDeadline()
+        #expect(!settings.clipboardHistoryPaused && settings.clipboardPauseUntil == nil)
+        settings.performClipboardCommand(.fifteenMinutes)
+        clock.addTimeInterval(900)
+        let restored = SettingsStore(defaults: defaults, scheduler: queue.eraseToAnyScheduler(), now: { clock })
+        #expect(!restored.clipboardHistoryPaused && restored.clipboardPauseUntil == nil)
+    }
+
     @Test func applicationRulesAreScopedAndRestoredIndividually() {
         let defaults = TestSupport.makeDefaults()
         let settings = SettingsStore(defaults: defaults)

@@ -22,7 +22,6 @@ struct LoginItemState {
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     var rulePhrases: () -> [Phrase] = { [] }
-    @State private var showingApplicationRules = false
     var onOpenDataFolder: () -> Void = {}
     var onClearClipboardHistory: () -> Void = {}
     /// Lets the coordinator re-apply a trigger that was waiting for access.
@@ -112,7 +111,7 @@ struct SettingsView: View {
                 HStack {
                     SettingsHeading("填入行为", icon: "arrow.turn.down.left")
                     Spacer()
-                    Button("应用与填入规则…") { showingApplicationRules = true }
+                    Button("应用与填入规则…") { settings.showingApplicationRules = true }
                         .buttonStyle(.link)
                         .accessibilityIdentifier("applicationRulesButton")
                 }
@@ -127,9 +126,13 @@ struct SettingsView: View {
                     confirmClearClipboardHistory()
                 }
             } header: {
-                SettingsHeading("剪贴板历史", icon: "doc.on.clipboard")
+                HStack {
+                    SettingsHeading("剪贴板历史", icon: "doc.on.clipboard")
+                    Spacer()
+                    ClipboardPrivacyMenu(settings: settings)
+                }
             } footer: {
-                Text("历史记录仅保存在内存中，退出时清空。标记为私密的内容不会被记录。")
+                Text("历史仅存于内存，退出时清空。私密标记始终生效。敏感内容筛选可能误判或漏判，快速切换应用时来源可能不准确。")
             }
 
             Section {
@@ -160,7 +163,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 480, height: 620)
-        .sheet(isPresented: $showingApplicationRules) {
+        .sheet(isPresented: $settings.showingApplicationRules) {
             ApplicationRulesView(
                 settings: settings, phrases: rulePhrases(),
                 applications: ApplicationRulesView.applications(for: settings, includeRunning: !UITestMode.isActive()))

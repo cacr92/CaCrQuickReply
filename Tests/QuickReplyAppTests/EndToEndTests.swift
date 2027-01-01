@@ -316,6 +316,69 @@ struct EndToEndTests {
         #expect(search.coordinator.peekVM.searchText == "hello")
     }
 
+    @Test func timedPauseAndIgnoreOnceStayInSyncAcrossAllEntrypoints() throws {
+        let scheduler = DispatchQueue.test
+        let settings = SettingsStore(defaults: TestSupport.makeDefaults(), scheduler: scheduler.eraseToAnyScheduler())
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        let coordinator = Coordinator(
+            store: try TestSupport.makeStore(), settings: settings, history: history,
+            paste: pasteboards.makePasteService(),
+            presentation: TestSupport.offscreenPresentation())
+        coordinator.wireFlows()
+        #expect(coordinator.statusBar.clipboardSettings === settings)
+        #expect(coordinator.peekVM.settings === settings)
+        settings.performClipboardCommand(.fiveMinutes)
+        #expect(history.isPaused)
+        board.clearContents()
+        board.setString("暂停期间", forType: .string)
+        scheduler.advance(by: .seconds(300))
+        #expect(!history.isPaused)
+        history.refresh { _ in
+            Issue.record("Replayed a paused copy")
+            return nil
+        }
+        #expect(history.items.isEmpty)
+        settings.performClipboardCommand(.plainText)
+        settings.performClipboardCommand(.sensitive)
+        #expect(history.plainTextOnly && !history.skipSensitive)
+        settings.performClipboardCommand(.ignore)
+        #expect(history.ignoreNext)
+        board.clearContents()
+        board.setString("一次", forType: .string)
+        history.refresh { _ in
+            Issue.record("Read ignored text")
+            return nil
+        }
+        #expect(!settings.ignoreNextCopy && history.items.isEmpty)
+        board.clearContents()
+        board.setString("验证码：1652", forType: .string)
+        history.refresh()
+        #expect(history.items == ["验证码：1652"])
+    }
+
+    @Test func ownFillDoesNotConsumeOneShotPrivacySetting() throws {
+        let h = try Harness()
+        h.store.addNew(content: "短语")
+        h.settings.performClipboardCommand(.ignore)
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        h.history.refresh()
+        #expect(h.settings.ignoreNextCopy)
+        h.setClipboard("外部复制")
+        h.history.refresh { _ in
+            Issue.record("Read ignored text")
+            return nil
+        }
+        #expect(h.history.items.isEmpty && !h.settings.ignoreNextCopy)
+        h.settings.performClipboardCommand(.ignore)
+        h.settings.performClipboardCommand(.cancelIgnore)
+        h.setClipboard("可见")
+        h.history.refresh()
+        #expect(h.history.items == ["可见"])
+    }
+
     @Test func resumingHistorySkipsCopiesMadeBetweenPolls() throws {
         let harness = try Harness()
         harness.settings.clipboardHistoryPaused = true

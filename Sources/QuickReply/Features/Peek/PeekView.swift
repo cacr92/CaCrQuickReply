@@ -62,6 +62,10 @@ struct PeekView: View {
                     .accessibilityLabel("已暂停记录剪贴板历史")
                     .help("已暂停记录剪贴板历史，仍可使用已有内容")
             }
+            if isClipboard {
+                ClipboardPrivacyMenu(
+                    settings: viewModel.settings, inPanel: true, openSettings: viewModel.onClipboardRules)
+            }
             Text("\(viewModel.entries.count) 条")
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .monospacedDigit()
@@ -299,7 +303,9 @@ struct PeekView: View {
         switch viewModel.filter {
         case .clipboard:
             return viewModel.settings.clipboardHistoryPaused
-                ? "打开“设置”，关闭“暂停记录剪贴板历史”" : "复制的文字和网页链接会显示在这里"
+                ? "点击上方的手掌图标，选择“恢复记录”"
+                : (viewModel.settings.ignoreNextCopy
+                    ? "将忽略下一次复制" : (viewModel.settings.clipboardPlainTextOnly ? "仅记录纯文本" : "复制的文字和网页链接会显示在这里"))
         case .favorites: return "右键点击短语，选择“收藏”"
         case .recent: return "填入过的短语会出现在这里"
         case .ungrouped: return "在短语管理中将分组改为“未分组”"

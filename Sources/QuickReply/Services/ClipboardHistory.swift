@@ -15,6 +15,44 @@ enum ClipboardPrivacy {
 
     static let excludedTypes = PasteboardMarkers.all.union(legacyMarkers.keys)
 
+    static func isMarked(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+        !excludedTypes.isDisjoint(with: types)
+    }
+
+    static func isPlainText(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard types.contains(.string) else { return false }
+        return !types.contains { type in
+            if [.URL, .fileURL, .rtf, .rtfd, .html, .pdf].contains(type) { return true }
+            return UTType(type.rawValue)?.conforms(to: .image) == true
+        }
+    }
+
+    // Require context. Bare numbers are commonly order references, not one-time codes.
+    private static let sensitiveText = try? NSRegularExpression(
+        pattern:
+            #"(?i)(?:验证码|驗證碼|动态码|動態碼|一次性密[码碼]|\b(?:otp|verification code|security code|one[- ]time (?:pass)?code)\b)[\s:：=为為是-]{0,8}(?:is\s+)?[0-9]{4,8}(?![0-9])|\b[0-9]{4,8}\s+is (?:your |the )?(?:verification code|otp|security code)\b|(?:密[码碼]|\b(?:password|api[_ -]?key|access[_ -]?token)\b)\s{0,6}[:：=]\s{0,6}\S+|-----BEGIN (?:[A-Z0-9 ]{1,24} )?PRIVATE KEY-----"#
+    )
+
+    static func looksSensitive(_ text: String) -> Bool {
+        sensitiveText?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    static func allowsRead(_ board: NSPasteboard) -> Bool {
+        guard #available(macOS 15.4, *) else { return true }
+        return ClipboardHistory.permitsBackgroundRead(board.accessBehavior)
+    }
+
+    @available(macOS 15.4, *)
+    static func permitsManualRead(_ behavior: NSPasteboard.AccessBehavior) -> Bool {
+        // Let AppKit handle Ask only after the user explicitly chooses to import.
+        behavior == .ask || ClipboardHistory.permitsBackgroundRead(behavior)
+    }
+
+    static func allowsManualRead(_ board: NSPasteboard) -> Bool {
+        guard #available(macOS 15.4, *) else { return true }
+        return permitsManualRead(board.accessBehavior)
+    }
+
     static func templateMarkers(for types: [NSPasteboard.PasteboardType]) -> Set<NSPasteboard.PasteboardType> {
         Set(types.compactMap { PasteboardMarkers.all.contains($0) ? $0 : legacyMarkers[$0] })
     }
@@ -44,6 +82,21 @@ final class ClipboardHistory: ObservableObject {
         didSet {
             if oldValue && !isPaused { discardPendingChanges() }
         }
+    }
+
+    private var ignoreAfterVersion: Int?
+    var ignoreNext = false {
+        didSet {
+            // A copy made before the command must not spend the user's one-shot exclusion.
+            if oldValue != ignoreNext { ignoreAfterVersion = ignoreNext ? pasteboard.changeCount : nil }
+        }
+    }
+    var onIgnoredCopy: (() -> Void)?
+    var plainTextOnly = false {
+        didSet { if oldValue != plainTextOnly { discardPendingChanges() } }
+    }
+    var skipSensitive = true {
+        didSet { if oldValue != skipSensitive { discardPendingChanges() } }
     }
 
     private func discardPendingChanges() {
@@ -95,10 +148,7 @@ final class ClipboardHistory: ObservableObject {
 
     init(
         pasteboard: NSPasteboard = UITestMode.pasteboard,
-        permitsRead: @escaping (NSPasteboard) -> Bool = { board in
-            guard #available(macOS 15.4, *) else { return true }
-            return ClipboardHistory.permitsBackgroundRead(board.accessBehavior)
-        }
+        permitsRead: @escaping (NSPasteboard) -> Bool = ClipboardPrivacy.allowsRead
     ) {
         self.permitsRead = permitsRead
         self.pasteboard = pasteboard
@@ -168,9 +218,16 @@ final class ClipboardHistory: ObservableObject {
             if previousEmptyPolls < 2, !isSecureInputEnabled() { emptyPolls = previousEmptyPolls + 1 }
             return
         }
-        guard ClipboardPrivacy.excludedTypes.isDisjoint(with: types), pasteboard.changeCount == changeCount,
-            !sourceExcluded, !isSecureInputEnabled()
+        guard !ClipboardPrivacy.isMarked(types), pasteboard.changeCount == changeCount,
+            !isPaused, !sourceExcluded, !isSecureInputEnabled(),
+            !plainTextOnly || ClipboardPrivacy.isPlainText(types)
         else {
+            return
+        }
+        guard types.contains(.string) || (types.contains(.URL) && !types.contains(.fileURL)) else { return }
+        if ignoreNext && changeCount != ignoreAfterVersion {
+            ignoreNext = false
+            onIgnoredCopy?()
             return
         }
         let candidate = types.contains(.string) ? readString(pasteboard) : webAddress(types: types)
@@ -178,7 +235,8 @@ final class ClipboardHistory: ObservableObject {
             !isSecureInputEnabled(),
             !string.isEmpty,
             string.utf8.count <= Self.maxItemBytes,
-            string != items.first
+            string != items.first,
+            !skipSensitive || !ClipboardPrivacy.looksSensitive(string)
         else { return }
         items.removeAll { $0 == string }
         items.insert(string, at: 0)

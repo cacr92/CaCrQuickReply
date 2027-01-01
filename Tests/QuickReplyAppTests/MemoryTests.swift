@@ -1,4 +1,5 @@
 import AppKit
+import CombineSchedulers
 import QuickReplyCore
 import SwiftUI
 import Testing
@@ -11,6 +12,19 @@ import Testing
 @MainActor
 struct MemoryTests {
     private let pasteboards = TestPasteboards()
+
+    @Test func scheduledClipboardResumeDoesNotRetainSettings() {
+        let scheduler = DispatchQueue.test
+        weak var released: SettingsStore?
+        do {
+            let settings = SettingsStore(
+                defaults: TestSupport.makeDefaults(), scheduler: scheduler.eraseToAnyScheduler())
+            settings.performClipboardCommand(.oneHour)
+            released = settings
+        }
+        #expect(released == nil)
+        scheduler.advance(by: .seconds(3600))
+    }
 
     @Test func formModelReleasesClipboardProviderAndIgnoresHiddenValues() throws {
         weak var released: TemplateFormViewModel?

@@ -8,6 +8,120 @@ import Testing
 struct ClipboardHistoryTests {
     private let pasteboards = TestPasteboards()
 
+    @Test(arguments: [
+        "OTP 1234", "動態碼為123456", "您的验证码是 2451", "314159 is your security code",
+        "密码：临时值", "Password = sample", "api_key: example", "-----BEGIN PRIVATE KEY-----",
+    ])
+    func sensitiveFilterIsLocalAndOptional(_ sample: String) {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        #expect(ClipboardPrivacy.looksSensitive(sample))
+        board.clearContents()
+        board.setString(sample, forType: .string)
+        history.refresh()
+        #expect(history.items.isEmpty)
+        history.skipSensitive = false
+        history.refresh()
+        #expect(history.items.isEmpty)
+        board.clearContents()
+        board.setString(sample, forType: .string)
+        history.refresh()
+        #expect(history.items == [sample])
+    }
+
+    @Test(arguments: ["123456", "编号：123456", "验证码说明", "密码设置", "OTP 123", "验证码 123456789", "订单 20270101"])
+    func ordinaryNumbersAndPromptsRemainSearchable(_ text: String) {
+        #expect(!ClipboardPrivacy.looksSensitive(text))
+    }
+
+    @Test(arguments: [NSPasteboard.PasteboardType.rtf, .rtfd, .html, .URL, .fileURL, .pdf, .png, .tiff])
+    func plainTextFilterRejectsMixedFormatsBeforeReading(_ type: NSPasteboard.PasteboardType) throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        history.plainTextOnly = true
+        board.declareTypes([.string, type], owner: nil)
+        try #require(board.setString("格式文字", forType: .string))
+        history.refresh { _ in
+            Issue.record("Unexpected read")
+            return nil
+        }
+        history.plainTextOnly = false
+        history.refresh()
+        #expect(history.items.isEmpty)
+        history.plainTextOnly = true
+        board.clearContents()
+        board.setString("普通文字", forType: .string)
+        history.refresh()
+        #expect(history.items == ["普通文字"])
+    }
+
+    @Test(arguments: ["own", "ownFast", "private", "secure", "empty", "paused", "excluded", "image", "link"])
+    func singleExclusionWaitsForTheNextEligibleExternalCopy(_ phase: String) throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        board.clearContents()
+        board.setString("已有内容", forType: .string)
+        var skipped = 0
+        history.onIgnoredCopy = { skipped += 1 }
+        history.ignoreNext = true
+        history.refresh()
+        #expect(history.items == ["已有内容"] && history.ignoreNext)
+        let version = board.clearContents()
+        switch phase {
+        case "own", "ownFast":
+            board.setString("填入", forType: .string)
+            history.ignore(changeCount: version)
+        case "private":
+            board.declareTypes([.string, ClipboardHistory.concealedType], owner: nil)
+            board.setString("私密", forType: .string)
+        case "image": board.setData(Data([1]), forType: .png)
+        case "secure", "paused", "excluded":
+            history.isSecureInputEnabled = { phase == "secure" }
+            history.isPaused = phase == "paused"
+            if phase == "excluded" {
+                history.frontmostBundleID = { "blocked" }
+                history.excludedBundleIDs = ["blocked"]
+                board.clearContents()
+            }
+            board.setString("临时文字", forType: .string)
+        default: break
+        }
+        if phase != "ownFast" {
+            history.refresh { _ in
+                Issue.record("Read forbidden")
+                return nil
+            }
+        }
+        #expect(history.ignoreNext && skipped == 0)
+        history.isSecureInputEnabled = { false }
+        history.isPaused = false
+        history.excludedBundleIDs = []
+        if phase != "empty" { board.clearContents() }
+        board.setString("https://example.org/skip", forType: phase == "link" ? .URL : .string)
+        history.refresh { _ in
+            Issue.record("Skipped copy body was read")
+            return nil
+        }
+        history.refresh()
+        #expect(!history.ignoreNext && skipped == 1)
+        #expect(history.items == ["已有内容"])
+        board.clearContents()
+        board.setString("后续", forType: .string)
+        history.refresh()
+        #expect(history.items == ["后续", "已有内容"])
+    }
+
+    @Test func labelledPasscodesAreFilteredWithoutHidingOrdinaryOrderNumbers() {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        for text in ["订单编号 582701", "验证码：582701，五分钟有效", "Your verification code is 394855"] {
+            board.clearContents()
+            board.setString(text, forType: .string)
+            history.refresh()
+        }
+        #expect(history.items == ["订单编号 582701"])
+    }
+
     @Test(arguments: ["text", "url", "deferred", "beforeRead", "duringRead"])
     func secureInputSkipsTheObservedVersionWithoutReplayingIt(_ phase: String) throws {
         let board = pasteboards.make()
@@ -356,6 +470,16 @@ struct ClipboardHistoryTests {
         pasteboard.setString("可记录", forType: .string)
         history.refresh()
         #expect(history.items == ["可记录"])
+    }
+
+    @Test func onlyAnExplicitImportCanUseTheSystemAskPolicy() {
+        guard #available(macOS 15.4, *) else { return }
+        #expect(ClipboardPrivacy.permitsManualRead(.default))
+        #expect(ClipboardPrivacy.permitsManualRead(.alwaysAllow))
+        #expect(ClipboardPrivacy.permitsManualRead(.ask))
+        #expect(!ClipboardPrivacy.permitsManualRead(.alwaysDeny))
+        #expect(!ClipboardHistory.permitsBackgroundRead(.ask))
+        #expect(!ClipboardHistory.permitsBackgroundRead(.alwaysDeny))
     }
 
     @Test func backgroundAccessIsCheckedBeforeReadingAndNeverReplaysDeniedCopies() {

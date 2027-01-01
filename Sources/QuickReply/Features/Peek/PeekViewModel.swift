@@ -90,6 +90,7 @@ final class PeekViewModel: ObservableObject {
     /// (`nil` keeps the phrase's own setting).
     var onFill: ((PeekEntry, Bool?) -> Void)?
     var onOpenManager: (() -> Void)?
+    var onClipboardRules: (() -> Void)?
     var onEditPhrase: ((UUID) -> Void)?
     /// Saves clipboard text (or a fresh search term) as a new phrase and opens
     /// the manager for editing.

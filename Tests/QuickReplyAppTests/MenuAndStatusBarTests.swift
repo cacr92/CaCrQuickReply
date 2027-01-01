@@ -179,6 +179,38 @@ struct MenuAndStatusBarTests {
         withExtendedLifetime(cancellable) {}
     }
 
+    @Test func clipboardMenuShowsLiveChecksAndOpensExistingApplicationRules() throws {
+        _ = NSApplication.shared
+        let settings = TestSupport.makeSettings()
+        let bar = StatusBarController()
+        bar.clipboardSettings = settings
+        var opened = 0
+        bar.onClipboardRules = { opened += 1 }
+        func click(_ command: ClipboardCommand) throws {
+            let menu = bar.makeContextMenu()
+            let privacy = try #require(menu.item(withTitle: "剪贴板隐私"))
+            let action = try #require(privacy.submenu?.item(withTitle: command.rawValue))
+            #expect((privacy.badge != nil) == (settings.ignoreNextCopy || settings.clipboardHistoryPaused))
+            if let checked = settings.clipboardCheckmark(command) {
+                #expect(action.state == (checked ? .on : .off))
+            }
+            invoke(action)
+        }
+        try click(.ignore)
+        #expect(settings.ignoreNextCopy)
+        try click(.cancelIgnore)
+        #expect(!settings.ignoreNextCopy)
+        try click(.fiveMinutes)
+        #expect(settings.clipboardHistoryPaused)
+        try click(.resume)
+        #expect(!settings.clipboardHistoryPaused)
+        try click(.sensitive)
+        try click(.plainText)
+        #expect(settings.clipboardPlainTextOnly && !settings.skipSensitiveCopies)
+        try click(.applications)
+        #expect(settings.showingApplicationRules && opened == 1)
+    }
+
     @Test func statusBarMenuGroupsCommandsAndWiresActions() {
         _ = NSApplication.shared
         let controller = StatusBarController()

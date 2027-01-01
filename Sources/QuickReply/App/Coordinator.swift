@@ -229,6 +229,9 @@ final class Coordinator: NSObject {
     func wireFlows(installSystemIntegrations: Bool = false) {
         if installSystemIntegrations, !UITestMode.isActive() {
             history.frontmostBundleID = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+                .sink { [weak settings] _ in settings?.refreshClipboardDeadline() }
+                .store(in: &cancellables)
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
                 .sink { [weak history] notification in
                     let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -245,6 +248,25 @@ final class Coordinator: NSObject {
             .removeDuplicates()
             .sink { [weak history] paused in history?.isPaused = paused }
             .store(in: &cancellables)
+        settings.$clipboardPlainTextOnly
+            .removeDuplicates()
+            .sink { [weak history] in history?.plainTextOnly = $0 }
+            .store(in: &cancellables)
+        settings.$skipSensitiveCopies
+            .removeDuplicates()
+            .sink { [weak history] in history?.skipSensitive = $0 }
+            .store(in: &cancellables)
+        settings.$ignoreNextCopy
+            .removeDuplicates()
+            .sink { [weak history] in history?.ignoreNext = $0 }
+            .store(in: &cancellables)
+        history.onIgnoredCopy = { [weak settings] in settings?.ignoreNextCopy = false }
+        statusBar.clipboardSettings = settings
+        statusBar.onClipboardRules = { [weak self] in
+            self?.panel.hide()
+            self?.openSettings()
+        }
+        peekVM.onClipboardRules = statusBar.onClipboardRules
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
         statusBar.onCaptureArea = { [weak self] in self?.captureAreaFromMenu() }
         statusBar.onCaptureScrolling = { [weak self] in self?.captureScrollingFromMenu() }

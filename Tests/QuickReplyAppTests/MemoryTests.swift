@@ -192,7 +192,10 @@ struct MemoryTests {
             let coordinator = Coordinator(
                 store: store, settings: settings, history: history, paste: pasteboards.makePasteService(),
                 presentation: TestSupport.offscreenPresentation())
+            coordinator.frontmostPID = { 101 }
             coordinator.wireFlows()
+            coordinator.handleReopen()
+            #expect(coordinator.peekVM.onFill != nil)
             weakCoordinator = coordinator
         }
         #expect(weakCoordinator == nil)

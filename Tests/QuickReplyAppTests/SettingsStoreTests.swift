@@ -1,9 +1,28 @@
 import Foundation
+import QuickReplyCore
 import Testing
 
 @testable import QuickReply
 
 struct SettingsStoreTests {
+    @Test func applicationRulesAreScopedAndRestoredIndividually() {
+        let defaults = TestSupport.makeDefaults()
+        let settings = SettingsStore(defaults: defaults)
+        var rule = ApplicationRule()
+        rule.returnPolicy = .never
+        rule.blockShortcuts = true
+        rule.excludeFromHistory = true
+        settings.setRule(rule, for: "com.example.mail")
+        settings.setRule(rule, for: "")
+        let restored = SettingsStore(defaults: defaults)
+        #expect(restored.applicationRules == ["com.example.mail": rule])
+        restored.setRule(rule, for: "com.example.chat")
+        restored.setRule(ApplicationRule(), for: "com.example.mail")
+        #expect(SettingsStore(defaults: defaults).applicationRules == ["com.example.chat": rule])
+        defaults.set(Data([1, 2]), forKey: "applicationRules")
+        #expect(SettingsStore(defaults: defaults).applicationRules.isEmpty)
+    }
+
     @Test func styleWritesOnlyChangedKeysAndPreservesExternalUpdates() throws {
         let suite = "SettingsTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

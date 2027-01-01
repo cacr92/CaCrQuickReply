@@ -39,6 +39,7 @@ final class Coordinator: NSObject {
     /// Test seams: replace the modal variable prompt and time source so flows
     /// can run deterministically. Production keeps the defaults.
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    var bundleIDForPID: (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
     var variablePrompt: (([String]) -> [String: String]?)?
     var scheduler: AppScheduler = .main
     /// Test seam; production checks the real screenshot coordinator.
@@ -222,6 +223,20 @@ final class Coordinator: NSObject {
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
     func wireFlows(installSystemIntegrations: Bool = false) {
+        if installSystemIntegrations, !UITestMode.isActive() {
+            history.frontmostBundleID = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+                .sink { [weak history] notification in
+                    let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    history?.applicationActivated(app?.bundleIdentifier)
+                }
+                .store(in: &cancellables)
+        }
+        settings.$applicationRules
+            .map { Set($0.compactMap { $0.value.excludeFromHistory ? $0.key : nil }) }
+            .removeDuplicates()
+            .sink { [weak history] in history?.excludedBundleIDs = $0 }
+            .store(in: &cancellables)
         settings.$clipboardHistoryPaused
             .removeDuplicates()
             .sink { [weak history] paused in history?.isPaused = paused }
@@ -248,9 +263,6 @@ final class Coordinator: NSObject {
             )
         }
 
-        peekVM.onFill = { [weak self] entry, pressEnterOverride in
-            self?.fill(entry, pressEnterOverride: pressEnterOverride)
-        }
         peekVM.onOpenManager = { [weak self] in
             self?.panel.hide()
             self?.openManager()
@@ -328,7 +340,8 @@ final class Coordinator: NSObject {
             enablePhraseShortcut(.phrase(id))
             registerShortcut(.phrase(id)) { [weak self] in
                 guard let self, let phrase = self.store.phrase(id: id) else { return }
-                self.fillPhrase(phrase, pressEnterOverride: nil)
+                guard let target = self.frontmostPID(), !self.rule(for: target).blockShortcuts else { return }
+                self.fillPhrase(phrase, pressEnterOverride: nil, expectedTarget: target)
             }
         }
     }
@@ -407,11 +420,28 @@ final class Coordinator: NSObject {
         captureUIActive?() ?? screenshot.isCaptureUIActive
     }
 
+    private func rule(for target: pid_t) -> ApplicationRule {
+        guard !settings.applicationRules.isEmpty, let bundleID = bundleIDForPID(target) else {
+            return ApplicationRule()
+        }
+        return settings.applicationRules[bundleID] ?? ApplicationRule()
+    }
+
     private func showPeek(searchText: String? = nil) {
         // The screenshot overlay is a higher-level window; making Peek key
         // would leave its local key monitor consuming Esc/Return unseen.
         guard !isCaptureUIActive else { return }
-        peekVM.reset()
+        // A row click can arrive before the panel receives its resign-key notification.
+        let target = frontmostPID()
+        peekVM.onFill = { [weak self] entry, pressEnterOverride in
+            guard let self, self.panel.isVisible, !self.isCaptureUIActive else { return }
+            guard let target, self.frontmostPID() == target else {
+                self.panel.hide()
+                return
+            }
+            self.fill(entry, target: target, pressEnterOverride: pressEnterOverride)
+        }
+        peekVM.reset(rule: target.map { rule(for: $0) } ?? ApplicationRule())
         if let searchText { peekVM.searchText = searchText }
         let pointer = settings.panelPosition == .mouse ? NSEvent.mouseLocation : nil
         panel.show(relativeTo: statusBar.button, at: pointer)
@@ -426,14 +456,12 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func fill(_ entry: PeekEntry, pressEnterOverride: Bool?) {
+    private func fill(_ entry: PeekEntry, target: pid_t, pressEnterOverride: Bool?) {
         switch entry {
         case .phrase(let phrase):
-            fillPhrase(phrase, pressEnterOverride: pressEnterOverride)
+            fillPhrase(phrase, pressEnterOverride: pressEnterOverride, expectedTarget: target)
         case .clipboard(let text):
-            guard !isCaptureUIActive else { return }
             latestFillID = UUID()
-            guard let target = frontmostPID() else { return }
             performPaste(
                 text: text, target: target, pressEnter: false, expectedFocus: focusBeforePaste(in: target), touchId: nil
             )
@@ -450,8 +478,9 @@ final class Coordinator: NSObject {
         let requestID = UUID()
         latestFillID = requestID
         guard let target = frontmostPID(), expectedTarget == nil || expectedTarget == target else { return }
-        let pressEnter = pressEnterOverride ?? phrase.pressEnterAfter
         let expectedFocus = focusBeforePaste(in: target)
+        let pressEnter = rule(for: target).allowsReturn(
+            requested: phrase.pressEnterAfter && pressEnterOverride != false, hasFocus: expectedFocus != nil)
         // Formatted/image phrases paste their stored payload as-is; templates
         // only apply to plain text.
         if phrase.hasAttachments {
@@ -558,18 +587,24 @@ final class Coordinator: NSObject {
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
             guard let self, self.canPaste(to: target, variableRequest: variableRequest) else { return }
+            let rule = self.rule(for: target)
             let didPaste = self.paste.fill(
                 text,
                 rtfData: rtfData,
                 imageData: imageData,
                 markers: markers,
-                pressEnter: pressEnter && requestID == self.latestFillID,
+                pressEnter: pressEnter && requestID == self.latestFillID && rule.returnPolicy != .never,
+                requireVerifiedFocus: rule.returnPolicy == .verifiedFocus,
                 targetPID: target,
                 expectedFocus: expectedFocus,
                 targetIsCurrent: { [weak self] in
                     self?.canPaste(to: target, variableRequest: variableRequest) == true
                 },
-                returnIsCurrent: { [weak self] in self?.latestFillID == requestID }
+                returnIsCurrent: { [weak self] in
+                    guard let self, self.latestFillID == requestID else { return false }
+                    let current = self.rule(for: target).returnPolicy
+                    return current == .inherit || (current == .verifiedFocus && rule.returnPolicy == .verifiedFocus)
+                }
             )
             if didPaste, let touchId {
                 self.store.touch(id: touchId)
@@ -691,6 +726,7 @@ final class Coordinator: NSObject {
         if settingsWindow == nil {
             let view = SettingsView(
                 settings: settings,
+                rulePhrases: { [weak store] in store?.phrases ?? [] },
                 onOpenDataFolder: { [weak self] in self?.openDataFolder() },
                 onClearClipboardHistory: { [weak self] in self?.history.clear() },
                 onAccessibilityGranted: { [weak self] in

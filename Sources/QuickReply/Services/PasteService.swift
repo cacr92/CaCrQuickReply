@@ -72,6 +72,7 @@ final class PasteService {
         imageData: Data? = nil,
         markers: Set<NSPasteboard.PasteboardType> = [],
         pressEnter: Bool,
+        requireVerifiedFocus: Bool = false,
         targetPID: pid_t? = nil,
         expectedFocus: CFTypeRef? = nil,
         targetIsCurrent: @escaping () -> Bool = { true },
@@ -112,9 +113,12 @@ final class PasteService {
         }
 
         guard targetIsCurrent() else { return false }
+        var confirmedFocus = expectedFocus != nil
         if let expectedFocus, let targetPID {
             let version = pasteboard.changeCount
-            if let current = focusedElement(targetPID), !CFEqual(current, expectedFocus) { return false }
+            let current = focusedElement(targetPID)
+            if let current, !CFEqual(current, expectedFocus) { return false }
+            if current == nil { confirmedFocus = false }
             guard targetIsCurrent(), pasteboard.changeCount == version else { return false }
         }
         let writtenVersion: Int
@@ -141,14 +145,15 @@ final class PasteService {
             onPasteFailed?(.pasteKey)
             return false
         }
-        if pressEnter {
+        if pressEnter && (!requireVerifiedFocus || (confirmedFocus && observed != nil)) {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
                 guard let self, returnIsCurrent(), targetIsCurrent(),
                     self.pasteboard.changeCount == writtenVersion
                 else { return }
                 if let originalFocus, let targetPID {
-                    // Missing AX support is inconclusive. Suppress Return only for a confirmed change.
-                    if let current = self.focusedElement(targetPID), !CFEqual(originalFocus, current) { return }
+                    let current = self.focusedElement(targetPID)
+                    if requireVerifiedFocus && current == nil { return }
+                    if let current, !CFEqual(originalFocus, current) { return }
                     guard returnIsCurrent(), targetIsCurrent(), self.pasteboard.changeCount == writtenVersion else {
                         return
                     }

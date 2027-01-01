@@ -63,6 +63,7 @@ final class PeekViewModel: ObservableObject {
 
     var isPresented: () -> Bool = { true }
     private var isResetting = false
+    private(set) var applicationRule = ApplicationRule()
     private var needsRefreshOnReset = false
     private var pendingSelection: (key: PeekEntry.SelectionKey?, index: Int)?
 
@@ -231,7 +232,7 @@ final class PeekViewModel: ObservableObject {
 
     var selectionPressesReturn: Bool {
         let visible = entries
-        guard visible.indices.contains(selectionIndex) else { return false }
+        guard applicationRule.returnPolicy != .never, visible.indices.contains(selectionIndex) else { return false }
         return visible[selectionIndex].phraseValue?.pressEnterAfter == true
     }
 
@@ -256,9 +257,17 @@ final class PeekViewModel: ObservableObject {
         }
 
         var candidates = phraseScope.filter(store.phrases)
+        let hasPreference =
+            filter == .all
+            && (applicationRule.preferredPhraseID != nil || applicationRule.preferredGroup != nil)
 
         // Default ordering: favorites first, then recently used, then most used.
         candidates.sort { a, b in
+            if hasPreference {
+                let first = applicationRule.priority(of: a)
+                let second = applicationRule.priority(of: b)
+                if first != second { return first > second }
+            }
             if a.isFavorite != b.isFavorite { return a.isFavorite }
             let aUsed = a.lastUsedAt ?? .distantPast
             let bUsed = b.lastUsedAt ?? .distantPast
@@ -272,6 +281,11 @@ final class PeekViewModel: ObservableObject {
                 PhraseSearch.ranked(candidates, query: query)
                 .sorted { a, b in
                     if a.score != b.score { return a.score > b.score }
+                    if hasPreference {
+                        let first = applicationRule.priority(of: a.phrase)
+                        let second = applicationRule.priority(of: b.phrase)
+                        if first != second { return first > second }
+                    }
                     if a.phrase.isFavorite != b.phrase.isFavorite { return a.phrase.isFavorite }
                     return (a.phrase.lastUsedAt ?? .distantPast)
                         > (b.phrase.lastUsedAt ?? .distantPast)
@@ -351,7 +365,12 @@ final class PeekViewModel: ObservableObject {
         selectionIndex = 0
     }
 
-    func reset() {
+    func reset(rule: ApplicationRule = ApplicationRule()) {
+        if applicationRule != rule {
+            applicationRule = rule
+            entriesCache = nil
+            needsRefreshOnReset = true
+        }
         // The panel reuses its hosting view. Hidden changes still need one update on reopening.
         let refresh = needsRefreshOnReset || pendingSelection != nil
         needsRefreshOnReset = false

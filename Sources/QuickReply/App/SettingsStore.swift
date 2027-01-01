@@ -17,6 +17,17 @@ enum PanelPosition: String, CaseIterable, Identifiable {
 }
 
 final class SettingsStore: ObservableObject {
+    @Published private(set) var applicationRules: [String: ApplicationRule]
+
+    func setRule(_ rule: ApplicationRule, for bundleID: String) {
+        guard !bundleID.isEmpty else { return }
+        var updated = applicationRules
+        updated[bundleID] = rule == ApplicationRule() ? nil : rule
+        guard updated != applicationRules, let encoded = try? JSONEncoder().encode(updated) else { return }
+        defaults.set(encoded, forKey: "applicationRules")
+        applicationRules = updated
+    }
+
     @Published var pressEnterByDefault: Bool {
         didSet {
             if oldValue != pressEnterByDefault { defaults.set(pressEnterByDefault, forKey: "pressEnterByDefault") }
@@ -91,6 +102,10 @@ final class SettingsStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        applicationRules =
+            defaults.data(forKey: "applicationRules").flatMap {
+                try? JSONDecoder().decode([String: ApplicationRule].self, from: $0)
+            } ?? [:]
         pressEnterByDefault = defaults.bool(forKey: "pressEnterByDefault")
         hotKeyTrigger = defaults.string(forKey: "hotKeyTrigger").flatMap(HotKeyTrigger.init(rawValue:)) ?? .shortcut
         doubleTapModifier =

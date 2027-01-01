@@ -427,7 +427,7 @@ struct PeekView: View {
                     Spacer(minLength: 0)
                 }
                 if viewModel.selectionPressesReturn {
-                    hint("↵", "填入并回车")
+                    hint("↵", viewModel.applicationRule.returnPolicy == .verifiedFocus ? "焦点确认后回车" : "填入并回车")
                     Spacer(minLength: 0)
                     hint("⌘↵", "仅填入")
                 } else {

@@ -66,6 +66,12 @@ struct EndToEndTests {
             return coordinator.panel.handleKeyDown(event) == nil
         }
 
+        func confirmPeekSelection() {
+            coordinator.handleReopen()
+            #expect(coordinator.panel.isVisible)
+            coordinator.peekVM.confirmSelection()
+        }
+
         func setClipboard(_ text: String) {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
@@ -199,7 +205,7 @@ struct EndToEndTests {
         let phrase = harness.store.addNew(title: "A", content: "内容")
         harness.paste.onPasteBlocked = {}
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
 
         #expect(harness.spy.keys.isEmpty)
@@ -208,6 +214,178 @@ struct EndToEndTests {
     }
 
     // MARK: - Peek → fill pipeline
+
+    @Test func targetRulesFollowEachPresentationWithoutOverridingFilters() throws {
+        let h = try Harness()
+        let first = h.store.addNew(title: "默认", content: "问候", pressEnterAfter: true)
+        h.store.toggleFavorite(id: first.id)
+        let second = h.store.addNew(title: "工作", content: "问候", group: "工作")
+        let third = h.store.addNew(title: "签名", content: "问候", pressEnterAfter: true)
+        var rule = ApplicationRule()
+        rule.preferredPhraseID = third.id
+        rule.preferredGroup = "工作"
+        rule.returnPolicy = .never
+        h.settings.setRule(rule, for: "com.example.mail")
+        h.coordinator.bundleIDForPID = { $0 == 101 ? "com.example.mail" : nil }
+        let peek = h.coordinator.peekVM
+        h.coordinator.handleReopen()
+        #expect(peek.entries.compactMap { $0.phraseValue?.id } == [third.id, second.id, first.id])
+        #expect(!peek.selectionPressesReturn)
+        peek.searchText = "问候"
+        #expect(peek.entries.first?.phraseValue?.id == third.id)
+        peek.searchText = "默认"
+        #expect(peek.entries.first?.phraseValue?.id == first.id)
+        peek.searchText = ""
+        peek.filter = .favorites
+        #expect(peek.entries.compactMap { $0.phraseValue?.id } == [first.id])
+        peek.filter = .all
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        h.coordinator.frontmostPID = { 202 }
+        h.coordinator.handleReopen()
+        #expect(peek.entries.first?.phraseValue?.id == first.id)
+        #expect(peek.selectionPressesReturn)
+    }
+
+    @Test(arguments: ["stable", "missing", "paste", "return"])
+    func verifiedFocusOnlyRestrictsReturn(_ scenario: String) throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
+        h.coordinator.bundleIDForPID = { _ in "com.example.mail" }
+        var rule = ApplicationRule()
+        rule.returnPolicy = .verifiedFocus
+        h.settings.setRule(rule, for: "com.example.mail")
+        let field = NSObject()
+        var available = scenario != "missing"
+        h.paste.focusedElement = { _ in available ? field : nil }
+        h.confirmPeekSelection()
+        available = scenario != "paste"
+        h.scheduler.advance(by: .milliseconds(120))
+        available = scenario != "return"
+        h.scheduler.advance(by: .milliseconds(60))
+        let keys: [CGKeyCode] =
+            scenario == "stable" ? [PasteService.commandVKeyCode, 36] : [PasteService.commandVKeyCode]
+        #expect(h.spy.keys == keys)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+    }
+
+    @Test(arguments: [0, 120, 179])
+    func applicationMayTightenReturnUntilSubmission(_ delay: Int) throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
+        h.coordinator.bundleIDForPID = { _ in "com.example.mail" }
+        h.settings.allowURLFill = true
+        let url = try #require(URL(string: "quickreply://fill?id=\(phrase.id.uuidString)"))
+        h.coordinator.handle(url: url)
+        h.scheduler.advance(by: .milliseconds(delay))
+        var rule = ApplicationRule()
+        rule.returnPolicy = .never
+        h.settings.setRule(rule, for: "com.example.mail")
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+    }
+
+    @Test func applicationCanBlockIndividualShortcutsWithoutBlockingManualFill() throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "内容", pressEnterAfter: true)
+        var shortcut: (() -> Void)?
+        h.coordinator.registerShortcut = { _, action in shortcut = action }
+        h.coordinator.reconcilePhraseShortcuts([phrase])
+        let invoke = try #require(shortcut)
+        var rule = ApplicationRule()
+        rule.blockShortcuts = true
+        rule.returnPolicy = .never
+        h.settings.setRule(rule, for: "com.example.mail")
+        h.coordinator.bundleIDForPID = { $0 == 101 ? "com.example.mail" : "com.example.other" }
+        let version = h.pasteboard.changeCount
+        invoke()
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys.isEmpty)
+        #expect(h.pasteboard.changeCount == version)
+        h.coordinator.statusBar.onQuickFill?(phrase.id)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        h.coordinator.frontmostPID = { 202 }
+        invoke()
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode, PasteService.commandVKeyCode, 36])
+    }
+
+    @Test func excludedApplicationCannotLeakAnUnpolledCopy() throws {
+        let h = try Harness()
+        var rule = ApplicationRule()
+        rule.excludeFromHistory = true
+        h.settings.setRule(rule, for: "com.example.private")
+        h.history.frontmostBundleID = { "com.example.private" }
+        h.history.applicationActivated("com.example.private")
+        h.setClipboard("私密")
+        h.history.refresh { _ in
+            Issue.record("Read an excluded clipboard")
+            return nil
+        }
+        h.setClipboard("切换前复制")
+        h.history.frontmostBundleID = { "com.example.public" }
+        h.history.applicationActivated("com.example.public")
+        h.history.refresh()
+        #expect(h.history.items.isEmpty)
+        h.setClipboard("公开")
+        h.history.refresh()
+        #expect(h.history.items == ["公开"])
+        h.setClipboard("切换中")
+        h.history.refresh { _ in
+            h.history.frontmostBundleID = { "com.example.private" }
+            return "切换中"
+        }
+        #expect(h.history.items == ["公开"])
+    }
+
+    @Test(arguments: ["phrase", "clipboard", "template", "missing"])
+    func peekCannotRetargetWhileChoosing(_ scenario: String) throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: scenario == "template" ? "{name}" : "正文", pressEnterAfter: true)
+        h.setClipboard("历史内容")
+        h.history.refresh()
+        h.setClipboard("切换前的剪贴板")
+        let version = h.pasteboard.changeCount
+        if scenario == "missing" { h.coordinator.frontmostPID = { nil } }
+        h.coordinator.handleReopen()
+        try #require(h.coordinator.panel.isVisible)
+        h.coordinator.frontmostPID = { 202 }
+        if scenario == "clipboard" {
+            h.coordinator.peekVM.filter = .clipboard
+            h.coordinator.peekVM.activate(try #require(h.coordinator.peekVM.entries.first))
+        } else {
+            #expect(h.route(36))
+        }
+        h.scheduler.advance(by: .seconds(1))
+        #expect(!h.coordinator.panel.isVisible)
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.spy.keys.isEmpty)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+
+        h.coordinator.handleReopen()
+        h.coordinator.variablePrompt = { _ in ["name": "示例"] }
+        #expect(h.route(36, flags: .command))
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+    }
+
+    @Test func dismissedPeekRejectsLateRowClicks() throws {
+        let h = try Harness()
+        let phrase = h.store.addNew(content: "正文", pressEnterAfter: true)
+        h.coordinator.handleReopen()
+        let row = try #require(h.coordinator.peekVM.entries.first)
+        h.coordinator.panel.hide()
+        let version = h.pasteboard.changeCount
+        h.coordinator.peekVM.activate(row)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys.isEmpty)
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+    }
 
     @Test func enterFillsSelectedPhraseAndClearsOldClipboard() throws {
         let harness = try Harness()
@@ -247,7 +425,7 @@ struct EndToEndTests {
         harness.pasteboard.clearContents()
         harness.pasteboard.setData(Data([42]), forType: .png)
         let version = harness.pasteboard.changeCount
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .seconds(1))
         #expect(harness.spy.keys.isEmpty)
         #expect(harness.pasteboard.changeCount == version)
@@ -260,7 +438,7 @@ struct EndToEndTests {
         let phrase = harness.store.addNew(content: template, pressEnterAfter: true)
         harness.coordinator.variablePrompt = { _ in ["name": "示例"] }
         harness.setClipboard("保留原文")
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.coordinator.frontmostPID = { 202 }
         harness.scheduler.advance(by: .seconds(1))
         #expect(harness.spy.keys.isEmpty)
@@ -274,7 +452,7 @@ struct EndToEndTests {
         harness.spy.failingKey = PasteService.commandVKeyCode
         var failed = false
         harness.paste.onPasteFailed = { failed = $0 == .pasteKey }
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .seconds(1))
         #expect(harness.spy.keys.isEmpty)
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
@@ -295,6 +473,7 @@ struct EndToEndTests {
             h.store.update(phrase)
         }
         if stage == "history" {
+            h.coordinator.handleReopen()
             h.setClipboard("历史内容")
             h.history.refresh()
             h.coordinator.peekVM.filter = .clipboard
@@ -315,7 +494,7 @@ struct EndToEndTests {
         }
         let changedDuringWrite = stage == "writing" || stage == "plainWrite"
         if changedDuringWrite { h.paste.onPasteboardWrite = { _ in field = NSObject() } }
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         if ["waiting", "plainWait", "plainAttachment", "history"].contains(stage) { field = NSObject() }
         h.scheduler.advance(by: .seconds(1))
         let pastes = stage == "ordinary" || stage == "unavailable"
@@ -340,7 +519,7 @@ struct EndToEndTests {
             observations.append(pid)
             return field
         }
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         h.scheduler.advance(by: .milliseconds(119))
         #expect(observations == [101] && h.spy.keys.isEmpty)
         h.scheduler.advance(by: .milliseconds(1))
@@ -357,7 +536,7 @@ struct EndToEndTests {
     @Test func changedTargetCancelsReturnAfterPaste() throws {
         let harness = try Harness()
         harness.store.addNew(content: "正文", pressEnterAfter: true)
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         harness.coordinator.frontmostPID = { nil }
         harness.scheduler.advance(by: .milliseconds(60))
@@ -375,6 +554,7 @@ struct EndToEndTests {
         h.coordinator.statusBar.onQuickFill?(first.id)
         h.scheduler.advance(by: .milliseconds(delay))
         if replacement == "history" {
+            h.coordinator.handleReopen()
             h.coordinator.peekVM.onFill?(.clipboard("新值"), nil)
         } else {
             h.coordinator.statusBar.onQuickFill?(second.id)
@@ -421,7 +601,7 @@ struct EndToEndTests {
         let harness = try Harness()
         harness.store.addNew(title: "发送", content: "发送内容", pressEnterAfter: true)
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
 
@@ -438,7 +618,7 @@ struct EndToEndTests {
         phrase.rtfData = Data("rtf-payload".utf8)
         harness.store.update(phrase)
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
 
         #expect(harness.pasteboard.string(forType: .string) == "格式文本")
@@ -482,7 +662,7 @@ struct EndToEndTests {
         item.setData(Data(), forType: marker)
         harness.pasteboard.clearContents()
         #expect(harness.pasteboard.writeObjects([item]))
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "前缀 隐藏内容")
         #expect(harness.pasteboard.types?.contains(marker) == true)
@@ -500,7 +680,7 @@ struct EndToEndTests {
         second.setString("第二行", forType: .string)
         second.setData(Data([42]), forType: marker)
         #expect(h.pasteboard.writeObjects([first, second]))
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         h.scheduler.advance(by: .milliseconds(120))
         #expect(h.pasteboard.string(forType: .string) == "前缀 第一行\n第二行")
         let types = try #require(h.pasteboard.types)
@@ -518,7 +698,7 @@ struct EndToEndTests {
         item.setString(text, forType: .string)
         item.setData(Data(), forType: .init("net.antelle.keeweb"))
         #expect(h.pasteboard.writeObjects([item]))
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         h.scheduler.advance(by: .milliseconds(120))
         #expect(h.pasteboard.string(forType: .string) == (text.isEmpty ? "前缀" : "{clipboard}"))
         #expect(h.pasteboard.types?.contains(PasteboardMarkers.concealedType) == false)
@@ -543,7 +723,7 @@ struct EndToEndTests {
         let reader = ClipboardHistory(pasteboard: board)
         harness.history.refresh()
         #expect(harness.history.items.isEmpty)
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(board.string(forType: .string) == "前缀 演示")
         #expect(board.types?.contains(standard) == true)
@@ -564,7 +744,7 @@ struct EndToEndTests {
         item.setString("无关内容", forType: .string)
         item.setData(Data(), forType: PasteboardMarkers.concealedType)
         #expect(harness.pasteboard.writeObjects([item]))
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "{clipboard}")
         #expect(harness.pasteboard.types?.contains(PasteboardMarkers.concealedType) == false)
@@ -577,7 +757,7 @@ struct EndToEndTests {
         harness.history.refresh()
         #expect(harness.history.items == ["用户复制的内容"])
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
 
         #expect(harness.pasteboard.string(forType: .string) == "前缀 用户复制的内容 后缀")
@@ -598,7 +778,7 @@ struct EndToEndTests {
         harness.pasteboard.clearContents()
         harness.pasteboard.writeObjects([first, second])
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "剪贴板：第一行\n第二行")
     }
@@ -608,7 +788,7 @@ struct EndToEndTests {
         harness.store.addNew(content: "保留在剪贴板")
         harness.setClipboard("原内容")
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .seconds(5))
 
         #expect(harness.pasteboard.string(forType: .string) == "保留在剪贴板")
@@ -644,7 +824,7 @@ struct EndToEndTests {
         harness.store.addNew(content: "短语内容")
         harness.setClipboard("用户复制的内容")
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         await harness.scheduler.advance(by: .milliseconds(120))
         #expect(harness.pasteboard.string(forType: .string) == "短语内容")
 
@@ -668,7 +848,7 @@ struct EndToEndTests {
             prompts += 1
             return ["name": large]
         }
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         h.scheduler.advance(by: .seconds(1))
         #expect(failures == [.templateTooLarge])
         #expect(prompts == (template.hasPrefix("{clipboard}{clipboard}") ? 0 : 1))
@@ -686,7 +866,7 @@ struct EndToEndTests {
             return ["name": "小明", "day": "周一"]
         }
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
 
         // The dialog gets 250 ms to close before the paste is scheduled.
         harness.scheduler.advance(by: .milliseconds(240))
@@ -704,7 +884,7 @@ struct EndToEndTests {
         harness.store.addNew(content: "您好 {name}")
         harness.coordinator.variablePrompt = { _ in nil }
 
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .seconds(10))
 
         #expect(harness.spy.events.isEmpty)
@@ -723,7 +903,7 @@ struct EndToEndTests {
         let loaded = PhraseStore(fileURL: h.store.fileURL)
         #expect(loaded.phrase(id: phrase.id)?.hasAttachments == false)
         h.setClipboard("测试")
-        h.coordinator.peekVM.confirmSelection()
+        h.confirmPeekSelection()
         h.scheduler.advance(by: .milliseconds(120))
         #expect(h.pasteboard.string(forType: .string) == "前缀 测试")
         #expect(h.spy.keys == [PasteService.commandVKeyCode])
@@ -735,9 +915,10 @@ struct EndToEndTests {
         harness.setClipboard("历史内容")
         harness.history.refresh()
 
+        harness.coordinator.handleReopen()
         harness.coordinator.peekVM.filter = .clipboard
         #expect(harness.coordinator.peekVM.entries.count == 1)
-        harness.coordinator.peekVM.confirmSelection()
+        harness.confirmPeekSelection()
         harness.scheduler.advance(by: .seconds(1))
 
         #expect(harness.spy.keys == [PasteService.commandVKeyCode])
@@ -1123,6 +1304,7 @@ struct EndToEndTests {
         }
         h.setClipboard("截图开始")
         let version = h.pasteboard.changeCount
+        if source == "history" { h.coordinator.handleReopen() }
         h.coordinator.captureUIActive = { delay < 0 }
         switch source {
         case "shortcut":

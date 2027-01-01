@@ -39,6 +39,20 @@ struct PasteServiceTests {
         return (service, pasteboard, spy, scheduler)
     }
 
+    @Test(arguments: [0, 1, 2, 3])
+    func verifiedReturnRequiresEveryFocusObservation(_ missing: Int) {
+        let (paste, _, spy, clock) = makeHarness()
+        let field = NSObject()
+        var observation = 0
+        paste.focusedElement = { _ in
+            observation += 1
+            return missing == observation ? nil : field
+        }
+        #expect(paste.fill("测试", pressEnter: true, requireVerifiedFocus: true, targetPID: 101, expectedFocus: field))
+        clock.advance(by: .milliseconds(60))
+        #expect(spy.keys == (missing == 0 ? [PasteService.commandVKeyCode, 36] : [PasteService.commandVKeyCode]))
+    }
+
     @Test func isolatedPasteTargetConsumesOnlyPasteAndRequestedReturn() throws {
         _ = NSApplication.shared
         let board = pasteboards.make()

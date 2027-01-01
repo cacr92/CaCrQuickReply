@@ -64,6 +64,34 @@ final class ClipboardHistory: ObservableObject {
 
     private let permitsRead: (NSPasteboard) -> Bool
     var isSecureInputEnabled: () -> Bool = { false }
+    var frontmostBundleID: () -> String? = { nil }
+
+    private var lastSourceWasExcluded = false
+    var excludedBundleIDs = Set<String>() {
+        didSet {
+            guard oldValue != excludedBundleIDs else { return }
+            discardPendingChanges()
+            lastSourceWasExcluded = excludes(frontmostBundleID())
+        }
+    }
+
+    private func excludes(_ bundleID: String?) -> Bool {
+        guard !excludedBundleIDs.isEmpty else { return false }
+        guard let bundleID else { return true }
+        return excludedBundleIDs.contains(bundleID)
+    }
+
+    private var sourceExcluded: Bool {
+        !excludedBundleIDs.isEmpty && (lastSourceWasExcluded || excludes(frontmostBundleID()))
+    }
+
+    func applicationActivated(_ bundleID: String?) {
+        guard !excludedBundleIDs.isEmpty else { return }
+        let excluded = excludes(bundleID)
+        // A copy just before switching applications can still be waiting for the next tick.
+        if excluded || lastSourceWasExcluded { discardPendingChanges() }
+        lastSourceWasExcluded = excluded
+    }
 
     init(
         pasteboard: NSPasteboard = UITestMode.pasteboard,
@@ -134,19 +162,20 @@ final class ClipboardHistory: ObservableObject {
         // Counts at or below the current one can never match again.
         ignoredChangeCounts = ignoredChangeCounts.filter { $0 > changeCount }
         // Consume the observed version even when secure input blocks a delayed read.
-        guard !isOwnWrite, !isPaused, !isSecureInputEnabled(), permitsRead(pasteboard) else { return }
+        guard !isOwnWrite, !isPaused, !sourceExcluded, !isSecureInputEnabled(), permitsRead(pasteboard) else { return }
         // Filling an emptied board need not change ownership. Reuse at most two subsequent timer ticks.
         guard let types = pasteboard.types, !types.isEmpty else {
             if previousEmptyPolls < 2, !isSecureInputEnabled() { emptyPolls = previousEmptyPolls + 1 }
             return
         }
         guard ClipboardPrivacy.excludedTypes.isDisjoint(with: types), pasteboard.changeCount == changeCount,
-            !isSecureInputEnabled()
+            !sourceExcluded, !isSecureInputEnabled()
         else {
             return
         }
         let candidate = types.contains(.string) ? readString(pasteboard) : webAddress(types: types)
-        guard let string = candidate, pasteboard.changeCount == changeCount, !isPaused, !isSecureInputEnabled(),
+        guard let string = candidate, pasteboard.changeCount == changeCount, !isPaused, !sourceExcluded,
+            !isSecureInputEnabled(),
             !string.isEmpty,
             string.utf8.count <= Self.maxItemBytes,
             string != items.first

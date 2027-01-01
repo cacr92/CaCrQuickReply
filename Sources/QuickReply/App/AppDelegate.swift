@@ -30,6 +30,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.savesInBackground = !UITestMode.isActive()
         #if QUICKREPLY_UI_TEST
             configureTerminationSaveTest(store)
+            if UITestMode.isActive(), Bundle.main.bundleIdentifier == "com.cacr92.quickreply.uitest",
+                ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_RECEIVER"] == "1"
+            {
+                // XCTest activates the app during clicks. The isolated receiver always lives in this process.
+                let receiver = ProcessInfo.processInfo.processIdentifier
+                var pendingSwitch = ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_PEEK_TARGET_CHANGE"] == "1"
+                coordinator.frontmostPID = { [weak panel = coordinator.panel] in
+                    if panel?.isVisible == true { pendingSwitch = false }
+                    return pendingSwitch ? receiver + 1 : receiver
+                }
+            }
         #endif
         self.coordinator = coordinator
         if pendingReopen {

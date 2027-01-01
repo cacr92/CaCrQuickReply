@@ -570,6 +570,58 @@ final class QuickReplyUITests: XCTestCase {
 
     /// Persistence must survive a cold start, not just a window reopen: the
     /// in-memory store would hide a missed UserDefaults write.
+    func testApplicationRulesPersistAndReset() throws {
+        openSettings()
+        let open = app.descendants(matching: .any)["applicationRulesButton"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.click()
+        let target = app.popUpButtons["ruleApplication"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        target.click()
+        app.menuItems["邮件"].click()
+        let group = app.popUpButtons["ruleGroup"]
+        group.click()
+        app.menuItems["常用"].click()
+        let phrase = app.popUpButtons["rulePhrase"]
+        phrase.click()
+        app.menuItems["稍后回复"].click()
+        let policy = app.popUpButtons["ruleReturn"]
+        policy.click()
+        app.menuItems["仅填入"].click()
+        let shortcuts = app.switches["ruleShortcuts"]
+        let history = app.switches["ruleHistory"]
+        shortcuts.click()
+        history.click()
+        XCTAssertTrue(isOn(shortcuts))
+        XCTAssertTrue(isOn(history))
+        let done = app.buttons["ruleDone"]
+        keepAppearance(of: app.sheets.firstMatch, name: "MailRules")
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+        relaunch()
+        openSettings()
+        open.click()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        target.click()
+        app.menuItems["邮件"].click()
+        XCTAssertEqual(group.value as? String, "常用")
+        XCTAssertEqual(phrase.value as? String, "稍后回复")
+        XCTAssertEqual(policy.value as? String, "仅填入")
+        XCTAssertTrue(isOn(shortcuts))
+        XCTAssertTrue(isOn(history))
+        policy.click()
+        app.menuItems["确认焦点后回车"].click()
+        XCTAssertEqual(policy.value as? String, "确认焦点后回车")
+        app.buttons["ruleReset"].click()
+        XCTAssertFalse(isOn(shortcuts))
+        XCTAssertFalse(isOn(history))
+        XCTAssertEqual(policy.value as? String, "跟随短语")
+        XCTAssertEqual(group.value as? String, "无偏好")
+        XCTAssertEqual(phrase.value as? String, "无偏好")
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
+
     func testSettingsToggleSurvivesRelaunch() throws {
         assertToggleSurvivesRelaunch("pressEnterDefaultToggle")
     }
@@ -919,6 +971,34 @@ final class QuickReplyUITests: XCTestCase {
         let titles = try storedPhrases().compactMap { $0["title"] as? String }
         let contents = try storedPhrases().compactMap { $0["content"] as? String }
         XCTAssertTrue(titles.contains("剪贴板转短语测试") || contents.contains("剪贴板转短语测试"))
+    }
+
+    func testPeekRejectsChangedTargetUntilReopened() throws {
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1", "QUICKREPLY_UITEST_PEEK_TARGET_CHANGE": "1",
+            ])
+        let receiver = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 5))
+        let before = try XCTUnwrap(try storedUseCount(of: "问候开场"))
+        let version = try primePasteboardWithMissingFormat()
+        openPeek()
+        peekEntry("问候开场").click()
+        XCTAssertTrue(app.textFields["搜索短语"].waitForNonExistence(timeout: 3))
+
+        openPeek()
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(receiver.value as? String, "")
+        XCTAssertEqual(try storedUseCount(of: "问候开场"), before)
+        let expected = try XCTUnwrap(
+            try storedPhrases().first { $0["title"] as? String == "稍后回复" }?["content"] as? String)
+        peekEntry("稍后回复").click()
+        let pasted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", expected), object: receiver)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertEqual(testPasteboard.string(forType: .string), expected)
+        XCTAssertEqual(try storedUseCount(of: "问候开场"), before)
     }
 
     func testFillWithoutAccessibilityShowsPermissionGuide() throws {

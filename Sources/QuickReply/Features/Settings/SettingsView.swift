@@ -21,6 +21,8 @@ struct LoginItemState {
 
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
+    var rulePhrases: () -> [Phrase] = { [] }
+    @State private var showingApplicationRules = false
     var onOpenDataFolder: () -> Void = {}
     var onClearClipboardHistory: () -> Void = {}
     /// Lets the coordinator re-apply a trigger that was waiting for access.
@@ -107,7 +109,13 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("allowURLFillToggle")
             } header: {
-                SettingsHeading("填入行为", icon: "arrow.turn.down.left")
+                HStack {
+                    SettingsHeading("填入行为", icon: "arrow.turn.down.left")
+                    Spacer()
+                    Button("应用与填入规则…") { showingApplicationRules = true }
+                        .buttonStyle(.link)
+                        .accessibilityIdentifier("applicationRulesButton")
+                }
             } footer: {
                 Text("填入会替换剪贴板内容，原内容不会自动恢复。")
             }
@@ -152,6 +160,11 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 480, height: 620)
+        .sheet(isPresented: $showingApplicationRules) {
+            ApplicationRulesView(
+                settings: settings, phrases: rulePhrases(),
+                applications: ApplicationRulesView.applications(for: settings, includeRunning: !UITestMode.isActive()))
+        }
         .onAppear {
             refreshPermission(requestIfNeeded: false)
             login.refresh(loginStatus())

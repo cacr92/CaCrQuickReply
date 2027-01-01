@@ -133,6 +133,18 @@ struct ViewRenderingTests {
         }
 
         try check(PeekView(viewModel: peek), "Peek", PeekView.panelSize)
+        var rule = ApplicationRule()
+        rule.preferredGroup = "工作"
+        rule.preferredPhraseID = greeting.id
+        rule.returnPolicy = .verifiedFocus
+        rule.blockShortcuts = true
+        rule.excludeFromHistory = true
+        settings.setRule(rule, for: "com.apple.Terminal")
+        let applications = ApplicationRulesView.applications(for: settings, includeRunning: false)
+        try check(
+            ApplicationRulesView(settings: settings, phrases: store.phrases, applications: applications),
+            "ApplicationRules", NSSize(width: 470, height: 564))
+        settings.setRule(ApplicationRule(), for: "com.apple.Terminal")
         peek.filter = .favorites
         try check(PeekView(viewModel: peek), "Peek-Favorite", PeekView.panelSize)
         peek.filter = .clipboard

@@ -575,10 +575,7 @@ public enum ExcelImporter {
             if let clock = formatClock(serial: serial, code: code, formatId: format.numberFormatId) {
                 return clock
             }
-            // Excel days are always 24 hours. CoreXLSX's local calendar shifts wall times at DST transitions.
-            let unixEpochSerial = date1904 ? 24_107.0 : 25_569.0
-            let date = Date(timeIntervalSince1970: ((serial - unixEpochSerial) * 86_400).rounded())
-            return formatDate(date, code: code, formatId: format.numberFormatId)
+            return formatDate(serial, date1904: date1904, code: code, formatId: format.numberFormatId)
         }
         if builtinPercentFormatIds.contains(format.numberFormatId)
             || (code.map { strippedLiterals($0).contains("%") } ?? false)
@@ -699,7 +696,7 @@ public enum ExcelImporter {
     }
 
     private static func formatDate(
-        _ date: Date, code: String?, formatId: Int
+        _ serial: Double, date1904: Bool, code: String?, formatId: Int
     ) -> String? {
         let hasDate: Bool
         let hasTime: Bool
@@ -714,12 +711,20 @@ public enum ExcelImporter {
         // Month-only codes such as `mmm` have no date or time style to apply;
         // returning nil falls back to the raw value instead of a blank cell.
         guard hasDate || hasTime else { return nil }
+        // Apply the display precision before deciding which side of the fictitious leap day we're on.
+        let displayed = hasTime ? (serial * 86_400).rounded() / 86_400 : floor(serial)
+        let leapDay = hasDate && !date1904 && (60..<61).contains(displayed)
+        let adjusted = !date1904 && (1..<60).contains(displayed) ? displayed + 1 : displayed
+        // Excel days are always 24 hours. CoreXLSX's local calendar shifts wall times at DST transitions.
+        let unixEpochSerial = date1904 ? 24_107.0 : 25_569.0
+        let date = Date(timeIntervalSince1970: ((adjusted - unixEpochSerial) * 86_400).rounded())
         let formatter = DateFormatter()
         formatter.locale = .current
         formatter.timeZone = .gmt
-        formatter.dateStyle = hasDate ? .short : .none
+        formatter.dateStyle = hasDate && !leapDay ? .short : .none
         let includesSeconds = tokens?.contains("s") == true
         formatter.timeStyle = hasTime ? (includesSeconds ? .medium : .short) : .none
+        if leapDay { return hasTime ? "1900-02-29 " + formatter.string(from: date) : "1900-02-29" }
         return formatter.string(from: date)
     }
 

@@ -230,6 +230,46 @@ struct ExcelImporterTests {
         return try workbook(sheetXML: sheet, stylesXML: styles)
     }
 
+    @Test(arguments: [14, 22, 164])
+    func excelLeapDayKeepsEarlyDatesDistinct(id: Int) throws {
+        let data = try numericWorkbook(
+            [1, 2, 59, 60, 61, 62].map { Double($0) + 0.5 },
+            code: "yyyy-mm-dd hh:mm:ss", id: id)
+        let result = try ExcelImporter.parse(data: data)
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .gmt
+        formatter.dateStyle = .short
+        formatter.timeStyle = id == 14 ? .none : (id == 22 ? .short : .medium)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let days = [(1, 1), (1, 2), (2, 28), (3, 1), (3, 2)]
+        var expected = try days.map { month, day in
+            let date = try #require(calendar.date(from: DateComponents(year: 1900, month: month, day: day, hour: 12)))
+            return formatter.string(from: date)
+        }
+        formatter.dateStyle = .none
+        let noon = formatter.string(from: Date(timeIntervalSince1970: 43_200))
+        expected.insert(id == 14 ? "1900-02-29" : "1900-02-29 " + noon, at: 3)
+        #expect(result.phrases.map(\.content) == expected)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 6)
+        #expect(PhraseStore(fileURL: store.fileURL).phrases.map(\.content) == expected)
+    }
+
+    @Test func excelLeapDayRespectsMidnightRounding() throws {
+        let justBefore = [60.0, 61.0].map { $0 - 0.25 / 86_400 }
+        func contents(_ values: [Double], _ id: Int) throws -> [String] {
+            let data = try numericWorkbook(values, code: "yyyy-mm-dd hh:mm:ss", id: id)
+            return try ExcelImporter.parse(data: data).phrases.map(\.content)
+        }
+        // A date-only cell hides the time. A timestamp displays rounded seconds.
+        let dates = try contents([59, 60], 14)
+        let timestamps = try contents([60, 61], 164)
+        #expect(try contents(justBefore, 14) == dates)
+        #expect(try contents(justBefore, 164) == timestamps)
+    }
+
     @Test(arguments: [22, 164])
     func daylightSavingDoesNotShiftWorkbookTimes(id: Int) throws {
         let data = try numericWorkbook(
@@ -706,6 +746,8 @@ struct ExcelImporterTests {
             <row r="2"><c r="A2" s="1"><v>0</v></c></row>
             <row r="3"><c r="A3" s="1"><v>1</v></c></row>
             \(withRichText ? row : "")
+            <row r="5"><c r="A5" s="1"><v>59</v></c></row>
+            <row r="6"><c r="A6" s="1"><v>60</v></c></row>
             </sheetData></worksheet>
             """
         let styles = """
@@ -724,7 +766,7 @@ struct ExcelImporterTests {
         let data = try replacingEntry("xl/workbook.xml", in: withSheet, with: workbookXML)
 
         let result = try ExcelImporter.parse(data: data)
-        try #require(result.phrases.count == (withRichText ? 3 : 2))
+        try #require(result.phrases.count == (withRichText ? 5 : 4))
         if withRichText {
             #expect(result.phrases[2].content == " 甲乙 ")
         }
@@ -742,6 +784,10 @@ struct ExcelImporterTests {
         formatter.timeStyle = .none
         #expect(result.phrases[0].content == formatter.string(from: first))
         #expect(result.phrases[1].content == formatter.string(from: second))
+        let leapDay = try #require(calendar.date(from: DateComponents(year: 1904, month: 2, day: 29)))
+        let march = try #require(calendar.date(from: DateComponents(year: 1904, month: 3, day: 1)))
+        #expect(
+            result.phrases.suffix(2).map(\.content) == [formatter.string(from: leapDay), formatter.string(from: march)])
     }
 
     @Test(arguments: [false, true])

@@ -168,13 +168,14 @@ struct UITestIsolationTests {
     }
 
     @Test(arguments: [
-        "asan", "tsan", "missingRuntime", "runtimeReport", "badMode", "noResults", "repeatTarget",
+        "asan", "tsan", "coverage", "missingProducts", "missingRuntime", "runtimeReport", "badMode", "noResults",
+        "repeatTarget",
         "missingTarget", "repeatCase", "wrongCase", "extraSummary", "skipped", "invalidXML",
     ])
     func sanitizerGatesRequireSeparateInstrumentationAndCleanRuns(_ scenario: String) throws {
         let home = try TestSupport.makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
-        let mode = scenario == "tsan" ? "tsan" : (scenario == "badMode" ? "asan,tsan" : "asan")
+        let mode = ["tsan", "coverage"].contains(scenario) ? scenario : (scenario == "badMode" ? "asan,tsan" : "asan")
         let scripts = home.appendingPathComponent("Scripts")
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
         for script in ["check.sh", "diagnostics.sh", "swift-results.py", "swift-workspace.sh"] {
@@ -187,6 +188,13 @@ struct UITestIsolationTests {
             #!/bin/bash
             set -eu
             echo "$*" >> "$HOME/arguments"
+            products="$HOME/actual products"
+            mkdir -p .build
+            if [[ $1 == build && " $* " == *" --show-bin-path "* ]]; then
+                [[ $SCENARIO != missingProducts ]] || exit 8
+                echo "$products"
+                exit 0
+            fi
             if [[ $1 == package ]]; then
                 echo '{"targets":[{"name":"QuickReplyCoreTests","type":"test"},{"name":"QuickReplyAppTests","type":"test"},{"name":"QuickReplyMenuTests","type":"test"}]}'
                 exit 0
@@ -210,9 +218,14 @@ struct UITestIsolationTests {
                     echo "$target.example()"
                     continue
                 fi
-                dir=".build/debug/$target.xctest/Contents/MacOS"
+                dir="$products/$target.xctest/Contents/MacOS"
                 mkdir -p "$dir"
                 touch "$dir/$target"
+                chmod +x "$dir/$target"
+                if [[ $MODE == coverage ]]; then
+                    mkdir -p "$products/codecov"
+                    touch "$products/codecov/default.profdata"
+                fi
                 echo "◇ Test run started."
                 echo "$summary"
                 if [[ $SCENARIO == noResults ]]; then continue; fi
@@ -235,10 +248,20 @@ struct UITestIsolationTests {
         let inspect = #"""
             #!/bin/bash
             set -eu
+            [[ -x "$2" && "$2" == "$HOME/actual products/"* ]] || exit 9
             if [[ $SCENARIO == missingRuntime && $* == *QuickReplyAppTests* ]]; then exit 0; fi
             echo "@rpath/libclang_rt.${MODE}_osx_dynamic.dylib"
             """#
-        for (name, body) in ["swift": swift, "otool": inspect] {
+        let coverage = #"""
+            #!/bin/bash
+            set -eu
+            [[ "$1 $2" == 'llvm-cov report' && -x "$3" && "$3" == "$HOME/actual products/"* ]]
+            [[ "$*" == *"-instr-profile=$HOME/actual products/codecov/default.profdata"* ]]
+            [[ "$*" == *"-object $HOME/actual products/QuickReplyCoreTests.xctest"* ]]
+            [[ "$*" == *"-object $HOME/actual products/QuickReplyMenuTests.xctest"* ]]
+            echo 'TOTAL 0 0 0 0 0 0 0 0 90%'
+            """#
+        for (name, body) in ["swift": swift, "otool": inspect, "xcrun": coverage] {
             let file = home.appendingPathComponent(name)
             try body.write(to: file, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
@@ -246,7 +269,7 @@ struct UITestIsolationTests {
         let process = Process()
         process.currentDirectoryURL = home
         process.executableURL = scripts.appendingPathComponent("check.sh")
-        process.arguments = ["--diagnostic", mode]
+        process.arguments = mode == "coverage" ? ["--coverage"] : ["--diagnostic", mode]
         process.environment = [
             "PATH": "\(home.path):/usr/bin:/bin", "HOME": home.path, "MODE": mode, "SCENARIO": scenario,
             "LANG": "en_US.UTF-8",
@@ -257,7 +280,8 @@ struct UITestIsolationTests {
         try process.run()
         let log = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
-        #expect((process.terminationStatus == 0) == ["asan", "tsan"].contains(scenario), Comment(rawValue: log))
+        let succeeds = ["asan", "tsan", "coverage"].contains(scenario)
+        #expect((process.terminationStatus == 0) == succeeds, Comment(rawValue: log))
         let arguments = home.appendingPathComponent("arguments")
         if scenario == "badMode" {
             #expect(!FileManager.default.fileExists(atPath: arguments.path))
@@ -267,7 +291,14 @@ struct UITestIsolationTests {
         let test = try #require(calls.split(separator: "\n").first { $0.hasPrefix("test ") })
         #expect(test.contains("--sanitize address") == (mode == "asan"))
         #expect(test.contains("--sanitize thread") == (mode == "tsan"))
-        #expect(!test.contains("--enable-code-coverage"))
+        #expect(test.contains("--enable-code-coverage") == (mode == "coverage"))
+        if succeeds || scenario == "missingProducts" {
+            let query = try #require(calls.split(separator: "\n").first { $0.contains("--show-bin-path") })
+            #expect(query.contains("--sanitize address") == (mode == "asan"))
+            #expect(query.contains("--sanitize thread") == (mode == "tsan"))
+            #expect(query.contains("--enable-code-coverage") == (mode == "coverage"))
+            #expect(query.contains("--disable-automatic-resolution") == (mode != "coverage"))
+        }
         if ["asan", "tsan"].contains(scenario) {
             let discovery = try #require(calls.split(separator: "\n").first { $0.contains(" list ") })
             #expect(discovery.contains("--skip-build"))

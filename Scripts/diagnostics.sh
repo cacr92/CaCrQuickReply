@@ -13,9 +13,11 @@ run_static_checks() {
 }
 
 check_sanitizer() {
-    local runtime="$1" target executable libraries
+    local runtime="$1" target executable libraries products
+    shift
+    products=$(swift_product_directory "${options[@]}" --build-tests "$@")
     for target in QuickReplyCoreTests QuickReplyAppTests QuickReplyMenuTests; do
-        executable="$scratch/debug/$target.xctest/Contents/MacOS/$target"
+        executable="$products/$target.xctest/Contents/MacOS/$target"
         libraries=$(otool -L "$executable")
         if [[ "$libraries" != *"libclang_rt.${runtime}_osx_dynamic.dylib"* ]]; then
             echo "$target 缺少 $runtime 运行库" >&2
@@ -27,8 +29,10 @@ check_sanitizer() {
 
 # Run a standalone executable so Instruments can start it without attaching to a developer tool.
 run_benchmarks() {
-    local mode="$1" trace libraries binary="$scratch/release/QuickReplyBenchmarks"
-    swift build "${options[@]}" --configuration release --product QuickReplyBenchmarks
+    local mode="$1" trace libraries binary
+    local build=("${options[@]}" --configuration release --product QuickReplyBenchmarks)
+    swift build "${build[@]}"
+    binary="$(swift_product_directory "${build[@]}")/QuickReplyBenchmarks"
     [[ "$(xcrun lipo -archs "$binary")" == arm64 ]] || { echo "性能测试需要原生 arm64" >&2; exit 1; }
     libraries=$(otool -L "$binary")
     [[ "$libraries" != *libclang_rt.* ]] || { echo "性能测试包含诊断运行库" >&2; exit 1; }
@@ -65,7 +69,7 @@ run_instrument() {
     fi
     swift build "${build[@]}"
     helper="$(dirname "$(xcrun --find swiftc)")/../libexec/swift/pm/swiftpm-testing-helper"
-    binary="$scratch/debug/$target.xctest/Contents/MacOS/$target"
+    binary="$(swift_product_directory "${build[@]}")/$target.xctest/Contents/MacOS/$target"
     [[ -x "$helper" && -f "$binary" ]] || { echo "缺少 Swift Testing 运行器或测试包" >&2; exit 1; }
     local paths=("DYLD_FRAMEWORK_PATH=$developer/Library/Frameworks" "DYLD_LIBRARY_PATH=$developer/usr/lib")
     local runner=("$helper" --test-bundle-path "$binary" --filter "$filter" "$binary" --testing-library swift-testing)
@@ -93,12 +97,15 @@ run_diagnostic() {
     echo "==> 诊断 $mode"
     case "$mode" in
         static) run_static_checks; return ;;
-        asan)
-            ASAN_OPTIONS=halt_on_error=1 run_tests --disable-xctest --sanitize address
-            check_sanitizer asan ;;
-        tsan)
-            TSAN_OPTIONS=halt_on_error=1 run_tests --disable-xctest --sanitize thread
-            check_sanitizer tsan ;;
+        asan|tsan)
+            local sanitizer=address
+            if [[ "$mode" == asan ]]; then
+                ASAN_OPTIONS=halt_on_error=1 run_tests --disable-xctest --sanitize "$sanitizer"
+            else
+                sanitizer=thread
+                TSAN_OPTIONS=halt_on_error=1 run_tests --disable-xctest --sanitize "$sanitizer"
+            fi
+            check_sanitizer "$mode" --sanitize "$sanitizer" ;;
         actors|strict)
             local flags=(-Xswiftc -enable-actor-data-race-checks -Xswiftc -enforce-exclusivity=checked)
             if [[ "$mode" == strict ]]; then flags+=(-Xswiftc -strict-concurrency=complete); fi

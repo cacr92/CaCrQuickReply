@@ -15,3 +15,14 @@ if command -v cacr-build >/dev/null; then
     fi
 fi
 : "${logs:?缺少构建日志目录}"
+
+# Resolve with the same build arguments. SwiftPM's configuration symlinks need not exist.
+swift_product_directory() {
+    local directory
+    directory=$(swift build "$@" --show-bin-path) || return 1
+    if [[ -z "$directory" || ! -d "$directory" ]]; then
+        echo "未找到 SwiftPM 构建产物目录" >&2
+        return 1
+    fi
+    printf '%s\n' "$directory"
+}

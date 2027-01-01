@@ -9,8 +9,9 @@ SIGN="$(Scripts/setup-signing.sh --check-only)"
 if [[ "$CONFIG" == release ]]; then
     export QUICKREPLY_DISTRIBUTION=1
 fi
-swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --product QuickReply
-products=$(swift build ${options[@]+"${options[@]}"} -c "$CONFIG" --show-bin-path)
+build=(${options[@]+"${options[@]}"} -c "$CONFIG" --product QuickReply)
+swift build "${build[@]}"
+products=$(swift_product_directory "${build[@]}")
 if [[ -z "$products" || ! -f "$products/QuickReply" || ! -d "$products/Sparkle.framework" ]]; then
     echo "构建目录缺少主程序或 Sparkle.framework" >&2
     exit 1

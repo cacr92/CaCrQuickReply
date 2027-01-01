@@ -85,11 +85,12 @@ fi
 
 run_tests --disable-xctest --enable-code-coverage
 
-BIN="$scratch/debug/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
-PROFILE="$scratch/debug/codecov/default.profdata"
+products=$(swift_product_directory ${options[@]+"${options[@]}"} --enable-code-coverage)
+BIN="$products/QuickReplyAppTests.xctest/Contents/MacOS/QuickReplyAppTests"
+PROFILE="$products/codecov/default.profdata"
 # SwiftPM merges the profiles of all test bundles. Report every corresponding binary.
 COVERAGE_OBJECTS=()
-for bundle in "$scratch"/debug/*.xctest; do
+for bundle in "$products"/*.xctest; do
     name=$(basename "$bundle" .xctest)
     executable="$bundle/Contents/MacOS/$name"
     if [ "$executable" != "$BIN" ] && [ -x "$executable" ]; then

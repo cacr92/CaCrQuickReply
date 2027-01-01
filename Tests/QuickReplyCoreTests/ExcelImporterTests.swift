@@ -102,6 +102,34 @@ struct ExcelImporterTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func phraseLabelsCannotReplaceAnEstablishedLayout(shifted: Bool) throws {
+        let rows: [[String?]] =
+            shifted
+            ? [
+                [nil, "标题", nil, nil, "内容"],
+                [nil, "欢迎", nil, nil, "欢迎您"],
+                ["分类", "标题", "内容", nil, "这里是正文"],
+                [nil, "结束", nil, nil, "谢谢光临"],
+            ]
+            : [
+                ["常用", "问候", "您好"],
+                ["术语", "Name", "Content"],
+                ["常用", "结束", "再见"],
+            ]
+        let result = try ExcelImporter.parse(data: workbook(rows: rows))
+        #expect(result.skippedRows == 0)
+        let store = try TestSupport.makeStore()
+        #expect(store.importUnique(result.phrases).added == 3)
+        let restored = PhraseStore(fileURL: store.fileURL)
+        let exported = try PhraseStore.decodeJSON(restored.exportJSON())
+        for phrases in [result.phrases, exported] {
+            #expect(phrases.map(\.content) == (shifted ? ["欢迎您", "这里是正文", "谢谢光临"] : ["您好", "Content", "再见"]))
+            #expect(phrases.map(\.title) == (shifted ? ["欢迎", "标题", "结束"] : ["问候", "Name", "结束"]))
+            #expect(phrases.map(\.group) == (shifted ? [nil, nil, nil] : ["常用", "术语", "常用"]))
+        }
+    }
+
     @Test func keepsDataRowsAboveTheDetectedHeader() throws {
         let data = try workbook(rows: [
             ["常用", "前置短语", "表头之前的内容"],

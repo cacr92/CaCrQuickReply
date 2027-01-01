@@ -32,7 +32,7 @@ public enum ExcelImportError: LocalizedError, Equatable {
 /// Reads phrases from an .xlsx export. Accepts the iPhrase layout
 /// (分类 / 标题 / 内容, in that order) and recognizes those headers in any column.
 public enum ExcelImporter {
-    private enum Column {
+    private enum Column: CaseIterable {
         case group
         case title
         case content
@@ -209,17 +209,20 @@ public enum ExcelImporter {
         var hasPositionalContent = false
         for (index, row) in rows.prefix(5).enumerated() {
             let values = cells(for: row)
-            // Once column C holds data, a lone label is insufficient evidence to remap the table.
-            let afterData = hasPositionalContent
-            if let body = values["C"], !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let candidate = headerCandidate(cells: values, afterData: hasPositionalContent),
+                candidate.count > (headerMapping?.count ?? 0)
+            {
+                headerIndex = index
+                headerMapping = candidate
+                if candidate.count == Column.allCases.count { break }
+                continue
+            }
+            // Once a mapped table has data, later phrase values cannot change its columns.
+            let contentColumn = headerMapping?[.content] ?? "C"
+            if let body = values[contentColumn], !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if headerMapping != nil { break }
                 hasPositionalContent = true
             }
-            guard let candidate = headerCandidate(cells: values),
-                !afterData || candidate.count > 1,
-                candidate.count > (headerMapping?.count ?? 0)
-            else { continue }
-            headerIndex = index
-            headerMapping = candidate
         }
 
         // Rows above a detected header may be data in a headerless sheet that
@@ -288,7 +291,7 @@ public enum ExcelImporter {
     /// every run. A lone content label is trusted only when the row has no other
     /// cells; otherwise it is more likely phrase data than a header.
     private static func headerCandidate(
-        cells: [String: String]
+        cells: [String: String], afterData: Bool
     ) -> [Column: String]? {
         var map: [Column: String] = [:]
         var labelCount = 0
@@ -304,6 +307,8 @@ public enum ExcelImporter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
         guard labelCount >= 2 || nonEmptyCount == 1 else { return nil }
+        // Preserve a complete header after introductory rows, but never consume a partial match in phrase data.
+        if afterData && (map.count != Column.allCases.count || labelCount != nonEmptyCount) { return nil }
         return map
     }
 

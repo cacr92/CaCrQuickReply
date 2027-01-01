@@ -2,6 +2,7 @@ import AppKit
 
 /// Builds the standard menu bar an agent app needs once it opens windows:
 /// text-editing and window commands are menu-driven on macOS.
+@MainActor
 enum MainMenu {
     static func install(
         target: AnyObject,

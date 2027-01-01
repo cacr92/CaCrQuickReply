@@ -46,10 +46,11 @@ enum PanelKeyAction: Equatable {
 }
 
 // Keep activation and ordering together so offscreen flows never change keyboard focus.
+@MainActor
 struct WindowPresentation {
-    var show: (NSWindow) -> Void
-    var hide: (NSWindow) -> Void
-    var isVisible: (NSWindow) -> Bool
+    var show: @MainActor (NSWindow) -> Void
+    var hide: @MainActor (NSWindow) -> Void
+    var isVisible: @MainActor (NSWindow) -> Bool
     var managerAutosaveName: String?
 
     static let system = WindowPresentation(
@@ -64,6 +65,7 @@ struct WindowPresentation {
         managerAutosaveName: UITestMode.isActive() ? nil : "ManagerWindow")
 }
 
+@MainActor
 final class PanelController {
     private let presentation: WindowPresentation
     let panel: FloatingPanel
@@ -106,7 +108,8 @@ final class PanelController {
             object: panel,
             queue: .main
         ) { [weak self] _ in
-            self?.hide()
+            // Delivery is on OperationQueue.main. Hide before another status click can reopen the panel.
+            MainActor.assumeIsolated { self?.hide() }
         }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -137,7 +140,7 @@ final class PanelController {
     }
 
     /// Pure key mapping so the panel's shortcuts are testable without events.
-    static func action(
+    nonisolated static func action(
         forKeyCode keyCode: UInt16,
         flags: NSEvent.ModifierFlags,
         characters: String?,
@@ -172,7 +175,7 @@ final class PanelController {
 
     var isVisible: Bool { presentation.isVisible(panel) }
 
-    deinit {
+    isolated deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
     }
@@ -214,7 +217,7 @@ final class PanelController {
     }
 
     /// Anchors under the status item, or near the pointer, then clamps on screen.
-    static func origin(
+    nonisolated static func origin(
         panelSize: NSSize,
         buttonRect: NSRect?,
         pointer: NSPoint?,

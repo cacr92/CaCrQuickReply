@@ -2,6 +2,7 @@ import AppKit
 
 /// One place for the alert boilerplate every prompt repeats. Callers keep
 /// their own presentation (modal vs. `ModalAlertPresenter`) and accessory views.
+@MainActor
 enum AppAlert {
     static func make(
         message: String,

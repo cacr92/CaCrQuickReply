@@ -17,6 +17,16 @@ struct PanelControllerTests {
             forKeyCode: keyCode, flags: flags, characters: characters, isComposing: false)
     }
 
+    @Test nonisolated func keyAndPositionCalculationsDoNotRequireTheMainActor() {
+        let action = PanelController.action(
+            forKeyCode: 36, flags: [], characters: nil, isComposing: false)
+        let origin = PanelController.origin(
+            panelSize: NSSize(width: 100, height: 50), buttonRect: nil,
+            pointer: NSPoint(x: 120, y: 100), visibleFrame: nil)
+        #expect(action == .enter)
+        #expect(origin == NSPoint(x: 70, y: 40))
+    }
+
     @Test func mapsNavigationAndActionKeys() {
         #expect(action(126) == .up)
         #expect(action(125) == .down)
@@ -100,6 +110,22 @@ struct PanelControllerTests {
             contentSize: NSSize(width: 10, height: 10), rootView: EmptyView(),
             presentation: TestSupport.offscreenPresentation())
         #expect(controller.canReopenNow)
+    }
+
+    @Test func resignHidesOnlyItsOwnPanelBeforeNotificationReturns() throws {
+        _ = NSApplication.shared
+        let presentation = TestSupport.offscreenPresentation()
+        let controller = PanelController(
+            contentSize: NSSize(width: 100, height: 50), rootView: EmptyView(), presentation: presentation)
+        let panel = controller.panel
+        presentation.show(panel)
+        let other = FloatingPanel(contentSize: panel.frame.size)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: other)
+        try #require(controller.isVisible)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
+        #expect(!controller.isVisible)
+        #expect(!panel.isVisible && !panel.isKeyWindow)
+        #expect(!other.isVisible && !other.isKeyWindow)
     }
 
     @Test func growingNearTheBottomEdgeKeepsAllResultsOnScreen() throws {

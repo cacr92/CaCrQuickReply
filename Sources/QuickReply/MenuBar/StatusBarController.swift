@@ -10,6 +10,7 @@ struct QuickPhraseGroup {
     let phrases: [Entry]
 }
 
+@MainActor
 final class StatusBarController: NSObject {
     private var statusItem: NSStatusItem?
 
@@ -34,7 +35,7 @@ final class StatusBarController: NSObject {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button { configureButton(button) }
         #if QUICKREPLY_UI_TEST
-            MainActor.assumeIsolated { deferInitialStatusBarResize(button?.window) }
+            deferInitialStatusBarResize(button?.window)
         #endif
     }
 
@@ -48,7 +49,7 @@ final class StatusBarController: NSObject {
         button.toolTip = "\(AppInfo.displayName)：左键搜索短语，右键更多"
     }
 
-    deinit {
+    isolated deinit {
         // NSStatusBar keeps the item forever unless removed explicitly.
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }

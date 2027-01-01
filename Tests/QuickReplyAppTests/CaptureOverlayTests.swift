@@ -1823,17 +1823,17 @@ struct CaptureOverlayTests {
     /// Cancelling a task cannot interrupt the blocking AX call, so positions
     /// that arrive during a lookup must collapse into one pending query
     /// instead of stacking a lookup per mouse move.
-    @Test func rapidPointerMovesCollapseIntoOnePendingLookup() async {
+    @Test func rapidPointerMovesCollapseIntoOnePendingLookup() async throws {
         let screenFrame = CGRect(x: 0, y: 0, width: 1200, height: WindowDetector.primaryMaxY)
         let provider = PointRecordingRegionProvider(result: .noElement)
         let (window, overlay) = makeOverlay(regionProvider: provider)
+        // A resting pointer near either endpoint would seed a cache hit before the synthetic moves.
+        overlay.hoverContext = { ([], CGPoint(x: screenFrame.minX - 1, y: screenFrame.midY)) }
         overlay.detectedWindows = [
             DetectedWindow(id: 1, frame: screenFrame, title: nil, appName: nil, ownerPID: 7)
         ]
-        // Setting the window list hovers the resting pointer once; drain that
-        // lookup so the test only observes the synthetic moves.
         await overlay.waitForHoverLookup()
-        let baseline = provider.points.count
+        try #require(provider.points.isEmpty)
 
         let first = CGPoint(x: 100, y: 100)
         let last = CGPoint(x: 300, y: 300)
@@ -1849,9 +1849,9 @@ struct CaptureOverlayTests {
                     y: screenFrame.maxY - point.y))
         }
         #expect(
-            provider.points.count == baseline + 2,
+            provider.points.count == 2,
             "only the first and the latest pointer position need an AX lookup")
-        #expect(provider.points.suffix(2) == [cgPoint(first), cgPoint(last)])
+        #expect(provider.points == [cgPoint(first), cgPoint(last)])
         window.contentView = nil
     }
 

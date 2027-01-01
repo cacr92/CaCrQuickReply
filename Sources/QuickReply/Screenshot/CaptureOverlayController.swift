@@ -29,7 +29,7 @@ enum FrozenRegion {
 enum CaptureOverlayResult {
     /// Region captured with the quick-bar annotations burned in, straight to the clipboard.
     case quickCopy(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
-    case extractedText(Result<String, Error>, expectedVersion: Int)
+    case extractedText(Result<String, Error>, expectedVersion: Int, action: CaptureTextAction)
     /// Same as quickCopy, but hands the flattened image to the full editor.
     case edit(ScreenshotSelection, [any AnnotationObject], FrozenRegion?)
     /// Only a snapshot already displayed at confirmation is safe to reuse.
@@ -184,9 +184,9 @@ final class CaptureOverlayController {
                     .quickCopy(
                         selection(rect), objects, self.takeSnapshot(from: view, rect: rect)))
             }
-            view.onExtractText = { [weak self, weak view] rect, objects in
+            view.onExtractText = { [weak self, weak view] rect, objects, action in
                 guard let self, let view, self.validateLayout(), self.extractionTask == nil else { return }
-                self.extractText(from: view, rect: rect, objects: objects)
+                self.extractText(from: view, rect: rect, objects: objects, action: action)
             }
             view.onEdit = { [weak self, weak view] rect, objects in
                 guard let self, self.validateLayout() else { return }
@@ -332,7 +332,9 @@ final class CaptureOverlayController {
         return task.map { .pending($0, displaySize: size) }
     }
 
-    private func extractText(from view: CaptureOverlayView, rect: CGRect, objects: [any AnnotationObject]) {
+    private func extractText(
+        from view: CaptureOverlayView, rect: CGRect, objects: [any AnnotationObject], action: CaptureTextAction
+    ) {
         let version = clipboardVersion()
         var region = takeSnapshot(from: view, rect: rect, keepUntilClose: true)
         #if QUICKREPLY_UI_TEST
@@ -365,7 +367,7 @@ final class CaptureOverlayController {
                 result = .failure(error)
             }
             guard !Task.isCancelled, let self, self.validateLayout() else { return }
-            self.finish(.extractedText(result, expectedVersion: version))
+            self.finish(.extractedText(result, expectedVersion: version, action: action))
         }
     }
 
@@ -446,7 +448,7 @@ final class CaptureOverlayWindow: NSPanel {
 @MainActor
 final class CaptureOverlayView: NSView {
     var hoverContext: (() -> (views: [CaptureOverlayView], pointer: CGPoint))?
-    var onExtractText: ((CGRect, [any AnnotationObject]) -> Void)?
+    var onExtractText: ((CGRect, [any AnnotationObject], CaptureTextAction) -> Void)?
     private var extractingText = false
     var onQuickCopy: ((CGRect, [any AnnotationObject]) -> Void)?
     var onEdit: ((CGRect, [any AnnotationObject]) -> Void)?
@@ -589,12 +591,12 @@ final class CaptureOverlayView: NSView {
         setAccessibilityIdentifier("captureOverlay")
         addSubview(quickBar)
         quickBar.isHidden = true
-        quickBar.onExtractText = { [weak self] in
+        quickBar.onExtractText = { [weak self] action in
             guard let self, !self.extractingText, self.dragMode == nil, self.purpose == .screenshot,
                 self.hasUsableSelection
             else { return }
             self.commitTextEditing()
-            self.onExtractText?(self.selection, self.annotations)
+            self.onExtractText?(self.selection, self.annotations, action)
         }
         quickBar.onCopy = { [weak self] in
             self?.commitTextEditing()

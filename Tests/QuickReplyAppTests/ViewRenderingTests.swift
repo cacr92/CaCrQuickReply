@@ -159,6 +159,29 @@ struct ViewRenderingTests {
         #expect(!alert.window.isVisible && !alert.window.isKeyWindow && !alert.window.isMainWindow)
     }
 
+    @Test func screenshotReplyRendersSourceFieldsAndPreview() throws {
+        let phrase = Phrase(title: "核对订单", content: "您好，正在核对订单 {单号}，请稍候。")
+        let model = ScreenshotReplyModel(text: "订单编号 5827\n应付金额 128.50 元", phrases: [phrase], date: Date())
+        for editing in [false, true] {
+            if editing {
+                model.choose(phrase.id)
+                model.selection = TextSelection(range: try #require(model.source.range(of: "5827")))
+                model.editor?.update(model.excerpt, for: "单号")
+                #expect(model.reply == "您好，正在核对订单 5827，请稍候。")
+            }
+            for theme in [AppTheme.light, .dark] {
+                let bitmap = try #require(
+                    renderOffscreen(
+                        ScreenshotReplyView(model: model, finish: { _ in Issue.record("Unexpected action") })
+                            .background(Color(nsColor: .windowBackgroundColor)),
+                        size: NSSize(width: 490, height: 420), appearance: theme.appearance))
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                let name = editing ? "OCRReply" : "OCRDirect"
+                Attachment.record(png, named: "\(name)-\(theme.rawValue).png")
+            }
+        }
+    }
+
     @Test func formRendersEachOrderBranchWithTheFinalPreview() throws {
         let source = TemplateEngine.Form.prefix + FormInsertion.order.source
         let form = try TemplateEngine.Form(source, date: Date(timeIntervalSince1970: 1_700_000_000))

@@ -758,7 +758,8 @@ struct CaptureOverlayTests {
         #expect(initial == bar.fittingSize)
     }
 
-    @Test func extractingTextCommitsInlineLabelsAndLocksTheSelectionUntilCancellation() throws {
+    @Test(arguments: ["extractText", "replyWithText"])
+    func extractingTextCommitsInlineLabelsAndLocksTheSelectionUntilCancellation(_ command: String) throws {
         let (window, overlay) = makeOverlay()
         defer { window.contentView = nil }
         drag(overlay)
@@ -768,12 +769,13 @@ struct CaptureOverlayTests {
         var cancelled = 0
         overlay.onCancel = { cancelled += 1 }
         overlay.onQuickCopy = { _, _ in Issue.record("Return must not export a pending OCR selection") }
-        overlay.onExtractText = { [weak overlay] rect, objects in
+        overlay.onExtractText = { [weak overlay] rect, objects, action in
+            #expect(action == (command == "extractText" ? .copy : .reply))
             #expect(rect == CGRect(x: 100, y: 100, width: 300, height: 200))
             inputs = objects.compactMap { ($0 as? TextObject)?.text }
             overlay?.showExtractionProgress()
         }
-        TestSupport.click(try #require(findButton("extractText", in: overlay)))
+        TestSupport.click(try #require(findButton(command, in: overlay)))
         #expect(!overlay.isEditingText && !overlay.isQuickBarVisible)
         #expect(inputs == ["取字"])
         #expect(window.accessibilityTitle() == "正在提取文字 · Esc 取消")
@@ -805,6 +807,9 @@ struct CaptureOverlayTests {
             let button = findButton("extractText", in: bar)
             #expect(button?.toolTip == "提取文字并复制")
             #expect(button?.image != nil)
+            let reply = findButton("replyWithText", in: bar)
+            #expect(reply?.toolTip == "取字并回复")
+            #expect(reply?.image != nil && reply !== button)
             let stack = try #require(bar.subviews.first { $0 is NSStackView } as? NSStackView)
             for item in stack.arrangedSubviews.compactMap({ $0 as? NSButton }) {
                 #expect(

@@ -858,16 +858,23 @@ struct ScreenshotTests {
         try #require(board.setString("原内容", forType: .string))
         let version = board.changeCount
         var checked = false
-        let started = ScreenshotCoordinator.beginCapture(on: board, isBusy: isBusy) {
+        let startVersion = ScreenshotCoordinator.beginCapture(on: board, isBusy: isBusy) {
             checked = true
             #expect(board.changeCount == version)
             return granted
         }
         #expect(checked == !isBusy)
-        #expect(started == (!isBusy && granted))
-        if started {
+        #expect((startVersion != nil) == (!isBusy && granted))
+        if let startVersion {
+            #expect(startVersion == board.changeCount)
             #expect(board.changeCount != version)
             #expect(board.types?.isEmpty ?? true)
+            board.clearContents()
+            try #require(board.setString("刚复制", forType: .string))
+            #expect(throws: ScreenshotError.clipboardChanged) {
+                try ScreenshotService.copyRecognizedText("识别结果", to: board, expectedChangeCount: startVersion)
+            }
+            #expect(board.string(forType: .string) == "刚复制")
         } else {
             #expect(board.changeCount == version)
             #expect(board.string(forType: .string) == "原内容")

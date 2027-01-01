@@ -10,6 +10,7 @@ final class TemplateFormViewModel: ObservableObject {
     private var draft: [String: String]
     private let readClipboard: () -> PasteService.TemplateInput?
     private var input: PasteService.TemplateInput?
+    private var suppliedText: String?
     private let initiallyExcluded: Set<String>
     @Published private(set) var state: Form.State
     @Published var excluded: Set<String>
@@ -17,15 +18,18 @@ final class TemplateFormViewModel: ObservableObject {
 
     init(
         form: Form, previous: [String: String], excluded: Set<String>,
+        suppliedText: String? = nil,
         readClipboard: @escaping () -> PasteService.TemplateInput?
     ) {
         self.form = form
         self.readClipboard = readClipboard
+        self.suppliedText = suppliedText
         self.initiallyExcluded = excluded
         self.excluded = excluded
         draft = form.restoredValues(previous.filter { !excluded.contains($0.key) })
         var snapshot: PasteService.TemplateInput?
         state = form.evaluate(draft) {
+            if let suppliedText { return suppliedText }
             snapshot = readClipboard()
             return snapshot.map { $0.text ?? "" }
         }
@@ -43,9 +47,16 @@ final class TemplateFormViewModel: ObservableObject {
         guard let old = state.values[name], old != value else { return }
         draft[name] = value
         state = form.evaluate(draft) {
+            if let suppliedText { return suppliedText }
             if input == nil { input = readClipboard() }
             return input.map { $0.text ?? "" }
         }
+    }
+
+    func updateSuppliedText(_ text: String) {
+        guard suppliedText != nil else { return }
+        suppliedText = text
+        if state.usesClipboard { state = form.evaluate(draft) { text } }
     }
 
     static func feedback(_ state: Form.State) -> String? {
@@ -131,36 +142,56 @@ struct FormFieldButton: NSViewRepresentable {
 
 struct TemplateFormView: View {
     @ObservedObject var model: TemplateFormViewModel
+    var source: String?
+    var hasSelection = false
 
     var body: some View {
+        let multiLine = source?.contains(where: \.isNewline) == true
         VStack(alignment: .leading, spacing: 10) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.state.fields) { field in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(TextPreview.singleLine(field.name, limit: 45))
-                                    .font(.callout.weight(.medium))
-                                    .lineLimit(1)
-                                    .help(field.name)
-                                Spacer()
-                                FormFieldButton(name: field.name, model: model)
-                                    .fixedSize()
+            if source == nil || !model.state.fields.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(model.state.fields) { field in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(TextPreview.singleLine(field.name, limit: 45))
+                                        .font(.callout.weight(.medium))
+                                        .lineLimit(1)
+                                        .help(field.name)
+                                    Spacer()
+                                    if let source {
+                                        if field.kind == .text || field.kind == .multiline || field.kind == .number {
+                                            Button(hasSelection ? "填入所选" : "填入全文") {
+                                                model.update(source, for: field.name)
+                                            }
+                                            .controlSize(.small)
+                                            .disabled(source.isEmpty || (field.kind != .multiline && multiLine))
+                                            .accessibilityIdentifier("assign_\(field.name)")
+                                        }
+                                    } else {
+                                        FormFieldButton(name: field.name, model: model)
+                                            .fixedSize()
+                                    }
+                                }
+                                input(field)
+                                    .accessibilityLabel(field.name)
+                                    .accessibilityIdentifier("formField_\(field.name)")
                             }
-                            input(field)
-                                .accessibilityLabel(field.name)
-                                .accessibilityIdentifier("formField_\(field.name)")
                         }
                     }
+                    .padding(5)
                 }
-                .padding(5)
             }
             Divider()
             HStack {
                 Text("回复预览").font(.headline)
                 Spacer()
-                Toggle("记住此次填写", isOn: $model.remember)
-                    .toggleStyle(.checkbox)
+                if source == nil {
+                    Toggle("记住此次填写", isOn: $model.remember)
+                        .toggleStyle(.checkbox)
+                } else {
+                    Text("不记忆变量 · 不自动回车").font(.caption).foregroundStyle(.secondary)
+                }
             }
             ScrollView {
                 if let problem = TemplateFormViewModel.feedback(model.state) {

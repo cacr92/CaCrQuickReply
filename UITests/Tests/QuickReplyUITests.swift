@@ -1737,6 +1737,119 @@ final class QuickReplyUITests: XCTestCase {
         }
     }
 
+    private func openScreenshotReply(dark: Bool) throws -> (XCUIElement, Int, String) {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_OCR": "sample", "QUICKREPLY_UITEST_RECEIVER": "1",
+                "QUICKREPLY_UITEST_TEMPLATE": "核对订单 {单号}",
+            ])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let reply = app.buttons["replyWithText"]
+        XCTAssertTrue(reply.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        let version = testPasteboard.changeCount
+        reply.click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
+        let dialog = app.dialogs.containing(.staticText, identifier: "取字并回复").firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        let field = dialog.textViews["replySource"]
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        let sample = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(sample.contains("5827"), sample)
+        XCTAssertTrue(dialog.staticTexts[sample].exists)
+        XCTAssertFalse(dialog.checkBoxes["记住此次填写"].exists)
+        keepAppearance(of: dialog, name: "OCRDirect")
+        return (dialog, version, sample)
+    }
+
+    private func selectScreenshotNumber(in dialog: XCUIElement) {
+        let source = dialog.textViews["replySource"]
+        source.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 70, dy: 9)).doubleClick()
+        let copy = dialog.buttons["replyCopy"]
+        XCTAssertTrue(copy.wait(for: \.label, toEqual: "复制所选", timeout: 3))
+    }
+
+    func testScreenshotReplyUsesEditedFieldsWithoutSavingOrSending() throws {
+        try checkScreenshotReply(dark: false)
+    }
+
+    func testScreenshotReplyCancelKeepsClipboardAndDraft() throws {
+        try checkScreenshotReply(dark: true)
+    }
+
+    private func checkScreenshotReply(dark: Bool) throws {
+        let (dialog, version, _) = try openScreenshotReply(dark: dark)
+        let target = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(target.exists)
+        let picker = dialog.popUpButtons["replyPhrase"]
+        XCTAssertTrue(picker.isHittable)
+        picker.click()
+        app.menuItems["多变量模板"].click()
+        let use = dialog.buttons["assign_单号"]
+        XCTAssertTrue(use.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        selectScreenshotNumber(in: dialog)
+        XCTAssertTrue(use.wait(for: \.label, toEqual: "填入所选", timeout: 3))
+        use.click()
+        let expected = "核对订单 5827"
+        XCTAssertTrue(dialog.staticTexts[expected].waitForExistence(timeout: 4))
+        XCTAssertEqual(dialog.textFields["formField_单号"].value as? String, "5827")
+        keepAppearance(of: dialog, name: "OCRReply")
+        XCTAssertEqual(target.value as? String, "")
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        if dark {
+            dialog.buttons["取消"].click()
+            XCTAssertTrue(dialog.waitForNonExistence(timeout: 4))
+            XCTAssertEqual(testPasteboard.changeCount, version)
+            XCTAssertEqual(try storedUseCount(of: "多变量模板"), 0)
+            XCTAssertEqual(target.value as? String, "")
+            return
+        }
+        dialog.buttons["填入"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 4))
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: target)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertEqual(testPasteboard.string(forType: .string), expected)
+        let row = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "多变量模板" })
+        XCTAssertEqual(row["useCount"] as? Int, 1)
+        XCTAssertTrue((row["lastVariables"] as? [String: String] ?? [:]).isEmpty)
+        XCTAssertEqual(target.value as? String, expected)
+    }
+
+    func testScreenshotReplyCopiesOnlySelectedText() throws {
+        let (dialog, version, _) = try openScreenshotReply(dark: false)
+        selectScreenshotNumber(in: dialog)
+        dialog.buttons["replyCopy"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertNotEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(testPasteboard.string(forType: .string), "5827")
+        XCTAssertEqual(app.textViews["isolatedPasteTarget"].value as? String, "")
+    }
+
+    func testScreenshotReplyCreatesPhraseFromSource() throws {
+        let (dialog, version, sample) = try openScreenshotReply(dark: true)
+        dialog.buttons["replyCreate"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.windows["\(appDisplayName) · 短语管理"].waitForExistence(timeout: 5))
+        let saved = try storedPhrases().filter { $0["content"] as? String == sample }
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(app.textViews["isolatedPasteTarget"].value as? String, "")
+    }
+
+    func testScreenshotReplyKeepsANewerCopy() throws {
+        let (dialog, _, _) = try openScreenshotReply(dark: false)
+        let version = try primePasteboardWithMissingFormat()
+        dialog.buttons["填入"].click()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["填入失败"].waitForExistence(timeout: 5))
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        XCTAssertEqual(app.textViews["isolatedPasteTarget"].value as? String, "")
+        app.buttons["好"].click()
+    }
+
     func testScreenshotExtractsTextIntoPrivateClipboard() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "sample"])
         let overlay = openCaptureOverlay()
@@ -1869,7 +1982,7 @@ final class QuickReplyUITests: XCTestCase {
         let handle = app.descendants(matching: .any)["quickBarDragHandle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         keepAppearance(of: overlay, name: dark ? "Narrow-Dark" : "Narrow-Light")
-        for id in ["extractText", "copy", "edit", "close"] {
+        for id in ["extractText", "replyWithText", "copy", "edit", "close"] {
             let button = app.buttons[id]
             XCTAssertTrue(button.exists && button.isHittable && overlay.frame.contains(button.frame), id)
         }

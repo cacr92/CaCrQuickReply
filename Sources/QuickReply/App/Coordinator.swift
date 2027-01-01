@@ -16,6 +16,7 @@ final class Coordinator: NSObject {
     private var pendingReopen = false
     private let paste: PasteService
     private var latestFillID = UUID()
+    private var isReplyingToScreenshot = false
     private let screenshot: ScreenshotCoordinator
     let peekVM: PeekViewModel
     let managerVM: ManagerViewModel
@@ -42,6 +43,7 @@ final class Coordinator: NSObject {
     var bundleIDForPID: (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
     var variablePrompt: (([String]) -> [String: String]?)?
     var formPrompt: ((TemplateFormViewModel) -> Bool)?
+    var screenshotReplyPrompt: ((ScreenshotReplyModel) -> ScreenshotReplyModel.Action)?
     var templateDate: () -> Date = { Date() }
     var scheduler: AppScheduler = .main
     /// Test seam; production checks the real screenshot coordinator.
@@ -140,7 +142,7 @@ final class Coordinator: NSObject {
         }
         // Register the combo first: the sink below fires immediately and must
         // be able to unregister it when double-tap mode is active.
-        wireShortcutHandlers { [weak self] in self?.screenshot.captureArea() }
+        wireShortcutHandlers { [weak self] in self?.captureAreaFromMenu() }
         settings.$hotKeyTrigger
             .removeDuplicates()
             .sink { [weak self] trigger in
@@ -244,8 +246,8 @@ final class Coordinator: NSObject {
             .sink { [weak history] paused in history?.isPaused = paused }
             .store(in: &cancellables)
         statusBar.onToggle = { [weak self] in self?.togglePeek() }
-        statusBar.onCaptureArea = { [weak self] in self?.screenshot.captureArea() }
-        statusBar.onCaptureScrolling = { [weak self] in self?.screenshot.captureScrolling() }
+        statusBar.onCaptureArea = { [weak self] in self?.captureAreaFromMenu() }
+        statusBar.onCaptureScrolling = { [weak self] in self?.captureScrollingFromMenu() }
         statusBar.onManage = { [weak self] in self?.openManager() }
         statusBar.onSettings = { [weak self] in self?.openSettings() }
         statusBar.onOpenDataFolder = { [weak self] in self?.openDataFolder() }
@@ -419,7 +421,7 @@ final class Coordinator: NSObject {
     }
 
     private var isCaptureUIActive: Bool {
-        captureUIActive?() ?? screenshot.isCaptureUIActive
+        isReplyingToScreenshot || (captureUIActive?() ?? screenshot.isCaptureUIActive)
     }
 
     private func rule(for target: pid_t) -> ApplicationRule {
@@ -622,11 +624,20 @@ final class Coordinator: NSObject {
         store.setLastVariables(
             id: phrase.id, values: submission.values, defaults: defaults,
             remember: submission.remember, excluding: submission.excluded)
+        pasteAfterPrompt(
+            finalText, target: target, markers: markers, pressEnter: pressEnter, expectedFocus: expectedFocus,
+            touchId: phrase.id, requestID: requestID, templateVersion: templateVersion)
+    }
+
+    private func pasteAfterPrompt(
+        _ finalText: String, target: pid_t, markers: Set<NSPasteboard.PasteboardType>, pressEnter: Bool,
+        expectedFocus: CFTypeRef?, touchId: UUID?, requestID: UUID, templateVersion: Int?
+    ) {
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.25))) { [weak self] in
             guard let self, self.latestFillID == requestID else { return }
             self.performPaste(
                 text: finalText, target: target, markers: markers, pressEnter: pressEnter, expectedFocus: expectedFocus,
-                touchId: phrase.id, variableRequest: requestID, templateVersion: templateVersion)
+                touchId: touchId, variableRequest: requestID, templateVersion: templateVersion)
         }
     }
 
@@ -792,8 +803,55 @@ final class Coordinator: NSObject {
     @objc private func openSettingsFromMenu() { openSettings() }
     @objc private func showAboutFromMenu() { showAbout() }
     @objc private func checkForUpdatesFromMenu() { updater?.checkForUpdates() }
-    @objc private func captureAreaFromMenu() { screenshot.captureArea() }
-    @objc private func captureScrollingFromMenu() { screenshot.captureScrolling() }
+    @objc private func captureAreaFromMenu() {
+        guard !isCaptureUIActive else { return }
+        screenshot.captureArea(onReply: prepareScreenshotReply())
+    }
+
+    @objc private func captureScrollingFromMenu() {
+        guard !isCaptureUIActive else { return }
+        screenshot.captureScrolling()
+    }
+
+    func prepareScreenshotReply() -> (String, Int) -> Void {
+        let target = frontmostPID()
+        let focus = target.flatMap { focusBeforePaste(in: $0) }
+        let previousRequest = latestFillID
+        var delivered = false
+        return { [weak self] text, version in
+            guard !delivered else { return }
+            delivered = true
+            guard let self, let target, self.frontmostPID() == target,
+                self.latestFillID == previousRequest, !self.isCaptureUIActive,
+                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return }
+            let model = ScreenshotReplyModel(
+                text: text, phrases: self.peekVM.replyCandidates(rule: self.rule(for: target)),
+                date: self.templateDate())
+            self.isReplyingToScreenshot = true
+            let action =
+                self.screenshotReplyPrompt?(model)
+                ?? self.withVariableFocus(target: target) { ScreenshotReplyPrompt.present(model) } ?? .cancel
+            self.isReplyingToScreenshot = false
+            guard self.latestFillID == previousRequest, !self.isCaptureUIActive else { return }
+            switch action {
+            case .cancel:
+                return
+            case .create:
+                guard !model.excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self.saveServiceText(model.excerpt)
+            case .copy:
+                self.paste.copyRecognizedText(model.excerpt, expectedVersion: version)
+            case .fill:
+                guard let reply = model.reply else { return }
+                let request = UUID()
+                self.latestFillID = request
+                self.pasteAfterPrompt(
+                    reply, target: target, markers: [], pressEnter: false, expectedFocus: focus,
+                    touchId: model.phraseID, requestID: request, templateVersion: version)
+            }
+        }
+    }
 
     private func makeWindow<Content: View>(
         title: String, size: NSSize, additionalStyle: NSWindow.StyleMask = [], content: Content

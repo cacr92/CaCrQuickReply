@@ -4,6 +4,7 @@ import CombineSchedulers
 import CoreGraphics
 import Foundation
 import QuickReplyCore
+import SwiftUI
 import Testing
 
 @testable import QuickReply
@@ -76,6 +77,147 @@ struct EndToEndTests {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
         }
+    }
+
+    @Test(arguments: [false, true])
+    func screenshotReplyUsesEditedTextWithoutRememberingOrSending(structured: Bool) throws {
+        let h = try Harness()
+        var attachment = h.store.addNew(content: "富文本")
+        attachment.rtfData = Data([1])
+        h.store.update(attachment)
+        let phrase = h.store.addNew(
+            content: (structured ? "{#表单}" : "") + "核对 {单号}，{clipboard}", pressEnterAfter: true)
+        h.store.setLastVariables(id: phrase.id, values: ["单号": "不应带入"])
+        let other = h.store.addNew(content: "别的短语")
+        h.store.toggleFavorite(id: other.id)
+        var rule = ApplicationRule()
+        rule.preferredPhraseID = phrase.id
+        h.settings.setRule(rule, for: "com.example.mail")
+        h.coordinator.bundleIDForPID = { _ in "com.example.mail" }
+        h.setClipboard("不应读取")
+        let version = h.pasteboard.changeCount
+        let receive = h.coordinator.prepareScreenshotReply()
+        var prompts = 0
+        let edited = "单号 🏷️5827\n{date}"
+        let expected = "核对 🏷️5827，" + edited
+        h.coordinator.screenshotReplyPrompt = { [weak h] model in
+            prompts += 1
+            #expect(model.phrases.map(\.id) == [phrase.id, other.id])
+            #expect(model.reply == "初稿 {clipboard}")
+            model.choose(phrase.id)
+            #expect(model.editor?.state.values["单号"] == "")
+            model.source = edited
+            if let range = model.source.range(of: "🏷️5827") { model.selection = TextSelection(range: range) }
+            #expect(model.selectedText == "🏷️5827")
+            model.editor?.update(model.excerpt, for: "单号")
+            #expect(model.reply == expected)
+            #expect(model.editor?.activeInput == nil)
+            #expect(h?.pasteboard.changeCount == version)
+            h?.coordinator.handleReopen()
+            #expect(h?.coordinator.panel.isVisible == false)
+            return .fill
+        }
+        receive("初稿 {clipboard}", version)
+        receive("重复识别", version)
+        h.scheduler.advance(by: .milliseconds(369))
+        #expect(h.spy.keys.isEmpty && prompts == 1)
+        #expect(h.pasteboard.changeCount == version)
+        h.scheduler.advance(by: .milliseconds(1))
+        #expect(h.pasteboard.string(forType: .string) == expected)
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.spy.keys == [PasteService.commandVKeyCode])
+        h.history.refresh()
+        #expect(h.history.items.isEmpty)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 1)
+        #expect(h.store.phrase(id: phrase.id)?.lastVariables == ["单号": "不应带入"])
+    }
+
+    @Test(arguments: [
+        "before", "during", "after", "field", "cancel", "blank", "empty", "denied", "newCopy",
+        "selectionCopy", "copyRace", "busy", "oversize", "broken", "superseded",
+    ])
+    func screenshotReplyProtectsTargetsAndNewCopies(_ scenario: String) throws {
+        let h = try Harness(access: scenario != "denied")
+        let phrase = h.store.addNew(content: "{#表单}{#结束}", pressEnterAfter: true)
+        var field = NSObject()
+        h.paste.focusedElement = { _ in field }
+        var failures: [PasteService.Failure] = []
+        h.paste.onPasteFailed = { failures.append($0) }
+        var denied = 0
+        h.paste.onPasteBlocked = { denied += 1 }
+        h.setClipboard("保留")
+        let version = h.pasteboard.changeCount
+        let receive = h.coordinator.prepareScreenshotReply()
+        var prompts = 0
+        h.coordinator.screenshotReplyPrompt = { [weak h] model in
+            prompts += 1
+            switch scenario {
+            case "during": h?.coordinator.frontmostPID = { 202 }
+            case "empty": model.source = " \n"
+            case "oversize": model.source = String(repeating: "A", count: 1_048_577)
+            case "broken": model.choose(phrase.id)
+            case "cancel": return .cancel
+            case "copyRace":
+                h?.setClipboard("新内容")
+                return .copy
+            default: break
+            }
+            return .fill
+        }
+        if scenario == "before" { h.coordinator.frontmostPID = { 202 } }
+        if scenario == "busy" { h.coordinator.captureUIActive = { true } }
+        if scenario == "selectionCopy" { h.setClipboard("新内容") }
+        receive(scenario == "blank" ? " \n" : "初稿", version)
+        h.scheduler.advance(by: .milliseconds(300))
+        if scenario == "after" { h.coordinator.frontmostPID = { 202 } }
+        if scenario == "field" { field = NSObject() }
+        if scenario == "newCopy" { h.setClipboard("新内容") }
+        if scenario == "superseded" {
+            h.coordinator.screenshotReplyPrompt = { _ in .cancel }
+            h.coordinator.handleReopen()
+            h.coordinator.peekVM.confirmSelection()
+        }
+        h.scheduler.advance(by: .seconds(1))
+        #expect(prompts == (["blank", "busy", "before"].contains(scenario) ? 0 : 1))
+        #expect(h.spy.keys.isEmpty)
+        #expect(denied == (scenario == "denied" ? 1 : 0))
+        if ["newCopy", "selectionCopy", "copyRace"].contains(scenario) {
+            #expect(failures == [.changedTemplateInput])
+            #expect(h.pasteboard.string(forType: .string) == "新内容")
+        } else {
+            #expect(h.pasteboard.changeCount == version)
+            #expect(failures == (scenario == "superseded" ? [.invalidForm] : []))
+        }
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
+    @Test(arguments: ["copy", "create", "direct"])
+    func screenshotReplyActsOnlyOnTheChosenContent(_ scenario: String) throws {
+        let h = try Harness()
+        h.setClipboard("保留")
+        let version = h.pasteboard.changeCount
+        h.coordinator.screenshotReplyPrompt = { model in
+            model.selection = TextSelection(range: model.source.startIndex..<model.source.endIndex)
+            model.source = "新编号 5827"
+            #expect(model.selectedText == nil && model.reply == model.source)
+            if let range = model.source.range(of: "5827") { model.selection = TextSelection(range: range) }
+            #expect(model.excerpt == "5827")
+            if scenario == "create" { return .create }
+            return scenario == "copy" ? .copy : .fill
+        }
+        h.coordinator.prepareScreenshotReply()("未校对的原文", version)
+        h.scheduler.advance(by: .seconds(1))
+        if scenario == "create" {
+            #expect(h.store.phrases.map(\.content) == ["5827"])
+            #expect(h.pasteboard.changeCount == version)
+            #expect(h.coordinator.managerWindow?.isVisible == false)
+        } else {
+            #expect(h.pasteboard.string(forType: .string) == (scenario == "direct" ? "新编号 5827" : "5827"))
+            #expect(h.store.phrases.isEmpty)
+            h.history.refresh()
+            #expect(h.history.items.isEmpty)
+        }
+        #expect(h.spy.keys == (scenario == "direct" ? [PasteService.commandVKeyCode] : []))
     }
 
     @Test func aliasesAndDeepMatchesCarryOriginalContentThroughBothListsAndFill() throws {

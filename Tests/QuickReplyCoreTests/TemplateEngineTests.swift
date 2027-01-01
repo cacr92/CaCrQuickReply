@@ -5,6 +5,18 @@ import Testing
 struct TemplateEngineTests {
     private let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
+    @Test func plainTemplatesOptInToTheFormEditorWithoutEnablingControlTokens() throws {
+        let plain = "{#结束} {单号} / {单号=未知} {{clipboard}} {clipboard}"
+        #expect(throws: TemplateEngine.Form.Problem.invalidSyntax) { try TemplateEngine.Form(plain) }
+        let form = try TemplateEngine.Form(plain, allowPlainTemplate: true)
+        let result = form.evaluate([:]) { "{date}" }
+        #expect(result.values == ["单号": "未知"])
+        #expect(result.text == "{#结束} 未知 / 未知 {clipboard} {date}")
+        #expect(
+            form.evaluate(["单号": "21"]) { "原文" }.text
+                == TemplateEngine.expand(plain, clipboard: "原文", values: ["单号": "21"]).text)
+    }
+
     @Test func formEvaluationKeepsNestedClausesPrivateAndValuesLiteral() throws {
         let source =
             "{#表单}{#选择:状态|已发货|已退款}{#如果:状态!=已退款}，{#单行:编号=甲}和{编号}"

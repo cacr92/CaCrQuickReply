@@ -92,8 +92,14 @@ extension TemplateEngine {
         private let steps: [Step]
         private let definitions: [String: Field]
 
-        public init(_ source: String, date: Date = Date(), locale: Locale = Locale(identifier: "zh_CN")) throws {
-            guard source.hasPrefix(Self.prefix) else { throw Problem.invalidSyntax }
+        public init(
+            _ source: String, date: Date = Date(), locale: Locale = Locale(identifier: "zh_CN"),
+            allowPlainTemplate: Bool = false
+        ) throws {
+            let structured = source.hasPrefix(Self.prefix)
+            guard structured || allowPlainTemplate else { throw Problem.invalidSyntax }
+            // A legacy template can repeat a name and declare its default only on the last occurrence.
+            let legacyDefaults = structured ? [:] : TemplateEngine.expandForFill(source, date: date)?.defaults ?? [:]
             var steps: [Step] = []
             var definitions: [String: Field] = [:]
             var depth = 0
@@ -106,7 +112,8 @@ extension TemplateEngine {
                 definitions[field.name] = field
                 steps.append(.input(field, output: output))
             }
-            try TemplateEngine.visit(String(source.dropFirst(Self.prefix.count))) { token in
+            let body = structured ? String(source.dropFirst(Self.prefix.count)) : source
+            try TemplateEngine.visit(body) { token in
                 switch token {
                 case .literal(let text): steps.append(.literal(text))
                 case .builtin("clipboard", _): steps.append(.clipboard)
@@ -114,11 +121,11 @@ extension TemplateEngine {
                     let value = TemplateEngine.builtinReplacement(
                         name, format: format, date: date, clipboard: nil, locale: locale)
                     steps.append(.literal(value ?? ""))
-                case .placeholder("#结束"):
+                case .placeholder("#结束") where structured:
                     guard depth > 0 else { throw Problem.invalidSyntax }
                     depth -= 1
                     steps.append(.end)
-                case .placeholder(let raw) where raw.hasPrefix("#"):
+                case .placeholder(let raw) where structured && raw.hasPrefix("#"):
                     let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
                     guard parts.count == 2 else { throw Problem.invalidSyntax }
                     let argument = String(parts[1])
@@ -142,6 +149,8 @@ extension TemplateEngine {
                     let variable = TemplateEngine.parseCustom(raw)
                     if !TemplateEngine.isValidVariableName(variable.name) {
                         steps.append(.literal("{" + raw + "}"))
+                    } else if !structured {
+                        try add(Field(name: variable.name, kind: .text, initial: legacyDefaults[variable.name] ?? ""))
                     } else if let field = definitions[variable.name], variable.defaultValue == nil {
                         try add(field)
                     } else {

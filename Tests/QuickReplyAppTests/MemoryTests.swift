@@ -228,6 +228,23 @@ struct MemoryTests {
         #expect(weakService == nil)
     }
 
+    @Test func screenshotReplyReleasesDraftOnReplacementAndDismissal() {
+        weak var model: ScreenshotReplyModel?
+        weak var editor: TemplateFormViewModel?
+        weak var second: TemplateFormViewModel?
+        do {
+            let draft = ScreenshotReplyModel(text: "临时文字", phrases: [], date: Date())
+            model = draft
+            editor = draft.editor
+            #expect(editor != nil)
+            draft.choose(nil)
+            #expect(editor == nil)
+            second = draft.editor
+            #expect(second != nil)
+        }
+        #expect(model == nil && second == nil)
+    }
+
     @Test func coordinatorDeallocates() throws {
         _ = NSApplication.shared
         let store = try TestSupport.makeStore()
@@ -235,6 +252,7 @@ struct MemoryTests {
         let pasteboard = pasteboards.make()
         let history = ClipboardHistory(pasteboard: pasteboard)
 
+        var reply: ((String, Int) -> Void)?
         weak var weakCoordinator: Coordinator?
         do {
             let coordinator = Coordinator(
@@ -244,9 +262,11 @@ struct MemoryTests {
             coordinator.wireFlows()
             coordinator.handleReopen()
             #expect(coordinator.peekVM.onFill != nil)
+            reply = coordinator.prepareScreenshotReply()
             weakCoordinator = coordinator
         }
         #expect(weakCoordinator == nil)
+        reply?("迟到", 0)
     }
 
     @Test func screenshotCoordinatorDeallocates() {
@@ -274,7 +294,7 @@ struct MemoryTests {
             }
             overlay.start(presentOnScreen: false) { result in #expect(result == nil) }
             let view = try #require(overlay.views.first)
-            view.onExtractText?(CGRect(x: 2, y: 2, width: 24, height: 24), [])
+            view.onExtractText?(CGRect(x: 2, y: 2, width: 24, height: 24), [], .copy)
             #expect(overlay.extractionTask != nil)
             released = overlay
             overlay.cancel()

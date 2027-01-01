@@ -251,6 +251,28 @@ final class PeekViewModel: ObservableObject {
         TextPreview.singleLine(text, limit: limit)
     }
 
+    func replyCandidates(rule: ApplicationRule) -> [Phrase] {
+        var candidates = store.phrases.filter { !$0.hasAttachments && !$0.content.isEmpty }
+        Self.sortPhrases(&candidates, rule: rule)
+        return candidates
+    }
+
+    private static func sortPhrases(_ candidates: inout [Phrase], rule: ApplicationRule?) {
+        candidates.sort { a, b in
+            if let rule {
+                let first = rule.priority(of: a)
+                let second = rule.priority(of: b)
+                if first != second { return first > second }
+            }
+            if a.isFavorite != b.isFavorite { return a.isFavorite }
+            let aUsed = a.lastUsedAt ?? .distantPast
+            let bUsed = b.lastUsedAt ?? .distantPast
+            if aUsed != bUsed { return aUsed > bUsed }
+            if a.useCount != b.useCount { return a.useCount > b.useCount }
+            return PhraseStore.isOrderedBefore(a, b)
+        }
+    }
+
     private func makeEntries(matches: inout [UUID: FuzzySearch.Match]) -> [PeekEntry] {
         if filter == .clipboard {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -271,19 +293,7 @@ final class PeekViewModel: ObservableObject {
             && (applicationRule.preferredPhraseID != nil || applicationRule.preferredGroup != nil)
 
         // Default ordering: favorites first, then recently used, then most used.
-        candidates.sort { a, b in
-            if hasPreference {
-                let first = applicationRule.priority(of: a)
-                let second = applicationRule.priority(of: b)
-                if first != second { return first > second }
-            }
-            if a.isFavorite != b.isFavorite { return a.isFavorite }
-            let aUsed = a.lastUsedAt ?? .distantPast
-            let bUsed = b.lastUsedAt ?? .distantPast
-            if aUsed != bUsed { return aUsed > bUsed }
-            if a.useCount != b.useCount { return a.useCount > b.useCount }
-            return PhraseStore.isOrderedBefore(a, b)
-        }
+        Self.sortPhrases(&candidates, rule: hasPreference ? applicationRule : nil)
 
         if let query = FuzzySearch.prepare(searchText) {
             candidates =

@@ -167,7 +167,7 @@ struct ScreenshotTextTests {
         }
     }
 
-    @Test(arguments: ["success", "escape", "rightClick", "layout"])
+    @Test(arguments: ["success", "reply", "escape", "rightClick", "layout"])
     func extractingTextHonorsCancellationAndClickTimeVersion(_ scenario: String) async throws {
         _ = NSApplication.shared
         let controller = CaptureOverlayController()
@@ -190,7 +190,8 @@ struct ScreenshotTextTests {
         let view = try #require(controller.views.first)
         let side = Int(view.bounds.width)
         view.setFrozenSnapshot(TestSupport.makeRowIndexedImage(width: side, height: 100))
-        view.onExtractText?(CGRect(x: 5, y: 5, width: 60, height: 48), [])
+        let action: CaptureTextAction = scenario == "reply" ? .reply : .copy
+        view.onExtractText?(CGRect(x: 5, y: 5, width: 60, height: 48), [], action)
         let task = try #require(controller.extractionTask)
         for await _ in entered {}
         #expect(!view.isQuickBarVisible)
@@ -208,12 +209,13 @@ struct ScreenshotTextTests {
         await task.value
         #expect(completions == 1)
         #expect(!controller.hasPendingCompletion && controller.extractionTask == nil)
-        if scenario == "success" {
-            guard case .extractedText(let value, let clickVersion) = result else {
+        if scenario == "success" || scenario == "reply" {
+            guard case .extractedText(let value, let clickVersion, let delivered) = result else {
                 Issue.record("No text result")
                 return
             }
             #expect(try value.get() == "5827")
+            #expect(delivered == action)
             #expect(clickVersion == 3)
         } else {
             #expect(result == nil)
@@ -264,7 +266,7 @@ struct ScreenshotTextTests {
             Issue.record("Expected a pending image")
             return
         }
-        view.onExtractText?(rect, [])
+        view.onExtractText?(rect, [], .copy)
         controller.cancel()
         #expect(task.isCancelled)
     }

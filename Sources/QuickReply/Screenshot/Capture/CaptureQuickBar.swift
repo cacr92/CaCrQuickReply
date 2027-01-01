@@ -1,6 +1,10 @@
 import AppKit
 import CoreGraphics
 
+enum CaptureTextAction {
+    case copy, reply
+}
+
 /// Quick-annotation actions offered right under the selection. Pure state so
 /// the bar's behaviour is testable without building views.
 @MainActor
@@ -14,6 +18,7 @@ final class CaptureQuickBarModel {
         case undo
         case redo
         case extractText
+        case replyWithText
         case copy
         case edit
         case close
@@ -25,6 +30,7 @@ final class CaptureQuickBarModel {
             case .undo: "arrow.uturn.backward"
             case .redo: "arrow.uturn.forward"
             case .extractText: "text.viewfinder"
+            case .replyWithText: "arrowshape.turn.up.left"
             case .copy: "doc.on.doc"
             case .edit: "pencil.tip.crop.circle"
             case .close: "xmark"
@@ -38,6 +44,7 @@ final class CaptureQuickBarModel {
             case .undo: "撤销"
             case .redo: "重做"
             case .extractText: "提取文字并复制"
+            case .replyWithText: "取字并回复"
             case .copy: "复制"
             case .edit: "标注"
             case .close: "取消"
@@ -47,7 +54,7 @@ final class CaptureQuickBarModel {
         var isDrawingTool: Bool {
             switch self {
             case .rectangle, .arrow, .text, .pixelate, .highlighter: true
-            case .undo, .redo, .extractText, .copy, .edit, .close: false
+            case .undo, .redo, .extractText, .replyWithText, .copy, .edit, .close: false
             }
         }
 
@@ -59,7 +66,7 @@ final class CaptureQuickBarModel {
             case .text: .text
             case .pixelate: .pixelate
             case .highlighter: .highlighter
-            case .undo, .redo, .extractText, .copy, .edit, .close: nil
+            case .undo, .redo, .extractText, .replyWithText, .copy, .edit, .close: nil
             }
         }
     }

@@ -46,6 +46,18 @@ final class PasteService {
 
     func templateIsCurrent(_ version: Int) -> Bool { pasteboard.changeCount == version }
 
+    func copyRecognizedText(_ text: String, expectedVersion: Int) {
+        do {
+            let version = try ScreenshotService.copyRecognizedText(
+                text, to: pasteboard, expectedChangeCount: expectedVersion)
+            onPasteboardWrite?(version)
+        } catch ScreenshotError.clipboardChanged {
+            onPasteFailed?(.changedTemplateInput)
+        } catch {
+            onPasteFailed?(.clipboard)
+        }
+    }
+
     var clipboardTemplate: TemplateInput? {
         let version = pasteboard.changeCount
         let text = pasteboard.string(forType: .string)
@@ -137,7 +149,9 @@ final class PasteService {
             return false
         }
         let writtenVersion: Int
-        switch PasteboardTransaction.replace(pasteboard, with: [item], write: write) {
+        switch PasteboardTransaction.replace(
+            pasteboard, with: [item], expectedChangeCount: templateVersion, write: write)
+        {
         case .written(let version):
             writtenVersion = version
         case .clipboardChanged:

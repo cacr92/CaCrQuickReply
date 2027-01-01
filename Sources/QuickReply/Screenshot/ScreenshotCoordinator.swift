@@ -50,17 +50,28 @@ final class ScreenshotCoordinator {
         overlay || editor || hud || capturing || postProcessing
     }
 
-    func captureArea() {
-        presentSelection { [weak self] result in
+    func captureArea(onReply: @escaping (String, Int) -> Void) {
+        presentSelection { [weak self] result, startVersion in
             guard let self, let result else { return }
             switch result {
-            case .extractedText(let result, let version):
+            case .extractedText(let result, let version, let action):
                 do {
-                    let count = try ScreenshotService.copyRecognizedText(
-                        result.get(), to: UITestMode.pasteboard, expectedChangeCount: version)
-                    self.onTextCopied?(count)
+                    let text = try result.get()
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        throw ScreenshotError.noRecognizedText
+                    }
+                    switch action {
+                    case .copy:
+                        let count = try ScreenshotService.copyRecognizedText(
+                            text, to: UITestMode.pasteboard, expectedChangeCount: version)
+                        self.onTextCopied?(count)
+                    case .reply:
+                        // The reply is not a copy command. Protect newer data even while the user was selecting.
+                        onReply(text, startVersion)
+                    }
                 } catch {
-                    self.presentAlert(title: "未能复制文字", message: Self.textFailureMessage(error))
+                    self.presentAlert(
+                        title: action == .copy ? "未能复制文字" : "未能提取文字", message: Self.textFailureMessage(error))
                 }
             case .quickCopy(let selection, let objects, let frozen):
                 let copy = ScreenshotService.preparePNGCopy()
@@ -93,7 +104,7 @@ final class ScreenshotCoordinator {
     }
 
     func captureScrolling() {
-        presentSelection(purpose: .scrollCapture) { [weak self] result in
+        presentSelection(purpose: .scrollCapture) { [weak self] result, _ in
             guard let self, let result else { return }
             // A scrolling capture ignores quick-bar annotations; the region is what matters.
             switch result {
@@ -117,20 +128,20 @@ final class ScreenshotCoordinator {
         }
     }
 
-    static func beginCapture(on pasteboard: NSPasteboard, isBusy: Bool, ensurePermission: () -> Bool) -> Bool {
-        guard !isBusy, ensurePermission() else { return false }
+    static func beginCapture(on pasteboard: NSPasteboard, isBusy: Bool, ensurePermission: () -> Bool) -> Int? {
+        guard !isBusy, ensurePermission() else { return nil }
         // Starting either capture discards the previous clipboard even if the user cancels or only saves a file.
-        pasteboard.clearContents()
-        return true
+        return pasteboard.clearContents()
     }
 
     private func presentSelection(
         purpose: CaptureOverlayPurpose = .screenshot,
-        completion: @escaping (CaptureOverlayResult?) -> Void
+        completion: @escaping (CaptureOverlayResult?, Int) -> Void
     ) {
-        guard Self.beginCapture(on: UITestMode.pasteboard, isBusy: isBusy, ensurePermission: ensurePermission) else {
-            return
-        }
+        guard
+            let startVersion = Self.beginCapture(
+                on: UITestMode.pasteboard, isBusy: isBusy, ensurePermission: ensurePermission)
+        else { return }
         let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
             self?.settings.updateAnnotationStyle(style)
         }
@@ -152,7 +163,7 @@ final class ScreenshotCoordinator {
         self.overlay = overlay
         overlay.start(purpose: purpose) { [weak self] result in
             self?.overlay = nil
-            completion(result)
+            completion(result, startVersion)
         }
     }
 

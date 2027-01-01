@@ -445,6 +445,47 @@ struct EndToEndTests {
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
     }
 
+    @Test(arguments: [true, false])
+    func permissionDetailsDoNotAuthorizeKeysOrReplayTheLastFill(_ postAccess: Bool) throws {
+        let h = try Harness(access: postAccess)
+        var checked: [String] = []
+        var access: TargetAccess = postAccess ? .notGranted : .granted
+        h.paste.describeTarget = { pid in
+            #expect(pid == 101)
+            return FillReport.Target(name: "邮件", bundleID: "test.mail")
+        }
+        h.paste.onPasteBlocked = {}
+        h.coordinator.targetAccess = { bundle in
+            checked.append(bundle ?? "unknown")
+            return access
+        }
+        h.coordinator.screenAccess = { !postAccess }
+        let before = h.coordinator.permissionDetails()
+        #expect(before.report == nil && before.access == .unknown)
+        #expect(before.targetDescription == "尚未尝试填入")
+        #expect(before.monitorDescription == "未启用")
+        let phrase = h.store.addNew(content: "不要出现在权限诊断中")
+        h.setClipboard("原剪贴板")
+        h.confirmPeekSelection()
+        h.scheduler.advance(by: .milliseconds(120))
+        #expect(checked.isEmpty)
+        let version = h.pasteboard.changeCount
+        let first = h.coordinator.permissionDetails()
+        #expect(first.targetDescription == (postAccess ? "邮件 · 未获授权" : "邮件 · 允许访问"))
+        #expect(first.report?.outcome == (postAccess ? .sent : .blocked))
+        #expect(first.report?.focus == .unknown)
+        #expect(first.screenRecording != postAccess)
+        access = .unknown
+        let refreshed = h.coordinator.permissionDetails()
+        #expect(refreshed.targetDescription == "邮件 · 无法判断")
+        #expect(checked == ["test.mail", "test.mail"])
+        #expect(!String(describing: refreshed).contains(phrase.content))
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.pasteboard.string(forType: .string) == (postAccess ? phrase.content : "原剪贴板"))
+        #expect(h.spy.keys == (postAccess ? [PasteService.commandVKeyCode] : []))
+        #expect(h.store.phrase(id: phrase.id)?.useCount == (postAccess ? 1 : 0))
+    }
+
     @Test func blockedPasteDoesNotCountUsage() throws {
         let harness = try Harness(access: false)
         let phrase = harness.store.addNew(title: "A", content: "内容")
@@ -609,6 +650,7 @@ struct EndToEndTests {
         #expect(h.pasteboard.changeCount == version)
         #expect(h.spy.keys.isEmpty)
         #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+        #expect(h.paste.lastAttempt?.outcome == (scenario == "missing" ? .cancelled : .targetChanged))
 
         h.coordinator.handleReopen()
         h.coordinator.variablePrompt = { _ in ["name": "示例"] }
@@ -686,6 +728,7 @@ struct EndToEndTests {
         harness.confirmPeekSelection()
         harness.coordinator.frontmostPID = { 202 }
         harness.scheduler.advance(by: .seconds(1))
+        #expect(harness.paste.lastAttempt?.outcome == .targetChanged)
         #expect(harness.spy.keys.isEmpty)
         #expect(harness.pasteboard.string(forType: .string) == "保留原文")
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
@@ -702,6 +745,7 @@ struct EndToEndTests {
         #expect(harness.spy.keys.isEmpty)
         #expect(harness.store.phrase(id: phrase.id)?.useCount == 0)
         #expect(failed)
+        #expect(harness.paste.lastAttempt?.outcome == .copied)
     }
 
     @Test(arguments: [
@@ -744,6 +788,16 @@ struct EndToEndTests {
         h.scheduler.advance(by: .seconds(1))
         let pastes = stage == "ordinary" || stage == "unavailable"
         if stage == "denied" { #expect(reads == 0) }
+        let report = try #require(h.paste.lastAttempt)
+        if pastes {
+            #expect(report.outcome == .sent)
+            #expect(report.focus == (stage == "ordinary" ? .same : .unknown))
+        } else if stage == "denied" {
+            #expect(report.outcome == .blocked && report.focus == .unknown)
+        } else {
+            #expect(report.outcome == (changedDuringWrite ? .copied : .focusChanged))
+            #expect(report.focus == .changed)
+        }
         let keys = stage == "ordinary" ? [PasteService.commandVKeyCode] : [PasteService.commandVKeyCode, 36]
         #expect(h.spy.keys == (pastes ? keys : []))
         #expect(h.store.phrase(id: phrase.id)?.useCount == (pastes ? 1 : 0))

@@ -95,20 +95,19 @@ struct AccessibilityWindowRegionProvider: WindowRegionProviding {
     }
 
     func region(at point: CGPoint, in window: DetectedWindow) -> WindowRegionResult {
-        guard !UITestMode.isActive(), AXIsProcessTrusted(), let ownerPID = window.ownerPID else {
-            return .unavailable
-        }
-        let application = AXUIElementCreateApplication(ownerPID)
-        AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
-        var hit: AXUIElement?
-        // App-scoped hit testing ignores our full-screen overlay above the
-        // window, which a system-wide hit test would return instead.
-        let error = AXUIElementCopyElementAtPosition(
-            application, Float(point.x), Float(point.y), &hit)
-        guard error == .success, let hit else {
-            return Self.failureResult(for: error)
-        }
-        return .region(Self.suggestedRect(startingAt: hit, windowRect: window.frame))
+        TargetAccess.read(in: window.ownerPID) { ownerPID in
+            let application = AXUIElementCreateApplication(ownerPID)
+            AXUIElementSetMessagingTimeout(application, Self.messagingTimeout)
+            var hit: AXUIElement?
+            // App-scoped hit testing ignores our full-screen overlay above the
+            // window, which a system-wide hit test would return instead.
+            let error = AXUIElementCopyElementAtPosition(
+                application, Float(point.x), Float(point.y), &hit)
+            guard error == .success, let hit else {
+                return Self.failureResult(for: error)
+            }
+            return .region(Self.suggestedRect(startingAt: hit, windowRect: window.frame))
+        } ?? .unavailable
     }
 
     /// The deepest element is often a glyph or label; climb until the region is

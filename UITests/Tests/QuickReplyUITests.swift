@@ -3591,6 +3591,69 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertNotEqual(app.state, .notRunning, "declining an immediate restart should keep the app running")
     }
 
+    func testPermissionDiagnosticsInLightAppearance() throws { try checkPermissionDetails(dark: false) }
+    func testPermissionDiagnosticsInDarkAppearance() throws { try checkPermissionDetails(dark: true) }
+
+    private func checkPermissionDetails(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(
+            accessibility: dark ? "denied" : "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1",
+                "QUICKREPLY_UITEST_TARGET_ACCESS": dark ? "granted" : "denied",
+                "QUICKREPLY_UITEST_SCREEN_RECORDING": dark ? "granted" : "denied",
+            ])
+        let board = try XCTUnwrap(testPasteboard)
+        let receiver = app.textViews["isolatedPasteTarget"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 5))
+        let version = board.changeCount
+        openPeek()
+        peekEntry("问候开场").click()
+        if dark {
+            let guide = app.dialogs.containing(.staticText, identifier: "需要“辅助功能”权限").firstMatch
+            XCTAssertTrue(guide.waitForExistence(timeout: 5))
+            keepAppearance(of: guide, name: "FillPermission")
+            guide.buttons["稍后"].click()
+            XCTAssertTrue(guide.waitForNonExistence(timeout: 3))
+            XCTAssertEqual(board.changeCount, version)
+            XCTAssertEqual(receiver.value as? String, "")
+        } else {
+            let expected = try XCTUnwrap(
+                try storedPhrases().first { $0["title"] as? String == "问候开场" }?["content"] as? String)
+            let match = app.textViews.matching(
+                NSPredicate(format: "identifier == %@ AND value == %@", "isolatedPasteTarget", expected)
+            ).firstMatch
+            XCTAssertTrue(match.waitForExistence(timeout: 5))
+            XCTAssertEqual(receiver.value as? String, expected)
+            XCTAssertEqual(board.string(forType: .string), expected)
+        }
+        openSettings()
+        let window = app.windows["\(appDisplayName) 设置"]
+        let check = window.buttons["accessibilityPermissionButton"]
+        XCTAssertTrue(check.waitForExistence(timeout: 4))
+        keepAppearance(of: window, name: "AccessSettings")
+        let disclosure = window.buttons["permissionDetailsButton"]
+        XCTAssertTrue(disclosure.isHittable)
+        disclosure.click()
+        let title = window.staticTexts["按键投递"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertTrue(window.staticTexts[dark ? "尚未确认" : "已允许"].exists)
+        XCTAssertTrue(window.staticTexts["目标应用"].exists)
+        XCTAssertTrue(window.staticTexts[dark ? "测试输入框 · 允许访问" : "测试输入框 · 未获授权"].exists)
+        XCTAssertTrue(window.staticTexts["原输入框"].exists)
+        XCTAssertTrue(window.staticTexts["无法确认"].exists)
+        XCTAssertTrue(window.staticTexts["屏幕录制"].exists)
+        XCTAssertTrue(window.staticTexts[dark ? "预检通过" : "预检未通过"].exists)
+        XCTAssertTrue(window.staticTexts["双击修饰键"].exists)
+        XCTAssertTrue(window.staticTexts["未启用"].exists)
+        XCTAssertTrue(window.staticTexts[dark ? "按键未获授权，未填入" : "已发送粘贴指令"].exists)
+        check.click()
+        XCTAssertTrue(title.isHittable)
+        keepAppearance(of: window, name: "AccessDetails")
+        disclosure.click()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 3))
+    }
+
     /// Permission state is environment-dependent, but the settings page must
     /// expose one unambiguous check/request action instead of two identical ones.
     func testSettingsShowsSinglePermissionAction() {

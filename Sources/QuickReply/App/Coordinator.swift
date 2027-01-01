@@ -41,6 +41,8 @@ final class Coordinator: NSObject {
     /// can run deterministically. Production keeps the defaults.
     var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     var bundleIDForPID: (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+    var targetAccess: (String?) -> TargetAccess = { _ in .unknown }
+    var screenAccess: () -> Bool = { false }
     var variablePrompt: (([String]) -> [String: String]?)?
     var formPrompt: ((TemplateFormViewModel) -> Bool)?
     var screenshotReplyPrompt: ((ScreenshotReplyModel) -> ScreenshotReplyModel.Action)?
@@ -227,7 +229,32 @@ final class Coordinator: NSObject {
     /// Callback wiring only; kept out of `start()` so tests can exercise the
     /// flows without registering global hotkeys, menus or the status item.
     func wireFlows(installSystemIntegrations: Bool = false) {
+        #if QUICKREPLY_UI_TEST
+            if installSystemIntegrations, UITestMode.isActive() {
+                screenAccess = { UITestMode.screenRecordingAccessOverride() ?? false }
+                if ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_RECEIVER"] == "1" {
+                    paste.describeTarget = { _ in
+                        FillReport.Target(name: "测试输入框", bundleID: Bundle.main.bundleIdentifier)
+                    }
+                    targetAccess = { _ in
+                        switch ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_TARGET_ACCESS"] {
+                        case "granted": return .granted
+                        case "denied": return .notGranted
+                        default: return .unknown
+                        }
+                    }
+                }
+            }
+        #endif
         if installSystemIntegrations, !UITestMode.isActive() {
+            screenAccess = ScreenshotService.hasScreenRecordingPermission
+            targetAccess = TargetAccess.current(for:)
+            paste.describeTarget = { pid in
+                guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+                    let name = app.localizedName ?? app.bundleIdentifier
+                else { return nil }
+                return FillReport.Target(name: name, bundleID: app.bundleIdentifier)
+            }
             history.frontmostBundleID = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
                 .sink { [weak settings] _ in settings?.refreshClipboardDeadline() }
@@ -381,7 +408,7 @@ final class Coordinator: NSObject {
             if Self.shouldStartDoubleTap() {
                 doubleTapMonitor.start()
             } else {
-                showPermissionGuide()
+                showPermissionGuide(doubleTap: true)
             }
         } else {
             doubleTapMonitor.stop()
@@ -463,6 +490,7 @@ final class Coordinator: NSObject {
             guard let self, self.panel.isVisible, !self.isCaptureUIActive else { return }
             guard let target, self.frontmostPID() == target else {
                 self.panel.hide()
+                self.paste.record(target == nil ? .cancelled : .targetChanged, target: target)
                 return
             }
             self.fill(entry, target: target, pressEnterOverride: pressEnterOverride)
@@ -675,9 +703,14 @@ final class Coordinator: NSObject {
     }
 
     // A nonactivating screenshot overlay can own keyboard input without changing the frontmost PID.
-    private func canPaste(to target: pid_t, variableRequest: UUID?) -> Bool {
+    private func canPaste(to target: pid_t, variableRequest: UUID?, reportSwitch: Bool = false) -> Bool {
         // Only a variable dialog defers a result that a newer fill can supersede.
-        !isCaptureUIActive && frontmostPID() == target && (variableRequest == nil || variableRequest == latestFillID)
+        guard !isCaptureUIActive, variableRequest == nil || variableRequest == latestFillID else { return false }
+        guard frontmostPID() == target else {
+            if reportSwitch { paste.record(.targetChanged, target: target) }
+            return false
+        }
+        return true
     }
 
     private func performPaste(
@@ -697,7 +730,9 @@ final class Coordinator: NSObject {
         let requestID = variableRequest ?? latestFillID
         // Give focus a moment to return to the previous app before ⌘V.
         scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.12))) { [weak self] in
-            guard let self, self.canPaste(to: target, variableRequest: variableRequest) else { return }
+            guard let self, self.canPaste(to: target, variableRequest: variableRequest, reportSwitch: true) else {
+                return
+            }
             let rule = self.rule(for: target)
             let didPaste = self.paste.fill(
                 text,
@@ -903,11 +938,22 @@ final class Coordinator: NSObject {
         if let managerWindow { presentation.show(managerWindow) }
     }
 
+    func permissionDetails() -> PermissionDiagnostics {
+        let report = paste.lastAttempt
+        return PermissionDiagnostics(
+            report: report,
+            access: report?.target.map { targetAccess($0.bundleID) } ?? .unknown,
+            screenRecording: screenAccess(),
+            doubleTapEnabled: settings.hotKeyTrigger == .doubleTapModifier,
+            monitorRunning: doubleTapMonitor.isRunning)
+    }
+
     private func openSettings() {
         if settingsWindow == nil {
             let view = SettingsView(
                 settings: settings,
                 rulePhrases: { [weak store] in store?.phrases ?? [] },
+                permissionDetails: { [weak self] in self?.permissionDetails() ?? PermissionDiagnostics() },
                 onOpenDataFolder: { [weak self] in self?.openDataFolder() },
                 onClearClipboardHistory: { [weak self] in self?.history.clear() },
                 onAccessibilityGranted: { [weak self] in
@@ -1075,11 +1121,16 @@ final class Coordinator: NSObject {
         }
     }
 
-    private func showPermissionGuide() {
+    private func showPermissionGuide(doubleTap: Bool = false) {
+        let destination = paste.lastAttempt?.target.map { "“\($0.name)”" } ?? "目标应用"
+        let reason =
+            doubleTap
+            ? "双击修饰键需要全局按键监听，当前未启动。"
+            : "未获按键投递权限，未向\(destination)发送粘贴指令。剪贴板内容未被替换。"
         presentPermissionGuide(
             title: "需要“辅助功能”权限",
             informative:
-                "将短语粘贴到其他应用需要此权限。\n\n在“系统设置 → 隐私与安全性 → 辅助功能”中允许“\(AppInfo.displayName)”，然后重新填入短语。无需重启应用。",
+                "\(reason)\n\n请在“系统设置 → 隐私与安全性”中检查“\(AppInfo.displayName)”的辅助功能权限。允许后重试，无需重启应用。",
             settingsURL: AccessibilityPermission.settingsURL)
     }
 

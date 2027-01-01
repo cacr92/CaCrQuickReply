@@ -58,10 +58,10 @@ struct OnboardingView: View {
                 Divider().padding(.leading, 42)
                 step(
                     icon: "hand.raised.fill", color: .indigo,
-                    title: accessibilityGranted ? "已允许填入短语" : "允许填入短语",
+                    title: accessibilityGranted ? "已允许发送粘贴按键" : "允许发送粘贴按键",
                     detail: accessibilityGranted
-                        ? "辅助功能已授权，可以向其他应用粘贴短语。"
-                        : "在系统设置的“辅助功能”中允许 \(AppInfo.displayName) 粘贴短语，也可以稍后设置。"
+                        ? "能否读取输入焦点取决于目标应用。展开设置页顶部的按键状态，可查看权限诊断。"
+                        : "在系统设置中允许 \(AppInfo.displayName) 发送粘贴按键。目标应用的焦点访问权限可单独检查。"
                 ) {
                     if !accessibilityGranted {
                         HStack(spacing: 8) {

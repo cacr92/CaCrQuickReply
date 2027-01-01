@@ -308,6 +308,14 @@ struct ViewRenderingTests {
         store.importUnique((0..<45).map { Phrase(content: "内容\($0)", group: "测试分组\($0)") })
         try check(PeekView(viewModel: peek), "Peek-Many", PeekView.panelSize)
         try check(SettingsView(settings: settings, loginStatus: { nil }), "Settings", NSSize(width: 480, height: 620))
+        let diagnostic = PermissionDiagnostics(
+            report: FillReport(
+                target: .init(name: "邮件", bundleID: "test.mail"), focus: .unknown, outcome: .sent),
+            access: .notGranted, screenRecording: true, doubleTapEnabled: true)
+        try check(
+            PermissionDetailsView(details: diagnostic, canPost: true)
+                .padding().background(Color(nsColor: .windowBackgroundColor)),
+            "PermissionDetails", NSSize(width: 440, height: 260))
         try check(
             OnboardingView(hotKeyDescription: "搜索浮层（⌃⌥Space）", accessibilityGranted: true, onFinish: {}), "Welcome",
             NSSize(width: 520, height: 440))

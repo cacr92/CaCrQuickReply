@@ -10,6 +10,13 @@ import QuickReplyCore
 /// restored, so an oversized clipboard can never block filling.
 final class PasteService {
     var onPasteBlocked: (() -> Void)?
+    var describeTarget: (pid_t) -> FillReport.Target? = { _ in nil }
+    private(set) var lastAttempt: FillReport?
+
+    func record(_ outcome: FillReport.Outcome, target: pid_t?, focus: FillReport.Focus = .unknown) {
+        lastAttempt = FillReport(target: target.flatMap(describeTarget), focus: focus, outcome: outcome)
+    }
+
     // Installed only by the production delegate. Tests never inspect external applications.
     var focusedElement: (pid_t) -> CFTypeRef? = { _ in nil }
     enum Failure: String {
@@ -105,9 +112,18 @@ final class PasteService {
         guard !text.isEmpty || rtfData?.isEmpty == false || imageData?.isEmpty == false else {
             return false
         }
+        func stop(
+            _ outcome: FillReport.Outcome, focus: FillReport.Focus = .unknown, failure: Failure? = nil
+        ) -> Bool {
+            record(outcome, target: targetPID, focus: focus)
+            if let failure { onPasteFailed?(failure) }
+            return false
+        }
         // Preflight can report false even though the grant is in place, so a
         // granted request must let the fill continue instead of showing the guide.
         if !AccessibilityPermission.ensure(hasAccess: checkAccess, requestAccess: requestAccess) {
+            guard targetIsCurrent() else { return stop(.cancelled) }
+            record(.blocked, target: targetPID)
             onPasteBlocked?()
             return false
         }
@@ -130,23 +146,20 @@ final class PasteService {
         for type in markers {
             itemBuilt = item.setData(Data(), forType: type) && itemBuilt
         }
-        guard itemBuilt else {
-            onPasteFailed?(.clipboard)
-            return false
-        }
+        guard itemBuilt else { return stop(.writeFailed, failure: .clipboard) }
 
-        guard targetIsCurrent() else { return false }
+        guard targetIsCurrent() else { return stop(.cancelled) }
         var confirmedFocus = expectedFocus != nil
         if let expectedFocus, let targetPID {
             let version = pasteboard.changeCount
             let current = focusedElement(targetPID)
-            if let current, !CFEqual(current, expectedFocus) { return false }
+            if let current, !CFEqual(current, expectedFocus) { return stop(.focusChanged, focus: .changed) }
             if current == nil { confirmedFocus = false }
-            guard targetIsCurrent(), pasteboard.changeCount == version else { return false }
+            guard targetIsCurrent() else { return stop(.cancelled) }
+            guard pasteboard.changeCount == version else { return stop(.clipboardChanged) }
         }
         if let templateVersion, !templateIsCurrent(templateVersion) {
-            onPasteFailed?(.changedTemplateInput)
-            return false
+            return stop(.clipboardChanged, failure: .changedTemplateInput)
         }
         let writtenVersion: Int
         switch PasteboardTransaction.replace(
@@ -155,24 +168,27 @@ final class PasteService {
         case .written(let version):
             writtenVersion = version
         case .clipboardChanged:
-            return false
+            return stop(.clipboardChanged)
         case .writeFailed:
-            onPasteFailed?(.clipboard)
-            return false
+            return stop(.writeFailed, failure: .clipboard)
         }
         onPasteboardWrite?(writtenVersion)
 
         let key = Self.commandVKeyCode
-        guard targetIsCurrent(), pasteboard.changeCount == writtenVersion else { return false }
+        guard targetIsCurrent() else { return stop(.copied) }
+        guard pasteboard.changeCount == writtenVersion else { return stop(.clipboardChanged) }
         let observed = pressEnter || expectedFocus != nil ? targetPID.flatMap(focusedElement) : nil
-        if let expectedFocus, let observed, !CFEqual(expectedFocus, observed) { return false }
-        if pressEnter || expectedFocus != nil, !targetIsCurrent() || pasteboard.changeCount != writtenVersion {
-            return false
+        if let expectedFocus, let observed, !CFEqual(expectedFocus, observed) {
+            return stop(.copied, focus: .changed)
+        }
+        if pressEnter || expectedFocus != nil {
+            guard targetIsCurrent() else { return stop(.copied) }
+            guard pasteboard.changeCount == writtenVersion else { return stop(.clipboardChanged) }
         }
         let originalFocus = expectedFocus ?? observed
+        let focus: FillReport.Focus = confirmedFocus && observed != nil ? .same : .unknown
         guard postKey(key, .maskCommand) else {
-            onPasteFailed?(.pasteKey)
-            return false
+            return stop(.copied, focus: focus, failure: .pasteKey)
         }
         if pressEnter && (!requireVerifiedFocus || (confirmedFocus && observed != nil)) {
             scheduler.schedule(after: scheduler.now.advanced(by: .seconds(0.06))) { [weak self] in
@@ -190,18 +206,20 @@ final class PasteService {
                 if !self.postKey(36, []) { self.onPasteFailed?(.returnKey) }
             }
         }
+        record(.sent, target: targetPID, focus: focus)
         return true
     }
 
     static func currentFocus(in pid: pid_t) -> CFTypeRef? {
-        guard pid > 0, !UITestMode.isActive(), AXIsProcessTrusted() else { return nil }
-        let app = AXUIElementCreateApplication(pid)
-        guard AXUIElementSetMessagingTimeout(app, 0.03) == .success else { return nil }
-        var element: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &element) == .success,
-            let element, CFGetTypeID(element) == AXUIElementGetTypeID()
-        else { return nil }
-        return element
+        TargetAccess.read(in: pid) { pid in
+            let app = AXUIElementCreateApplication(pid)
+            guard AXUIElementSetMessagingTimeout(app, 0.03) == .success else { return nil }
+            var element: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &element) == .success,
+                let element, CFGetTypeID(element) == AXUIElementGetTypeID()
+            else { return nil }
+            return element
+        }
     }
 
     /// New phrases store PNG; older saves may still carry TIFF bytes.

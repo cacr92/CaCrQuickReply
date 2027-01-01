@@ -22,6 +22,7 @@ struct LoginItemState {
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     var rulePhrases: () -> [Phrase] = { [] }
+    var permissionDetails: () -> PermissionDiagnostics = { PermissionDiagnostics() }
     var onOpenDataFolder: () -> Void = {}
     var onClearClipboardHistory: () -> Void = {}
     /// Lets the coordinator re-apply a trigger that was waiting for access.
@@ -37,6 +38,7 @@ struct SettingsView: View {
 
     @State private var login = LoginItemState()
     @State private var permissionGranted = AccessibilityPermission.hasAccess()
+    @State private var details: PermissionDiagnostics?
 
     var body: some View {
         Form {
@@ -177,6 +179,9 @@ struct SettingsView: View {
             refreshPermission(requestIfNeeded: false)
             login.refresh(loginStatus())
         }
+        .onChange(of: settings.hotKeyTrigger) {
+            if details != nil { details = permissionDetails() }
+        }
     }
 
     // A refresh must never re-register an item disabled in System Settings.
@@ -223,6 +228,7 @@ struct SettingsView: View {
         if Self.didGrantAccess(wasGranted: wasGranted, isGranted: granted) {
             onAccessibilityGranted()
         }
+        if details != nil { details = permissionDetails() }
     }
 
     static func didGrantAccess(wasGranted: Bool, isGranted: Bool) -> Bool {
@@ -237,14 +243,25 @@ struct SettingsView: View {
                     Text(AppInfo.displayName)
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 5) {
-                        Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    Button {
+                        details = details == nil ? permissionDetails() : nil
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(
+                                systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+                            )
                             .foregroundStyle(permissionGranted ? Color.green : Color.orange)
-                            .accessibilityHidden(true)
-                        Text(permissionGranted ? "辅助功能已授权，可直接填入" : "填入短语需要辅助功能权限")
-                            .foregroundStyle(.primary.opacity(0.78))
+                            Text(permissionGranted ? "已允许发送粘贴按键" : "按键权限待确认")
+                            Image(systemName: details == nil ? "chevron.down" : "chevron.up")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .contentShape(Rectangle())
                     }
                     .font(.callout)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("permissionDetailsButton")
+                    .accessibilityValue(details == nil ? "已折叠" : "已展开")
+                    .help(details == nil ? "展开权限诊断和最近一次填入结果" : "收起权限诊断")
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
@@ -252,7 +269,7 @@ struct SettingsView: View {
                         .help("打开“隐私与安全性”中的“辅助功能”")
                     Button("检查权限") { refreshPermission() }
                         .accessibilityIdentifier("accessibilityPermissionButton")
-                        .help("检查是否已允许填入短语")
+                        .help("检查发送粘贴按键的权限，必要时向系统请求")
                 }
                 .controlSize(.small)
                 .fixedSize()
@@ -263,6 +280,9 @@ struct SettingsView: View {
                 ReplyLight()
                     .clipShape(.rect(cornerRadius: 12))
                     .padding(-10)
+            }
+            if let details {
+                PermissionDetailsView(details: details, canPost: permissionGranted)
             }
         }
     }

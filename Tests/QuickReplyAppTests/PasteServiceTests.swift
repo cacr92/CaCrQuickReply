@@ -13,7 +13,86 @@ import Testing
 struct PasteServiceTests {
     private let pasteboards = TestPasteboards()
 
+    @Test(arguments: ["legacy", "legacyDenied", "targetOnly", "otherOnly", "missing", "all", "empty"])
+    func targetAccessIsScopedAndUnknownApplicationsRequireAnAllAppsGrant(_ scenario: String) {
+        let legacy = scenario.hasPrefix("legacy")
+        let id = scenario == "empty" ? " " : (["missing", "all"].contains(scenario) ? nil : "test.receiver")
+        var queries: [String] = []
+        let value = TargetAccess.evaluate(
+            perApplication: !legacy, bundleID: id,
+            general: {
+                queries.append("general")
+                return scenario != "legacyDenied" && scenario != "targetOnly"
+            },
+            target: { bundle in
+                queries.append(bundle ?? "all")
+                return scenario == "targetOnly" || scenario == "all"
+            })
+        let expected: TargetAccess =
+            ["legacy", "targetOnly", "all"].contains(scenario)
+            ? .granted : (["empty", "missing"].contains(scenario) ? .unknown : .notGranted)
+        #expect(value == expected)
+        #expect(queries == [legacy ? "general" : (id == "test.receiver" ? "test.receiver" : "all")])
+    }
+
+    @Test func targetAccessCanChangeWithoutChangingProcessOrApplication() {
+        var allowed = true
+        func access() -> TargetAccess {
+            TargetAccess.evaluate(
+                perApplication: true, bundleID: "test.receiver", general: { true }, target: { _ in allowed })
+        }
+        #expect(access() == .granted)
+        allowed = false
+        #expect(access() == .notGranted)
+        #expect(TargetAccess.current(in: -1) == .unknown)
+    }
+
+    @Test func targetChecksNeverIncludeAnAuthorizationRequest() {
+        guard #available(macOS 27.3, *) else { return }
+        let target = kAXTrustedCheckOptionTargetBundleIdentifier as String
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        for id: String? in ["test.editor", nil] {
+            let options = TargetAccess.options(for: id)
+            #expect(options.count == 2)
+            #expect(options[prompt] as? Bool == false)
+            #expect(options[target] as? String == (id ?? kAXTrustedCheckTargetAllApplications as String))
+        }
+    }
+
+    @Test func onlyAnAuthorizedTargetMayBeQueriedAndTheActualReadCanStillFail() {
+        var checks: [pid_t] = []
+        var queries: [pid_t] = []
+        func read(_ pid: pid_t?, access: TargetAccess, value: String? = "焦点") -> String? {
+            TargetAccess.read(
+                in: pid,
+                checking: { pid in
+                    checks.append(pid)
+                    return access
+                },
+                query: { pid in
+                    queries.append(pid)
+                    return value
+                })
+        }
+        #expect(read(nil, access: .granted) == nil)
+        #expect(read(0, access: .granted) == nil)
+        #expect(read(23, access: .notGranted) == nil)
+        #expect(read(45, access: .unknown) == nil)
+        #expect(queries.isEmpty)
+        #expect(read(45, access: .granted, value: nil) == nil)
+        #expect(read(23, access: .granted) == "焦点")
+        #expect(read(23, access: .notGranted) == nil)
+        #expect(checks == [23, 45, 45, 23, 23])
+        #expect(queries == [45, 23])
+    }
+
     @Test func pasteGuidanceDistinguishesFailedReturnFromFailedPaste() {
+        let report = FillReport(target: nil, focus: .unknown, outcome: .copied)
+        var details = PermissionDiagnostics(report: report, doubleTapEnabled: true)
+        #expect(details.targetDescription == "无法识别目标应用")
+        #expect(details.monitorDescription == "全局监听未启动")
+        details.monitorRunning = true
+        #expect(details.monitorDescription == "已安装全局监听")
         #expect(PasteService.Failure.clipboard.title == "填入失败")
         #expect(PasteService.Failure.pasteKey.rawValue.contains("⌘V"))
         #expect(PasteService.Failure.returnKey.title == "未能自动按回车")
@@ -104,6 +183,7 @@ struct PasteServiceTests {
 
         #expect(!didPaste)
         #expect(pasteFailed)
+        #expect(service.lastAttempt?.outcome == .writeFailed)
         #expect(pasteboard.string(forType: .string) == nil, "filling clears first without a backup")
         #expect(spy.keys.isEmpty)
     }
@@ -223,6 +303,7 @@ struct PasteServiceTests {
         #expect(spy.keys.isEmpty)
         #expect(ignored != board.changeCount)
         #expect(board.string(forType: .string) == "外部复制")
+        #expect(service.lastAttempt?.outcome == .clipboardChanged)
     }
 
     @Test(arguments: ["same", "firstUnavailable", "secondUnavailable", "focusChanged", "copy", "target", "ordinary"])
@@ -435,6 +516,20 @@ struct PasteServiceTests {
                 ]))
     }
 
+    @Test(arguments: [true, false])
+    func permissionPromptCanLoseItsTargetBeforeAnyCopy(_ allowed: Bool) {
+        var sameTarget = true
+        let (service, pasteboard, spy, _) = makeHarness(access: false) {
+            sameTarget = false
+            return allowed
+        }
+        service.onPasteBlocked = { Issue.record("Do not bring up a guide in a different app") }
+        let version = pasteboard.changeCount
+        #expect(!service.fill("未发送", pressEnter: true, targetPID: 123, targetIsCurrent: { sameTarget }))
+        #expect(service.lastAttempt?.outcome == .cancelled)
+        #expect(pasteboard.changeCount == version && spy.keys.isEmpty)
+    }
+
     @Test func blockedFillReportsFailure() {
         let (service, _, spy, _) = makeHarness(access: false) { false }
         service.onPasteBlocked = {}
@@ -454,6 +549,7 @@ struct PasteServiceTests {
         service.fill("新内容", pressEnter: false)
 
         #expect(!blocked)
+        #expect(service.lastAttempt?.outcome == .sent)
         #expect(pasteboard.string(forType: .string) == "新内容")
         #expect(spy.keys == [PasteService.commandVKeyCode])
     }

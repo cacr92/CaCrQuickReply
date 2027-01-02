@@ -2871,11 +2871,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     private func checkStyledLine(dark: Bool) throws {
-        openSettings()
-        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.click()
-        app.menuItems[dark ? "深色" : "浅色"].click()
+        selectAnnotationAppearance(dark: dark)
         let window = openDrawingEditor(tool: .line)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.withOffset(CGVector(dx: -100, dy: 0)).click(
@@ -3107,11 +3103,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     private func checkDiscardingEdits(dark: Bool) {
-        openSettings()
-        let picker = app.windows["\(appDisplayName) 设置"].popUpButtons["appThemePicker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.click()
-        app.menuItems[dark ? "深色" : "浅色"].click()
+        selectAnnotationAppearance(dark: dark)
         let window = openDrawingEditor(tool: .rectangle)
         drawCenteredShape(in: window)
         let resume = app.buttons["继续编辑"]

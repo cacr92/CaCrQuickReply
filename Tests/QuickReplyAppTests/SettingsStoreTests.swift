@@ -6,6 +6,18 @@ import Testing
 @testable import QuickReply
 
 struct SettingsStoreTests {
+    @Test(arguments: [ScreenshotText.Mode.automatic, .quick, .detailed])
+    func screenshotTextModeSurvivesRelaunchAndFallsBackForUnknownValues(_ mode: ScreenshotText.Mode) {
+        let defaults = TestSupport.makeDefaults()
+        let settings = SettingsStore(defaults: defaults)
+        #expect(settings.screenshotTextMode == .automatic)
+        settings.screenshotTextMode = .quick
+        settings.screenshotTextMode = mode
+        #expect(SettingsStore(defaults: defaults).screenshotTextMode == mode)
+        defaults.set("unknown", forKey: "screenshotTextMode")
+        #expect(SettingsStore(defaults: defaults).screenshotTextMode == .automatic)
+    }
+
     @Test(arguments: [ClipboardCommand.fiveMinutes, .fifteenMinutes, .oneHour])
     func clipboardPauseResumesOnceAndSurvivesRelaunch(_ command: ClipboardCommand) {
         let defaults = TestSupport.makeDefaults()

@@ -95,7 +95,19 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("screenshotShortcutRecorder")
             } header: {
-                SettingsHeading("全局快捷键", icon: "keyboard")
+                HStack {
+                    SettingsHeading("全局快捷键", icon: "keyboard")
+                    Spacer()
+                    Picker("截图取字", selection: $settings.screenshotTextMode) {
+                        Text("自动").tag(ScreenshotText.Mode.automatic)
+                        Text("快速识别").tag(ScreenshotText.Mode.quick)
+                        Text("精细识别").tag(ScreenshotText.Mode.detailed)
+                    }
+                    .fixedSize()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("screenshotTextMode")
+                    .help("自动会在大图或小字较多时分块补读。快速识别优先使用整图结果，精细识别会检查更小的区域。两种取字操作都在本机完成。")
+                }
             }
 
             Section {

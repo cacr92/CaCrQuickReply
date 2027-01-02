@@ -25,17 +25,57 @@ enum ScreenshotText {
         let rect: CGRect
     }
 
-    static func recognize(_ image: CGImage) async throws -> String {
-        try await recognize(image, read: readLines)
+    enum Mode: String, Sendable {
+        case automatic, quick, detailed
     }
 
-    static func recognize(_ image: CGImage, read: (CGImage) async throws -> [Line]) async throws -> String {
+    static func recognize(_ image: CGImage, mode: Mode = .automatic) async throws -> String {
+        try await recognize(image, mode: mode, read: readLines)
+    }
+
+    // A successful whole pass can still miss small print. Keep native pixels and the existing tile budget.
+    private static func tileSize(for bounds: CGRect, lines: [Line], mode: Mode) -> Int? {
+        let longest = max(bounds.width, bounds.height)
+        if mode == .detailed { return longest > 1200 ? 1200 : nil }
+        guard let smallest = lines.map(\.rect.height).min() else { return longest > 2000 ? 2000 : nil }
+        guard mode == .automatic else { return nil }
+        let limit = Int(min(2000, max(1200, smallest * 60)))
+        guard longest > CGFloat(limit) else { return nil }
+        let finePrint = smallest <= 20 || longest > smallest * 100
+        let large = longest >= 2400 || (longest > 2000 && bounds.width * bounds.height >= 1_000_000)
+        guard finePrint || (large && !wellCovered(bounds, by: lines)) else { return nil }
+        return limit
+    }
+
+    private static func wellCovered(_ region: CGRect, by lines: [Line]) -> Bool {
+        var area: CGFloat = 0
+        for line in lines where line.confidence >= 0.8 {
+            let shared = line.rect.intersection(region)
+            if !shared.isEmpty { area += shared.width * shared.height }
+        }
+        return area >= region.width * region.height * 0.6
+    }
+
+    static func recognize(
+        _ image: CGImage, mode: Mode = .automatic, read: (CGImage) async throws -> [Line]
+    ) async throws -> String {
         try Task.checkCancellation()
-        let result = cleaned(try await read(image).map { ($0.text, $0.confidence) })
+        let observations = try await read(image)
         try Task.checkCancellation()
-        if !result.isEmpty { return result }
-        let limit = 2000
-        guard max(image.width, image.height) > limit else { throw ScreenshotError.noRecognizedText }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let whole: [Line] = observations.compactMap { observation in
+            guard let text = validText(observation.text, confidence: observation.confidence) else { return nil }
+            let rect = observation.rect.intersection(bounds)
+            guard !rect.isEmpty else { return nil }
+            return Line(text: text, confidence: observation.confidence, rect: rect)
+        }
+        func original() throws -> String {
+            try Task.checkCancellation()
+            let text = cleaned(observations.map { ($0.text, $0.confidence) })
+            guard !text.isEmpty else { throw ScreenshotError.noRecognizedText }
+            return text
+        }
+        guard let limit = tileSize(for: bounds, lines: whole, mode: mode) else { return try original() }
 
         // Split the non-overlapping part evenly so the last tile is never a narrow sliver.
         let overlap = 128
@@ -52,10 +92,9 @@ enum ScreenshotText {
         let columns = spans(image.width)
         let rows = spans(image.height)
         guard !columns.isEmpty, !rows.isEmpty, columns.count * rows.count <= maxTiles else {
-            throw ScreenshotError.noRecognizedText
+            return try original()
         }
-        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        var lines: [Line] = []
+        var lines = whole
         var rightCuts: [CGRect] = []
         var bottomCuts: [CGRect] = []
         var seams: [(tile: CGRect, points: [CGPoint])] = []
@@ -82,13 +121,34 @@ enum ScreenshotText {
         // Every read shares the original deadline and the same flattened, redacted pixels.
         func scan(_ tile: CGRect, matching points: [CGPoint]? = nil) async throws {
             try Task.checkCancellation()
+            if mode == .automatic && points == nil && wellCovered(tile, by: whole) { return }
             guard let pixels = image.cropping(to: tile) else { throw ScreenshotError.encodingFailed }
-            let candidates = try await read(pixels)
+            let candidates: [Line]
+            do {
+                candidates = try await read(pixels)
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                // An optional retry cannot erase text that Vision already recognized.
+                if mode == .automatic && !whole.isEmpty { return }
+                throw error
+            }
             try Task.checkCancellation()
+            let wideLines = whole.filter {
+                $0.confidence >= 0.8 && $0.rect.width > tile.width / 2 && $0.rect.intersects(tile)
+            }
             for line in candidates {
                 guard let text = validText(line.text, confidence: line.confidence) else { continue }
                 let box = line.rect.offsetBy(dx: tile.minX, dy: tile.minY).intersection(tile)
                 guard !box.isEmpty else { continue }
+                // A tile may stop between words without actually touching the edge of the image.
+                if wideLines.contains(where: {
+                    let shared = $0.rect.intersection(box)
+                    return $0.rect.width > box.width * 1.25 && shared.width >= box.width * 0.8
+                        && shared.height >= box.height * 0.75
+                }) {
+                    continue
+                }
                 let left = tile.minX > 0 && box.minX <= tile.minX + 1
                 let top = tile.minY > 0 && box.minY <= tile.minY + 1
                 let right = tile.maxX < bounds.maxX && box.maxX >= tile.maxX - 1
@@ -112,7 +172,7 @@ enum ScreenshotText {
         }
         let pending = seams
         for seam in pending { try await scan(seam.tile, matching: seam.points) }
-        guard !lines.isEmpty else { throw ScreenshotError.noRecognizedText }
+        guard !lines.isEmpty else { return try original() }
         let text = readingOrder(lines)
         try Task.checkCancellation()
         return text
@@ -128,9 +188,10 @@ enum ScreenshotText {
                 ordered += row.sorted { $0.rect.minX < $1.rect.minX }.map(\.text)
                 row.removeAll(keepingCapacity: true)
             }
-            if let match = row.firstIndex(where: {
-                $0.text == line.text
-                    && $0.rect.intersection(line.rect).width > min($0.rect.width, line.rect.width) / 2
+            if let match = row.firstIndex(where: { other in
+                let overlap = other.rect.intersection(line.rect).width
+                if other.text == line.text { return overlap > min(other.rect.width, line.rect.width) / 2 }
+                return overlap > max(other.rect.width, line.rect.width) * 0.8
             }) {
                 if row[match].confidence < line.confidence { row[match] = line }
             } else {

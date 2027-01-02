@@ -153,6 +153,13 @@ final class SettingsStore: ObservableObject {
             if oldValue != appTheme { defaults.set(appTheme.rawValue, forKey: "appTheme") }
         }
     }
+    @Published var screenshotTextMode: ScreenshotText.Mode {
+        didSet {
+            if oldValue != screenshotTextMode {
+                defaults.set(screenshotTextMode.rawValue, forKey: "screenshotTextMode")
+            }
+        }
+    }
     /// URL scheme fill is off by default: any process that knows a phrase UUID
     /// could otherwise inject text into the frontmost app without consent.
     @Published var allowURLFill: Bool {
@@ -212,6 +219,8 @@ final class SettingsStore: ObservableObject {
             defaults.string(forKey: "panelPosition").flatMap(PanelPosition.init(rawValue:)) ?? .statusBar
         appTheme =
             defaults.string(forKey: "appTheme").flatMap(AppTheme.init(rawValue:)) ?? .system
+        screenshotTextMode =
+            defaults.string(forKey: "screenshotTextMode").flatMap(ScreenshotText.Mode.init(rawValue:)) ?? .automatic
         allowURLFill = defaults.bool(forKey: "allowURLFill")
         peekFilterOrder = defaults.stringArray(forKey: "peekFilterOrder") ?? []
         annotationColor =

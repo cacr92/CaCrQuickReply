@@ -145,6 +145,9 @@ final class ScreenshotCoordinator {
         let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
             self?.settings.updateAnnotationStyle(style)
         }
+        overlay.recognize = { [mode = settings.screenshotTextMode] image in
+            try await ScreenshotText.recognize(image, mode: mode)
+        }
         #if QUICKREPLY_UI_TEST
             if UITestMode.isActive(),
                 ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_DISPLAY_DISCONNECTED"] == "1"

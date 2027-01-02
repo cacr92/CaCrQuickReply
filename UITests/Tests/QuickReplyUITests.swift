@@ -2034,6 +2034,42 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["好"].click()
     }
 
+    func testScreenshotRecognitionModeInLightAppearance() throws {
+        try checkRecognitionMode(dark: false)
+    }
+
+    func testScreenshotRecognitionModeInDarkAppearance() throws {
+        try checkRecognitionMode(dark: true)
+    }
+
+    private func checkRecognitionMode(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        let settings = app.windows["\(appDisplayName) 设置"]
+        let picker = settings.popUpButtons["screenshotTextMode"]
+        keepAppearance(of: settings, name: "RecognitionOptions")
+        XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(picker.value as? String, "自动")
+        let choice = dark ? "快速识别" : "精细识别"
+        picker.click()
+        XCTAssertTrue(app.menuItems["自动"].exists)
+        XCTAssertTrue(app.menuItems["精细识别"].exists)
+        XCTAssertTrue(app.menuItems["快速识别"].exists)
+        app.menuItems[choice].click()
+        XCTAssertEqual(picker.value as? String, choice)
+        keepAppearance(of: settings, name: "RecognitionChoice")
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "sample"])
+        openSettings()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, choice)
+        settings.buttons[XCUIIdentifierCloseWindow].click()
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let board = try XCTUnwrap(testPasteboard)
+        app.buttons["extractText"].click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
+        XCTAssertTrue(try XCTUnwrap(board.string(forType: .string)).contains("5827"))
+    }
+
     func testScreenshotExtractsTextIntoPrivateClipboard() throws {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_OCR": "sample"])
         let overlay = openCaptureOverlay()

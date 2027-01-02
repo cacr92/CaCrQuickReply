@@ -20,6 +20,117 @@ struct ScreenshotTextTests {
         #expect(ScreenshotText.languages(supported: []) == [])
     }
 
+    @Test func aRecognizedWideHeadingStillAllowsFinePrintAtTheFarEdge() async throws {
+        let image = TestSupport.makeImage(width: 1600, height: 3200)
+        var calls = 0
+        func line(_ text: String, _ y: Int, _ width: Int = 120, _ height: Int = 16, _ confidence: Float = 0.9)
+            -> ScreenshotText.Line
+        {
+            .init(text: text, confidence: confidence, rect: CGRect(x: 32, y: y, width: width, height: height))
+        }
+        let value = try await ScreenshotText.recognize(image) { tile in
+            calls += 1
+            if tile === image { return [line("  订单明细 2027  ", 40, 1500, 80, 0.98)] }
+            #expect(tile.width == 1600 && tile.height == 1664)
+            if calls == 2 {
+                return [line("订单明细", 41, 720, 79), line("订单", 320), line("合计", 1600)]
+            }
+            return [line("订单", 340), line("合计", 64), line("页尾", 1648)]
+        }
+        #expect(calls == 3)
+        #expect(value == "订单明细 2027\n订单\n合计\n订单\n页尾")
+    }
+
+    @Test func cancelledSupplementDoesNotReturnTheTitleOrALateFragment() async {
+        let image = TestSupport.makeImage(width: 2400, height: 200)
+        let task = Task {
+            try await ScreenshotText.recognize(image) { part in
+                if part !== image { withUnsafeCurrentTask { $0?.cancel() } }
+                return [.init(text: "已识别", confidence: 1, rect: CGRect(x: 15, y: 20, width: 120, height: 54))]
+            }
+        }
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+    }
+
+    @Test(arguments: [
+        (ScreenshotText.Mode.quick, 3200, 12, 0), (.automatic, 3200, 12, 3),
+        (.automatic, 1800, 12, 2), (.automatic, 1800, 44, 0),
+        (.automatic, 3200, 46, 2), (.detailed, 3200, 46, 3), (.detailed, 1200, 12, 0),
+    ])
+    func automaticReadingAdaptsToLineHeight(
+        _ mode: ScreenshotText.Mode, width: Int, height: Int, expected: Int
+    ) async throws {
+        let image = TestSupport.makeImage(width: width, height: 280)
+        var parts: [Int] = []
+        let result = try await ScreenshotText.recognize(image, mode: mode) { part in
+            if part === image {
+                return [.init(text: " 标题 ", confidence: 0.99, rect: CGRect(x: 20, y: 12, width: 240, height: height))]
+            }
+            parts.append(part.width)
+            return []
+        }
+        #expect(result == "标题")
+        #expect(parts.count == expected)
+        #expect(parts.allSatisfy { $0 <= (mode == .detailed || height == 12 ? 1200 : 2000) })
+    }
+
+    @Test func automaticReadingSkipsAnAlreadyCoveredTileButReadsTheNextOne() async throws {
+        let image = TestSupport.makeImage(width: 2800, height: 240)
+        var calls = 0
+        let value = try await ScreenshotText.recognize(image) { part in
+            calls += 1
+            if part === image {
+                return [.init(text: "完整列", confidence: 1, rect: CGRect(x: 0, y: 0, width: 1464, height: 180))]
+            }
+            return [.init(text: "末列", confidence: 1, rect: CGRect(x: 320, y: 12, width: 180, height: 32))]
+        }
+        #expect(calls == 2)
+        #expect(value == "末列\n完整列")
+    }
+
+    @Test func identicalAndConflictingObservationsUsePositionAndConfidence() async throws {
+        let image = TestSupport.makeImage(width: 440, height: 3200)
+        let value = try await ScreenshotText.recognize(image) { part in
+            if part === image {
+                return [.init(text: "A 89", confidence: 0.64, rect: CGRect(x: 20, y: 40, width: 200, height: 48))]
+            }
+            return [.init(text: "A 88", confidence: 0.99, rect: CGRect(x: 22, y: 41, width: 198, height: 47))]
+        }
+        #expect(value == "A 88\nA 88")
+    }
+
+    @Test func aWholeResultSurvivesTheSupplementalReadBudget() async throws {
+        let image = TestSupport.makeImage(width: 120000, height: 32)
+        var calls = 0
+        let value = try await ScreenshotText.recognize(image) { _ in
+            calls += 1
+            return [.init(text: "已识别", confidence: 0.98, rect: CGRect(x: 40, y: 2, width: 120, height: 24))]
+        }
+        #expect(value == "已识别" && calls == 1)
+    }
+
+    @Test(arguments: [ScreenshotText.Mode.quick, .automatic, .detailed])
+    func failedOptionalReadPreservesTheHeadingButAnExplicitRequestReportsErrors(_ mode: ScreenshotText.Mode)
+        async throws
+    {
+        let image = TestSupport.makeImage(width: 2560, height: 240)
+        var count = 0
+        let task = Task {
+            try await ScreenshotText.recognize(image, mode: mode) { part in
+                count += 1
+                guard part === image else { throw ScreenshotError.encodingFailed }
+                return [.init(text: "标题", confidence: 1, rect: CGRect(x: 50, y: 2, width: 240, height: 80))]
+            }
+        }
+        if mode == .detailed {
+            await #expect(throws: ScreenshotError.encodingFailed) { _ = try await task.value }
+            #expect(count == 2)
+        } else {
+            #expect(try await task.value == "标题")
+            #expect(count == (mode == .quick ? 1 : 3))
+        }
+    }
+
     @Test func emptyLargeImageRetriesInReadingOrderWithoutRepeatingOverlappingText() async throws {
         let image = TestSupport.makeImage(width: 2200, height: 2200)
         var calls = 0
@@ -341,6 +452,49 @@ struct ScreenshotVisionTests {
     // At 72 pt Vision on macOS 27.3.1 returns the correct text with only 0.3 confidence.
     private func visionSample(at origin: CGPoint) -> TextObject {
         TextObject(text: "订单 Reply 5827", origin: origin, fontSize: 74, style: StrokeStyle(color: .black))
+    }
+
+    @Test func realVisionCompletesAnOrderAfterTheWholePassFoundOnlyItsHeading() async throws {
+        let base = TestSupport.makeImage(width: 2560, height: 420, color: .white)
+        let label = TextObject(
+            text: "Reply 5827", origin: CGPoint(x: 1650, y: 250), fontSize: 28, style: StrokeStyle(color: .black))
+        let cover = PixelateObject(rect: CGRect(x: 1300, y: 80, width: 40, height: 110), blockSize: 16) {
+            @Sendable _, _ in TestSupport.makeImage(width: 1, height: 1, color: .black)
+        }
+        let image = try #require(ScreenshotCoordinator.flatten(base, [label]))
+        let text = try await ScreenshotText.extract(.ready(image), rect: .zero, objects: [cover]) { masked in
+            try await ScreenshotText.recognize(masked) { part in
+                if part === masked {
+                    return [.init(text: "订单", confidence: 1, rect: CGRect(x: 200, y: 20, width: 200, height: 64))]
+                }
+                try #require(part.width == 1344)
+                let left = try #require(TestSupport.color(of: part, x: 100, y: 100))
+                let right = try #require(TestSupport.color(of: part, x: 1316, y: 100))
+                #expect(min(left.redComponent, right.redComponent) < 0.1)
+                return try await ScreenshotText.readLines(part)
+            }
+        }
+        #expect(text == "订单\nReply 5827")
+    }
+
+    @Test func realVisionKeepsTheHeadingAndSmallBodyOnTheSamePage() async throws {
+        let base = TestSupport.makeImage(width: 3200, height: 720, color: .white)
+        let title = TextObject(
+            text: "Order 2027", origin: CGPoint(x: 60, y: 45), fontSize: 96, style: StrokeStyle(color: .black))
+        let small = TextObject(
+            text: "Reply 5827", origin: CGPoint(x: 2300, y: 540), fontSize: 26, style: StrokeStyle(color: .black))
+        let source = try #require(ScreenshotCoordinator.flatten(base, [title, small]))
+        var reads: [Int] = []
+        let result = try await ScreenshotText.recognize(source) { part in
+            reads.append(part.width)
+            let lines = try await ScreenshotText.readLines(part)
+            if part === source {
+                #expect(lines.contains { $0.text.contains("2027") && $0.confidence >= 0.5 })
+            }
+            return lines
+        }
+        #expect(reads.count > 1 && reads.dropFirst().allSatisfy { $0 <= 2000 })
+        #expect(result.components(separatedBy: "\n") == ["Order 2027", "Reply 5827"])
     }
 
     @Test func realVisionReadsOnlyTheMaskedTilesAfterAnEmptyWholePass() async throws {

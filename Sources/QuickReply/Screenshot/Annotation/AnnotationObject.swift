@@ -252,6 +252,15 @@ public protocol TwoPointAnnotation: AnnotationObject {
 }
 
 extension TwoPointAnnotation {
+    func appendUntrimmedPath(in ctx: CGContext) {
+        ctx.move(to: start)
+        if let controlPoint {
+            ctx.addQuadCurve(to: end, control: controlPoint)
+        } else {
+            ctx.addLine(to: end)
+        }
+    }
+
     /// A click can have padded bounds even before the user draws the shaft.
     public var isMeaningful: Bool {
         abs(end.x - start.x) >= 1 || abs(end.y - start.y) >= 1

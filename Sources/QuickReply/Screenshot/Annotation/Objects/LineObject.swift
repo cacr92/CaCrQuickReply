@@ -27,12 +27,7 @@ public final class LineObject: TwoPointAnnotation, @unchecked Sendable {
         ctx.setAlpha(style.opacity)
         ctx.setLineCap(.round)
         style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
-        ctx.move(to: start)
-        if let controlPoint {
-            ctx.addQuadCurve(to: end, control: controlPoint)
-        } else {
-            ctx.addLine(to: end)
-        }
+        appendUntrimmedPath(in: ctx)
         ctx.strokePath()
         ctx.restoreGState()
     }

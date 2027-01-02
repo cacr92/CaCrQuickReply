@@ -40,6 +40,31 @@ struct AnnotationRendererTests {
         #expect(document.objectAt(point: CGPoint(x: 125, y: 119)) == nil)
     }
 
+    @Test(arguments: [false, true])
+    func linesAndStandardArrowsShareThePathUntilTheHead(curved: Bool) throws {
+        let start = CGPoint(x: 20, y: 30)
+        let end = CGPoint(x: 180, y: 30)
+        let style = StrokeStyle(color: .red, lineWidth: 4, arrowHead: .standard)
+        let line = LineObject(start: start, end: end, style: style)
+        let arrow = ArrowObject(start: start, end: end, style: style)
+        if curved {
+            line.controlPoint = CGPoint(x: 100, y: 70)
+            arrow.controlPoint = line.controlPoint
+        }
+        let lineImage = try #require(AnnotationRenderer.render(sourceImage: source, objects: [line]))
+        let arrowImage = try #require(AnnotationRenderer.render(sourceImage: source, objects: [arrow]))
+        let shaft = CGRect(x: 0, y: 0, width: 150, height: 100)
+        let lineShaft = try #require(lineImage.cropping(to: shaft))
+        let arrowShaft = try #require(arrowImage.cropping(to: shaft))
+        let midpoint = try #require(TestSupport.color(of: lineShaft, x: 100, y: curved ? 50 : 30))
+        #expect(midpoint.redComponent - midpoint.blueComponent > 0.3)
+        let pixels = try #require(pngData(of: lineShaft))
+        #expect(pixels == pngData(of: arrowShaft))
+        let fullLine = try #require(pngData(of: lineImage))
+        let fullArrow = try #require(pngData(of: arrowImage))
+        #expect(fullLine != fullArrow)
+    }
+
     @Test func expandedCanvasIncludesShortThickArrowCaps() throws {
         let arrow = ArrowObject(
             start: CGPoint(x: 4, y: 4), end: CGPoint(x: 8, y: 4),

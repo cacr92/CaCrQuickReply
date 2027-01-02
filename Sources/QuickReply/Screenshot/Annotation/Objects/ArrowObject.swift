@@ -84,12 +84,7 @@ public final class ArrowObject: TwoPointAnnotation, @unchecked Sendable {
         ctx.setLineCap(style.pattern == .dotted ? .round : cap)
         style.pattern.apply(to: ctx, lineWidth: style.lineWidth)
         if trimStart == 0 && trimEnd == 0 {
-            ctx.move(to: start)
-            if let controlPoint {
-                ctx.addQuadCurve(to: end, control: controlPoint)
-            } else {
-                ctx.addLine(to: end)
-            }
+            appendUntrimmedPath(in: ctx)
         } else {
             ctx.addLines(between: shaftPoints(trimStart: trimStart, trimEnd: trimEnd))
         }

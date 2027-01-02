@@ -254,19 +254,22 @@ struct ScrollStitcherTests {
                 base, TestSupport.makeRowImage(width: 16, rowValues: bottomChanged)))
     }
 
-    @Test func hungFrameCaptureTimesOutInsteadOfBlockingForever() async {
+    @Test(arguments: [false, true])
+    func hungFrameCaptureTimesOutInsteadOfBlockingForever(returnsLateFrame: Bool) async {
         let controller = ScrollCaptureController(
             config: ScrollCaptureConfig(
                 captureRect: CGRect(x: 0, y: 0, width: 100, height: 100),
                 displayID: 1
             ))
-        let timeout = TestSupport.captureTimeout(after: controller.frameCaptureTimeout)
+        let timeout = TestSupport.captureTimeout(after: 3)
         controller.frameCaptureScheduleTimeout = timeout.schedule
         let (frames, continuation) = AsyncStream<CGImage>.makeStream()
         defer { continuation.finish() }
         controller.sleepBeforeFrame = { _ in }
         controller.captureImageOverride = {
             for await frame in frames { return frame }
+            // Cancellation can wake a system capture with a final image instead of an error.
+            if returnsLateFrame { return TestSupport.makeRowIndexedImage(height: 100) }
             // Returning nil from captureFrameOverride would itself simulate a timeout.
             throw ScrollCaptureFailure.noDisplay
         }

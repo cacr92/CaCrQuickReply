@@ -223,10 +223,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         try? await Task.sleep(for: duration)
     }
     /// Test seam; fires the per-frame timeout without a real dispatch delay.
-    var frameCaptureScheduleTimeout: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = {
-        delay, action in
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
-    }
+    var frameCaptureScheduleTimeout = ScreenshotCoordinator.scheduleDeadline
 
     public init(config: ScrollCaptureConfig) {
         self.config = config

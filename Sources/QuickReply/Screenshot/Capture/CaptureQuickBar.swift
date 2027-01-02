@@ -52,12 +52,7 @@ final class CaptureQuickBarModel {
             }
         }
 
-        var isDrawingTool: Bool {
-            switch self {
-            case .rectangle, .arrow, .text, .pixelate, .redact, .highlighter: true
-            case .undo, .redo, .extractText, .replyWithText, .copy, .edit, .close: false
-            }
-        }
+        var isDrawingTool: Bool { annotationTool != nil }
 
         /// Tool used while dragging inside the selection.
         var annotationTool: AnnotationTool? {

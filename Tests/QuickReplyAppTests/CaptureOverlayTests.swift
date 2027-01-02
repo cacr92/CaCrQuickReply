@@ -387,6 +387,27 @@ struct CaptureOverlayTests {
         #expect(model.activeTool == .arrow)
     }
 
+    @Test(arguments: CaptureQuickBarModel.Tool.allCases)
+    func onlyDrawingToolsCanChangeTheActiveTool(_ tool: CaptureQuickBarModel.Tool) {
+        let drawing: [CaptureQuickBarModel.Tool: AnnotationTool] = [
+            .rectangle: .rectangle, .arrow: .arrow, .text: .text,
+            .pixelate: .pixelate, .redact: .redact, .highlighter: .highlighter,
+        ]
+        let model = CaptureQuickBarModel()
+        #expect(tool.isDrawingTool == (drawing[tool] != nil))
+        #expect(model.select(tool) == drawing[tool])
+        if drawing[tool] != nil {
+            #expect(model.activeTool == tool)
+            #expect(model.select(tool) == nil)
+            #expect(model.activeTool == nil)
+        } else {
+            #expect(model.activeTool == nil)
+            model.select(.arrow)
+            #expect(model.select(tool) == nil)
+            #expect(model.activeTool == .arrow)
+        }
+    }
+
     @Test func overlayQuickBarStartsWithSavedStyle() {
         let view = CaptureOverlayView(
             screenFrame: CGRect(x: 0, y: 0, width: 1200, height: 900),

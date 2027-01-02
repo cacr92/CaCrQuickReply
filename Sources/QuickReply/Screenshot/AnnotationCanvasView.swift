@@ -39,6 +39,7 @@ enum AnnotationResizeHandle: CaseIterable, Equatable {
 final class AnnotationCanvasView: NSView {
     let sourceImage: CGImage
     let document: AnnotationDocument
+    var unverifiedJoins: [Int] = []
 
     var tool: AnnotationTool = .select {
         didSet {
@@ -162,6 +163,22 @@ final class AnnotationCanvasView: NSView {
             in: ctx
         )
         ctx.restoreGState()
+
+        // Keep review markers in view space, outside the document and its PNG export.
+        for row in unverifiedJoins {
+            let y = rect.minY + CGFloat(row) * displayScale
+            for (edge, direction) in [(rect.minX, CGFloat(1)), (rect.maxX, CGFloat(-1))] {
+                let marker = NSBezierPath()
+                marker.move(to: CGPoint(x: edge, y: y - 6))
+                marker.line(to: CGPoint(x: edge + 10 * direction, y: y))
+                marker.line(to: CGPoint(x: edge, y: y + 6))
+                marker.close()
+                NSColor.systemOrange.setFill()
+                marker.fill()
+                NSColor.black.withAlphaComponent(0.65).setStroke()
+                marker.stroke()
+            }
+        }
 
         // Handles and the dashed box belong to the select tool; drawing another
         // shape must not look like the previous one is still selected.

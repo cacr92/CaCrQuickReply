@@ -302,7 +302,7 @@ final class ScreenshotCoordinator {
         hud.start(selection: selection, initialFrame: initialFrame) {
             [weak self] image, failure, cancelled, reachedLimit in
             guard let self else { return }
-            let uncertain = self.hud?.hasUnverifiedJoin == true
+            let joins = self.hud?.unverifiedJoins ?? []
             self.hud = nil
             guard !cancelled else { return }
             guard let image else {
@@ -313,8 +313,13 @@ final class ScreenshotCoordinator {
                 )
                 return
             }
-            self.showEditor(image: image, selection: selection, scale: selection.outputScale(for: image))
-            let warning = uncertain ? "部分画面未能确认重叠范围，请检查接缝处是否有重复或遗漏。" : ""
+            self.showEditor(
+                image: image, selection: selection, scale: selection.outputScale(for: image), unverifiedJoins: joins)
+            let warning =
+                joins.first.map { first in
+                    let positions = joins.count > 1 ? "\(first) px 等 \(joins.count) 处" : "\(first) px 处"
+                    return "距顶部 \(positions) 未能确认重叠范围。请在标注窗口点击“检查接缝”，查看是否重复或遗漏。"
+                } ?? ""
             if let failure {
                 self.presentAlert(title: "长截图未完整", message: failure.message + warning)
             } else if reachedLimit {
@@ -322,19 +327,22 @@ final class ScreenshotCoordinator {
                     title: "长图已达上限",
                     message: "已达到高度或像素上限，后续滚动内容未被截取，结果可能不完整。" + warning
                 )
-            } else if uncertain {
+            } else if !joins.isEmpty {
                 self.presentAlert(title: "请检查长图接缝", message: warning)
             }
         }
     }
 
-    private func showEditor(image: CGImage, selection: ScreenshotSelection, scale: CGFloat? = nil) {
+    private func showEditor(
+        image: CGImage, selection: ScreenshotSelection, scale: CGFloat? = nil, unverifiedJoins: [Int] = []
+    ) {
         let screen = NSScreen.screens.first { $0.displayID == selection.displayID }
         let editor = AnnotationEditorController(
             image: image,
             style: settings.annotationStyle,
             scale: scale ?? selection.scale,
             screen: screen,
+            unverifiedJoins: unverifiedJoins,
             onStyleChange: { [weak self] style in
                 self?.settings.updateAnnotationStyle(style)
             }

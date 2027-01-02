@@ -353,6 +353,22 @@ struct MemoryTests {
         #expect(weakBar == nil)
     }
 
+    @Test func scrollSeamReviewReleasesItsEditorAndPreview() {
+        _ = NSApplication.shared
+        weak var weakEditor: AnnotationEditorController?
+        weak var weakDetail: NSView?
+        autoreleasepool {
+            let editor = AnnotationEditorController(
+                image: TestSupport.makeRowIndexedImage(height: 480), unverifiedJoins: [240])
+            let detail = editor.seamDetail(at: 240)
+            weakDetail = detail
+            weakEditor = editor
+            #expect(weakDetail != nil && weakEditor != nil)
+            editor.close()
+        }
+        #expect(weakDetail == nil && weakEditor == nil)
+    }
+
     @Test func annotationEditorControllerDeallocates() {
         _ = NSApplication.shared
         weak var weakEditor: AnnotationEditorController?

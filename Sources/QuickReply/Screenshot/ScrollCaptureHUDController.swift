@@ -14,7 +14,7 @@ final class ScrollCaptureHUDController {
     /// exercise cancel/finish without starting ScreenCaptureKit.
     var onComplete: ((CGImage?, ScrollCaptureFailure?, Bool, Bool) -> Void)?
     private var progressLabel: NSTextField?
-    private(set) var hasUnverifiedJoin = false
+    private(set) var unverifiedJoins: [Int] = []
     private var reachedLimit = false
     private var finished = false
     private var displayChanged = false
@@ -49,7 +49,7 @@ final class ScrollCaptureHUDController {
         self.onComplete = onComplete
         finished = false
         reachedLimit = false
-        hasUnverifiedJoin = false
+        unverifiedJoins = []
 
         buildPanel(selection: selection)
         // Never makeKey: the target window must keep receiving scroll events.
@@ -119,7 +119,7 @@ final class ScrollCaptureHUDController {
     ) {
         guard !finished else { return }
         finished = true
-        hasUnverifiedJoin = scrollController?.hasUnverifiedJoin == true
+        unverifiedJoins = scrollController?.unverifiedJoins ?? []
         scrollController = nil
         closePanel()
         // Same as `cancel`: the caller drops its reference from this callback.
@@ -140,9 +140,10 @@ final class ScrollCaptureHUDController {
             reachedLimit = true
             progressLabel?.stringValue = "长图已达尺寸上限，后续内容未截取"
         } else if progress.alignment == .searching {
-            progressLabel?.stringValue = "未能对齐，请回到上一段并放慢滚动"
+            progressLabel?.stringValue = "未能对齐，请稍向上滚动，再放慢速度"
         } else if progress.alignment == .unverified {
-            progressLabel?.stringValue = "已截取 \(progress.currentHeight) px · 请检查接缝"
+            let position = progress.lastUnverifiedJoin.map { "\($0) px 处的" } ?? ""
+            progressLabel?.stringValue = "已截取 \(progress.currentHeight) px · 请检查\(position)接缝"
         } else {
             progressLabel?.stringValue =
                 "已截取 \(progress.currentHeight) px · \(progress.frameCount) 帧"

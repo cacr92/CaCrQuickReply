@@ -28,6 +28,7 @@ public final class ScrollStitcher: @unchecked Sendable {
     private var fixedRegions: ScrollFixedRegions?
     private var footerHeight: Int { fixedRegions?.footer ?? 0 }
     private var bodyHeight = 0
+    private var initialHeight = 0
     var totalHeight: Int { bodyHeight + footerHeight }
     var frameCount: Int { segments.count }
 
@@ -54,6 +55,7 @@ public final class ScrollStitcher: @unchecked Sendable {
         lastFrame = frame
         fixedRegions = nil
         bodyHeight = frame.height
+        initialHeight = frame.height
     }
 
     /// Excludes the bottom `footer` rows of every frame from the stitched body
@@ -67,6 +69,7 @@ public final class ScrollStitcher: @unchecked Sendable {
             guard let trimmed = first.cropping(to: body) else { return }
             segments[0] = trimmed
             bodyHeight -= footer
+            initialHeight -= footer
         }
         fixedRegions = ScrollFixedRegions(header: max(0, header), footer: footer)
     }
@@ -77,24 +80,30 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     /// Append the detected strip or, after alignment fails, the entire scrolling area.
     /// A rebase can repeat rows, but skipping the frame would silently drop content.
-    func appendFrame(_ frame: CGImage, scrollingArea: CGRect) -> StitchResult {
+    func appendFrame(_ frame: CGImage, scrollingArea: CGRect, replacingTail: Int = 0) -> StitchResult {
         guard !segments.isEmpty else {
             setInitialFrame(frame)
             return .stitched(yOffset: 0)
         }
-        guard
+        // Allocate the replacement before trimming so a failed capture leaves every prior row intact.
+        guard replacingTail >= 0, replacingTail < bodyHeight,
             let segment = frame.cropping(to: scrollingArea),
-            let snapshot = Self.snapshot(segment)
+            let snapshot = Self.snapshot(segment), snapshot.height > replacingTail,
+            replacingTail == 0 || trim(to: bodyHeight - replacingTail)
         else { return .alignmentFailed }
 
         segments.append(snapshot)
         lastFrame = frame
         bodyHeight += snapshot.height
-        return .stitched(yOffset: snapshot.height)
+        return .stitched(yOffset: snapshot.height - replacingTail)
     }
 
     /// Signed movement relative to the last accepted frame. The first viewport stays intact.
     public func stitch(newFrame: CGImage, detectedOffset: Int) -> StitchResult {
+        stitch(newFrame: newFrame, detectedOffset: detectedOffset, replacingTail: 0)
+    }
+
+    func stitch(newFrame: CGImage, detectedOffset: Int, replacingTail: Int) -> StitchResult {
         guard !segments.isEmpty else {
             setInitialFrame(newFrame)
             return .stitched(yOffset: 0)
@@ -103,18 +112,25 @@ public final class ScrollStitcher: @unchecked Sendable {
         guard detectedOffset > 0 else { return .noChange }
 
         let regions = fixedRegions ?? ScrollFixedRegions()
-        guard let rows = regions.scrollingRows(in: newFrame.height), detectedOffset < rows.count else {
+        guard let rows = regions.scrollingRows(in: newFrame.height), detectedOffset < rows.count,
+            replacingTail >= 0, replacingTail < rows.count - detectedOffset
+        else {
             return .alignmentFailed
         }
+        let count = detectedOffset + replacingTail
         let strip = CGRect(
-            x: 0, y: rows.upperBound - detectedOffset,
-            width: newFrame.width, height: detectedOffset)
-        return appendFrame(newFrame, scrollingArea: strip)
+            x: 0, y: rows.upperBound - count,
+            width: newFrame.width, height: count)
+        return appendFrame(newFrame, scrollingArea: strip, replacingTail: replacingTail)
     }
 
     private func trimTail(by offset: Int, newFrame: CGImage) -> StitchResult {
-        guard let first = segments.first else { return .alignmentFailed }
-        let target = max(first.height, bodyHeight + offset)
+        guard trim(to: max(initialHeight, bodyHeight + offset)) else { return .alignmentFailed }
+        lastFrame = newFrame
+        return .reversedScroll
+    }
+
+    private func trim(to target: Int) -> Bool {
         var end = segments.count
         var height = bodyHeight
         while height > target {
@@ -126,14 +142,13 @@ public final class ScrollStitcher: @unchecked Sendable {
         if height < target {
             let strip = segments[end]
             let rect = CGRect(x: 0, y: 0, width: strip.width, height: target - height)
-            guard let crop = strip.cropping(to: rect), let kept = Self.snapshot(crop) else { return .alignmentFailed }
+            guard let crop = strip.cropping(to: rect), let kept = Self.snapshot(crop) else { return false }
             segments[end] = kept
             end += 1
         }
         segments.removeSubrange(end...)
         bodyHeight = target
-        lastFrame = newFrame
-        return .reversedScroll
+        return true
     }
 
     /// Composites the segments (top to bottom) into one image. CGContext origin

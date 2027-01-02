@@ -7,6 +7,57 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
+    @Test(arguments: [AppTheme.light, .dark]) func reviewUsesTheUnmarkedSourceInBothAppearances(_ theme: AppTheme)
+        async throws
+    {
+        _ = NSApplication.shared
+        let source = TestSupport.makeRowIndexedImage(width: 800, height: 1200)
+        let editor = AnnotationEditorController(image: source, unverifiedJoins: [-1, 0, 210, 870, 1200])
+        defer { editor.close() }
+        editor.window.appearance = theme.appearance
+        editor.window.setFrame(NSRect(x: 0, y: 0, width: 800, height: 400), display: false)
+        let content = try #require(editor.window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let button = try #require(
+            content.subviews.first {
+                $0.accessibilityIdentifier() == "reviewScrollSeam"
+            } as? NSButton)
+        #expect(button.title.contains("1/2") && button.title.contains("210 px"))
+        #expect(!button.frame.intersects(editor.canvas.frame))
+        #expect(button.frame.width >= button.intrinsicContentSize.width)
+        #expect(editor.canvas.unverifiedJoins == [210, 870])
+        #expect(editor.seamDetail(at: 0) == nil && editor.seamDetail(at: source.height) == nil)
+        let detail = try #require(editor.seamDetail(at: 870))
+        let scroll = try #require(detail.subviews.flatMap(\.subviews).compactMap { $0 as? NSScrollView }.first)
+        #expect(scroll.hasHorizontalScroller)
+        #expect(scroll.frame.width == 420)
+        let image = try #require((scroll.documentView as? NSImageView)?.image)
+        #expect(image.size == NSSize(width: 800, height: 240))
+        for (name, view) in [("Review", content), ("Detail", detail)] {
+            view.appearance = theme.appearance
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            Attachment.record(
+                try #require(bitmap.representation(using: .png, properties: [:])),
+                named: "\(name)-\(theme.rawValue).png")
+        }
+        #expect(editor.canvas.document.objects.isEmpty)
+        let result = try #require(await editor.exportAction(source, editor.canvas.document.objects))
+        let decoded = try #require(NSBitmapImageRep(data: result))
+        let clean = try #require(ScreenshotService.pngData(from: source))
+        let reference = try #require(NSBitmapImageRep(data: clean)?.cgImage)
+        #expect(ScrollCaptureController.framesLookIdentical(try #require(decoded.cgImage), reference))
+        try #require(decoded.samplesPerPixel == 4 && decoded.bitsPerSample == 8)
+        for y in [209, 210, 211, 869, 870, 871] {
+            // Read PNG components directly so a display color profile cannot change the expected RGB.
+            var components = [Int](repeating: 0, count: decoded.samplesPerPixel)
+            decoded.getPixel(&components, atX: 2, y: y)
+            #expect(components == [y % 256, 0, 0, 255])
+        }
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
     @Test func closingAnEditedWindowRequiresConfirmationUntilUndo() async {
         _ = NSApplication.shared
         let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 1200, height: 800))

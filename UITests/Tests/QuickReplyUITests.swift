@@ -3438,6 +3438,15 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testScrollCaptureKeepsSeamWarningAfterRecovery() {
+        checkSeamReview(dark: false)
+    }
+
+    func testScrollCaptureChecksSeamInDarkAppearance() {
+        checkSeamReview(dark: true)
+    }
+
+    private func checkSeamReview(dark: Bool) {
+        selectAnnotationAppearance(dark: dark)
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCROLL_CAPTURE": "seam"])
         let overlay = openScrollingCaptureOverlay()
         dragSelection(in: overlay)
@@ -3451,17 +3460,38 @@ final class QuickReplyUITests: XCTestCase {
             return
         }
         XCTAssertTrue(app.descendants(matching: .any)["scrollCaptureRegion"].exists)
+        let hud = app.descendants(matching: .any).containing(.staticText, identifier: "scrollCaptureProgress")
+            .firstMatch
+        keepAppearance(of: hud, name: "SeamHUD")
+        let location = progress.label + (progress.value as? String ?? "")
         app.buttons["完成"].click()
         let alert = app.dialogs.containing(.staticText, identifier: "请检查长图接缝").firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 8))
         app.activate()
         let confirm = alert.buttons["好"]
         XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        keepAppearance(of: alert, name: "SeamWarning")
+        let alertShowsLocation = alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS '240 px' OR value CONTAINS '240 px'")
+        ).firstMatch.exists
         confirm.click()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
         let editor = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        keepAppearance(of: editor, name: "SeamEditor")
+        XCTAssertTrue(location.contains("240 px"), location)
+        XCTAssertTrue(alertShowsLocation)
+        let review = editor.buttons["reviewScrollSeam"]
+        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        review.click()
+        let detail = app.popovers.firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 4))
+        XCTAssertTrue(detail.staticTexts["接缝位置 · 240 px"].exists)
+        keepAppearance(of: detail, name: "SeamDetail")
+        detail.buttons["返回长图"].click()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 3))
         editor.buttons["关闭"].click()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 3))
     }
 
     func testScrollCaptureStopsWhenDisplayChanges() {

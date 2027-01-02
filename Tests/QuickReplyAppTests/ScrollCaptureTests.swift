@@ -569,6 +569,140 @@ struct ScrollStitcherTests {
         }
     }
 
+    @Test(arguments: [0, 36]) func recoversMissingOffsetsAgainstPagePixels(header: Int) async throws {
+        let frames = try [0, 13, 34, 67].map { try texturedFrame(offset: $0, height: header, atBottom: false) }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 512, height: 600), displayID: 1, maxHeight: 800))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, _, _ in nil }
+
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == nil)
+        #expect(!limit)
+        #expect(!controller.hasUnverifiedJoin)
+        let merged = try #require(image)
+        try #require(merged.height == 667)
+        let top = try #require(merged.cropping(to: CGRect(x: 0, y: 0, width: 512, height: 600)))
+        let bottom = try #require(merged.cropping(to: CGRect(x: 0, y: 67 + header, width: 512, height: 600 - header)))
+        let expected = try #require(frames[3].cropping(to: CGRect(x: 0, y: header, width: 512, height: 600 - header)))
+        #expect(ScrollCaptureController.framesLookIdentical(top, try #require(ScrollStitcher.snapshot(frames[0]))))
+        #expect(ScrollCaptureController.framesLookIdentical(bottom, try #require(ScrollStitcher.snapshot(expected))))
+    }
+
+    @Test func contradictoryMovementDoesNotInsertRows() async throws {
+        let frames = try [0, 40].map { try texturedFrame(offset: $0, height: 0, atBottom: false) }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 512, height: 600), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, _, _ in 91 }
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == .alignmentLost)
+        #expect(!limit)
+        #expect(image?.height == 600)
+    }
+
+    @Test func returningToAnOlderReferenceCanUndoALargeJump() async throws {
+        let frames = try [0, 390, 780, 540, 200, 0].map { try texturedFrame(offset: $0, height: 0, atBottom: false) }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 512, height: 600), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, b, _ in b === frames[1] || b === frames[2] ? 390 : nil }
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == nil)
+        #expect(!limit)
+        #expect(!controller.hasUnverifiedJoin)
+        let merged = try #require(image)
+        #expect(ScrollCaptureController.framesLookIdentical(merged, try #require(ScrollStitcher.snapshot(frames[0]))))
+    }
+
+    @Test func reversingPastAnUncertainJoinClearsTheWarning() async throws {
+        let frames = [10, 20, 30, 40, 50].map {
+            TestSupport.makeRowImage(width: 32, rowValues: Array(repeating: UInt8($0), count: 100))
+        }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, b, _ in b === frames.last ? -100 : nil }
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == nil)
+        #expect(!limit)
+        #expect(image?.height == 100)
+        #expect(!controller.hasUnverifiedJoin)
+    }
+
+    @Test func recheckingRepaintedRowsChoosesAStableCutAndPreservesTheViewport() async throws {
+        var earlier = (0..<100).map { UInt8(($0 * 79) % 211) }
+        let later = (30..<130).map { UInt8(($0 * 79) % 211) }
+        let expected = (0..<130).map { UInt8(($0 * 79) % 211) }
+        earlier.replaceSubrange(88..<100, with: repeatElement(255, count: 12))
+        let frames = [earlier, later].map { TestSupport.makeRowImage(rowValues: $0) }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        setOffsets(on: controller, frames: frames, positions: [0, 30])
+        let (image, failure, limit) = await captureResult(controller)
+        #expect(failure == nil && !limit)
+        let merged = try #require(image)
+        let reference = try #require(ScrollStitcher.snapshot(TestSupport.makeRowImage(rowValues: expected)))
+        #expect(ScrollCaptureController.framesLookIdentical(merged, reference))
+
+        let stitcher = ScrollStitcher()
+        stitcher.setInitialFrame(frames[0])
+        guard case .alignmentFailed = stitcher.stitch(newFrame: frames[1], detectedOffset: 30, replacingTail: 70),
+            case .stitched(yOffset: 30) = stitcher.stitch(newFrame: frames[1], detectedOffset: 30, replacingTail: 14),
+            case .reversedScroll = stitcher.stitch(newFrame: frames[0], detectedOffset: -50)
+        else {
+            Issue.record("Unexpected replacement or reverse result")
+            return
+        }
+        #expect(stitcher.totalHeight == 100)
+    }
+
+    @Test func onlyRetainedJoinsAreReportedAboveTheFixedFooter() async throws {
+        let frames = (1...9).map { index in
+            TestSupport.makeRowImage(
+                rowValues: Array(repeating: UInt8(index * 16), count: 90) + Array(repeating: 230, count: 10))
+        }
+        let controller = ScrollCaptureController(
+            config: .init(captureRect: CGRect(x: 0, y: 0, width: 32, height: 100), displayID: 1))
+        ScrollCaptureFrameQueue(frames).replayUntilDone(on: controller)
+        controller.verticalOffsetOverride = { _, b, _ in
+            if b === frames[4] { return 12 }
+            return b === frames[8] ? -90 : nil
+        }
+        let (progress, updates) = AsyncStream<ScrollCaptureProgress>.makeStream()
+        let (image, failure, limit) = await captureResult(controller) { updates.yield($0) }
+        updates.finish()
+        var positions: [Int] = []
+        for await sample in progress {
+            if let position = sample.lastUnverifiedJoin { positions.append(position) }
+        }
+        #expect(positions.contains(192))
+        #expect(positions.last == 90 && controller.unverifiedJoins == [90])
+        #expect(image?.height == 202 && failure == nil && !limit)
+        let output = try #require(image)
+        #expect(abs(red(output, row: 201) * 255 - 230) < 0.5)
+    }
+
+    @Test func ambiguousOrOversizedReferenceSamplesCannotForceRecovery() throws {
+        let frame = TestSupport.makeRowImage(rowValues: (0..<160).map { UInt8(($0 % 8) * 30) })
+        let repeated = try #require(ScrollOverlap.Sample(frame))
+        #expect(repeated.locate(repeated, rows: 0..<160) == nil)
+        #expect(repeated.locate(repeated, rows: 0..<180) == nil)
+        #expect(ScrollOverlap.Sample(TestSupport.makeRowIndexedImage(width: 10, height: 100)) == nil)
+        #expect(ScrollOverlap.Sample(TestSupport.makeRowIndexedImage(height: 30_000)) == nil)
+        let tall = try #require(ScrollOverlap.Sample(TestSupport.makeRowIndexedImage(width: 100, height: 3200)))
+        #expect(tall.columns * tall.height <= ScrollOverlap.Sample.pixelLimit)
+        let sample = try #require(ScrollOverlap.Sample(try texturedFrame(offset: 10, height: 0, atBottom: false)))
+        var history = ScrollOverlap()
+        history.remember(sample, bottom: 600)
+        #expect(history.recover(sample, bottom: 600, rows: 0..<600) == 0)
+        history.remember(sample, bottom: 650)
+        #expect(history.recover(sample, bottom: 650, rows: 0..<600) == nil)
+        for bottom in [700, 750, 800] { history.remember(repeated, bottom: bottom) }
+        #expect(history.recover(sample, bottom: 800, rows: 0..<600) == nil)
+    }
+
     /// A rebase is a last-resort recovery for offsets Vision cannot measure.
     /// If failures continue after it, appending another whole screen every
     /// three frames would duplicate content.

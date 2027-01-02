@@ -63,6 +63,7 @@ public struct ScrollCaptureProgress: Sendable {
     public let reachedLimit: Bool
     enum Alignment: Sendable { case aligned, searching, unverified }
     var alignment: Alignment = .aligned
+    var lastUnverifiedJoin: Int?
 }
 
 /// Why a scrolling capture stopped without an image, so the UI can show the
@@ -170,10 +171,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
     /// would duplicate a whole screen each time alignment keeps failing.
     private var rebaseSuppressed = false
     // A later successful measurement cannot verify an earlier blind append.
-    private var appendedWithoutAlignment = false
-    var hasUnverifiedJoin: Bool {
-        cancellationLock.withLock { appendedWithoutAlignment }
-    }
+    private var joins: [Int] = []
+    var unverifiedJoins: [Int] { cancellationLock.withLock { joins } }
+    var hasUnverifiedJoin: Bool { !unverifiedJoins.isEmpty }
     /// Written only from the single capture loop; timed-out operations no
     /// longer report into it, so it needs no lock.
     private var lastFailure: ScrollCaptureFailure?
@@ -285,6 +285,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
         else { return (nil, .failed("首帧超过高度或像素上限，请缩小截图区域。"), false) }
         stitcher.setInitialFrame(firstFrame)
         var shotA = firstFrame
+        var overlap = ScrollOverlap()
+        var baseline = ScrollOverlap.Sample(firstFrame)
+        overlap.remember(baseline, bottom: firstFrame.height)
         let heightLimit = Self.heightLimit(
             width: firstFrame.width,
             maxHeight: config.maxHeight,
@@ -299,7 +302,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     maxHeight: heightLimit,
                     frameCount: stitcher.frameCount,
                     reachedLimit: reachedLimit,
-                    alignment: searching ? .searching : (hasUnverifiedJoin ? .unverified : .aligned)))
+                    alignment: searching ? .searching : (hasUnverifiedJoin ? .unverified : .aligned),
+                    lastUnverifiedJoin: unverifiedJoins.last))
         }
         reportProgress()
 
@@ -318,16 +322,20 @@ public final class ScrollCaptureController: @unchecked Sendable {
             }
         }
 
-        func handleStall(_ frame: CGImage, regions: ScrollFixedRegions) {
+        func handleStall(_ frame: CGImage, regions: ScrollFixedRegions, sample: ScrollOverlap.Sample?) {
+            let seam = stitcher.totalHeight - regions.footer
             switch rebaseIfStalled(to: frame, baseline: &shotA, regions: regions, heightLimit: heightLimit) {
             case .waiting:
                 unresolvedTail = true
-                if !searching && alignmentFailures.count >= 2 {
+                if !rebaseSuppressed && !searching && alignmentFailures.count >= 2 {
                     searching = true
                     reportProgress()
                 }
             case .appended:
-                cancellationLock.withLock { appendedWithoutAlignment = true }
+                cancellationLock.withLock { joins.append(seam) }
+                overlap = ScrollOverlap()
+                baseline = sample
+                overlap.remember(sample, bottom: stitcher.totalHeight)
                 searching = false
                 reportProgress()
             case .limitReached:
@@ -387,13 +395,32 @@ public final class ScrollCaptureController: @unchecked Sendable {
             } else {
                 detectedOffset = Self.verticalOffset(from: shotA, to: shotB, ignoring: regions)
             }
-            var nextBaseline = shotB
-            switch Self.alignmentDecision(
+            var decision = Self.alignmentDecision(
                 offset: detectedOffset,
                 frameHeight: shotB.height,
                 header: regions.header,
                 footer: regions.footer
-            ) {
+            )
+            let sample = detectedOffset == 0 ? nil : ScrollOverlap.Sample(shotB)
+            var replacingTail = 0
+            if let sample, let rows = regions.scrollingRows(in: shotB.height) {
+                if let baseline, let offset = detectedOffset, offset != 0 {
+                    let check = baseline.check(sample, rows: rows, offset: offset)
+                    if check.contradicts { decision = .stalled }
+                    replacingTail = check.replacement
+                }
+                // Try older accepted viewports only when a blind append would otherwise be imminent.
+                if decision == .stalled, alignmentFailures.count + 1 >= alignmentFailures.limit,
+                    let recovered = overlap.recover(sample, bottom: stitcher.totalHeight, rows: rows)
+                {
+                    decision = Self.alignmentDecision(
+                        offset: recovered, frameHeight: shotB.height, header: regions.header, footer: regions.footer)
+                    replacingTail = baseline?.check(sample, rows: rows, offset: recovered).replacement ?? 0
+                }
+            }
+            guard !isCancelled else { break }
+            var nextBaseline = shotB
+            switch decision {
             case .stitch(let offset):
                 // Lock fixed bands once: later frames can contain blank margins or animated toolbars.
                 if fixedRegions == nil {
@@ -403,8 +430,14 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     reachedLimit = true
                     break captureLoop
                 }
-                guard case .stitched = stitcher.stitch(newFrame: shotB, detectedOffset: offset) else {
-                    handleStall(shotB, regions: regions)
+                if let lastJoin = unverifiedJoins.last {
+                    replacingTail = min(replacingTail, stitcher.totalHeight - regions.footer - lastJoin)
+                }
+                guard
+                    case .stitched = stitcher.stitch(
+                        newFrame: shotB, detectedOffset: offset, replacingTail: replacingTail)
+                else {
+                    handleStall(shotB, regions: regions, sample: sample)
                     continue
                 }
             case .reversedScroll(let offset):
@@ -418,6 +451,9 @@ public final class ScrollCaptureController: @unchecked Sendable {
                     incompleteFailure = .alignmentLost
                     break captureLoop
                 }
+                cancellationLock.withLock {
+                    joins.removeAll { $0 >= stitcher.totalHeight - regions.footer }
+                }
             case .noMovement:
                 // The page did not scroll; keep the baseline and let the next
                 // frame prove real scrolling before any rebase can happen.
@@ -429,7 +465,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
                 incompleteFailure = .scrolledTooFast
                 break captureLoop
             case .stalled:
-                handleStall(shotB, regions: regions)
+                handleStall(shotB, regions: regions, sample: sample)
                 continue
             }
 
@@ -437,6 +473,8 @@ public final class ScrollCaptureController: @unchecked Sendable {
             searching = false
             rebaseSuppressed = false
             shotA = nextBaseline
+            baseline = nextBaseline === shotB ? sample : ScrollOverlap.Sample(nextBaseline)
+            overlap.remember(baseline, bottom: stitcher.totalHeight)
             reportProgress()
         }
 
@@ -472,23 +510,19 @@ public final class ScrollCaptureController: @unchecked Sendable {
         regions: ScrollFixedRegions,
         heightLimit: Int
     ) -> RebaseOutcome {
-        guard !rebaseSuppressed else { return .waiting }
         guard alignmentFailures.recordFailure() else { return .waiting }
+        guard !rebaseSuppressed else { return .waiting }
 
         // Keep the detected header/footer: the stitcher accepted its footer once
         // and detection must ignore the same rows, or stitched offsets drift.
         setInitialFixedRegions(regions)
-        guard let area = regions.scrollingArea(in: frame) else {
-            baseline = frame
-            return .waiting
-        }
+        guard let area = regions.scrollingArea(in: frame) else { return .waiting }
         guard
             Self.appendedHeightFits(
                 current: stitcher.totalHeight, offset: Int(area.height), limit: heightLimit)
         else { return .limitReached }
 
         guard case .stitched = stitcher.appendFrame(frame, scrollingArea: area) else {
-            baseline = frame
             return .waiting
         }
         baseline = frame

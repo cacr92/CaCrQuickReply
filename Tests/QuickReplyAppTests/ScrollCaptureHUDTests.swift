@@ -137,8 +137,11 @@ struct ScrollCaptureHUDTests {
             hud.update(
                 .init(currentHeight: 240, maxHeight: 1000, frameCount: 1, reachedLimit: false, alignment: .searching))
             #expect(field.stringValue.contains("放慢"))
+            #expect(field.stringValue.contains("向上"))
             hud.update(
-                .init(currentHeight: 480, maxHeight: 1000, frameCount: 2, reachedLimit: false, alignment: .unverified))
+                .init(
+                    currentHeight: 480, maxHeight: 1000, frameCount: 2, reachedLimit: false, alignment: .unverified,
+                    lastUnverifiedJoin: 240))
             content.layoutSubtreeIfNeeded()
             let frame = try #require(content.superview)
             frame.layoutSubtreeIfNeeded()
@@ -147,9 +150,17 @@ struct ScrollCaptureHUDTests {
             Attachment.record(
                 try #require(bitmap.representation(using: .png, properties: [:])), named: "HUD-\(theme.rawValue).png")
             #expect(field.stringValue.contains("接缝"))
+            #expect(field.stringValue.contains("240 px"))
             #expect(field.textColor == .labelColor)
             #expect(field.frame.width >= field.intrinsicContentSize.width)
             #expect(field.font?.pointSize ?? 0 >= 12)
+            hud.update(
+                .init(
+                    currentHeight: 29999, maxHeight: 30000, frameCount: 65, reachedLimit: false,
+                    alignment: .unverified, lastUnverifiedJoin: 29876))
+            content.layoutSubtreeIfNeeded()
+            #expect(field.frame.width >= field.intrinsicContentSize.width)
+            #expect(content.bounds.contains(field.convert(field.bounds, to: content)))
             hud.update(
                 .init(currentHeight: 480, maxHeight: 480, frameCount: 2, reachedLimit: true, alignment: .unverified))
             #expect(field.stringValue.contains("上限"))

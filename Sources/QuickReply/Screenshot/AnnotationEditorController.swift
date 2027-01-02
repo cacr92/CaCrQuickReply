@@ -144,6 +144,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     private(set) var pixelateBlockSlider: NSSlider?
     private(set) var spotlightDimSlider: NSSlider?
     private(set) var spotlightRadiusSlider: NSSlider?
+    private var seamPopover: NSPopover?
+    private var reviewIndex = 0
     private lazy var propertiesPopover: NSPopover = {
         let popover = NSPopover()
         popover.behavior = .transient
@@ -158,9 +160,11 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         style: StrokeStyle = StrokeStyle(),
         scale: CGFloat? = nil,
         screen: NSScreen? = nil,
+        unverifiedJoins: [Int] = [],
         onStyleChange: ((StrokeStyle) -> Void)? = nil
     ) {
         canvas = AnnotationCanvasView(sourceImage: image, style: style)
+        canvas.unverifiedJoins = unverifiedJoins.filter { $0 > 0 && $0 < image.height }
         self.onStyleChange = onStyleChange
 
         let effectiveScale =
@@ -218,12 +222,26 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         container.addSubview(canvas)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         canvas.translatesAutoresizingMaskIntoConstraints = false
+        var top = toolbar.bottomAnchor
+        if let first = canvas.unverifiedJoins.first {
+            let review = textButton(reviewTitle(for: first), action: #selector(reviewSeam))
+            review.setAccessibilityIdentifier("reviewScrollSeam")
+            review.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            review.imagePosition = .imageLeading
+            review.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(review)
+            NSLayoutConstraint.activate([
+                review.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                review.topAnchor.constraint(equalTo: top, constant: 2),
+            ])
+            top = review.bottomAnchor
+        }
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: container.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             toolbar.heightAnchor.constraint(equalToConstant: 44),
-            canvas.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            canvas.topAnchor.constraint(equalTo: top),
             canvas.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             canvas.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             canvas.bottomAnchor.constraint(equalTo: container.bottomAnchor),
@@ -464,6 +482,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        seamPopover?.close()
+        seamPopover = nil
         colorWell?.deactivate()
         window.contentView = nil
         restoreEditorActivationPolicy()
@@ -704,6 +724,71 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
 
     @objc private func lineWidthChanged(_ sender: NSSlider) {
         applyLineWidth(CGFloat(sender.doubleValue))
+    }
+
+    private func reviewTitle(for row: Int) -> String {
+        let total = canvas.unverifiedJoins.count
+        let counter = total > 1 ? "（\(reviewIndex + 1)/\(total)）" : ""
+        return "检查接缝\(counter) · \(row) px"
+    }
+
+    @objc private func reviewSeam(_ sender: NSButton) {
+        let joins = canvas.unverifiedJoins
+        guard !canvas.isLocked, joins.indices.contains(reviewIndex),
+            let detail = seamDetail(at: joins[reviewIndex])
+        else { return }
+        let controller = NSViewController()
+        controller.view = detail
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = controller
+        seamPopover = popover
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+        reviewIndex = (reviewIndex + 1) % joins.count
+        sender.title = reviewTitle(for: joins[reviewIndex])
+    }
+
+    @objc private func dismissSeam() {
+        seamPopover?.performClose(nil)
+    }
+
+    func seamDetail(at row: Int) -> NSView? {
+        let image = canvas.sourceImage
+        guard row > 0, row < image.height else { return nil }
+        let radius = min(120, row, image.height - row)
+        guard
+            let strip = image.cropping(
+                to: CGRect(x: 0, y: row - radius, width: image.width, height: radius * 2))
+        else { return nil }
+        let size = NSSize(width: strip.width, height: strip.height)
+        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+        view.image = NSImage(cgImage: strip, size: size)
+        view.imageScaling = .scaleNone
+        view.setAccessibilityLabel("接缝上下的原图")
+        let scroll = NSScrollView()
+        scroll.hasHorizontalScroller = strip.width > 420
+        scroll.autohidesScrollers = true
+        scroll.documentView = view
+        scroll.widthAnchor.constraint(equalToConstant: min(420, size.width)).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: size.height).isActive = true
+        let preview = NSStackView(views: [
+            NSTextField(labelWithString: "▸"), scroll, NSTextField(labelWithString: "◂"),
+        ])
+        preview.alignment = .centerY
+        let title = NSTextField(labelWithString: "接缝位置 · \(row) px")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        let hint = NSTextField(labelWithString: strip.width > 420 ? "两侧箭头指向接缝，可左右滚动查看原图" : "两侧箭头指向原图接缝")
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+        let content = NSStackView(views: [
+            title, hint, preview, textButton("返回长图", action: #selector(dismissSeam)),
+        ])
+        content.orientation = .vertical
+        content.alignment = .centerX
+        content.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        content.setFrameSize(content.fittingSize)
+        content.layoutSubtreeIfNeeded()
+        return content
     }
 
     @objc private func propertiesTapped(_ sender: NSButton) {

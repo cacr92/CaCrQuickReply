@@ -1378,6 +1378,118 @@ struct EndToEndTests {
         #expect(!h.coordinator.panel.panel.isVisible)
     }
 
+    @Test func previewAndCopyDoNotExpandTemplatesOrRequestAccess() throws {
+        let h = try Harness(access: false)
+        let phrase = h.store.addNew(content: "{用户} {clipboard}", pressEnterAfter: true)
+        h.store.setLastVariables(id: phrase.id, values: ["用户": "隐藏"])
+        h.setClipboard("旧内容")
+        let version = h.pasteboard.changeCount
+        h.coordinator.handleReopen()
+        let vm = h.coordinator.peekVM
+        #expect(h.route(40, flags: .command, text: "k"))
+        vm.actionQuery = "完整"
+        #expect(h.route(36))
+        #expect(vm.preview != nil)
+        #expect(vm.actionEntry?.phraseValue?.content == phrase.content)
+        #expect(h.route(18, flags: .command, text: "1"))
+        #expect(h.route(53))
+        #expect(vm.preview == nil && vm.actionQuery == "完整")
+        #expect(h.pasteboard.changeCount == version)
+        #expect(h.coordinator.panel.isVisible)
+        vm.actionQuery = "复制"
+        #expect(h.route(36))
+        h.scheduler.advance(by: .seconds(1))
+        #expect(h.pasteboard.string(forType: .string) == phrase.content)
+        #expect(h.spy.keys.isEmpty && h.paste.lastAttempt == nil)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+        #expect(!h.coordinator.panel.isVisible && vm.actionEntry == nil)
+        h.history.refresh()
+        #expect(h.history.items.isEmpty)
+    }
+
+    @Test(arguments: ["plainText", "copy", "onlyFill", "fill", "otherApp", "capture", "late"])
+    func actionPanelKeepsRichTextLiteralAndRechecksTargets(_ action: String) throws {
+        let h = try Harness()
+        let rich = Phrase(content: "{clipboard}", pressEnterAfter: true, rtfData: Data([4, 5]), imageData: Data([6]))
+        h.store.add(rich)
+        h.setClipboard("未替换")
+        h.coordinator.handleReopen()
+        let vm = h.coordinator.peekVM
+        vm.toggleActions()
+        let original = try #require(vm.actionEntry)
+        if action == "otherApp" { h.coordinator.frontmostPID = { 99 } }
+        if action == "capture" { h.coordinator.captureUIActive = { true } }
+        if action == "late" { h.coordinator.panel.hide() }
+        vm.perform(PeekAction(rawValue: action) ?? .plainText, for: original)
+        h.scheduler.advance(by: .milliseconds(119))
+        if action != "copy" {
+            #expect(h.spy.keys.isEmpty && h.pasteboard.string(forType: .string) == "未替换")
+        }
+        h.scheduler.advance(by: .seconds(1))
+        if ["capture", "otherApp", "late"].contains(action) {
+            #expect(h.pasteboard.string(forType: .string) == "未替换")
+            #expect(h.spy.keys.isEmpty && h.store.phrase(id: rich.id)?.useCount == 0)
+            return
+        }
+        #expect(h.pasteboard.string(forType: .string) == "{clipboard}")
+        #expect(h.pasteboard.data(forType: .rtf) == (action == "plainText" ? nil : rich.rtfData))
+        #expect(h.pasteboard.data(forType: .tiff) == (action == "plainText" ? nil : rich.imageData))
+        let expected = action == "copy" ? [] : [PasteService.commandVKeyCode] + (action == "fill" ? [36] : [])
+        #expect(h.spy.keys == expected)
+        #expect(h.store.phrase(id: rich.id)?.useCount == (action == "copy" ? 0 : 1))
+        #expect(!h.coordinator.panel.isVisible && vm.actionEntry == nil)
+    }
+
+    @Test(arguments: ["changed", "missing", "capture", "hidden"])
+    func explicitCopyRequiresAVisibleIdlePanelButNoFillTarget(_ scenario: String) throws {
+        let h = try Harness(access: false)
+        let phrase = Phrase(content: "原文{日期}", pressEnterAfter: true)
+        h.store.add(phrase)
+        h.setClipboard("已有内容")
+        h.coordinator.handleReopen()
+        let vm = h.coordinator.peekVM
+        vm.toggleActions()
+        vm.actionQuery = "仅复制"
+        let entry = try #require(vm.actionEntry)
+        if scenario == "capture" { h.coordinator.captureUIActive = { true } }
+        if scenario == "hidden" { h.coordinator.panel.hide() }
+        if scenario == "missing" { h.coordinator.frontmostPID = { nil } }
+        if scenario == "changed" { h.coordinator.frontmostPID = { 202 } }
+        if scenario == "hidden" {
+            vm.perform(.copy, for: entry)
+        } else {
+            vm.confirmSelection()
+        }
+        h.scheduler.run()
+        let copied = scenario == "changed" || scenario == "missing"
+        #expect(h.pasteboard.string(forType: .string) == (copied ? phrase.content : "已有内容"))
+        #expect(h.coordinator.panel.isVisible == (scenario == "capture"))
+        #expect(h.spy.events.isEmpty)
+        #expect(h.store.phrase(id: phrase.id)?.useCount == 0)
+    }
+
+    @Test func actionPanelEscapeLeavesTheOriginalSearchIntact() throws {
+        let h = try Harness()
+        h.store.add(Phrase(title: "模板", content: "{日期}", isFavorite: true, pressEnterAfter: true))
+        h.coordinator.handleReopen()
+        let vm = h.coordinator.peekVM
+        vm.filter = .favorites
+        vm.searchText = "模板"
+        #expect(h.route(40, flags: .command, text: "k"))
+        #expect(h.route(53))
+        #expect(vm.searchText == "模板")
+        #expect(vm.filter == .favorites)
+        #expect(h.coordinator.panel.isVisible)
+        #expect(h.route(53))
+        #expect(vm.searchText.isEmpty && vm.filter == .favorites)
+        #expect(h.route(53))
+        #expect(vm.filter == .all && h.coordinator.panel.isVisible)
+        #expect(h.route(53))
+        #expect(!h.coordinator.panel.isVisible)
+        h.scheduler.run()
+        #expect(h.spy.events.isEmpty)
+    }
+
     @Test func escapeClearsSearchThenFilterThenCloses() throws {
         let harness = try Harness()
         harness.coordinator.handleReopen()

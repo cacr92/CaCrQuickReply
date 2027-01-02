@@ -1129,6 +1129,202 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(titles.count, 2)
     }
 
+    func testPeekActionsInLightAppearance() throws { try checkPeekActions(dark: false) }
+    func testPeekActionsInDarkAppearance() throws { try checkPeekActions(dark: true) }
+
+    func testPeekContextPreviewAndFillUseTheWholeMatch() throws {
+        relaunch(
+            accessibility: "granted",
+            additionalEnvironment: [
+                "QUICKREPLY_UITEST_RECEIVER": "1", "QUICKREPLY_UITEST_SEARCH_CONTEXT": "1",
+            ])
+        let entry = peekEntry("售后进度")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        let match = try XCTUnwrap(try storedPhrases().first { $0["title"] as? String == "售后进度" })
+        let content = try XCTUnwrap(match["content"] as? String)
+        XCTAssertGreaterThan(content.count, 220)
+        entry.rightClick()
+        let action = app.menuItems["查看完整内容"]
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        action.click()
+        let preview = app.descendants(matching: .any)["peekPreviewSurface"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        let fullText = preview.staticTexts.matching(NSPredicate(format: "value == %@", content)).firstMatch
+        XCTAssertTrue(fullText.waitForExistence(timeout: 3))
+        XCTAssertEqual(fullText.value as? String, content)
+        keepAppearance(of: preview, name: "ActionMatch")
+        app.buttons["peekBack"].click()
+        app.buttons["peekAction-fill"].click()
+        let receiver = app.textViews["isolatedPasteTarget"]
+        let pasted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", content), object: receiver)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertEqual(testPasteboard.string(forType: .string), content)
+        XCTAssertEqual(try storedUseCount(of: "售后进度"), 1)
+    }
+
+    private func checkPeekActions(dark: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        relaunch()
+        let version = try primePasteboardWithMissingFormat()
+        let before = try storedUseCount(of: "问候开场")
+        openPeek()
+        XCTAssertTrue(peekEntry("问候开场").waitForExistence(timeout: 5))
+        let frame = keepPeekAppearance(name: "ActionEntry")
+        let actions = app.buttons["peekActions"]
+        XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        actions.click()
+        let search = app.textFields["搜索操作"]
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["peekAction-favorite"].isHittable)
+        XCTAssertTrue(app.buttons["peekAction-edit"].isHittable)
+        let palette = keepActionSurface("ActionList")
+        // macOS omits XCUIElement.hasFocus. Inspect the field's own accessibility snapshot.
+        XCTAssertTrue(search.debugDescription.contains("Keyboard Focused"), search.debugDescription)
+        XCTAssertEqual(frame.minX, palette.minX, accuracy: 1)
+        XCTAssertEqual(frame.minY, palette.minY, accuracy: 1)
+        app.buttons["peekAction-preview"].click()
+        XCTAssertTrue(app.staticTexts["您好，请问有什么可以帮您？"].waitForExistence(timeout: 3))
+        let preview = app.descendants(matching: .any)["peekPreviewSurface"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        keepAppearance(of: preview, name: "ActionPreview")
+        XCTAssertEqual(testPasteboard.changeCount, version)
+        app.buttons["peekBack"].click()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        app.buttons["peekBack"].click()
+        XCTAssertTrue(actions.waitForExistence(timeout: 3))
+        XCTAssertEqual(keepPeekAppearance(name: "ActionReturn"), frame)
+        let originalSearch = app.textFields["搜索短语"]
+        XCTAssertTrue(originalSearch.debugDescription.contains("Keyboard Focused"), originalSearch.debugDescription)
+        actions.click()
+        app.buttons["peekAction-copy"].click()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.dialogs.firstMatch.exists)
+        XCTAssertEqual(testPasteboard.string(forType: .string), "您好，请问有什么可以帮您？")
+        XCTAssertEqual(try storedUseCount(of: "问候开场"), before)
+    }
+
+    @discardableResult
+    private func keepActionSurface(_ name: String, width: CGFloat = 400) -> CGRect {
+        let surfaces = app.descendants(matching: .any).containing(.button, identifier: "peekBack")
+        guard
+            let surface = surfaces.allElementsBoundByIndex.first(where: {
+                $0.frame.width == width && $0.frame.height == 392
+            })
+        else {
+            XCTFail("Missing action surface")
+            return .zero
+        }
+        keepAppearance(of: surface, name: name)
+        return surface.frame
+    }
+
+    func testPeekFavoriteEditAndOnlyFillActions() throws {
+        relaunch(accessibility: "granted", additionalEnvironment: ["QUICKREPLY_UITEST_RECEIVER": "1"])
+        openPeek()
+        app.buttons["peekActions"].click()
+        app.buttons["peekAction-favorite"].click()
+        let greeting = try storedPhrases().first { $0["title"] as? String == "问候开场" }
+        XCTAssertEqual(greeting?["isFavorite"] as? Bool, false)
+        XCTAssertTrue(app.buttons["peekActions"].waitForExistence(timeout: 4))
+        app.buttons["peekActions"].click()
+        app.buttons["peekAction-edit"].click()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let toggle = window.switches["pressEnterToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertFalse(isOn(toggle))
+        toggle.click()
+        XCTAssertTrue(window.images["填入后自动回车"].waitForExistence(timeout: 3))
+        window.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3))
+        openPeek()
+        app.buttons["peekActions"].click()
+        let only = app.buttons["peekAction-onlyFill"]
+        XCTAssertTrue(only.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        only.click()
+        let receiver = app.textViews["isolatedPasteTarget"]
+        let content = try XCTUnwrap(greeting?["content"] as? String)
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", content), object: receiver)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["peekActions"].waitForNonExistence(timeout: 3))
+        XCTAssertEqual(receiver.value as? String, content)
+    }
+
+    func testPeekActionsDeleteOneRecordAndSaveTheOther() throws {
+        let board = try XCTUnwrap(testPasteboard)
+        board.clearContents()
+        XCTAssertTrue(board.setString("要删除的记录", forType: .string))
+        openPeek()
+        app.buttons["剪贴板"].click()
+        XCTAssertTrue(peekEntry("要删除的记录").waitForExistence(timeout: 5))
+        app.buttons["peekActions"].click()
+        XCTAssertTrue(app.buttons["peekAction-delete"].isHittable)
+        XCTAssertFalse(app.buttons["peekAction-edit"].exists)
+        board.clearContents()
+        XCTAssertTrue(board.setString("保留的记录", forType: .string))
+        app.buttons["peekAction-delete"].click()
+        XCTAssertTrue(peekEntry("保留的记录").waitForExistence(timeout: 5))
+        XCTAssertFalse(peekEntry("要删除的记录").exists)
+        app.buttons["peekActions"].click()
+        app.buttons["peekAction-save"].click()
+        XCTAssertTrue(app.windows["\(appDisplayName) · 短语管理"].waitForExistence(timeout: 5))
+        XCTAssertTrue(try storedPhrases().contains { $0["content"] as? String == "保留的记录" })
+        XCTAssertEqual(board.string(forType: .string), "保留的记录")
+    }
+
+    func testPeekRichPreviewAndPlainTextFill() throws {
+        relaunch(accessibility: "granted", additionalEnvironment: ["QUICKREPLY_UITEST_RECEIVER": "1"])
+        let board = try XCTUnwrap(testPasteboard)
+        let plain = "文字回退 {date}"
+        let item = NSPasteboardItem()
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: 200, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.1, green: 0.45, blue: 0.9, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 120, height: 64))
+        context.setFillColor(red: 0.1, green: 0.72, blue: 0.52, alpha: 1)
+        context.fill(CGRect(x: 120, y: 0, width: 80, height: 64))
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+        XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: 40, y: 30)).blueComponent, 0.8)
+        XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: 160, y: 30)).greenComponent, 0.6)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let rich = Data(#"{\rtf1\ansi {\fonttbl\f0\fswiss Helvetica;}\f0\fs32\b Bold sample}"#.utf8)
+        XCTAssertTrue(item.setData(png, forType: .png))
+        XCTAssertTrue(item.setData(rich, forType: .rtf))
+        XCTAssertTrue(item.setString(plain, forType: .string))
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([item]))
+        openManager()
+        let window = app.windows["\(appDisplayName) · 短语管理"]
+        window.menuButtons["importMenu"].click()
+        let create = app.menuItems["从剪贴板新建（保留格式）…"]
+        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        create.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(window.staticTexts["已从剪贴板新建图片短语"].waitForExistence(timeout: 5))
+        window.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 3))
+        openPeek()
+        app.buttons["未分组"].click()
+        XCTAssertTrue(peekEntry("文字回退").waitForExistence(timeout: 3))
+        app.buttons["peekActions"].click()
+        app.buttons["peekAction-preview"].click()
+        XCTAssertTrue(app.staticTexts["Bold sample"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["peekPreviewImage"].exists)
+        let surface = app.descendants(matching: .any)["peekPreviewSurface"]
+        keepAppearance(of: surface, name: "ActionRich")
+        app.buttons["peekBack"].click()
+        app.buttons["peekAction-plainText"].click()
+        let receiver = app.textViews["isolatedPasteTarget"]
+        let pasted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", plain), object: receiver)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed)
+        XCTAssertEqual(board.string(forType: .string), plain)
+        XCTAssertNil(board.data(forType: .rtf))
+        XCTAssertNil(board.data(forType: .png))
+    }
+
     func testPeekEditOpensManagerWithSelectedPhrase() {
         openPeek()
         let clipboardChip = app.buttons["剪贴板"]
@@ -1511,6 +1707,8 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5), "global hotkey should open the peek panel")
         XCTAssertTrue(peekEntry("导入样例0").waitForExistence(timeout: 3))
         let panel = keepPeekAppearance(name: "Peek-Pointer")
+        XCTAssertTrue(panel.contains(search.frame), "the initial hotkey layout must not clip the search field")
+        XCTAssertTrue(panel.contains(app.buttons["peekActions"].frame), "the complete action button must fit")
         let last = peekEntry("导入样例0").frame
         let firstFilter = app.buttons["全部"].frame
         let lastFilter = app.buttons["剪贴板"].frame
@@ -1526,6 +1724,30 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertEqual(filtered.minY, panel.minY, accuracy: 1)
         XCTAssertLessThan(filtered.height, panel.height)
         XCTAssertTrue(peekEntry("问候开场").isHittable)
+        app.buttons["peekActions"].click()
+        XCTAssertTrue(app.textFields["搜索操作"].waitForExistence(timeout: 3))
+        let palette = keepActionSurface("ActionPointerList")
+        XCTAssertEqual(palette.minX, panel.minX, accuracy: 1)
+        XCTAssertEqual(palette.minY, panel.minY, accuracy: 1)
+        app.buttons["peekAction-preview"].click()
+        let preview = app.descendants(matching: .any)["peekPreviewSurface"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        let expanded = keepActionSurface("ActionPointer", width: 800)
+        let actions = app.descendants(matching: .any)["peekActionSurface"]
+        XCTAssertEqual(expanded.minX, panel.minX, accuracy: 1)
+        XCTAssertEqual(expanded.minY, panel.minY, accuracy: 1)
+        XCTAssertEqual(actions.frame.midX, palette.midX, accuracy: 1)
+        XCTAssertEqual(app.buttons["peekBack"].frame.minX, panel.minX + 16, accuracy: 1)
+        XCTAssertEqual(preview.frame.midX - actions.frame.midX, 400, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(preview.frame.minX, 8)
+        XCTAssertLessThanOrEqual(preview.frame.maxX, try XCTUnwrap(NSScreen.main).frame.width - 8)
+        app.buttons["peekBack"].click()
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(keepActionSurface("ActionPointerCollapse"), palette)
+        app.buttons["peekBack"].click()
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        XCTAssertEqual(keepPeekAppearance(name: "ActionPointerReturn"), filtered)
+        XCTAssertTrue(app.staticTexts["1 条"].exists)
     }
 
     // MARK: - Helpers

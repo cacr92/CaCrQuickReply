@@ -11,6 +11,142 @@ import Testing
 struct PeekViewModelTests {
     private let pasteboards = TestPasteboards()
 
+    @Test func actionAvailabilityFollowsPayloadAndReturnPolicy() throws {
+        let store = try TestSupport.makeStore()
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        vm.toggleActions()
+        #expect(vm.actionEntry == nil)
+        let template = store.addNew(content: "{clipboard}", pressEnterAfter: true)
+        let normal = vm.actions(for: .phrase(template))
+        #expect(normal == [.fill, .onlyFill, .copy, .preview, .favorite, .edit])
+        var rule = ApplicationRule()
+        rule.returnPolicy = .never
+        vm.reset(rule: rule)
+        #expect(!vm.actions(for: .phrase(template)).contains(.onlyFill))
+        let image = Phrase(content: "", imageData: Data([1]))
+        #expect(!vm.actions(for: .phrase(image)).contains(.plainText))
+        let rich = Phrase(content: "原文", rtfData: Data([1]))
+        #expect(vm.actions(for: .phrase(rich)).contains(.plainText))
+        #expect(vm.actions(for: .clipboard("记录")) == [.fill, .copy, .preview, .save, .delete])
+        vm.toggleActions()
+        #expect(vm.availableActions == [.fill, .copy, .preview, .favorite, .edit])
+        vm.moveSelection(500)
+        #expect(vm.selectedAction == .edit)
+        vm.actionQuery = " 复制 "
+        #expect(vm.availableActions == [.copy] && vm.selectedAction == .copy)
+        vm.actionQuery = "删除"
+        #expect(vm.selectedAction == nil)
+        vm.moveSelection(-1)
+        vm.confirmSelection()
+        #expect(vm.actionEntry != nil)
+        vm.toggleActions()
+        #expect(vm.actionEntry == nil && vm.actionQuery.isEmpty)
+    }
+
+    @Test func actionsNeverTransferToADifferentRowOnRefreshOrDeletion() throws {
+        let store = try TestSupport.makeStore()
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        let first = store.addNew(content: "甲")
+        let second = store.addNew(content: "乙")
+        var fills: [UUID] = []
+        vm.onFill = { entry, _ in if let id = entry.phraseValue?.id { fills.append(id) } }
+        vm.toggleActions()
+        store.toggleFavorite(id: second.id)
+        vm.confirmSelection()
+        #expect(fills == [first.id])
+        scheduler.advance()
+        #expect(vm.selectionIndex == 1)
+        vm.toggleActions()
+        vm.perform(.preview, for: .phrase(first))
+        #expect(vm.preview == .inline)
+        store.delete(id: first.id)
+        vm.confirmSelection()
+        vm.perform(.fill, for: .phrase(first))
+        scheduler.advance()
+        #expect(vm.preview == nil && vm.actionEntry == nil)
+        #expect(fills == [first.id])
+        vm.perform(.favorite, for: .phrase(second))
+        #expect(store.phrase(id: second.id)?.isFavorite == true)
+        let live = try #require(vm.entries.first)
+        vm.perform(.favorite, for: live)
+        #expect(store.phrase(id: second.id)?.isFavorite == false)
+    }
+
+    @Test func aChangedTemplateCannotFillDifferentContentFromThePreview() throws {
+        let store = try TestSupport.makeStore()
+        var phrase = store.addNew(content: "原来的内容")
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        let snapshot = try #require(vm.entries.first)
+        vm.perform(.preview, for: snapshot)
+        var fills = 0
+        vm.onFill = { _, _ in fills += 1 }
+        phrase.content = "另一份内容"
+        phrase.pressEnterAfter = true
+        store.update(phrase)
+        vm.perform(.fill, for: snapshot)
+        scheduler.advance()
+        #expect(fills == 0 && vm.actionEntry == nil)
+        vm.perform(.fill, for: snapshot)
+        #expect(fills == 0)
+    }
+
+    @Test func failedCopyKeepsActionsAvailableAndDoesNotFallThroughToFill() throws {
+        let store = try TestSupport.makeStore()
+        store.addNew(content: "需要保留")
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        var copies = 0
+        vm.onCopy = { _ in
+            copies += 1
+            return copies > 1
+        }
+        vm.onFill = { _, _ in Issue.record("Copy posted paste") }
+        vm.toggleActions()
+        vm.moveSelection(1)
+        #expect(vm.selectedAction == .copy)
+        vm.confirmSelection()
+        #expect(vm.copyFailed && vm.actionEntry != nil && copies == 1)
+        vm.confirmSelection()
+        #expect(!vm.copyFailed && vm.actionEntry == nil && copies == 2)
+    }
+
+    @Test func historyActionsKeepTheExactRecordAndIgnoreStaleMenus() throws {
+        let board = pasteboards.make()
+        let history = ClipboardHistory(pasteboard: board)
+        let scheduler = DispatchQueue.test
+        let vm = PeekViewModel(
+            store: try TestSupport.makeStore(), history: history, settings: TestSupport.makeSettings(),
+            scheduler: scheduler.eraseToAnyScheduler())
+        func add(_ text: String) {
+            board.clearContents()
+            board.setString(text, forType: .string)
+            history.refresh()
+        }
+        add("前一条")
+        vm.filter = .clipboard
+        vm.toggleActions()
+        vm.actionQuery = "删除"
+        add("新复制")
+        vm.confirmSelection()
+        scheduler.advance()
+        #expect(history.items == ["新复制"])
+        #expect(vm.actionEntry == nil)
+        var saved: String?
+        vm.onCreatePhrase = { saved = $0 }
+        vm.perform(.save, for: .clipboard("前一条"))
+        #expect(saved == nil)
+        vm.perform(.save, for: .clipboard("新复制"))
+        #expect(saved == "新复制")
+        vm.toggleActions()
+        vm.filter = .all
+        #expect(vm.actionEntry == nil)
+    }
+
     @Test func returnHintReflectsOnlyTheSelectedPhrase() throws {
         let store = try TestSupport.makeStore()
         let peek = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())

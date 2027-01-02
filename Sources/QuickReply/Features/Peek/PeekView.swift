@@ -4,7 +4,8 @@ import SwiftUI
 
 struct PeekView: View {
     @ObservedObject var viewModel: PeekViewModel
-    @FocusState private var searchFocused: Bool
+    enum SearchField { case phrases, actions }
+    @FocusState private var searchFocused: SearchField?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.prefersOpaqueSurfaces) private var opaque
     @Namespace private var filterSelection
@@ -12,17 +13,23 @@ struct PeekView: View {
     static let panelSize = CGSize(width: 400, height: 440)
 
     var body: some View {
-        VStack(spacing: 0) {
-            searchBar
-            filterBar
-            Divider().padding(.horizontal, 14)
-            resultList
-            Divider().padding(.horizontal, 14)
-            footer
+        Group {
+            if let entry = viewModel.actionEntry {
+                PeekActionsView(viewModel: viewModel, entry: entry, focused: $searchFocused)
+            } else {
+                VStack(spacing: 0) {
+                    searchBar
+                    filterBar
+                    Divider().padding(.horizontal, 14)
+                    resultList
+                    Divider().padding(.horizontal, 14)
+                    footer
+                }
+                .frame(width: Self.panelSize.width)
+                .frame(maxHeight: Self.panelSize.height)
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(width: Self.panelSize.width)
-        .frame(maxHeight: Self.panelSize.height)
-        .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor).opacity(opaque ? 0 : 0.64), in: .rect(cornerRadius: 24))
         .background {
             Color.clear.modifier(ReplySurface(cornerRadius: 24, opaque: opaque))
@@ -33,11 +40,15 @@ struct PeekView: View {
             focusSearch()
         }
         .onChange(of: viewModel.filter) { _, _ in focusSearch() }
+        .onChange(of: viewModel.actionEntry != nil) { _, _ in focusSearch() }
+        .onChange(of: viewModel.preview == .inline) { _, _ in focusSearch() }
     }
 
     private func focusSearch() {
+        // Resolve the mounted field after AppKit has selected its first key view.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            searchFocused = true
+            guard viewModel.isPresented(), viewModel.preview != .inline else { return }
+            searchFocused = viewModel.actionEntry == nil ? .phrases : .actions
         }
     }
 
@@ -54,7 +65,7 @@ struct PeekView: View {
                 TextField(isClipboard ? "搜索剪贴板历史" : "搜索短语、别名或拼音", text: $0)
                     .help(isClipboard ? "搜索剪贴板历史" : "支持拼音首字母，用空格分隔多个关键词")
                     .font(.title2)
-                    .focused($searchFocused)
+                    .focused($searchFocused, equals: .phrases)
             }
             if isClipboard && viewModel.settings.clipboardHistoryPaused && !viewModel.history.items.isEmpty {
                 Image(systemName: "pause.circle.fill")
@@ -206,6 +217,11 @@ struct PeekView: View {
                 .onChange(of: viewModel.filter) { _, _ in
                     if !viewModel.entries.isEmpty {
                         proxy.scrollTo(0, anchor: .top)
+                    }
+                }
+                .onAppear {
+                    if entries.indices.contains(viewModel.selectionIndex), viewModel.selectionIndex > 0 {
+                        proxy.scrollTo(viewModel.selectionIndex, anchor: .center)
                     }
                 }
             }
@@ -393,31 +409,17 @@ struct PeekView: View {
 
     @ViewBuilder
     private func contextMenu(for entry: PeekEntry) -> some View {
-        switch entry {
-        case .phrase(let phrase):
-            Button {
-                viewModel.toggleFavorite(entry)
-                focusSearch()
+        ForEach(viewModel.actions(for: entry), id: \.self) { action in
+            let label = action.label(for: entry, rule: viewModel.applicationRule)
+            if action == .favorite || action == .save { Divider() }
+            Button(role: action == .delete ? .destructive : nil) {
+                viewModel.perform(action, for: entry)
+                if action == .favorite || action == .delete { focusSearch() }
             } label: {
-                Label(phrase.isFavorite ? "取消收藏" : "收藏", systemImage: phrase.isFavorite ? "star.fill" : "star")
+                Label(label.title, systemImage: label.icon)
             }
-            Button {
-                viewModel.onEditPhrase?(phrase.id)
-            } label: {
-                Label("在管理中编辑…", systemImage: "square.and.pencil")
-            }
-        case .clipboard(let text):
-            Button {
-                viewModel.saveClipboardAsPhrase(text)
-            } label: {
-                Label("保存为短语…", systemImage: "plus.square.on.square")
-            }
-            Button {
-                viewModel.removeClipboardItem(text)
-                focusSearch()
-            } label: {
-                Label("删除此条", systemImage: "trash")
-            }
+        }
+        if case .clipboard = entry {
             Divider()
             Button(role: .destructive) {
                 viewModel.clearClipboardHistory()
@@ -433,30 +435,51 @@ struct PeekView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             if !viewModel.entries.isEmpty {
-                if viewModel.entries.count > 1 {
-                    hint("↑↓", "选择")
-                    Spacer(minLength: 0)
-                }
-                if viewModel.selectionPressesReturn {
-                    hint("↵", viewModel.applicationRule.returnPolicy == .verifiedFocus ? "焦点确认后回车" : "填入并回车")
-                    Spacer(minLength: 0)
-                    hint("⌘↵", "仅填入")
-                } else {
-                    hint("↵", "填入")
-                    Spacer(minLength: 0)
-                    let count = min(9, viewModel.entries.count)
-                    hint(count == 1 ? "⌘1" : "⌘1–\(count)", "直接填入")
+                ViewThatFits(in: .horizontal) {
+                    keyboardHints(includeNavigation: true).fixedSize()
+                    keyboardHints(includeNavigation: false).fixedSize()
                 }
             }
             Spacer(minLength: 0)
-            hint("Esc", escapeHintLabel)
+            hint("Esc", escapeHintLabel).fixedSize()
+            if !viewModel.entries.isEmpty {
+                Spacer(minLength: 0)
+                Button {
+                    viewModel.toggleActions()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("操作").font(.callout.weight(.medium))
+                        KeyCap("⌘K")
+                    }
+                    .padding(.horizontal, 8).frame(height: 28)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain).fixedSize()
+                    .accessibilityLabel("操作").accessibilityIdentifier("peekActions")
+                    .help("查看完整内容与更多操作（⌘K）")
+            }
         }
         .padding(.horizontal, 16)
         .frame(height: 42)
     }
 
+    private func keyboardHints(includeNavigation: Bool) -> some View {
+        HStack(spacing: 12) {
+            if includeNavigation, viewModel.entries.count > 1 { hint("↑↓", "选择") }
+            if viewModel.selectionPressesReturn {
+                hint("↵", viewModel.applicationRule.returnPolicy == .verifiedFocus ? "焦点确认后回车" : "填入并回车")
+                hint("⌘↵", "仅填入")
+            } else {
+                hint("↵", "填入")
+                let count = min(9, viewModel.entries.count)
+                hint(count == 1 ? "⌘1" : "⌘1–\(count)", "直接填入")
+            }
+        }
+    }
+
     private var escapeHintLabel: String {
         switch viewModel.escapeAction {
+        case .back: return "返回"
         case .clearSearch: return "清空搜索"
         case .clearFilter: return "清除筛选"
         case .close: return "关闭"

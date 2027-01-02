@@ -335,6 +335,9 @@ final class Coordinator: NSObject {
         panel.onEnter = { [weak self] in self?.peekVM.confirmSelection() }
         panel.onCommandEnter = { [weak self] in self?.peekVM.confirmSelection(pressEnterOverride: false) }
         panel.onQuickFill = { [weak self] index in self?.peekVM.activate(index) }
+        panel.onActions = { [weak self] in self?.peekVM.toggleActions() }
+        panel.onHide = { [weak self] in self?.peekVM.closeActions() }
+        peekVM.previewPlacement = { [weak panel] in panel?.previewPlacement() ?? .inline }
         panel.onEscape = { [weak self] in self?.dismissPeek() }
 
         paste.onPasteBlocked = { [weak self] in self?.showPermissionGuide() }
@@ -486,14 +489,26 @@ final class Coordinator: NSObject {
         guard !isCaptureUIActive else { return }
         // A row click can arrive before the panel receives its resign-key notification.
         let target = frontmostPID()
-        peekVM.onFill = { [weak self] entry, pressEnterOverride in
+        let submit: (PeekEntry, Bool?, Bool) -> Void = { [weak self] entry, pressEnterOverride, plain in
             guard let self, self.panel.isVisible, !self.isCaptureUIActive else { return }
             guard let target, self.frontmostPID() == target else {
                 self.panel.hide()
                 self.paste.record(target == nil ? .cancelled : .targetChanged, target: target)
                 return
             }
-            self.fill(entry, target: target, pressEnterOverride: pressEnterOverride)
+            self.fill(entry, target: target, pressEnterOverride: pressEnterOverride, plainTextOnly: plain)
+        }
+        peekVM.onFill = { submit($0, $1, false) }
+        peekVM.onPlainFill = { submit(.phrase($0), false, true) }
+        peekVM.onCopy = { [weak self] entry in
+            // Copy has no destination app and never posts events, even when no editor has focus.
+            guard let self, self.panel.isVisible, !self.isCaptureUIActive else { return false }
+            let phrase = entry.phraseValue
+            guard self.paste.copy(entry.originalText, rtfData: phrase?.rtfData, imageData: phrase?.imageData)
+            else { return false }
+            self.latestFillID = UUID()
+            self.panel.hide()
+            return true
         }
         peekVM.reset(rule: target.map { rule(for: $0) } ?? ApplicationRule())
         if let searchText { peekVM.searchText = searchText }
@@ -501,19 +516,20 @@ final class Coordinator: NSObject {
         panel.show(relativeTo: statusBar.button, at: pointer)
     }
 
-    /// Esc clears the search first, then the filter, and only then closes.
     private func dismissPeek() {
         switch peekVM.escapeAction {
+        case .back: peekVM.goBack()
         case .clearSearch: peekVM.searchText = ""
         case .clearFilter: peekVM.filter = .all
         case .close: panel.hide()
         }
     }
 
-    private func fill(_ entry: PeekEntry, target: pid_t, pressEnterOverride: Bool?) {
+    private func fill(_ entry: PeekEntry, target: pid_t, pressEnterOverride: Bool?, plainTextOnly: Bool) {
         switch entry {
         case .phrase(let phrase):
-            fillPhrase(phrase, pressEnterOverride: pressEnterOverride, expectedTarget: target)
+            fillPhrase(
+                phrase, pressEnterOverride: pressEnterOverride, expectedTarget: target, plainTextOnly: plainTextOnly)
         case .clipboard(let text):
             latestFillID = UUID()
             performPaste(
@@ -527,7 +543,9 @@ final class Coordinator: NSObject {
         paste.hasPostEventAccess ? paste.focusedElement(target) : nil
     }
 
-    private func fillPhrase(_ phrase: Phrase, pressEnterOverride: Bool?, expectedTarget: pid_t? = nil) {
+    private func fillPhrase(
+        _ phrase: Phrase, pressEnterOverride: Bool?, expectedTarget: pid_t? = nil, plainTextOnly: Bool = false
+    ) {
         guard !isCaptureUIActive else { return }
         let requestID = UUID()
         latestFillID = requestID
@@ -541,8 +559,8 @@ final class Coordinator: NSObject {
             performPaste(
                 text: phrase.content,
                 target: target,
-                rtfData: phrase.rtfData,
-                imageData: phrase.imageData,
+                rtfData: plainTextOnly ? nil : phrase.rtfData,
+                imageData: plainTextOnly ? nil : phrase.imageData,
                 pressEnter: pressEnter,
                 expectedFocus: expectedFocus, touchId: phrase.id
             )

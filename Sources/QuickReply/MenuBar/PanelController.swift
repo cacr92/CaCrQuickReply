@@ -5,6 +5,7 @@ import SwiftUI
 final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var expandsLeft = false
 
     init(contentSize: NSSize) {
         super.init(
@@ -27,7 +28,8 @@ final class FloatingPanel: NSPanel {
     /// AppKit normally grows a borderless window from the bottom, moving the search field under the pointer.
     func fitContent(_ size: NSSize) {
         guard size.width > 0, size.height > 0, size != frame.size else { return }
-        var origin = NSPoint(x: frame.minX, y: frame.maxY - size.height)
+        let x = expandsLeft ? frame.maxX - size.width : frame.minX
+        var origin = NSPoint(x: x, y: frame.maxY - size.height)
         if let visible = screen?.visibleFrame {
             origin.y = max(origin.y, visible.minY + 8)
         }
@@ -36,6 +38,7 @@ final class FloatingPanel: NSPanel {
 }
 
 enum PanelKeyAction: Equatable {
+    case actions
     case up
     case down
     case enter
@@ -68,6 +71,7 @@ struct WindowPresentation {
 @MainActor
 final class PanelController {
     private let presentation: WindowPresentation
+    private let layoutScheduler: AppScheduler
     let panel: FloatingPanel
 
     var onUp: (() -> Void)?
@@ -75,6 +79,8 @@ final class PanelController {
     var onEnter: (() -> Void)?
     var onCommandEnter: (() -> Void)?
     var onQuickFill: ((Int) -> Void)?
+    var onActions: (() -> Void)?
+    var onHide: (() -> Void)?
     var onEscape: (() -> Void)?
 
     private var lastHiddenAt = Date.distantPast
@@ -86,6 +92,7 @@ final class PanelController {
         layoutScheduler: AppScheduler = .main
     ) {
         self.presentation = presentation
+        self.layoutScheduler = layoutScheduler
         panel = FloatingPanel(contentSize: contentSize)
 
         let hostingView = NSHostingView(
@@ -93,11 +100,7 @@ final class PanelController {
                 $0.size
             } action: { [weak self] size in
                 guard let self, self.isVisible, self.panel.frame.size != size else { return }
-                // Resizing inside SwiftUI layout reenters AppKit. Apply only the latest measurement after layout.
-                layoutScheduler.schedule { [weak self] in
-                    guard let self, self.isVisible, let content = self.panel.contentView else { return }
-                    self.panel.fitContent(content.fittingSize)
-                }
+                self.fitAfterLayout()
             })
         hostingView.sizingOptions = [.intrinsicContentSize]
         hostingView.frame = NSRect(origin: .zero, size: contentSize)
@@ -128,6 +131,7 @@ final class PanelController {
             characters: event.charactersIgnoringModifiers,
             isComposing: isComposing
         ) {
+        case .actions: onActions?()
         case .up: onUp?()
         case .down: onDown?()
         case .enter: onEnter?()
@@ -149,6 +153,7 @@ final class PanelController {
         guard !isComposing else { return .passThrough }
 
         let flags = flags.intersection([.command, .option, .control, .shift])
+        if flags == .command && characters?.lowercased() == "k" { return .actions }
         // Some layouts need Shift to type a digit; Shift is part of the character.
         if flags == .command || flags == [.command, .shift] {
             if flags == .command, keyCode == 36 || keyCode == 76 { return .commandEnter }
@@ -174,6 +179,28 @@ final class PanelController {
     }
 
     var isVisible: Bool { presentation.isVisible(panel) }
+
+    // Resizing inside SwiftUI layout reenters AppKit. Read the latest measurement after layout instead.
+    private func fitAfterLayout() {
+        layoutScheduler.schedule { [weak self] in
+            guard let self, self.isVisible, let content = self.panel.contentView else { return }
+            content.layoutSubtreeIfNeeded()
+            self.panel.fitContent(content.fittingSize)
+        }
+    }
+
+    func previewPlacement() -> PeekPreviewPlacement {
+        let placement = Self.previewPlacement(frame: panel.frame, in: panel.screen?.visibleFrame)
+        panel.expandsLeft = placement == .left
+        return placement
+    }
+
+    nonisolated static func previewPlacement(frame: CGRect, in screen: CGRect?) -> PeekPreviewPlacement {
+        guard let screen else { return .inline }
+        if screen.maxX - frame.maxX >= frame.width + 8 { return .right }
+        if frame.minX - screen.minX >= frame.width + 8 { return .left }
+        return .inline
+    }
 
     isolated deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -207,6 +234,8 @@ final class PanelController {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.alphaValue = reduceMotion ? 1 : 0
         presentation.show(panel)
+        // AppKit can finish the first layout before isVisible becomes true, dropping the geometry callback.
+        fitAfterLayout()
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -249,6 +278,7 @@ final class PanelController {
         guard isVisible else { return }
         lastHiddenAt = Date()
         presentation.hide(panel)
+        onHide?()
         panel.alphaValue = 1
     }
 }

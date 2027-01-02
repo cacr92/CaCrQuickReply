@@ -267,6 +267,9 @@ struct MemoryTests {
         let history = ClipboardHistory(pasteboard: pasteboard)
 
         var reply: ((String, Int) -> Void)?
+        var preview: (() -> PeekPreviewPlacement)?
+        var copy: ((PeekEntry) -> Bool)?
+        var plain: ((Phrase) -> Void)?
         weak var weakCoordinator: Coordinator?
         do {
             let coordinator = Coordinator(
@@ -276,10 +279,16 @@ struct MemoryTests {
             coordinator.wireFlows()
             coordinator.handleReopen()
             #expect(coordinator.peekVM.onFill != nil)
+            preview = coordinator.peekVM.previewPlacement
+            copy = coordinator.peekVM.onCopy
+            plain = coordinator.peekVM.onPlainFill
             reply = coordinator.prepareScreenshotReply()
             weakCoordinator = coordinator
         }
         #expect(weakCoordinator == nil)
+        #expect(preview?() == .inline)
+        #expect(copy?(.clipboard("迟到")) == false)
+        plain?(Phrase(content: "迟到"))
         reply?("迟到", 0)
     }
 

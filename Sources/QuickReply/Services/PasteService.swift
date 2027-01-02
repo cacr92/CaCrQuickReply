@@ -94,6 +94,32 @@ final class PasteService {
         self.scheduler = scheduler
     }
 
+    /// Explicit copy never requests event access, evaluates a template or sends a key.
+    func copy(_ text: String, rtfData: Data? = nil, imageData: Data? = nil) -> Bool {
+        let version = pasteboard.changeCount
+        guard let item = Self.makeItem(text, rtfData, imageData, markers: []),
+            case .written(let written) = PasteboardTransaction.replace(
+                pasteboard, with: [item], expectedChangeCount: version, write: write)
+        else { return false }
+        onPasteboardWrite?(written)
+        return true
+    }
+
+    private static func makeItem(
+        _ text: String, _ rtfData: Data?, _ imageData: Data?, markers: Set<NSPasteboard.PasteboardType>
+    ) -> NSPasteboardItem? {
+        guard !text.isEmpty || rtfData?.isEmpty == false || imageData?.isEmpty == false else { return nil }
+        let item = NSPasteboardItem()
+        // An empty string representation hides the other formats in some receiving apps.
+        if !text.isEmpty, !item.setString(text, forType: .string) { return nil }
+        if let rtfData, !rtfData.isEmpty, !item.setData(rtfData, forType: .rtf) { return nil }
+        if let imageData, !imageData.isEmpty, !item.setData(imageData, forType: imagePasteboardType(for: imageData)) {
+            return nil
+        }
+        for type in markers where !item.setData(Data(), forType: type) { return nil }
+        return item
+    }
+
     @discardableResult
     func fill(
         _ text: String,
@@ -128,25 +154,9 @@ final class PasteService {
             return false
         }
 
-        let item = NSPasteboardItem()
-        var itemBuilt = true
-        // Attachment-only phrases must not put an empty string in front of the
-        // payload, or apps that ignore RTF/image paste nothing.
-        if !text.isEmpty {
-            itemBuilt = item.setString(text, forType: .string) && itemBuilt
+        guard let item = Self.makeItem(text, rtfData, imageData, markers: markers) else {
+            return stop(.writeFailed, failure: .clipboard)
         }
-        if let rtfData, !rtfData.isEmpty {
-            itemBuilt = item.setData(rtfData, forType: .rtf) && itemBuilt
-        }
-        if let imageData, !imageData.isEmpty {
-            itemBuilt =
-                item.setData(imageData, forType: Self.imagePasteboardType(for: imageData))
-                && itemBuilt
-        }
-        for type in markers {
-            itemBuilt = item.setData(Data(), forType: type) && itemBuilt
-        }
-        guard itemBuilt else { return stop(.writeFailed, failure: .clipboard) }
 
         guard targetIsCurrent() else { return stop(.cancelled) }
         var confirmedFocus = expectedFocus != nil

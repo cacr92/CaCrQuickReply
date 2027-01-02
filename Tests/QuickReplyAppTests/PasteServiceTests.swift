@@ -13,6 +13,45 @@ import Testing
 struct PasteServiceTests {
     private let pasteboards = TestPasteboards()
 
+    @Test(arguments: ["write", "race", "empty", "image"])
+    func copyWithoutPasteOnlyIgnoresItsOwnCompletedWrite(scenario: String) throws {
+        let board = pasteboards.make()
+        let image = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        let original = board.changeCount
+        let paste = PasteService(
+            pasteboard: board,
+            checkAccess: {
+                Issue.record("Copy requested access")
+                return false
+            },
+            requestAccess: {
+                Issue.record("Copy requested access")
+                return false
+            },
+            postKey: { _, _ in
+                Issue.record("Unexpected key")
+                return false
+            },
+            write: { board, items in
+                if scenario == "race" {
+                    board.clearContents()
+                    return board.setString("后来复制", forType: .string)
+                }
+                return scenario == "image" && board.writeObjects(items)
+            })
+        var ignored: [Int] = []
+        paste.onPasteboardWrite = { ignored.append($0) }
+        let copied = paste.copy("", imageData: scenario == "empty" ? nil : image)
+        #expect(copied == (scenario == "image"))
+        #expect(ignored == (copied ? [board.changeCount] : []))
+        if scenario == "race" { #expect(board.string(forType: .string) == "后来复制") }
+        if scenario == "empty" { #expect(board.changeCount == original) }
+        if scenario == "image" {
+            #expect(board.data(forType: .png) == image)
+            #expect(board.string(forType: .string) == nil)
+        }
+    }
+
     @Test(arguments: ["legacy", "legacyDenied", "targetOnly", "otherOnly", "missing", "all", "empty"])
     func targetAccessIsScopedAndUnknownApplicationsRequireAnAllAppsGrant(_ scenario: String) {
         let legacy = scenario.hasPrefix("legacy")

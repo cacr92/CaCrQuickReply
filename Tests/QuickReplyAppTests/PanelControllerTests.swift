@@ -28,6 +28,13 @@ struct PanelControllerTests {
     }
 
     @Test func mapsNavigationAndActionKeys() {
+        #expect(action(40, .command, characters: "k") == .actions)
+        #expect(action(42, [.command, .capsLock], characters: "K") == .actions)
+        #expect(action(40, [.control, .option, .command], characters: "k") == .passThrough)
+        #expect(action(40, [.command, .shift], characters: "K") == .passThrough)
+        #expect(action(40, .command, characters: "x") == .passThrough)
+        #expect(
+            PanelController.action(forKeyCode: 40, flags: .command, characters: "k", isComposing: true) == .passThrough)
         #expect(action(126) == .up)
         #expect(action(125) == .down)
         #expect(action(36) == .enter)  // Return
@@ -165,6 +172,26 @@ struct PanelControllerTests {
         )
         #expect(origin.x == 300)
         #expect(origin.y == 110)  // no room below, so above the pointer
+    }
+
+    @Test func sidePreviewKeepsItsAnchorAndNeverCrossesDisplays() {
+        let screen = CGRect(x: -1280, y: -300, width: 1280, height: 840)
+        for (x, side) in [(-1272.0, PeekPreviewPlacement.right), (-808, .right), (-408, .left), (-456, .left)] {
+            let frame = CGRect(x: x, y: -100, width: 400, height: 320)
+            #expect(PanelController.previewPlacement(frame: frame, in: screen) == side)
+        }
+        let small = CGRect(x: 0, y: 0, width: 806, height: 500)
+        let frame = CGRect(x: 8, y: 8, width: 400, height: 320)
+        #expect(PanelController.previewPlacement(frame: frame, in: small) == .inline)
+        #expect(PanelController.previewPlacement(frame: frame, in: nil) == .inline)
+        let panel = FloatingPanel(contentSize: frame.size)
+        let initial = panel.frame
+        panel.expandsLeft = true
+        panel.fitContent(CGSize(width: 800, height: 320))
+        #expect(panel.frame.maxX == initial.maxX)
+        panel.fitContent(initial.size)
+        #expect(panel.frame.minX == initial.minX)
+        #expect(!panel.isVisible && !panel.isKeyWindow)
     }
 
     @Test func originWithoutAnchorReturnsNil() {

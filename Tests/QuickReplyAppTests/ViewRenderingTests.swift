@@ -250,6 +250,65 @@ struct ViewRenderingTests {
         }
     }
 
+    @Test func actionPreviewFitsOnEitherSideAndInTheOriginalPanel() throws {
+        let store = try TestSupport.makeStore()
+        let content = (1...65).map { "第 \($0) 行　请核对预计到达时间。" }.joined(separator: "\n")
+        let phrase = store.addNew(title: "确认到货", content: content, pressEnterAfter: true)
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        for placement in [PeekPreviewPlacement.left, .right, .inline] {
+            vm.previewPlacement = { placement }
+            vm.toggleActions()
+            vm.perform(.preview, for: .phrase(phrase))
+            #expect(vm.preview == placement)
+            #expect(vm.actionEntry?.originalText == content)
+            let size = CGSize(width: placement == .inline ? 400 : 800, height: 392)
+            let hosting = NSHostingView(rootView: PeekView(viewModel: vm))
+            #expect(hosting.fittingSize == size)
+            for theme in [AppTheme.light, .dark] {
+                let bitmap = try #require(
+                    renderOffscreen(PeekView(viewModel: vm), size: size, appearance: theme.appearance))
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                Attachment.record(png, named: "Actions-\(placement)-\(theme.rawValue).png")
+                if placement != .inline {
+                    let x = bitmap.pixelsWide * (placement == .left ? 7 : 15) / 16
+                    let middle = bitmap.pixelsHigh / 2
+                    func red(_ x: Int, _ y: Int) throws -> CGFloat {
+                        try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).redComponent
+                    }
+                    // A horizontal Divider in the overlay strikes through the middle of the preview.
+                    let reference = try red(x, middle - 8)
+                    let stripe = try (-2...2).map { abs(try red(x, middle + $0) - reference) }
+                    #expect(stripe.allSatisfy { $0 < 0.03 })
+                    let edge = try (-2...2).map { abs(try red(bitmap.pixelsWide / 2 + $0, middle) - reference) }
+                    #expect(edge.contains { $0 > 0.05 })
+                }
+            }
+            vm.closeActions()
+        }
+    }
+
+    @Test func previewsDecodeOnlyBoundedImagesAndRenderRTFWithoutActiveLinks() async throws {
+        let source = TestSupport.makeImage(width: 2400, height: 1200, color: .blue)
+        let png = try #require(NSBitmapImageRep(cgImage: source).representation(using: .png, properties: [:]))
+        let thumbnail = try #require(await PeekPreviewContent.thumbnail(png))
+        #expect(thumbnail.width == 1200 && thumbnail.height == 600)
+        #expect(await PeekPreviewContent.thumbnail(Data("broken".utf8)) == nil)
+        #expect(await PeekPreviewContent.thumbnail(nil) == nil)
+        let attributed = NSAttributedString(
+            string: "见附件",
+            attributes: [
+                .link: "https://example.org", .font: NSFont.boldSystemFont(ofSize: 18),
+            ])
+        let rich = try #require(
+            attributed.rtf(from: NSRange(location: 0, length: attributed.length), documentAttributes: [:]))
+        let preview = try #require(await PeekPreviewContent.formatted(rich))
+        #expect(String(preview.characters) == "见附件")
+        #expect(preview.runs.allSatisfy { $0.link == nil })
+        #expect(NSAttributedString(preview).attribute(.font, at: 0, effectiveRange: nil) != nil)
+        #expect(await PeekPreviewContent.formatted(nil) == nil)
+        #expect(await PeekPreviewContent.formatted(Data()) == nil)
+    }
+
     @Test func windowRootsFollowTheHostAppearance() throws {
         let settings = TestSupport.makeSettings()
         let store = try TestSupport.makeStore()
@@ -594,6 +653,48 @@ struct ViewRenderingTests {
         scheduler.advance()
         #expect(panel.frame == original)
         #expect(!panel.isVisible && !panel.isKeyWindow)
+    }
+
+    @Test func peekRemeasuresAfterMountingBeforeTheFirstActionRoundTrip() throws {
+        let store = try TestSupport.makeStore()
+        let first = store.addNew(title: "问候", content: "您好", group: "常用")
+        store.toggleFavorite(id: first.id)
+        store.addNew(title: "确认", content: "收到", group: "常用")
+        store.addNew(title: "时间", content: "明天", group: "常用")
+        let vm = PeekViewModel(store: store, history: pasteboards.makeHistory(), settings: TestSupport.makeSettings())
+        let scheduler = DispatchQueue.test
+        var presentation = TestSupport.offscreenPresentation()
+        let show = presentation.show
+        presentation.show = { window in
+            // Simulate the first mounted layout changing intrinsic size before AppKit reports visibility.
+            vm.filter = .favorites
+            window.contentView?.layoutSubtreeIfNeeded()
+            show(window)
+        }
+        let controller = PanelController(
+            contentSize: PeekView.panelSize, rootView: PeekView(viewModel: vm),
+            presentation: presentation, layoutScheduler: scheduler.eraseToAnyScheduler())
+        let panel = controller.panel
+        let content = try #require(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        let initial = content.fittingSize
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        let pointer = CGPoint(x: screen.midX, y: screen.maxY - 20)
+        controller.show(relativeTo: nil, at: pointer)
+        scheduler.advance()
+        let mounted = panel.frame
+        #expect(mounted.maxY == pointer.y - 10)
+        #expect(mounted.size == content.fittingSize)
+        #expect(mounted.height < initial.height)
+        vm.toggleActions()
+        content.layoutSubtreeIfNeeded()
+        scheduler.advance()
+        #expect(panel.frame.height == 392)
+        vm.goBack()
+        content.layoutSubtreeIfNeeded()
+        scheduler.advance()
+        #expect(panel.frame == mounted)
+        #expect(!panel.isVisible && !panel.isKeyWindow && !panel.isMainWindow)
     }
 
     @Test func peekFitsItsResultsAndCapsLongLists() throws {

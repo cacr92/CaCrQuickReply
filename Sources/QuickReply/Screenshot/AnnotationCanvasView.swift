@@ -8,6 +8,7 @@ final class AnnotationCanvasView: NSView {
     let sourceImage: CGImage
     let document: AnnotationDocument
     var unverifiedJoins: [Int] = []
+    var redactionColor: AnnotationColor = .black
 
     var tool: AnnotationTool = .select {
         didSet {
@@ -528,7 +529,8 @@ final class AnnotationCanvasView: NSView {
         from start: CGPoint,
         to end: CGPoint
     ) -> (any AnnotationObject)? {
-        AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: drawingStyle)
+        AnnotationObjectFactory.make(
+            tool: tool, from: start, to: end, style: drawingStyle, redactionColor: redactionColor)
     }
 
     /// Shows an editable text field at the clicked spot, in the final style, so

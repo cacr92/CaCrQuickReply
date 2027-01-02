@@ -132,6 +132,10 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// The app that was frontmost before the editor activated; restored on close.
     var previousApplication: NSRunningApplication?
     private weak var editingToolbar: NSStackView?
+    private weak var toolPicker: NSSegmentedControl?
+    private weak var privacyButton: NSButton?
+    private var privacyReview: NSView?
+    var privacyMode: ScreenshotText.Mode = .automatic
     private var undoButton: NSButton?
     private var redoButton: NSButton?
     private(set) var colorWell: NSColorWell?
@@ -414,7 +418,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// calls back on the main thread. Returns false when an export is in flight.
     @discardableResult
     private func startExport(_ completion: @escaping (Data?) -> Void) -> Bool {
-        guard !isExporting, !isWriting, !canvas.isInteractionInProgress else { return false }
+        guard !isExporting, !isWriting, privacyReview == nil, !canvas.isInteractionInProgress else { return false }
         canvas.commitTextEditing()
         isExporting = true
         // The snapshot is frozen now; block edits (and toolbar clicks) so the
@@ -482,6 +486,8 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        privacyReview?.removeFromSuperview()
+        privacyReview = nil
         seamPopover?.close()
         seamPopover = nil
         colorWell?.deactivate()
@@ -505,7 +511,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         editingToolbar = toolbar
         toolbar.orientation = .horizontal
         toolbar.alignment = .centerY
-        toolbar.spacing = 8
+        toolbar.spacing = 6
         toolbar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
 
         let images = Self.tools.map { tool in
@@ -527,6 +533,12 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
             tools.setWidth(26, forSegment: index)
         }
         toolbar.addArrangedSubview(tools)
+        toolPicker = tools
+        let privacy = iconButton(
+            AnnotationTool.redact.symbolName, name: AnnotationTool.redact.displayName, action: #selector(showPrivacy))
+        privacy.setAccessibilityIdentifier("redact")
+        toolbar.addArrangedSubview(privacy)
+        privacyButton = privacy
 
         toolbar.addArrangedSubview(PaletteSeparatorView(height: 20))
 
@@ -718,6 +730,45 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         refreshStyleControls()
     }
 
+    @objc private func showPrivacy() {
+        guard !canvas.isLocked, !canvas.isInteractionInProgress, privacyReview == nil,
+            let content = window.contentView
+        else { return }
+        canvas.commitTextEditing()
+        if canvas.tool == .redact {
+            canvas.tool = .select
+            toolPicker?.selectedSegment = 0
+            refreshStyleControls()
+            return
+        }
+        seamPopover?.close()
+        setEditingLocked(true)
+        let review = PrivacyReview(
+            source: .ready(canvas.sourceImage), size: canvas.imageSize,
+            objects: canvas.document.objects, mode: privacyMode, preset: canvas.drawingStyle.color
+        ) { [weak self] decision in self?.finishPrivacy(decision) }
+        privacyReview = review.install(in: content)
+    }
+
+    func finishPrivacy(_ decision: PrivacyReview.Decision) {
+        guard let review = privacyReview else { return }
+        privacyReview = nil
+        review.removeFromSuperview()
+        switch decision {
+        case .cancel: break
+        case .manual(let color):
+            canvas.redactionColor = color
+            canvas.tool = .redact
+            toolPicker?.selectedSegment = -1
+        case .apply(let masks):
+            canvas.document.addObjects(masks)
+            canvas.document.clearSelection()
+            canvas.needsDisplay = true
+        }
+        setEditingLocked(false)
+        window.makeFirstResponder(canvas)
+    }
+
     @objc private func colorChanged(_ sender: NSColorWell) {
         applyColor(AnnotationColor(nsColor: sender.color))
     }
@@ -757,14 +808,22 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         guard row > 0, row < image.height else { return nil }
         let radius = min(120, row, image.height - row)
         guard
-            let strip = image.cropping(
+            let crop = image.cropping(
                 to: CGRect(x: 0, y: row - radius, width: image.width, height: radius * 2))
         else { return nil }
+        // The detail omits ordinary annotations but never bypasses a privacy cover.
+        let covers = canvas.document.objects.compactMap { object -> (any AnnotationObject)? in
+            guard let mask = object as? PixelateObject else { return nil }
+            let copy = mask.copy()
+            copy.move(by: CGSize(width: 0, height: CGFloat(radius - row)))
+            return copy
+        }
+        guard let strip = ScreenshotCoordinator.flatten(crop, covers) else { return nil }
         let size = NSSize(width: strip.width, height: strip.height)
         let view = NSImageView(frame: NSRect(origin: .zero, size: size))
         view.image = NSImage(cgImage: strip, size: size)
         view.imageScaling = .scaleNone
-        view.setAccessibilityLabel("接缝上下的原图")
+        view.setAccessibilityLabel(covers.isEmpty ? "接缝上下的原图" : "已遮挡的接缝细节")
         let scroll = NSScrollView()
         scroll.hasHorizontalScroller = strip.width > 420
         scroll.autohidesScrollers = true
@@ -889,6 +948,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     }
 
     func applyPixelateBlock(_ size: CGFloat) {
+        guard (canvas.styleSelection as? PixelateObject)?.solidColor == nil else { return }
         applySelectedObjectValue(PixelateObject.self, \.blockSize, to: size)
     }
 
@@ -904,6 +964,9 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
     /// the controls keep the defaults used for the next object.
     func refreshStyleControls() {
         let selected = canvas.styleSelection
+        let mask = selected as? PixelateObject
+        privacyButton?.contentTintColor = canvas.tool == .redact ? .controlAccentColor : nil
+        privacyButton?.setAccessibilityValue(canvas.tool == .redact ? "已选择" : nil)
         let style = canvas.currentStyle
         if !colorIsApplicable { colorWell?.deactivate() }
         colorWell?.isEnabled = !canvas.isLocked && colorIsApplicable
@@ -930,7 +993,7 @@ final class AnnotationEditorController: NSObject, NSWindowDelegate {
         arrowHeadPopUp?.isEnabled = canvas.tool == .arrow || selected is ArrowObject
         textSizeSlider?.isEnabled = canvas.tool == .text || selected is TextObject
         cornerRadiusSlider?.isEnabled = selected is RectangleObject
-        pixelateBlockSlider?.isEnabled = selected is PixelateObject
+        pixelateBlockSlider?.isEnabled = mask != nil && mask?.solidColor == nil
         spotlightDimSlider?.isEnabled = selected is SpotlightObject
         spotlightRadiusSlider?.isEnabled = selected is SpotlightObject
     }

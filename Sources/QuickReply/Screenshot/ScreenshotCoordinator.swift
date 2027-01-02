@@ -145,6 +145,7 @@ final class ScreenshotCoordinator {
         let overlay = CaptureOverlayController(style: settings.annotationStyle) { [weak self] style in
             self?.settings.updateAnnotationStyle(style)
         }
+        overlay.privacyMode = settings.screenshotTextMode
         overlay.recognize = { [mode = settings.screenshotTextMode] image in
             try await ScreenshotText.recognize(image, mode: mode)
         }
@@ -351,6 +352,7 @@ final class ScreenshotCoordinator {
             }
         )
         self.editor = editor
+        editor.privacyMode = settings.screenshotTextMode
         editor.onClose = { [weak self] in self?.editor = nil }
         editor.show()
     }

@@ -7,21 +7,35 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
     public var style: StrokeStyle
     public var rect: CGRect
     public var blockSize: CGFloat = 12
+    let solidColor: AnnotationColor?
+    let batch: ObjectID?
 
     /// Redaction is expensive and the canvas redraws on every drag tick.
     private var cachedSource: CGImage?
     private var cachedCropRect = CGRect.zero
     private var cachedBlockSize: CGFloat = 0
+    private var cachedCovers: [Cover] = []
     private var cachedRedacted: CGImage?
     private(set) var redactionBuildCount = 0
-    private let pixelationBuilder: (CGImage, CGFloat) -> CGImage?
+    private let pixelationBuilder: @Sendable (CGImage, CGFloat) -> CGImage?
 
     public convenience init(rect: CGRect, blockSize: CGFloat = 12) {
         self.init(rect: rect, blockSize: blockSize, pixelationBuilder: Self.makePixelatedImage)
     }
 
-    init(rect: CGRect, blockSize: CGFloat, pixelationBuilder: @escaping (CGImage, CGFloat) -> CGImage?) {
+    convenience init(rect: CGRect, solidColor: AnnotationColor, batch: ObjectID? = nil) {
+        self.init(
+            rect: rect, blockSize: 12, solidColor: solidColor, batch: batch,
+            pixelationBuilder: Self.makePixelatedImage)
+    }
+
+    init(
+        rect: CGRect, blockSize: CGFloat, solidColor: AnnotationColor? = nil, batch: ObjectID? = nil,
+        pixelationBuilder: @escaping @Sendable (CGImage, CGFloat) -> CGImage?
+    ) {
         self.rect = rect
+        self.solidColor = solidColor
+        self.batch = batch
         self.style = StrokeStyle()
         self.blockSize = blockSize
         self.pixelationBuilder = pixelationBuilder
@@ -34,6 +48,18 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
     }
 
     public func render(in ctx: CGContext) {
+        if let solidColor {
+            guard !rect.isEmpty else { return }
+            ctx.saveGState()
+            // Round outwards in destination pixels even for fractional Retina crops.
+            ctx.setShouldAntialias(false)
+            ctx.setBlendMode(.copy)
+            ctx.setAlpha(1)
+            ctx.setFillColor(solidColor.cgColor)
+            ctx.fill(ctx.convertToUserSpace(ctx.convertToDeviceSpace(rect).integral))
+            ctx.restoreGState()
+            return
+        }
         ctx.saveGState()
         ctx.setFillColor(CGColor(gray: 0.5, alpha: 0.3))
         ctx.fill(rect)
@@ -60,6 +86,21 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
 
     /// Read the mask in source pixels and draw it back in the overlay's coordinate space.
     public func renderWithSource(in ctx: CGContext, sourceImage: CGImage, canvasSize: CGSize? = nil) -> Bool {
+        renderWithSource(in: ctx, sourceImage: sourceImage, canvasSize: canvasSize, covers: [])
+    }
+
+    private struct Cover: Equatable {
+        let rect: CGRect
+        let color: AnnotationColor
+    }
+
+    func renderWithSource(
+        in ctx: CGContext, sourceImage: CGImage, canvasSize: CGSize?, covers: [PixelateObject]
+    ) -> Bool {
+        if solidColor != nil {
+            render(in: ctx)
+            return true
+        }
         guard rect.width > 0, rect.height > 0 else { return true }
         let pixels = CGSize(width: sourceImage.width, height: sourceImage.height)
         let canvas = canvasSize ?? pixels
@@ -71,16 +112,29 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
         guard !cropRect.isEmpty else { return true }
         let destination = cropRect.applying(CGAffineTransform(scaleX: 1 / x, y: 1 / y))
 
+        // A mosaic straddling a cover must never average hidden pixels into adjacent blocks.
+        let local = covers.compactMap { mask -> Cover? in
+            guard let color = mask.solidColor, !mask.rect.isEmpty else { return nil }
+            let protected = mask.rect.applying(CGAffineTransform(scaleX: x, y: y)).integral.intersection(
+                cropRect.integral)
+            guard !protected.isEmpty else { return nil }
+            return Cover(rect: protected.offsetBy(dx: -floor(cropRect.minX), dy: -floor(cropRect.minY)), color: color)
+        }
         let redacted: CGImage
         if cachedSource === sourceImage, cachedCropRect == cropRect,
-            cachedBlockSize == blockSize,
+            cachedBlockSize == blockSize, cachedCovers == local,
             let cached = cachedRedacted
         {
             redacted = cached
         } else {
             guard
                 let cropped = sourceImage.cropping(to: cropRect),
-                let made = pixelationBuilder(cropped, blockSize)
+                let safe = local.isEmpty
+                    ? cropped
+                    : AnnotationRenderer.render(
+                        sourceImage: cropped, objects: local.map { PixelateObject(rect: $0.rect, solidColor: $0.color) }
+                    ),
+                let made = pixelationBuilder(safe, blockSize)
             else {
                 cover(destination, in: ctx)
                 return false
@@ -88,6 +142,7 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
             cachedSource = sourceImage
             cachedCropRect = cropRect
             cachedBlockSize = blockSize
+            cachedCovers = local
             cachedRedacted = made
             redactionBuildCount += 1
             redacted = made
@@ -114,7 +169,7 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
         context.restoreGState()
     }
 
-    private static func makePixelatedImage(from image: CGImage, blockSize: CGFloat) -> CGImage? {
+    private static let makePixelatedImage: @Sendable (CGImage, CGFloat) -> CGImage? = { image, blockSize in
         let block = max(4, Int(blockSize.rounded()))
         let tinyWidth = max(1, image.width / block)
         let tinyHeight = max(1, image.height / block)
@@ -138,7 +193,9 @@ public final class PixelateObject: RectBasedAnnotation, @unchecked Sendable {
     }
 
     public func copy() -> any AnnotationObject {
-        let copy = PixelateObject(rect: rect, blockSize: blockSize, pixelationBuilder: pixelationBuilder)
+        let copy = PixelateObject(
+            rect: rect, blockSize: blockSize, solidColor: solidColor, batch: batch,
+            pixelationBuilder: pixelationBuilder)
         copy.style = style
         return copy
     }

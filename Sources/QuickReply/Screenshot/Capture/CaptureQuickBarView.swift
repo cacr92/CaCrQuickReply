@@ -67,7 +67,7 @@ final class CaptureQuickBarView: NSView {
             let stack = NSStackView()
             stack.orientation = .horizontal
             stack.alignment = .centerY
-            stack.spacing = 3
+            stack.spacing = 2
             return stack
         }
         let commands = row()
@@ -119,6 +119,15 @@ final class CaptureQuickBarView: NSView {
                 commands.removeArrangedSubview(preset)
                 preset.removeFromSuperview()
                 styles.addArrangedSubview(preset)
+            }
+            if commands.fittingSize.width + 2 * sidePadding > availableWidth {
+                // Keep the full-size close button reachable on small displays.
+                for tool: CaptureQuickBarModel.Tool in [.undo, .redo] {
+                    guard let button = toolButtons[tool] else { continue }
+                    commands.removeArrangedSubview(button)
+                    button.removeFromSuperview()
+                    styles.addArrangedSubview(button)
+                }
             }
             stack = NSStackView()
             stack.orientation = .vertical

@@ -93,6 +93,7 @@ final class CaptureOverlayController {
     var scheduleDeadline = ScreenshotCoordinator.scheduleDeadline
     var clipboardVersion: () -> Int = { UITestMode.pasteboard.changeCount }
     var recognize: ScreenshotText.Recognizer = { try await ScreenshotText.recognize($0) }
+    var privacyMode: ScreenshotText.Mode = .automatic
     private(set) var extractionTask: Task<Void, Never>?
     private var initialLayout = Layout()
     private var screenObserver: AnyCancellable?
@@ -163,6 +164,10 @@ final class CaptureOverlayController {
                 controlInsets: controlInsets
             )
             view.purpose = purpose
+            view.privacyMode = privacyMode
+            view.privacySource = { [weak self, weak view] rect in
+                self?.takeSnapshot(from: view, rect: rect, keepUntilClose: true)
+            }
             view.hoverContext = { [weak self] in (self?.views ?? [], NSEvent.mouseLocation) }
             view.onStyleChanged = { [weak self] style in
                 self?.onStyleChanged?(style)
@@ -247,6 +252,18 @@ final class CaptureOverlayController {
         }
 
         #if QUICKREPLY_UI_TEST
+            if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_PRIVACY"] == "1",
+                let frame = try? ScreenshotService.syntheticImage(size: CGSize(width: 2000, height: 1400))
+            {
+                let labels = ["user@example.net", "192.168.5.10", "Reply"].enumerated().map { index, text in
+                    TextObject(
+                        text: text, origin: CGPoint(x: 630, y: 440 + 84 * index), fontSize: 32,
+                        style: StrokeStyle(color: .black))
+                }
+                if let rendered = AnnotationRenderer.render(sourceImage: frame, objects: labels) {
+                    for view in views { view.setFrozenSnapshot(rendered) }
+                }
+            }
             if UITestMode.isActive(), ProcessInfo.processInfo.environment["QUICKREPLY_UITEST_SCALED_FREEZE"] == "1" {
                 for view in views {
                     let size = CGSize(width: view.bounds.width, height: view.bounds.height * 1.25)
@@ -402,6 +419,7 @@ final class CaptureOverlayController {
         // Restore any window level lowered for inline text editing; the view is
         // discarded next, so leaving it at .statusBar would leak into nothing.
         for view in views {
+            view.finishPrivacy(.cancel)
             view.cancelTextEditing()
         }
         for window in windows {
@@ -447,6 +465,9 @@ final class CaptureOverlayWindow: NSPanel {
 
 @MainActor
 final class CaptureOverlayView: NSView {
+    var privacySource: ((CGRect) -> FrozenRegion?)?
+    var privacyMode: ScreenshotText.Mode = .automatic
+    private var privacyReview: NSView?
     var hoverContext: (() -> (views: [CaptureOverlayView], pointer: CGPoint))?
     var onExtractText: ((CGRect, [any AnnotationObject], CaptureTextAction) -> Void)?
     private var extractingText = false
@@ -612,6 +633,10 @@ final class CaptureOverlayView: NSView {
         quickBar.onToolSelected = { [weak self] tool in
             guard let self else { return }
             self.commitTextEditing()
+            if tool == .redact, self.quickBarModel.activeTool != .redact {
+                self.showPrivacy()
+                return
+            }
             self.quickBarModel.select(tool)
             self.repaintSelection()
         }
@@ -1069,7 +1094,7 @@ final class CaptureOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !extractingText else { return }
+        guard !extractingText, privacyReview == nil else { return }
         // Every display has its own overlay window but only the one under the
         // pointer is key; otherwise Return/Esc and inline typing keep going to
         // the first display.
@@ -1261,6 +1286,10 @@ final class CaptureOverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if privacyReview != nil {
+            if event.keyCode == 53 { finishPrivacy(.cancel) }
+            return
+        }
         if extractingText {
             if event.keyCode == 53 { onCancel?() }
             return
@@ -1306,6 +1335,44 @@ final class CaptureOverlayView: NSView {
 
     // MARK: - Quick bar
 
+    private func showPrivacy() {
+        guard !extractingText, privacyReview == nil, dragMode == nil, hasUsableSelection, purpose == .screenshot
+        else { return }
+        let source = privacySource?(selection) ?? selectionSourceImage().map(FrozenRegion.ready)
+        let review = PrivacyReview(
+            source: source, selection: selection, size: annotationSize(for: selection),
+            objects: annotations, mode: privacyMode, preset: quickBarModel.style.color
+        ) { [weak self] decision in self?.finishPrivacy(decision) }
+        quickBar.isHidden = true
+        if let window {
+            levelBeforeTextEditing = window.level
+            window.level = .statusBar
+        }
+        privacyReview = review.install(in: self)
+    }
+
+    func finishPrivacy(_ decision: PrivacyReview.Decision) {
+        guard let review = privacyReview else { return }
+        privacyReview = nil
+        review.removeFromSuperview()
+        restoreWindowLevelAfterTextEditing()
+        window?.makeFirstResponder(self)
+        switch decision {
+        case .cancel: break
+        case .manual(let color):
+            quickBarModel.redactionColor = color
+            quickBarModel.select(.redact)
+        case .apply(let masks):
+            if !masks.isEmpty {
+                annotations.append(contentsOf: masks)
+                redoAnnotations.removeAll()
+            }
+        }
+        quickBar.isHidden = extractingText
+        syncUndoState()
+        repaintSelection()
+    }
+
     private func startScrollingIfReady() {
         // Scrolling takes new frames and cannot carry the overlay’s redactions forward.
         guard annotations.isEmpty, dragMode == nil, !isEditingText, !extractingText,
@@ -1342,7 +1409,7 @@ final class CaptureOverlayView: NSView {
 
     /// ⌘Z while the overlay is key; the inline text field keeps its own undo.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !isEditingText, ScreenshotKey.commandKey(event) == "z" else {
+        guard privacyReview == nil, !isEditingText, ScreenshotKey.commandKey(event) == "z" else {
             return super.performKeyEquivalent(with: event)
         }
         // Swallow ⌘Z/⇧⌘Z while the draft is still being drawn.
@@ -1357,18 +1424,26 @@ final class CaptureOverlayView: NSView {
 
     private func undoAnnotation() {
         commitTextEditing()
-        guard let object = annotations.popLast() else { return }
-        redoAnnotations.append(object)
+        Self.transferLast(from: &annotations, to: &redoAnnotations)
         syncUndoState()
         repaintSelection()
     }
 
     private func redoAnnotation() {
         commitTextEditing()
-        guard let object = redoAnnotations.popLast() else { return }
-        annotations.append(object)
+        Self.transferLast(from: &redoAnnotations, to: &annotations)
         syncUndoState()
         repaintSelection()
+    }
+
+    private static func transferLast(from source: inout [any AnnotationObject], to target: inout [any AnnotationObject])
+    {
+        guard let last = source.popLast() else { return }
+        target.append(last)
+        guard let batch = (last as? PixelateObject)?.batch else { return }
+        while (source.last as? PixelateObject)?.batch == batch {
+            target.append(source.removeLast())
+        }
     }
 
     private func copyWithAnnotations() {

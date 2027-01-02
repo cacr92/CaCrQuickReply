@@ -353,6 +353,26 @@ struct MemoryTests {
         #expect(weakBar == nil)
     }
 
+    @Test func closingPrivacyReviewReleasesTheEditorAndItsHostingView() throws {
+        _ = NSApplication.shared
+        weak var weakEditor: AnnotationEditorController?
+        weak var weakReview: NSView?
+        try autoreleasepool {
+            let editor = AnnotationEditorController(image: TestSupport.makeImage())
+            let content = try #require(editor.window.contentView)
+            let button = try #require(
+                content.subviews.flatMap(\.subviews).first {
+                    $0.accessibilityIdentifier() == "redact"
+                } as? NSButton)
+            TestSupport.click(button)
+            weakReview = content.subviews.first { $0.accessibilityIdentifier() == "privacyReview" }
+            weakEditor = editor
+            #expect(weakReview != nil && weakEditor != nil)
+            editor.close()
+        }
+        #expect(weakReview == nil && weakEditor == nil)
+    }
+
     @Test func scrollSeamReviewReleasesItsEditorAndPreview() {
         _ = NSApplication.shared
         weak var weakEditor: AnnotationEditorController?

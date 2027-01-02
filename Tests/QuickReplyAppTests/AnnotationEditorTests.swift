@@ -7,6 +7,49 @@ import Testing
 /// only the ones drawn afterwards, and mirror that style back into the controls.
 @MainActor
 struct AnnotationEditorTests {
+    @Test func privacyRedactionFitsTheMinimumEditor() throws {
+        _ = NSApplication.shared
+        let editor = AnnotationEditorController(image: TestSupport.makeImage(width: 150, height: 100))
+        defer { editor.close() }
+        editor.window.setFrame(NSRect(x: 0, y: 0, width: 800, height: 400), display: false)
+        let content = try #require(editor.window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let controls = content.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }
+        let entry = try #require(controls.first { $0.accessibilityIdentifier() == "redact" })
+        #expect(entry.toolTip == "隐私遮挡")
+        for button in controls {
+            let rect = button.convert(button.bounds, to: content)
+            #expect(!button.isHiddenOrHasHiddenAncestor && !rect.isEmpty && content.bounds.contains(rect))
+        }
+        TestSupport.click(entry)
+        #expect(editor.canvas.isLocked)
+        var copied = false
+        editor.copyAction = { _ in
+            copied = true
+            return .success(())
+        }
+        editor.copyToPasteboard()
+        editor.save()
+        #expect(!copied && editor.exportTask == nil)
+        editor.finishPrivacy(.manual(.white))
+        #expect(!editor.canvas.isLocked)
+        #expect(editor.canvas.tool == .redact)
+        let object = try #require(editor.canvas.makeObject(from: .zero, to: CGPoint(x: 86, y: 84)) as? PixelateObject)
+        #expect(object.solidColor == .white)
+        editor.canvas.document.addObject(object)
+        editor.refreshStyleControls()
+        #expect(editor.pixelateBlockSlider?.isEnabled == false)
+        editor.applyPixelateBlock(40)
+        #expect(object.blockSize == 12 && editor.canvas.document.undoDepth == 1)
+        let detail = try #require(editor.seamDetail(at: 50))
+        let scroll = try #require(detail.subviews.flatMap(\.subviews).compactMap { $0 as? NSScrollView }.first)
+        let image = try #require((scroll.documentView as? NSImageView)?.image)
+        let pixels = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let sample = try #require(TestSupport.color(of: pixels, x: 15, y: 20))
+        #expect(min(sample.redComponent, sample.greenComponent, sample.blueComponent) > 0.99)
+        #expect(!editor.window.isVisible && !editor.window.isKeyWindow)
+    }
+
     @Test(arguments: [AppTheme.light, .dark]) func reviewUsesTheUnmarkedSourceInBothAppearances(_ theme: AppTheme)
         async throws
     {
@@ -531,7 +574,7 @@ struct AnnotationEditorTests {
         let color = try #require(editor.colorWell)
         let width = try #require(editor.lineWidthSlider)
         let pattern = try #require(editor.patternPopUp)
-        let allowsColor = ![.pixelate, .spotlight, .highlighter].contains(tool)
+        let allowsColor = ![.pixelate, .spotlight, .highlighter, .redact].contains(tool)
         let allowsWidth = allowsColor && tool != .text
         #expect(color.isEnabled == allowsColor)
         #expect(width.isEnabled == allowsWidth)

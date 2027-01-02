@@ -59,21 +59,27 @@ enum ScreenshotText {
     static func recognize(
         _ image: CGImage, mode: Mode = .automatic, read: (CGImage) async throws -> [Line]
     ) async throws -> String {
+        let lines = try await recognizedLines(image, mode: mode, read: read)
+        return lines.map(\.text).joined(separator: "\n")
+    }
+
+    static func recognizedLines(
+        _ image: CGImage, mode: Mode = .automatic, read: (CGImage) async throws -> [Line] = readLines
+    ) async throws -> [Line] {
         try Task.checkCancellation()
         let observations = try await read(image)
         try Task.checkCancellation()
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        let whole: [Line] = observations.compactMap { observation in
+        let valid: [Line] = observations.compactMap { observation in
             guard let text = validText(observation.text, confidence: observation.confidence) else { return nil }
             let rect = observation.rect.intersection(bounds)
-            guard !rect.isEmpty else { return nil }
             return Line(text: text, confidence: observation.confidence, rect: rect)
         }
-        func original() throws -> String {
+        let whole = valid.filter { !$0.rect.isEmpty }
+        func original() throws -> [Line] {
             try Task.checkCancellation()
-            let text = cleaned(observations.map { ($0.text, $0.confidence) })
-            guard !text.isEmpty else { throw ScreenshotError.noRecognizedText }
-            return text
+            guard !valid.isEmpty else { throw ScreenshotError.noRecognizedText }
+            return valid
         }
         guard let limit = tileSize(for: bounds, lines: whole, mode: mode) else { return try original() }
 
@@ -173,19 +179,19 @@ enum ScreenshotText {
         let pending = seams
         for seam in pending { try await scan(seam.tile, matching: seam.points) }
         guard !lines.isEmpty else { return try original() }
-        let text = readingOrder(lines)
+        let ordered = readingOrder(lines)
         try Task.checkCancellation()
-        return text
+        return ordered
     }
 
-    private static func readingOrder(_ lines: [Line]) -> String {
-        var ordered: [String] = []
+    private static func readingOrder(_ lines: [Line]) -> [Line] {
+        var ordered: [Line] = []
         var row: [Line] = []
         for line in lines.sorted(by: { $0.rect.midY < $1.rect.midY }) {
             if let first = row.first,
                 line.rect.midY - first.rect.midY > min(first.rect.height, line.rect.height) / 2
             {
-                ordered += row.sorted { $0.rect.minX < $1.rect.minX }.map(\.text)
+                ordered += row.sorted { $0.rect.minX < $1.rect.minX }
                 row.removeAll(keepingCapacity: true)
             }
             if let match = row.firstIndex(where: { other in
@@ -198,8 +204,8 @@ enum ScreenshotText {
                 row.append(line)
             }
         }
-        ordered += row.sorted { $0.rect.minX < $1.rect.minX }.map(\.text)
-        return ordered.joined(separator: "\n")
+        ordered += row.sorted { $0.rect.minX < $1.rect.minX }
+        return ordered
     }
 
     static func readLines(_ image: CGImage) async throws -> [Line] {

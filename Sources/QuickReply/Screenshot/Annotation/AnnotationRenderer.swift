@@ -51,15 +51,22 @@ public enum AnnotationRenderer {
         SpotlightObject.renderDim(for: objects, extra: extraSpotlight, canvas: canvas, in: ctx)
         // Every subsequent redaction still needs its preview cover, even when export must fail.
         var complete = true
-        for object in objects + (draft.map { [$0] } ?? []) {
+        let layers = objects + (draft.map { [$0] } ?? [])
+        let covers = layers.compactMap { $0 as? PixelateObject }.filter { $0.solidColor != nil }
+        for object in layers {
+            if (object as? PixelateObject)?.solidColor != nil { continue }
             if let pixelate = object as? PixelateObject, let sourceImage {
-                if !pixelate.renderWithSource(in: ctx, sourceImage: sourceImage, canvasSize: canvas.size) {
+                if !pixelate.renderWithSource(
+                    in: ctx, sourceImage: sourceImage, canvasSize: canvas.size, covers: covers)
+                {
                     complete = false
                 }
             } else {
                 object.render(in: ctx)
             }
         }
+        // Solid redactions always win over reordering, drafts and source-backed effects.
+        for mask in covers { mask.render(in: ctx) }
         return complete
     }
 

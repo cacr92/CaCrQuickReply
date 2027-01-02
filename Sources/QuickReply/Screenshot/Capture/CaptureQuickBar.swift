@@ -14,6 +14,7 @@ final class CaptureQuickBarModel {
         case arrow
         case text
         case pixelate
+        case redact
         case highlighter
         case undo
         case redo
@@ -25,7 +26,7 @@ final class CaptureQuickBarModel {
 
         var symbolName: String {
             switch self {
-            case .rectangle, .arrow, .text, .pixelate, .highlighter:
+            case .rectangle, .arrow, .text, .pixelate, .redact, .highlighter:
                 annotationTool?.symbolName ?? ""
             case .undo: "arrow.uturn.backward"
             case .redo: "arrow.uturn.forward"
@@ -39,7 +40,7 @@ final class CaptureQuickBarModel {
 
         var title: String {
             switch self {
-            case .rectangle, .arrow, .text, .pixelate, .highlighter:
+            case .rectangle, .arrow, .text, .pixelate, .redact, .highlighter:
                 annotationTool?.displayName ?? ""
             case .undo: "撤销"
             case .redo: "重做"
@@ -53,7 +54,7 @@ final class CaptureQuickBarModel {
 
         var isDrawingTool: Bool {
             switch self {
-            case .rectangle, .arrow, .text, .pixelate, .highlighter: true
+            case .rectangle, .arrow, .text, .pixelate, .redact, .highlighter: true
             case .undo, .redo, .extractText, .replyWithText, .copy, .edit, .close: false
             }
         }
@@ -65,6 +66,7 @@ final class CaptureQuickBarModel {
             case .arrow: .arrow
             case .text: .text
             case .pixelate: .pixelate
+            case .redact: .redact
             case .highlighter: .highlighter
             case .undo, .redo, .extractText, .replyWithText, .copy, .edit, .close: nil
             }
@@ -86,6 +88,7 @@ final class CaptureQuickBarModel {
     ]
 
     private(set) var activeTool: Tool?
+    var redactionColor: AnnotationColor = .black
     var style = StrokeStyle(color: .red, lineWidth: 3)
     /// Persists the last chosen color or width so the next capture starts with it.
     var onStyleChanged: ((StrokeStyle) -> Void)?
@@ -119,6 +122,7 @@ final class CaptureQuickBarModel {
     /// Builds the object a drag inside the selection produces.
     func makeObject(from start: CGPoint, to end: CGPoint) -> (any AnnotationObject)? {
         guard let tool = activeTool?.annotationTool else { return nil }
-        return AnnotationObjectFactory.make(tool: tool, from: start, to: end, style: style)
+        return AnnotationObjectFactory.make(
+            tool: tool, from: start, to: end, style: style, redactionColor: redactionColor)
     }
 }

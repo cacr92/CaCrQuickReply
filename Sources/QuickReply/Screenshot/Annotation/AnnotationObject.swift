@@ -4,14 +4,14 @@ import CoreGraphics
 import Foundation
 
 public enum AnnotationTool: String, CaseIterable, Sendable {
-    case select, arrow, line, rectangle, ellipse, text, freehand, pixelate, highlighter, spotlight
+    case select, arrow, line, rectangle, ellipse, text, freehand, pixelate, highlighter, spotlight, redact
 }
 
 extension AnnotationTool {
     // A new highlight has a fixed fill. An existing one can still be recolored as a rectangle.
     var usesPresetColor: Bool {
         switch self {
-        case .highlighter, .pixelate, .spotlight: false
+        case .highlighter, .pixelate, .spotlight, .redact: false
         case .select, .rectangle, .ellipse, .arrow, .line, .text, .freehand: true
         }
     }
@@ -28,6 +28,7 @@ extension AnnotationTool {
         case .freehand: return "pencil.tip"
         case .text: return "textformat"
         case .pixelate: return "square.grid.3x3.fill"
+        case .redact: return "eye.slash.fill"
         case .spotlight: return "flashlight.on.fill"
         case .highlighter: return "highlighter"
         }
@@ -43,6 +44,7 @@ extension AnnotationTool {
         case .freehand: return "画笔"
         case .text: return "文字"
         case .pixelate: return "马赛克"
+        case .redact: return "隐私遮挡"
         case .spotlight: return "聚光灯"
         case .highlighter: return "高亮"
         }

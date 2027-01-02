@@ -7,7 +7,8 @@ enum AnnotationObjectFactory {
         tool: AnnotationTool,
         from start: CGPoint,
         to end: CGPoint,
-        style: StrokeStyle
+        style: StrokeStyle,
+        redactionColor: AnnotationColor = .black
     ) -> (any AnnotationObject)? {
         let rect = CGRect(
             x: min(start.x, end.x),
@@ -28,6 +29,8 @@ enum AnnotationObjectFactory {
             return FreehandObject(points: start == end ? [start] : [start, end], style: style)
         case .pixelate:
             return PixelateObject(rect: rect, blockSize: 12)
+        case .redact:
+            return PixelateObject(rect: rect, solidColor: redactionColor)
         case .spotlight:
             return SpotlightObject(rect: rect, style: style)
         case .highlighter:

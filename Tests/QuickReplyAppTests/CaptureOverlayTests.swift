@@ -2000,6 +2000,46 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func privacyRedactionIsAvailableWithoutActivatingTheSelection() throws {
+        let (window, overlay) = makeOverlay(width: 400)
+        defer { window.contentView = nil }
+        drag(overlay, from: CGPoint(x: 40, y: 100), to: CGPoint(x: 325, y: 265))
+        let button = try #require(findButton("redact", in: overlay))
+        #expect(button.toolTip == "隐私遮挡")
+        TestSupport.click(button)
+        #expect(findView("privacyReview", in: overlay) != nil)
+        try recordOverlay(overlay, name: "ManualPrivacy")
+        var copies = 0
+        overlay.onQuickCopy = { _, _ in copies += 1 }
+        overlay.keyDown(with: TestSupport.keyEvent(36))
+        #expect(copies == 0 && overlay.annotations.isEmpty)
+        overlay.keyDown(with: TestSupport.keyEvent(53))
+        #expect(overlay.isQuickBarVisible && overlay.quickBarModel.activeTool == nil)
+        TestSupport.click(button)
+        overlay.finishPrivacy(.manual(.purple))
+        drag(overlay, from: CGPoint(x: 50, y: 110), to: CGPoint(x: 140, y: 132))
+        let manual = try #require(overlay.annotations.first as? PixelateObject)
+        #expect(manual.solidColor == .purple)
+        #expect(manual.rect == CGRect(x: 20, y: 20, width: 180, height: 44))
+        TestSupport.click(button)
+        TestSupport.click(button)
+        let batch = ObjectID()
+        let covers = [40, 150].map {
+            PixelateObject(rect: CGRect(x: 0, y: $0, width: 20, height: 20), solidColor: .white, batch: batch)
+        }
+        overlay.finishPrivacy(.apply(covers))
+        #expect(overlay.annotations.count == 3)
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
+        #expect(overlay.annotations.map(\.id) == [manual.id])
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: true)))
+        #expect(overlay.annotations.map(\.id) == [manual.id] + covers.map(\.id))
+        #expect(overlay.performKeyEquivalent(with: commandZ(shift: false)))
+        TestSupport.click(button)
+        overlay.finishPrivacy(.apply([PixelateObject(rect: manual.rect, solidColor: .red)]))
+        #expect(!overlay.quickBarModel.canRedo)
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     @Test func quickBarWrapsInsideHorizontalSafeArea() throws {
         let insets = NSEdgeInsets(top: 32, left: 50, bottom: 12, right: 54)
         let (window, overlay) = makeOverlay(width: 704, controlInsets: insets)

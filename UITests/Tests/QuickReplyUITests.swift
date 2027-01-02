@@ -2183,6 +2183,152 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(overlay.waitForNonExistence(timeout: 3))
     }
 
+    func testPrivacySelectionInLightAppearance() throws {
+        try checkPrivacy(dark: false, editor: false)
+    }
+
+    func testPrivacySelectionInDarkAppearance() throws {
+        try checkPrivacy(dark: true, editor: false)
+    }
+
+    func testPrivacyEditorInLightAppearance() throws {
+        try checkPrivacy(dark: false, editor: true)
+    }
+
+    func testPrivacyEditorInDarkAppearance() throws {
+        try checkPrivacy(dark: true, editor: true)
+    }
+
+    func testPrivacyExtractionReadsOnlyUncoveredRows() throws {
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_PRIVACY": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["redact"].click()
+        XCTAssertTrue(app.checkBoxes["privacyHit-1"].waitForExistence(timeout: 15))
+        app.buttons["privacyApply"].click()
+        XCTAssertTrue(app.buttons["extractText"].waitForExistence(timeout: 5))
+        let board = try XCTUnwrap(testPasteboard)
+        let version = board.changeCount
+        app.buttons["extractText"].click()
+        XCTAssertTrue(overlay.waitForNonExistence(timeout: 50))
+        let copied = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                board.changeCount != version && board.string(forType: .string) == "Reply"
+            }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 5), .completed)
+        XCTAssertNil(board.data(forType: .png))
+    }
+
+    func testPrivacyManualSelectionWithoutFrozenFrame() throws {
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        app.buttons["redact"].click()
+        XCTAssertTrue(app.buttons["privacyManual"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["privacyApply"].isEnabled)
+        app.buttons["privacyCancel"].click()
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+        app.buttons["redact"].click()
+        app.buttons["privacyColor-blue"].click()
+        app.buttons["privacyManual"].click()
+        XCTAssertEqual(app.buttons["redact"].value as? String, "已选择")
+        overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.34)).click(
+            forDuration: 0.1,
+            thenDragTo: overlay.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.46)))
+        XCTAssertTrue(app.buttons["undo"].isEnabled)
+        app.buttons["redact"].click()
+        XCTAssertFalse(app.buttons["privacyManual"].exists)
+        app.buttons["edit"].click()
+        let editor = app.windows["\(appDisplayName) · 截图标注"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let image = try copyDrawing(in: editor)
+        let pixel = try XCTUnwrap(
+            image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(pixel.alphaComponent, 1)
+        XCTAssertGreaterThan(pixel.blueComponent - pixel.redComponent, 0.7)
+    }
+
+    func testPrivacyManualEditorWithNoText() throws {
+        let editor = openDrawingEditor(tool: .select)
+        editor.buttons["redact"].click()
+        XCTAssertTrue(editor.buttons["privacyCancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(editor.buttons["复制"].isEnabled)
+        XCTAssertFalse(editor.buttons["保存"].isEnabled)
+        editor.buttons["privacyCancel"].click()
+        XCTAssertFalse(editor.buttons["撤销"].isEnabled)
+        editor.buttons["redact"].click()
+        XCTAssertTrue(editor.staticTexts["没有识别出文字，可手动框选。"].waitForExistence(timeout: 10))
+        editor.buttons["privacyManual"].click()
+        drawCenteredShape(in: editor)
+        editor.buttons["redact"].click()
+        XCTAssertFalse(editor.buttons["privacyManual"].exists)
+        let image = try copyDrawing(in: editor)
+        let pixel = try XCTUnwrap(
+            image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(pixel.alphaComponent, 1)
+        XCTAssertLessThan(max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent), 0.01)
+    }
+
+    private func checkPrivacy(dark: Bool, editor: Bool) throws {
+        selectAnnotationAppearance(dark: dark)
+        relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_PRIVACY": "1"])
+        let overlay = openCaptureOverlay()
+        dragSelection(in: overlay)
+        let surface = editor ? app.windows["\(appDisplayName) · 截图标注"] : overlay
+        if editor {
+            app.buttons["edit"].click()
+            XCTAssertTrue(surface.waitForExistence(timeout: 10))
+        }
+        let name = editor ? "PrivacyEditor" : "PrivacySelection"
+        keepAppearance(of: surface, name: name)
+        let entry = app.buttons["redact"]
+        XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        entry.click()
+        let apply = app.buttons["privacyApply"]
+        XCTAssertTrue(app.textFields["privacyKeyword"].waitForExistence(timeout: 3))
+        let first = app.checkBoxes["privacyHit-0"]
+        let second = app.checkBoxes["privacyHit-1"]
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        keepAppearance(of: surface, name: name + "Options")
+        XCTAssertTrue(isOn(first) && isOn(second))
+        first.click()
+        second.click()
+        XCTAssertFalse(apply.isEnabled)
+        app.buttons["privacyAll"].click()
+        XCTAssertTrue(isOn(first) && isOn(second))
+        if dark { app.buttons["privacyColor-white"].click() }
+        if editor { first.click() }
+        apply.click()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 3))
+        let undo = app.buttons[editor ? "撤销" : "undo"]
+        let redo = app.buttons[editor ? "重做" : "redo"]
+        XCTAssertTrue(undo.isEnabled)
+        undo.click()
+        XCTAssertFalse(undo.isEnabled)
+        XCTAssertTrue(redo.isEnabled)
+        redo.click()
+        keepAppearance(of: surface, name: name + "Applied")
+        let version = try primePasteboardWithMissingFormat()
+        app.buttons[editor ? "复制" : "copy"].click()
+        XCTAssertTrue(surface.waitForNonExistence(timeout: 5))
+        let updated = XCTNSPredicateExpectation(
+            predicate: NSPredicate { [weak self] _, _ in self?.hasNewPNG(since: version) == true }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
+        let image = try XCTUnwrap(decodePNG(try XCTUnwrap(testPasteboard.data(forType: .png))))
+        XCTAssertEqual(image.pixelsWide, 400, accuracy: 5)
+        XCTAssertEqual(image.pixelsHigh, 280, accuracy: 5)
+        for row in 0...2 {
+            let shouldHide = row == 1 || (row == 0 && !editor)
+            let value = dark ? 255 : 0
+            let hidden = (50...96).allSatisfy { x in
+                var components = [Int](repeating: 0, count: image.samplesPerPixel)
+                image.getPixel(&components, atX: x, y: 44 + row * 84)
+                return components == [value, value, value, 255]
+            }
+            XCTAssertEqual(hidden, shouldHide, "row \(row)")
+        }
+        XCTAssertNil(testPasteboard.string(forType: .string))
+    }
+
     func testScreenshotNarrowQuickBarLight() {
         checkNarrowQuickBar(dark: false, width: 510)
     }

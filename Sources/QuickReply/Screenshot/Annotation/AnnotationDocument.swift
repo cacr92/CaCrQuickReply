@@ -32,9 +32,14 @@ public final class AnnotationDocument {
     }
 
     public func addObject(_ object: any AnnotationObject) {
+        addObjects([object])
+    }
+
+    func addObjects(_ additions: [any AnnotationObject]) {
+        guard let last = additions.last else { return }
         pushUndo()
-        objects.append(object)
-        selectedObjectID = object.id
+        objects.append(contentsOf: additions)
+        selectedObjectID = additions.count == 1 ? last.id : nil
     }
 
     public func removeObject(id: ObjectID) {

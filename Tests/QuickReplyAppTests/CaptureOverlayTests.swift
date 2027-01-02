@@ -2039,31 +2039,36 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
-    @Test func draggingTheQuickBarTracksMultipleDragEvents() throws {
+    @Test(arguments: [true, false])
+    func draggingTheQuickBarTracksMultipleDragEvents(usingHandle: Bool) throws {
         let (window, overlay) = makeOverlay()
         drag(overlay, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 500, y: 300))
 
         let bar = try #require(
             overlay.subviews.first { $0.accessibilityIdentifier() == "captureQuickBar" }
                 as? CaptureQuickBarView)
-        let handle = try #require(findView("quickBarDragHandle", in: bar))
+        bar.layoutSubtreeIfNeeded()
+        let target: NSView = usingHandle ? try #require(findView("quickBarDragHandle", in: bar)) : bar
         let before = bar.frame
 
-        let start = CGPoint(x: handle.bounds.midX, y: handle.bounds.midY)
-        let startWindow = handle.convert(start, to: nil)
+        let start = CGPoint(x: usingHandle ? target.bounds.midX : 3, y: target.bounds.midY)
+        #expect(bar.hitTest(target.convert(start, to: overlay)) === target)
+        let startWindow = target.convert(start, to: nil)
         // Window coordinates grow upward; moving the pointer down the screen is
         // a negative y offset there and a positive offset in the overlay.
         let midWindow = CGPoint(x: startWindow.x + 40, y: startWindow.y - 20)
         let endWindow = CGPoint(x: startWindow.x + 80, y: startWindow.y - 40)
 
-        handle.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: handle))
-        handle.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: handle.convert(midWindow, from: nil), in: handle))
-        handle.mouseDragged(
-            with: mouseEvent(.leftMouseDragged, at: handle.convert(endWindow, from: nil), in: handle))
-        handle.mouseUp(
-            with: mouseEvent(.leftMouseUp, at: handle.convert(endWindow, from: nil), in: handle))
+        target.mouseDown(with: mouseEvent(.leftMouseDown, at: start, in: target))
+        target.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: target.convert(midWindow, from: nil), in: target))
+        target.mouseDragged(
+            with: mouseEvent(.leftMouseDragged, at: target.convert(endWindow, from: nil), in: target))
+        target.mouseUp(
+            with: mouseEvent(.leftMouseUp, at: target.convert(endWindow, from: nil), in: target))
 
+        #expect(bar.frame.origin == CGPoint(x: before.origin.x + 80, y: before.origin.y + 40))
+        target.mouseDragged(with: mouseEvent(.leftMouseDragged, at: .zero, in: target))
         #expect(bar.isUserPositioned)
         #expect(bar.frame.origin == CGPoint(x: before.origin.x + 80, y: before.origin.y + 40))
         window.contentView = nil

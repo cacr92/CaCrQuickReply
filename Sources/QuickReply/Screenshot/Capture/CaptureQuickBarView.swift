@@ -389,8 +389,7 @@ final class CaptureQuickBarView: NSView {
     }
 }
 
-/// The grip at the leading edge of the bar. It handles the drag itself so the
-/// mouse events never reach the capture overlay underneath.
+/// Forward directly to the bar so the overlay underneath never starts a selection.
 final class CaptureQuickBarDragHandle: NSView {
     weak var bar: CaptureQuickBarView?
     var color: NSColor = .secondaryLabelColor {
@@ -415,23 +414,15 @@ final class CaptureQuickBarDragHandle: NSView {
         }
     }
 
-    private func barDragPoint(for event: NSEvent) -> CGPoint? {
-        guard let bar else { return nil }
-        return bar.superview?.convert(event.locationInWindow, from: nil)
-            ?? bar.convert(event.locationInWindow, from: nil)
-    }
-
     override func mouseDown(with event: NSEvent) {
-        guard let point = barDragPoint(for: event) else { return }
-        bar?.beginDrag(at: point)
+        bar?.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let point = barDragPoint(for: event) else { return }
-        bar?.updateDrag(to: point)
+        bar?.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        bar?.endDrag()
+        bar?.mouseUp(with: event)
     }
 }

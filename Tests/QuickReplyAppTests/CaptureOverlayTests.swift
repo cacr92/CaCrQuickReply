@@ -1047,6 +1047,30 @@ struct CaptureOverlayTests {
         window.contentView = nil
     }
 
+    @Test func selectionGripsAreDrawnAtAllEightResizeTargets() throws {
+        let (window, overlay) = makeOverlay()
+        defer { window.contentView = nil }
+        window.colorSpace = .sRGB
+        drag(overlay)
+        let rect = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let bitmap = try #require(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
+        overlay.cacheDisplay(in: overlay.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / overlay.bounds.width
+        let handles = AnnotationResizeHandle.allCases
+        #expect(handles.count == 8)
+        for handle in handles {
+            let center = handle.point(in: rect)
+            let hit = CaptureSelectionGeometry.hitTarget(at: center, selectionRect: rect, hitSlop: 3)
+            #expect(hit == .resize(handle.selectionHandle))
+            // Sample outside the white inner rim, where only a grip can be white.
+            let x = center.x + (center.x - rect.midX) / rect.width * 3
+            let y = center.y + (center.y - rect.midY) / rect.height * 3
+            let color = try #require(bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
+            #expect(min(color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent) > 0.9)
+        }
+        #expect(!window.isVisible && !window.isKeyWindow)
+    }
+
     /// The overlay preview must draw the frozen display snapshot upright and
     /// undimmed inside the selection instead of the live desktop.
     @Test func frozenSnapshotRendersUprightAndUndimmedInsideTheSelection() throws {

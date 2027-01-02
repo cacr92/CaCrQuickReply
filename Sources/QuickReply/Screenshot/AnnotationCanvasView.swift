@@ -1,37 +1,5 @@
 import AppKit
 
-/// The eight resize grips around a selected annotation.
-enum AnnotationResizeHandle: CaseIterable, Equatable {
-    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
-
-    func point(in rect: CGRect) -> CGPoint {
-        switch self {
-        case .topLeft: return CGPoint(x: rect.minX, y: rect.minY)
-        case .top: return CGPoint(x: rect.midX, y: rect.minY)
-        case .topRight: return CGPoint(x: rect.maxX, y: rect.minY)
-        case .right: return CGPoint(x: rect.maxX, y: rect.midY)
-        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.maxY)
-        case .bottom: return CGPoint(x: rect.midX, y: rect.maxY)
-        case .bottomLeft: return CGPoint(x: rect.minX, y: rect.maxY)
-        case .left: return CGPoint(x: rect.minX, y: rect.midY)
-        }
-    }
-
-    // The selection geometry calls the maxY edge “top”, while image coordinates start at minY.
-    var selectionHandle: CaptureSelectionResizeHandle {
-        switch self {
-        case .topLeft: return .bottomLeft
-        case .top: return .bottom
-        case .topRight: return .bottomRight
-        case .right: return .right
-        case .bottomRight: return .topRight
-        case .bottom: return .top
-        case .bottomLeft: return .topLeft
-        case .left: return .left
-        }
-    }
-}
-
 /// Draws the captured image plus the annotation document, and turns mouse
 /// gestures into annotation objects. All geometry is kept in image pixels;
 /// the view only scales it for display.

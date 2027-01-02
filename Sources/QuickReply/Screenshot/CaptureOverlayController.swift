@@ -756,17 +756,8 @@ final class CaptureOverlayView: NSView {
     }
 
     private func drawHandles(in ctx: CGContext) {
-        let points = [
-            CGPoint(x: selection.minX, y: selection.minY),
-            CGPoint(x: selection.midX, y: selection.minY),
-            CGPoint(x: selection.maxX, y: selection.minY),
-            CGPoint(x: selection.maxX, y: selection.midY),
-            CGPoint(x: selection.maxX, y: selection.maxY),
-            CGPoint(x: selection.midX, y: selection.maxY),
-            CGPoint(x: selection.minX, y: selection.maxY),
-            CGPoint(x: selection.minX, y: selection.midY),
-        ]
-        for point in points {
+        for handle in AnnotationResizeHandle.allCases {
+            let point = handle.point(in: selection)
             let rect = CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)
             ctx.setFillColor(NSColor.white.cgColor)
             ctx.fill(rect)

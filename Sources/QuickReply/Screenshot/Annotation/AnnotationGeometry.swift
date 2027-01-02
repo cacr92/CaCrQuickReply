@@ -2,6 +2,38 @@
 import CoreGraphics
 import Foundation
 
+/// The eight resize grips in the flipped coordinate space of the overlay and canvas.
+enum AnnotationResizeHandle: CaseIterable, Equatable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+
+    func point(in rect: CGRect) -> CGPoint {
+        switch self {
+        case .topLeft: return CGPoint(x: rect.minX, y: rect.minY)
+        case .top: return CGPoint(x: rect.midX, y: rect.minY)
+        case .topRight: return CGPoint(x: rect.maxX, y: rect.minY)
+        case .right: return CGPoint(x: rect.maxX, y: rect.midY)
+        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.maxY)
+        case .bottom: return CGPoint(x: rect.midX, y: rect.maxY)
+        case .bottomLeft: return CGPoint(x: rect.minX, y: rect.maxY)
+        case .left: return CGPoint(x: rect.minX, y: rect.midY)
+        }
+    }
+
+    // The selection geometry calls the maxY edge “top”, while image coordinates start at minY.
+    var selectionHandle: CaptureSelectionResizeHandle {
+        switch self {
+        case .topLeft: return .bottomLeft
+        case .top: return .bottom
+        case .topRight: return .bottomRight
+        case .right: return .right
+        case .bottomRight: return .topRight
+        case .bottom: return .top
+        case .bottomLeft: return .topLeft
+        case .left: return .left
+        }
+    }
+}
+
 enum AnnotationGeometry {
     static func hits(_ path: CGPath, at point: CGPoint, threshold: CGFloat, style: StrokeStyle) -> Bool {
         if style.filled && path.contains(point) { return true }

@@ -163,15 +163,12 @@ enum CaptureQuickBarPlacement {
 
     static func frame(barSize: CGSize, selection: CGRect, bounds: CGRect) -> CGRect {
         let gap: CGFloat = 8
-        var x = selection.midX - barSize.width / 2
-        x = min(max(x, bounds.minX + margin), max(bounds.minX + margin, bounds.maxX - barSize.width - margin))
-
+        let x = selection.midX - barSize.width / 2
         var y = selection.maxY + gap
         if y + barSize.height > bounds.maxY - margin {
             y = selection.maxY - barSize.height - gap
         }
-        y = min(max(y, bounds.minY + margin), max(bounds.minY + margin, bounds.maxY - barSize.height - margin))
-        return CGRect(x: x, y: y, width: barSize.width, height: barSize.height)
+        return moved(frame: CGRect(origin: CGPoint(x: x, y: y), size: barSize), by: .zero, in: bounds)
     }
 
     /// Moves the bar by `delta`, keeping it fully on screen.

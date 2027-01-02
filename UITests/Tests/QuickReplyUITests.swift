@@ -2232,6 +2232,9 @@ final class QuickReplyUITests: XCTestCase {
         // Drag through the overlay's coordinate space: XCUITest's element-level
         // press-drag misreads the borderless overlay as a scroll container.
         let overlayFrame = overlay.frame
+        // The selection ends halfway down the display, leaving room for the bar below.
+        XCTAssertGreaterThanOrEqual(before.minY, overlayFrame.midY + 7)
+        XCTAssertLessThan(before.minY, overlayFrame.midY + 32)
         let origin = CGVector(
             dx: (handle.frame.midX - overlayFrame.minX) / overlayFrame.width,
             dy: (handle.frame.midY - overlayFrame.minY) / overlayFrame.height)
@@ -2239,6 +2242,9 @@ final class QuickReplyUITests: XCTestCase {
         start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 120, dy: 50)))
         XCTAssertNotEqual(
             handle.frame.origin, before.origin, "dragging the handle should move the quick bar")
+        XCTAssertEqual(handle.frame.minY - before.minY, 50, accuracy: 2)
+        XCTAssertTrue(overlayFrame.contains(handle.frame))
+        XCTAssertTrue(app.buttons["copy"].isHittable)
 
         overlay.rightClick()
     }

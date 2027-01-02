@@ -296,6 +296,17 @@ struct CaptureOverlayTests {
         #expect(bounds.contains(frame))
     }
 
+    @Test(arguments: [(CGFloat(280), CGFloat(288)), (280.5, 232.5)])
+    func quickBarRespectsTheLastFittingRowAndInsetEdges(bottom: CGFloat, expectedY: CGFloat) {
+        let bounds = CGRect(x: 12, y: 32, width: 600, height: 300)
+        let selection = CGRect(x: 550, y: 100, width: 50, height: bottom - 100)
+        let frame = CaptureQuickBarPlacement.frame(
+            barSize: CGSize(width: 320, height: 40), selection: selection, bounds: bounds)
+        #expect(frame == CGRect(x: 288, y: expectedY, width: 320, height: 40))
+        let moved = CaptureQuickBarPlacement.moved(frame: frame, by: CGVector(dx: -600, dy: -300), in: bounds)
+        #expect(moved == CGRect(x: 16, y: 36, width: 320, height: 40))
+    }
+
     @Test(arguments: [CGFloat(0), 32])
     func displayCutoutInsetsOnlyAffectControls(_ top: CGFloat) throws {
         let (window, overlay) = makeOverlay(

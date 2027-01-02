@@ -57,7 +57,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testQuittingFromMenuConfirmsUnsavedAnnotation() {
-        let editor = openDrawingEditor(tool: 1)
+        let editor = openDrawingEditor(tool: .rectangle)
         drawCenteredShape(in: editor)
         keepAppearance(of: editor, name: "QuitEditedDrawing")
         statusMenuItem("quitClicked", name: "quit").click()
@@ -2371,14 +2371,12 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        XCTAssertTrue(tools.waitForExistence(timeout: 5))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        selectTool(.rectangle, in: window)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let corner = center.withOffset(CGVector(dx: -5, dy: -5))
         corner.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 5, dy: 5)))
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: -40, dy: 0)))
         let version = try primePasteboardWithMissingFormat()
         window.buttons["复制"].click()
@@ -2408,8 +2406,7 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).click()
+        selectTool(.freehand, in: window)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let start = center.withOffset(CGVector(dx: 6 - width / 2, dy: 0))
         start.click(
@@ -2434,13 +2431,12 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).click()
+        selectTool(.arrow, in: window)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let tip = center.withOffset(CGVector(dx: 60, dy: 0))
         center.withOffset(CGVector(dx: -90, dy: 0)).click(forDuration: 0.1, thenDragTo: tip)
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         center.withOffset(CGVector(dx: -90, dy: 65)).click()
         // At 1:1 this point is on the 12 px arrowhead, outside the shaft's selection radius.
         let wing = tip.withOffset(CGVector(dx: -31, dy: 18))
@@ -2475,8 +2471,7 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        selectTool(.text, in: window)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: -110, dy: -55)).click()
         let field = window.descendants(matching: .any)["annotationTextEditor"]
@@ -2541,13 +2536,12 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        selectTool(.text, in: window)
         let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: -95, dy: -40))
         origin.click()
         try checkLabel(in: window, at: origin, name: "InlineEditor-\(theme)") {
-            tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+            selectTool(.select, in: window)
         }
     }
 
@@ -2607,14 +2601,13 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        selectTool(.text, in: window)
         let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: -95, dy: -40))
         origin.click()
         let field = window.descendants(matching: .any)["annotationTextEditor"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
         // The lower grip is at 39.5 pt in the VM's minimum editor window. Stay inside its edge.
         let edge = origin.withOffset(CGVector(dx: 57, dy: 39))
@@ -2640,14 +2633,13 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
+        selectTool(.text, in: window)
         let origin = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: -130, dy: -40))
         origin.click()
         let field = window.descendants(matching: .any)["annotationTextEditor"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
         XCTAssertTrue(window.descendants(matching: .any)["annotationColorWell"].isEnabled)
         XCTAssertFalse(window.descendants(matching: .any)["annotationLineWidth"].isEnabled)
@@ -2686,16 +2678,26 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertGreaterThan(ink.height, ink.width * 0.8, "narrow text must span three rows in the PNG")
     }
 
-    private func openDrawingEditor(tool: Int) -> XCUIElement {
+    // The UI runner sees the editor's equal-width segments in toolbar order.
+    private enum EditorTool: Int, CaseIterable {
+        case select, rectangle, ellipse, arrow, line, freehand, text, pixelate, spotlight, highlighter
+    }
+
+    private func selectTool(_ tool: EditorTool, in window: XCUIElement) {
+        let picker = window.descendants(matching: .any)["annotationToolPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let center = (CGFloat(tool.rawValue) + 0.5) / CGFloat(EditorTool.allCases.count)
+        picker.coordinate(withNormalizedOffset: CGVector(dx: center, dy: 0.5)).click()
+    }
+
+    private func openDrawingEditor(tool: EditorTool) -> XCUIElement {
         relaunch(additionalEnvironment: ["QUICKREPLY_UITEST_SCALED_FREEZE": "1"])
         let overlay = openCaptureOverlay()
         dragSelection(in: overlay)
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        XCTAssertTrue(tools.waitForExistence(timeout: 5))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(tool) + 0.5) / 10, dy: 0.5)).click()
+        selectTool(tool, in: window)
         return window
     }
 
@@ -2753,15 +2755,14 @@ final class QuickReplyUITests: XCTestCase {
 
     private func checkEdgeResizeKeepsRedo(dark: Bool) throws {
         selectAnnotationAppearance(dark: dark)
-        let window = openDrawingEditor(tool: 1)
+        let window = openDrawingEditor(tool: .rectangle)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         // The right edge of the 384-pixel image is 192 points from the center.
         center.withOffset(CGVector(dx: 100, dy: -24)).click(
             forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 220, dy: 24)))
         drawCenteredShape(in: window)
         window.buttons["撤销"].click()
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         center.withOffset(CGVector(dx: 100, dy: 0)).click()
         let redo = window.buttons["重做"]
         XCTAssertTrue(redo.isEnabled)
@@ -2784,10 +2785,9 @@ final class QuickReplyUITests: XCTestCase {
 
     private func recoverAnnotationFromMargin(dark: Bool) throws {
         selectAnnotationAppearance(dark: dark)
-        let window = openDrawingEditor(tool: 1)
+        let window = openDrawingEditor(tool: .rectangle)
         drawCenteredShape(in: window)
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let background = center.withOffset(CGVector(dx: 130, dy: 20))
         let theme = dark ? "Dark" : "Light"
@@ -2810,10 +2810,9 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testEditorMovesCompletedFreehandStroke() throws {
-        let window = openDrawingEditor(tool: 5)
+        let window = openDrawingEditor(tool: .freehand)
         drawCenteredShape(in: window)
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+        selectTool(.select, in: window)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 48, dy: 0)))
         keepAppearance(of: window, name: "MovedStroke")
@@ -2826,14 +2825,14 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testEditorExportsEllipse() throws {
-        let window = openDrawingEditor(tool: 2)
+        let window = openDrawingEditor(tool: .ellipse)
         drawCenteredShape(in: window)
         let image = try copyDrawing(in: window)
         XCTAssertGreaterThan(try redStrokeInset(in: image), 30)
     }
 
     func testEditorRoundsRectangleCorners() throws {
-        let window = openDrawingEditor(tool: 1)
+        let window = openDrawingEditor(tool: .rectangle)
         drawCenteredShape(in: window)
         window.buttons["annotationProperties"].click()
         try changeSlider(app.sliders["annotationCorner"])
@@ -2844,7 +2843,7 @@ final class QuickReplyUITests: XCTestCase {
     }
 
     func testEditorChangesSpotlightStrengthAndRadius() throws {
-        let window = openDrawingEditor(tool: 8)
+        let window = openDrawingEditor(tool: .spotlight)
         drawCenteredShape(in: window)
         window.buttons["annotationProperties"].click()
         try changeSlider(app.sliders["annotationDim"])
@@ -2877,7 +2876,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.click()
         app.menuItems[dark ? "深色" : "浅色"].click()
-        let window = openDrawingEditor(tool: 4)
+        let window = openDrawingEditor(tool: .line)
         let center = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         center.withOffset(CGVector(dx: -100, dy: 0)).click(
             forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 100, dy: 0)))
@@ -2967,15 +2966,14 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
         let color = window.descendants(matching: .any)["annotationColorWell"]
         let width = window.descendants(matching: .any)["annotationLineWidth"]
-        for index in [7, 8, 6, 9, 1] {
-            tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(index) + 0.5) / 10, dy: 0.5)).click()
+        for tool in [EditorTool.pixelate, .spotlight, .text, .highlighter, .rectangle] {
+            selectTool(tool, in: window)
             check(
-                "editor \(index)", color: color.isEnabled, width: width.isEnabled,
-                usesColor: index == 6 || index == 1, usesWidth: index == 1)
-            if index == 9 {
+                "editor \(tool)", color: color.isEnabled, width: width.isEnabled,
+                usesColor: tool == .text || tool == .rectangle, usesWidth: tool == .rectangle)
+            if tool == .highlighter {
                 keepAppearance(of: window, name: "PresetsEditor-\(theme)")
                 window.buttons["annotationProperties"].click()
                 let pattern = app.descendants(matching: .any)["annotationPattern"]
@@ -2995,16 +2993,15 @@ final class QuickReplyUITests: XCTestCase {
         app.buttons["edit"].click()
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
         let color = window.descendants(matching: .any)["annotationColorWell"]
         let width = window.descendants(matching: .any)["annotationLineWidth"]
         let pattern = app.descendants(matching: .any)["annotationPattern"]
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
-        for index in [7, 8, 9] {
-            tools.coordinate(withNormalizedOffset: CGVector(dx: (CGFloat(index) + 0.5) / 10, dy: 0.5)).click()
+        for tool in [EditorTool.pixelate, .spotlight, .highlighter] {
+            selectTool(tool, in: window)
             start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
             XCTAssertTrue(window.buttons["撤销"].isEnabled)
-            XCTAssertEqual(color.isEnabled, index == 9)
+            XCTAssertEqual(color.isEnabled, tool == .highlighter)
             XCTAssertFalse(width.isEnabled)
             window.buttons["annotationProperties"].click()
             XCTAssertTrue(pattern.waitForExistence(timeout: 5))
@@ -3015,13 +3012,13 @@ final class QuickReplyUITests: XCTestCase {
             XCTAssertFalse(window.buttons["撤销"].isEnabled)
             window.buttons["重做"].click()
             // Restoring a snapshot clears the selection. Select the restored object explicitly.
-            tools.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).click()
+            selectTool(.select, in: window)
             start.withOffset(CGVector(dx: 30, dy: 20)).click()
-            XCTAssertEqual(color.isEnabled, index == 9)
+            XCTAssertEqual(color.isEnabled, tool == .highlighter)
             XCTAssertFalse(width.isEnabled)
             window.buttons["撤销"].click()
         }
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        selectTool(.rectangle, in: window)
         XCTAssertTrue(color.isEnabled && width.isEnabled)
         window.buttons["关闭"].click()
         XCTAssertTrue(window.waitForNonExistence(timeout: 3))
@@ -3070,15 +3067,15 @@ final class QuickReplyUITests: XCTestCase {
 
         let width = window.descendants(matching: .any)["annotationLineWidth"]
         let originalWidth = String(describing: try XCTUnwrap(width.value))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).click()
+        selectTool(.highlighter, in: window)
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
         start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 40)))
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
         XCTAssertNotEqual(String(describing: try XCTUnwrap(width.value)), originalWidth)
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).click()
+        selectTool(.rectangle, in: window)
         XCTAssertEqual(String(describing: try XCTUnwrap(width.value)), originalWidth)
 
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).click()
+        selectTool(.arrow, in: window)
         properties.click()
         let arrow = app.descendants(matching: .any)["annotationArrowHead"]
         XCTAssertTrue(arrow.waitForExistence(timeout: 5))
@@ -3115,7 +3112,7 @@ final class QuickReplyUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.click()
         app.menuItems[dark ? "深色" : "浅色"].click()
-        let window = openDrawingEditor(tool: 1)
+        let window = openDrawingEditor(tool: .rectangle)
         drawCenteredShape(in: window)
         let resume = app.buttons["继续编辑"]
         window.buttons["关闭"].click()
@@ -3257,9 +3254,7 @@ final class QuickReplyUITests: XCTestCase {
         let window = app.windows["\(appDisplayName) · 截图标注"]
         XCTAssertTrue(window.waitForExistence(timeout: 10), "the annotation editor should open")
         // Commit a real pixelation drag before exporting through the toolbar.
-        let tools = window.descendants(matching: .any)["annotationToolPicker"]
-        XCTAssertTrue(tools.waitForExistence(timeout: 5))
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).click()
+        selectTool(.pixelate, in: window)
         // The VM's 800 × 400 pt editor has a 44 pt toolbar. Fit the Retina image to the
         // canvas and span the gray boundary with two default rows or one enlarged mosaic row.
         let scale = try XCTUnwrap(NSScreen.main).backingScaleFactor
@@ -3272,8 +3267,8 @@ final class QuickReplyUITests: XCTestCase {
             forDuration: 0.1, thenDragTo: boundary.withOffset(CGVector(dx: 30, dy: radius)))
         XCTAssertTrue(window.buttons["撤销"].isEnabled)
         let block = app.descendants(matching: .any)["annotationBlock"]
-        for (segment, active) in [(0.15, false), (0.05, true)] {
-            tools.coordinate(withNormalizedOffset: CGVector(dx: segment, dy: 0.5)).click()
+        for (tool, active) in [(EditorTool.rectangle, false), (.select, true)] {
+            selectTool(tool, in: window)
             window.buttons["annotationProperties"].click()
             XCTAssertTrue(block.waitForExistence(timeout: 5))
             XCTAssertEqual(block.isEnabled, active)
